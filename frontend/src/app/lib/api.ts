@@ -1,0 +1,545 @@
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const ACTIVE_GENERATION_JOBS_KEY = "coursecraft_active_generation_jobs";
+
+export type UserProfile = {
+  id: string;
+  email: string;
+  full_name: string;
+  employee_id?: string | null;
+  department?: string | null;
+  program?: string | null;
+  division?: string | null;
+  university_name?: string | null;
+};
+
+type AuthResponse = {
+  access_token: string;
+  token_type: string;
+  user: UserProfile;
+};
+
+export type GenerationResponse = {
+  course_id: string;
+  status: string;
+  sections: {
+    syllabus_analysis: Record<string, unknown>;
+    course_outcomes: Record<string, unknown>;
+    lesson_plan: Record<string, unknown>;
+  };
+};
+
+export type SectionSummary = {
+  content: unknown;
+  status: string;
+  version: number;
+  needs_review: boolean;
+};
+
+export type CourseDetailResponse = {
+  id: string;
+  course_name: string;
+  course_code: string;
+  status: string;
+  sections: Record<string, SectionSummary>;
+};
+
+export type SectionResponse = {
+  course_id: string;
+  section_key: string;
+  content: unknown;
+  status: string;
+  version: number;
+  faculty_override: unknown;
+  needs_review: boolean;
+  updated_at: string | null;
+};
+
+export type CascadeFlagResponse = {
+  edited_section: string;
+  flagged_sections: string[];
+};
+
+export type CourseCreateRequest = {
+  course_name: string;
+  code: string;
+  semester: string;
+  program: string;
+};
+
+export type CourseCreateResponse = {
+  id: string;
+};
+
+export type UploadResponse = {
+  course_id: string;
+  file_type: string;
+  file_path: string;
+  pages_extracted: number;
+  chunks_created: number;
+  keywords_preview: string[];
+  validation_confidence: string;
+  message: string;
+};
+
+export type ExtractionStatus = {
+  course_id: string;
+  syllabus_uploaded: boolean;
+  marking_scheme_uploaded: boolean;
+  ready_for_generation: boolean;
+};
+
+export type GenerationJobResponse = {
+  job_id: string;
+  status: string;
+};
+
+export type GenerationJobStatus = {
+  status: "queued" | "running" | "complete" | "failed";
+  current_agent: string | null;
+  progress: Record<string, string>;
+};
+
+export type CourseListItem = {
+  id: string;
+  course_name: string;
+  course_code: string;
+  semester: string | null;
+  status: string;
+  program: string | null;
+  syllabus_path?: string | null;
+};
+
+async function parseResponse(response: Response) {
+  const text = await response.text();
+
+  if (!text) return {};
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { detail: text };
+  }
+}
+
+function formatApiError(body: any): string {
+  if (!body) return "Unable to complete the request.";
+
+  const detail = body.detail;
+
+  if (typeof detail === "string") {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    return detail
+      .map((err: any) => {
+        if (err.msg && err.loc) {
+          return `${err.loc.join(" → ")}: ${err.msg}`;
+        }
+        if (err.msg) return err.msg;
+        return JSON.stringify(err);
+      })
+      .join("\n");
+  }
+
+  if (detail && typeof detail === "object") {
+    if (detail.message) return detail.message;
+    return JSON.stringify(detail);
+  }
+
+  if (body.message) return body.message;
+
+  return "Unable to complete the request.";
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...init.headers,
+    },
+  });
+
+  const body = await parseResponse(response);
+
+  if (!response.ok) {
+    throw new Error(formatApiError(body));
+  }
+
+  return body as T;
+}
+
+async function authorizedRequest<T>(
+  path: string,
+  init: RequestInit
+): Promise<T> {
+  const token = localStorage.getItem("coursecraft_token");
+  const headers = new Headers(init.headers);
+
+  if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (!headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token ?? ""}`);
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers,
+  });
+
+  const body = await parseResponse(response);
+
+  if (!response.ok) {
+    throw new Error(formatApiError(body));
+  }
+
+  return body as T;
+}
+
+export const authApi = {
+  login: (email: string, password: string) =>
+    request<AuthResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+
+  register: (data: {
+    email: string;
+    password: string;
+    full_name: string;
+    employee_id?: string;
+    department?: string;
+    program?: string;
+  }) =>
+    request<AuthResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  me: () =>
+    authorizedRequest<UserProfile>("/api/auth/me", {
+      method: "GET",
+    }),
+};
+
+export function saveSession(token: string) {
+  localStorage.setItem("coursecraft_token", token);
+  localStorage.removeItem("ppn_user");
+}
+
+export function clearSession() {
+  localStorage.removeItem("coursecraft_token");
+  localStorage.removeItem("ppn_user");
+}
+
+export function getStoredToken() {
+  return localStorage.getItem("coursecraft_token");
+}
+
+export function saveActiveGenerationJob(courseId: string, jobId: string) {
+  const saved = getActiveGenerationJobs();
+  localStorage.setItem(ACTIVE_GENERATION_JOBS_KEY, JSON.stringify({ ...saved, [courseId]: jobId }));
+}
+
+export function getActiveGenerationJob(courseId: string | null): string | null {
+  return courseId ? getActiveGenerationJobs()[courseId] ?? null : null;
+}
+
+function getActiveGenerationJobs(): Record<string, string> {
+  try {
+    const value = JSON.parse(localStorage.getItem(ACTIVE_GENERATION_JOBS_KEY) ?? "{}");
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+export const courseApi = {
+  list: () =>
+    authorizedRequest<CourseListItem[]>("/api/courses", {
+      method: "GET",
+    }),
+
+  create: (data: CourseCreateRequest) =>
+    authorizedRequest<CourseCreateResponse>("/api/courses", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  get: (courseId: string) =>
+    authorizedRequest<CourseDetailResponse>(`/api/courses/${courseId}`, {
+      method: "GET",
+    }),
+
+  generate: (courseId: string) =>
+    authorizedRequest<GenerationResponse>(
+      `/api/generate/${courseId}`,
+      {
+        method: "POST",
+      }
+    ),
+
+  remove: (courseId: string) =>
+    authorizedRequest<void>(`/api/courses/${encodeURIComponent(courseId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export const coursesApi = courseApi;
+
+export const uploadApi = {
+  syllabus: (courseId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+
+    return authorizedRequest<UploadResponse>(`/api/upload/syllabus?course_id=${encodeURIComponent(courseId)}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  markingScheme: (courseId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+
+    return authorizedRequest<UploadResponse>(`/api/upload/marking-scheme?course_id=${encodeURIComponent(courseId)}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  status: (courseId: string) =>
+    authorizedRequest<ExtractionStatus>(`/api/upload/status/${courseId}`, {
+      method: "GET",
+    }),
+};
+
+export const generateApi = {
+  start: (courseId: string) =>
+    authorizedRequest<GenerationJobResponse>(`/api/generate/${courseId}`, {
+      method: "POST",
+    }),
+  status: (jobId: string) =>
+    authorizedRequest<GenerationJobStatus>(`/api/generate/status/${jobId}`, {
+      method: "GET",
+    }),
+};
+
+export const sectionsApi = {
+  approve: (courseId: string, sectionKey: string) =>
+    authorizedRequest<SectionResponse>(`/api/sections/${encodeURIComponent(courseId)}/${encodeURIComponent(sectionKey)}/approve`, {
+      method: "POST",
+    }),
+  update: (courseId: string, sectionKey: string, content: unknown) =>
+    authorizedRequest<CascadeFlagResponse>(`/api/sections/${encodeURIComponent(courseId)}/${encodeURIComponent(sectionKey)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    }),
+  regenerate: (courseId: string, sectionKey: string, instruction?: string) =>
+    authorizedRequest<SectionResponse>(`/api/sections/${encodeURIComponent(courseId)}/${encodeURIComponent(sectionKey)}/regenerate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction: instruction ?? null }),
+    }),
+};
+
+export const exportApi = {
+  async downloadAap(courseId: string): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/generate/${encodeURIComponent(courseId)}/download`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+
+    if (!response.ok) {
+      let message = `Download failed (${response.status})`;
+      try {
+        const body = await response.json();
+        const d = body?.detail;
+        if (d?.pending_sections) message = `${d.message}: ${d.pending_sections.join(", ")}`;
+        else if (typeof d === "string") message = d;
+      } catch {
+        /* non-JSON error body, keep default message */
+      }
+      throw new Error(message);
+    }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? "AAP.docx";
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};
+
+export interface MissingDataReport {
+  ready: boolean;
+  missing_critical: string[];
+  warnings: string[];
+  summary: string;
+}
+
+export const courseDocumentsApi = {
+  getMissingDataReport: (courseId: string) =>
+    authorizedRequest<MissingDataReport>(`/api/generate/${encodeURIComponent(courseId)}/documents/missing-data`, {
+      method: "GET",
+    }),
+
+  generateBundle: (courseId: string) =>
+    authorizedRequest<{ status: string; message: string; files: Record<string, string>; zip_filename: string }>(
+      `/api/generate/${encodeURIComponent(courseId)}/documents/bundle`,
+      { method: "POST" }
+    ),
+
+  async downloadSingleDoc(courseId: string, docType: string, defaultName: string): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/generate/${encodeURIComponent(courseId)}/documents/download/${encodeURIComponent(docType)}`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) throw new Error(`Download failed (${response.status})`);
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? defaultName;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  async downloadAllZip(courseId: string): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/generate/${encodeURIComponent(courseId)}/documents/download-all`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) throw new Error(`ZIP download failed (${response.status})`);
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? "VIT_Course_Documents.zip";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};
+
+export interface ReferenceMaterialItem {
+  id: string;
+  filename: string;
+  file_type: string;
+  modules_covered: string[];
+  status: string;
+  chunks_count: number;
+  created_at?: string;
+  error_message?: string;
+}
+
+export interface QuestionItem {
+  id: string;
+  question_number: number;
+  sub_letter: string;
+  choice_rule?: string;
+  question_text: string;
+  module_no: string;
+  co_mapped: string;
+  bloom_level: string;
+  category: string;
+  marks: number;
+  model_answer_outline?: string;
+  source_file?: string;
+  source_page?: number;
+}
+
+export const questionPaperApi = {
+  uploadMaterial: (courseId: string, file: File, fileType: string, modulesCovered: string[]) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("file_type", fileType);
+    form.append("modules_covered", JSON.stringify(modulesCovered));
+    return authorizedRequest<ReferenceMaterialItem>(`/api/question-paper/${encodeURIComponent(courseId)}/materials`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  listMaterials: (courseId: string) =>
+    authorizedRequest<ReferenceMaterialItem[]>(`/api/question-paper/${encodeURIComponent(courseId)}/materials`, {
+      method: "GET",
+    }),
+
+  deleteMaterial: (materialId: string) =>
+    authorizedRequest<{ status: string }>(`/api/question-paper/materials/${encodeURIComponent(materialId)}`, {
+      method: "DELETE",
+    }),
+
+  getPaper: (courseId: string, examType = "MSE-2") =>
+    authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/paper?exam_type=${encodeURIComponent(examType)}`, {
+      method: "GET",
+    }),
+
+  saveSettings: (courseId: string, payload: any) =>
+    authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/settings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  generate: (courseId: string, payload: any) =>
+    authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  updateQuestion: (courseId: string, questionId: string, payload: any) =>
+    authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/questions/${encodeURIComponent(questionId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  finalize: (courseId: string) =>
+    authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/finalize`, {
+      method: "POST",
+    }),
+
+  async downloadDocx(courseId: string): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) throw new Error(`Download failed (${response.status})`);
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? "Question_Paper.docx";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};

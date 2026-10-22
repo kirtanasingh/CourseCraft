@@ -1,0 +1,167 @@
+import { Link, useLocation, useNavigate } from "react-router";
+import { LayoutDashboard, Plus, BarChart3, FileQuestion, Zap, Settings, LogOut, Sun, Moon } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
+
+const NAV_MAIN = [
+  { path: "/dashboard",      label: "Dashboard",       icon: LayoutDashboard },
+  { path: "/upload",         label: "New Course",      icon: Plus            },
+  { path: "/analytics",      label: "Analytics",       icon: BarChart3       },
+  { path: "/question-paper", label: "Question Paper",  icon: FileQuestion    },
+];
+
+const NAV_ACCOUNT = [
+  { path: "/settings", label: "Settings", icon: Settings },
+];
+
+export function Sidebar() {
+  const location = useLocation();
+  const navigate  = useNavigate();
+  const T         = useTheme();
+  const { user, logout } = useAuth();
+
+  const handleLogout = () => {
+    logout();
+    navigate("/");
+  };
+
+  const NavLink = ({ path, label, icon: Icon }: { path: string; label: string; icon: typeof LayoutDashboard }) => {
+    const isActive = location.pathname === path;
+    return (
+      <Link
+        to={path}
+        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all"
+        style={{
+          color:      isActive ? T.navActiveText : T.navDefaultText,
+          background: isActive ? T.navActiveBg   : "transparent",
+          borderLeft: isActive ? `3px solid ${T.navActiveBorder}` : "3px solid transparent",
+          transition: "all 200ms",
+        }}
+        onMouseEnter={(e) => {
+          if (!isActive) {
+            e.currentTarget.style.color      = T.navHoverText;
+            e.currentTarget.style.background = T.navHoverBg;
+          }
+        }}
+        onMouseLeave={(e) => {
+          if (!isActive) {
+            e.currentTarget.style.color      = T.navDefaultText;
+            e.currentTarget.style.background = "transparent";
+          }
+        }}
+      >
+        <Icon className="w-4 h-4 flex-shrink-0" style={{ color: isActive ? T.navActiveIcon : "inherit" }} />
+        <span className="font-medium">{label}</span>
+      </Link>
+    );
+  };
+
+  return (
+    <div
+      className="w-60 flex flex-col flex-shrink-0"
+      style={{
+        background:   T.sidebarBg,
+        borderRight:  `1px solid ${T.sidebarBorder}`,
+        transition:   "background 200ms, border-color 200ms",
+      }}
+    >
+      {/* Logo */}
+      <div
+        className="px-5 py-5 flex items-center gap-3"
+        style={{ borderBottom: `1px solid ${T.sidebarBorder}` }}
+      >
+        {/* Hex logo */}
+        <div
+          className="flex items-center justify-center flex-shrink-0"
+          style={{
+            width: 32, height: 32,
+            background: "#4F46E5",
+            clipPath: "polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%)",
+          }}
+        >
+          <svg viewBox="0 0 24 24" style={{ width: 14, height: 14 }} fill="white">
+            <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
+          </svg>
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs font-bold leading-tight truncate" style={{ color: T.textPrimary }}>Course Craft</p>
+          <p className="text-xs truncate" style={{ color: T.textMuted }}>Course Craft</p>
+        </div>
+      </div>
+
+      {/* MAIN nav */}
+      <nav className="px-3 pt-4 pb-2">
+        <p className="text-xs font-semibold px-3 mb-2 tracking-widest uppercase" style={{ color: T.textMuted, letterSpacing: "0.08em" }}>
+          Main
+        </p>
+        <div className="space-y-0.5">
+          {NAV_MAIN.map((item) => <NavLink key={item.path} {...item} />)}
+        </div>
+      </nav>
+
+      {/* Divider */}
+      <div className="mx-3 my-1" style={{ height: 1, background: T.divider }} />
+
+      {/* ACCOUNT nav */}
+      <nav className="px-3 pt-2 pb-2">
+        <p className="text-xs font-semibold px-3 mb-2 tracking-widest uppercase" style={{ color: T.textMuted, letterSpacing: "0.08em" }}>
+          Account
+        </p>
+        <div className="space-y-0.5">
+          {NAV_ACCOUNT.map((item) => <NavLink key={item.path} {...item} />)}
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all"
+            style={{ color: T.navDefaultText, background: "transparent", borderLeft: "3px solid transparent" }}
+            onMouseEnter={(e) => { e.currentTarget.style.color = "#EF4444"; e.currentTarget.style.background = "rgba(239,68,68,0.06)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = T.navDefaultText; e.currentTarget.style.background = "transparent"; }}
+          >
+            <LogOut className="w-4 h-4 flex-shrink-0" />
+            <span className="font-medium">Logout</span>
+          </button>
+        </div>
+      </nav>
+
+      <div className="flex-1" />
+
+      {/* Theme toggle */}
+      <div className="px-4 pb-3">
+        <button
+          onClick={T.toggleTheme}
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-all"
+          style={{
+            background:   T.isDark ? "#1E2050" : "#EEF2FF",
+            borderRadius: 8,
+          }}
+        >
+          {T.isDark
+            ? <Moon className="w-4 h-4 flex-shrink-0" style={{ color: "#818CF8" }} />
+            : <Sun  className="w-4 h-4 flex-shrink-0" style={{ color: "#F59E0B" }} />
+          }
+          <span className="text-xs font-medium" style={{ color: T.isDark ? "#94A3B8" : "#475569" }}>
+            {T.isDark ? "Dark" : "Light"} Mode
+          </span>
+        </button>
+      </div>
+
+      {/* Faculty card */}
+      <div
+        className="px-4 pb-4 pt-3"
+        style={{ borderTop: `1px solid ${T.divider}` }}
+      >
+        <div className="flex items-center gap-3">
+          <div
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
+            style={{ background: "#4F46E5" }}
+          >
+            NS
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold truncate" style={{ color: T.textPrimary }}>{user?.full_name ?? "Faculty Member"}</p>
+            <p className="text-xs truncate" style={{ color: T.textMuted }}>{user?.department ?? "Information Technology"}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

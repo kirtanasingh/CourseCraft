@@ -1,0 +1,148 @@
+{
+  "filename": "detailed syllabus.docx",
+  "sections_count": 1,
+  "sections": [
+    {
+      "section_index": 1,
+      "type": "default",
+      "width": "11906",
+      "height": "16838",
+      "orientation": "portrait",
+      "headers": [
+        {
+          "type": "default",
+          "rId": "rId19"
+        }
+      ],
+      "footers": [
+        {
+          "type": "default",
+          "rId": "rId20"
+        }
+      ]
+    }
+  ],
+  "tables_count": 9,
+  "tables": [
+    {
+      "table_index": 0,
+      "row_count": 4,
+      "grid_cols": 5,
+      "first_row_cells": 3,
+      "horizontal_merges": 2,
+      "vertical_merges": 2,
+      "header_preview": "Course Code | Contact Hours | Credits Assigned"
+    },
+    {
+      "table_index": 1,
+      "row_count": 3,
+      "grid_cols": 5,
+      "first_row_cells": 5,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Head of Lea rning | ISA | MSE | ESE | Total"
+    },
+    {
+      "table_index": 2,
+      "row_count": 7,
+      "grid_cols": 3,
+      "first_row_cells": 3,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "C ourse Outcome | Course Outcome  Statement | Bloom\u2019s Level"
+    },
+    {
+      "table_index": 3,
+      "row_count": 8,
+      "grid_cols": 4,
+      "first_row_cells": 4,
+      "horizontal_merges": 1,
+      "vertical_merges": 0,
+      "header_preview": "Module No. | Module Name | Content | No of Hours"
+    },
+    {
+      "table_index": 4,
+      "row_count": 13,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Sr No. | Suggested Topic(s)"
+    },
+    {
+      "table_index": 5,
+      "row_count": 7,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": " | Mapped to Learning Outcomes"
+    },
+    {
+      "table_index": 6,
+      "row_count": 8,
+      "grid_cols": 13,
+      "first_row_cells": 13,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": " | PO 1 | PO 2 | PO 3 | PO 4"
+    },
+    {
+      "table_index": 7,
+      "row_count": 7,
+      "grid_cols": 5,
+      "first_row_cells": 5,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": " | PSO 1 | PSO 2 | PSO 3 | PSO 4"
+    },
+    {
+      "table_index": 8,
+      "row_count": 7,
+      "grid_cols": 3,
+      "first_row_cells": 3,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Learning   Outcomes: The   Lea | Assessment   Criteria: The   L | Evaluated In ISA,  MSE,ESE"
+    }
+  ],
+  "images_count": 0,
+  "images": [],
+  "media_files": [],
+  "fields": [],
+  "hf_fields": [
+    "word/footer1.xml: PAGE   \\* MERGEFORMAT"
+  ],
+  "headings": [
+    "[Numbered] 1.1 Introduction to Text Mining: Introduction, Algorithms for Text Mining: Topic",
+    "[Numbered] 1.2 Information Extraction from Text: Named Entity Recognition, Relation Extract",
+    "[Numbered] 1.3 Text Representation: tokenization, stemming & Lemmatization, stop words, NER",
+    "[Numbered] 2.1Text Clustering: Feature Selection and Transformation Methods, distance-based",
+    "[Numbered] 2.2Text Classification: Feature Selection, Decision tree Classifiers, Rule- base",
+    "[Numbered] 2.3Text Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fie",
+    "[Numbered] 3.1 Introduction to Web-Mining : Web Structure mining, web content mining and we",
+    "[Numbered] 3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Sco",
+    "[Numbered] 3.3 Web Spamming : Content Spamming, Link Spamming, hiding Techniques, and Comba",
+    "[Numbered] 5.1Introduction, Challenges, Types of social Network Graphs",
+    "[Numbered] 5.2Mining Social Media: Influence and Homophily, Behaviour Analytics, Recommenda",
+    "[Numbered] 1.",
+    "[Numbered] 1.3 Perform basic text preprocessing operations including tokenization, stop-wor",
+    "[Numbered] 2.",
+    "[Numbered] 3.",
+    "[Numbered] 2.1 Apply feature selection and transformation methods to prepare text data for ",
+    "[Numbered] 4.",
+    "[Numbered] 2.1 Apply feature selection and transformation methods to prepare text data for ",
+    "[Numbered] 5.",
+    "[Numbered] 6.",
+    "[Numbered] 3.4 Identify various web spamming techniques and propose strategies to detect an",
+    "[Numbered] 7.",
+    "[Numbered] 8.",
+    "[Numbered] 4.4  Use association, correlation, and classification methods to extract pattern",
+    "[Numbered] 9.",
+    "[Numbered] 10.",
+    "[Numbered] 5.4 Evaluate the effectiveness of recommendation systems in social media environ",
+    "[Numbered] 11.",
+    "[Numbered] 12.",
+    "[Numbered] 6.3 Detect opinion spam using learning-based techniques by identifying abnormal "
+  ]
+}

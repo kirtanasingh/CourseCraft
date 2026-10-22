@@ -1,0 +1,140 @@
+
+=======================================================
+*** AAP template.docx: 89 tables, 150 paragraphs ***
+=======================================================
+  Table 00: rows= 1, cols= 2 |  | Consolidated Academic Administratio
+  Table 01: rows= 6, cols= 4 | VMIS (ERP) | V-Refer and V-Live | VIT Library | VAC & MOOC Courses
+  Table 02: rows= 1, cols= 2 | 1.a | Course Objectives (Write in detail 
+  Table 03: rows= 3, cols= 3 | Cognitive | What do you want students to know? | Basics of text, web and social medi
+  Table 04: rows= 1, cols= 2 | 1.b | Course Outcome (CO) Statements and 
+  Table 05: rows= 7, cols= 3 | CO No. | Statements | Related Module/s
+  Table 06: rows= 1, cols= 2 | 1.c | Course Outcome (CO) Statements mapp
+  Table 07: rows= 7, cols= 2 |  | Mapped to Learning Outcomes
+  Table 08: rows= 1, cols= 2 | 1.d | Mapping of COs with POs (As per new
+  Table 09: rows= 8, cols=13 |  | PO 1 | PO 2 | PO 3 | PO 4 | PO 5
+  Table 10: rows= 1, cols= 2 | 1.e | Mapping of COs with PSOs (As per ne
+  Table 11: rows= 7, cols= 5 |  | PSO 1 | PSO 2 | PSO 3 | PSO 4
+  Table 12: rows= 1, cols= 2 | 1.f | Teaching and Examination Scheme (As
+  Table 13: rows= 2, cols= 8 | Verticals | BSC/ESC | Program Courses | Multidisciplinary Courses | Skill Courses | HSSM
+  Table 14: rows= 4, cols= 9 | Subject Code | Subject Name | Teaching Scheme | Credits Assigned
+  Table 15: rows= 5, cols=10 | Subject Code | Subject Name | Examination Scheme
+  Table 16: rows= 4, cols= 5 | Subject Code | Subject Name | MSE-1*
+  Table 17: rows= 4, cols= 5 | Subject Code | Subject Name | MSE-2*
+  Table 18: rows= 6, cols= 5 | Subject Code | Subject Name | ESE#
+  Table 19: rows= 1, cols= 2 | 1.g | Faculty-Wise Distribution of all Le
+  Table 20: rows= 3, cols=10 | Divisions | Lecture (Hrs.) | Practical (Hrs.)
+  Table 21: rows= 1, cols= 2 | 1.h | Office Hours (Faculty will be avail
+  Table 22: rows= 2, cols= 4 | Division | Day | Time (at least 1 Hr. / Division) | Venue (Office Room No.)
+  Table 23: rows= 1, cols= 2 | 2.a | Syllabus: Module Wise Teaching Hour
+  Table 24: rows=31, cols= 7 | Module No. | Module Title and Brief Details | Teaching Hrs. for each module | % Weightage in autonomous syllabus 
+  Table 25: rows= 1, cols= 2 | 2.b | Prerequisite Courses
+  Table 26: rows= 4, cols= 4 | No. | Semester | Name of the Course | Topic/s
+  Table 27: rows= 1, cols= 2 | 2.c | Relevance to Future Courses
+  Table 28: rows= 4, cols= 3 | No. | Semester | Name of the Course
+  Table 29: rows= 1, cols= 2 | 2.d | See :- Identify real life scenarios
+  Table 30: rows= 6, cols= 2 | Real Life Scenario | Concept Used
+  Table 31: rows= 1, cols= 2 | 3 | Past Results – Division-Wise
+  Table 32: rows= 3, cols= 5 | Details | Target – DEC 2026 | MAY 2025 | DEC 2024 | MAY 2024
+  Table 33: rows= 5, cols= 7 |  | Division A | Division B | Division C
+  Table 34: rows= 1, cols= 2 | 4 | All the Learning Resources – Books 
+  Table 35: rows= 1, cols= 2 | 4.a | List of Textbooks (T – Symbol for T
+  Table 36: rows= 5, cols= 7 | Sr. No | Textbook Titles | Author/s | Publisher | Edition | Module Nos.
+  Table 37: rows= 1, cols= 2 | 4.b | List of Reference Books (R – Symbol
+  Table 38: rows= 5, cols= 7 | Sr. No | Reference Book Titles | Author/s | Publisher | Edition | Module Nos.
+  Table 39: rows= 1, cols= 2 | 4.c | List of E - Books (E – Symbol for E
+  Table 40: rows= 3, cols= 7 | Sr. No | E- Book Titles | Author/s | Publisher | Edition | Module Nos.
+  Table 41: rows= 1, cols= 2 | 4.d | Reading latest / top rated research
+  Table 42: rows=12, cols= 6 | Name of Paper | Name of Authors (Background) | Published in | Problem Statement | Available in our Library
+  Table 43: rows= 1, cols= 2 | 4.e | Based on research paper an identify
+  Table 44: rows= 8, cols= 7 | Problem Statement | Used in
+  Table 45: rows= 1, cols= 2 | 4.f | Identify Companies / Industries whi
+  Table 46: rows= 6, cols= 4 | Name of the Company | To be / Contacted for
+  Table 47: rows= 1, cols= 2 | 4.g | Identify suitable relevant TOP Gues
+  Table 48: rows= 3, cols= 3 | Name of the Identified Guest Speake | Designation | Name of the Company
+  Table 49: rows= 1, cols= 2 | 4.h | Identify relevant technical competi
+  Table 50: rows= 3, cols= 3 | Name of the Relevant Technical Comp | Organized by | Date of the Event
+  Table 51: rows= 1, cols= 2 | 4.i | Identify faculty in TOP schools / U
+  Table 52: rows= 6, cols= 6 | University | Name of the Course | Name of Faculty | Type of Collaboration
+  Table 53: rows= 1, cols= 2 | 4.j | Module Best Available in – Title of
+  Table 54: rows= 9, cols= 9 | Module No. | Title of the Module | Textbook | Mention the Tile
+  Table 55: rows= 1, cols= 2 | 4.k | Referred to any top-rated universit
+  Table 56: rows= 5, cols= 5 | University | Name of the Course | Name of Faculty | Date of Delivery of the Course | Remarks
+  Table 57: rows= 1, cols= 2 | 4.l | Faculty received any certification 
+  Table 58: rows= 6, cols= 8 | Course | Certifying Agency | No. of Hours | Level of the Course | Certification
+  Table 59: rows= 1, cols= 2 | 4.m | Completed subject wise/cluster wise
+  Table 60: rows= 8, cols= 5 | Course | Certifying Agency (As suggested by  | Certification | Remarks
+  Table 61: rows= 1, cols= 2 | 4.n | Best Practices Identified and adopt
+  Table 62: rows=12, cols= 5 | No. | Item | Best Practices Identified
+  Table 63: rows= 1, cols= 2 | 4.o | Web Links for Online Notes/YouTube/
+  Table 64: rows= 4, cols= 3 | No. | Websites / Links | Module Nos.
+  Table 65: rows= 1, cols= 2 | 4.p | Recommended MOOC Courses like Cours
+  Table 66: rows= 2, cols= 5 | Sr. No. | MOOC Course Link | Course conducted by – Person / Univ | Course Duration | Certificate (Y / N)
+  Table 67: rows= 1, cols= 2 | 5 | Consolidated Course Lesson Plan
+  Table 68: rows= 2, cols= 4 |  | From (date/month/year) | Total Number of Weeks
+  Table 69: rows=19, cols= 9 | Week | Lecture no. | Module No. | Lecture Topics / MSE / BSA planned  | Actual date of Completion (Handwrit | COs Mapped
+  Table 70: rows= 1, cols= 2 | 6 | Rubric for Grading and Marking of T
+  Table 71: rows= 3, cols=13 | Theory (ISA=15)
+  Table 72: rows= 3, cols=13 | Practical (ISA=____)
+  Table 73: rows= 2, cols= 5 | Class Participation | MSE-1 | MSE-2 | ESE | Total
+  Table 74: rows= 1, cols= 2 | 7 | Assignments / Tutorials Details
+  Table 75: rows=13, cols= 6 | Assignment/ Tutorial No. | Title of the Assignments / Tutorial | CO Map | Mapping Bloom Taxonomy Level | Assignment/ Tutorials given to Stud | Assignments to be submitted back on
+  Table 76: rows=14, cols=11 | Assignment / Tutorial No. | Week No. | Type* (√) | Module No.
+  Table 77: rows= 1, cols= 2 | 8 | In Semester Assessment (ISE) / Othe
+  Table 78: rows= 8, cols= 6 | Tests | Test Dates | Module No. | CO Map | MSE Question Paper Pattern | Policy
+  Table 79: rows= 1, cols= 2 | 9. | Practical Activities
+  Table 80: rows=14, cols= 7 | Practical No. | Module No. | Title of the Experiments | Type of Experiment | Topics to be highlighted
+  Table 81: rows= 1, cols= 2 | 10 | Uncovering syllabus with different 
+  Table 82: rows=23, cols= 6 | No. | Type of the Activity | Activities | Number of beneficiaries | Other Details – guest profile, feed
+  Table 83: rows= 4, cols= 5 | No. | Programme | Course | Uploaded on V-refer | Date
+  Table 84: rows= 1, cols= 2 | 12 | Lecture Guide
+  Table 85: rows= 4, cols= 5 | No. | Programme | Course | Uploaded on V-refer | Date
+  Table 86: rows= 1, cols= 3 | Faculty 1 | Faculty 2 | Faculty 3
+  Table 87: rows= 1, cols= 4 | External Industry Mentor | External Academic Mentor | VIT Cluster Mentor | Program HOD
+  Table 88: rows= 7, cols= 3 | Learning Outcomes: The Learner will | Assessment Criteria: The Learner ca | Evaluated In ISA, MSE,ESE
+
+=======================================================
+*** audit.docx: 8 tables, 30 paragraphs ***
+=======================================================
+  Table 00: rows= 9, cols= 5 | Module as per syllabus | To be Pre-filled | Actual Marks assigned in MSE
+  Table 01: rows= 4, cols= 8 | Bloom’s Level | 1 Remember | 2 Understand | 3 Apply | 4 Analyze | 5 Evaluate
+  Table 02: rows= 3, cols= 3 | Time required to write the model so
+  Table 03: rows=12, cols=10 | Q. No. | Syllabus Unit | Question | Course Outcome Mapped | Revised Bloom’s Taxonomy Level (Rem | Question Category
+  Table 04: rows=11, cols= 4 | Compliance | Auditor’s Remark | Mention modifications
+  Table 05: rows= 7, cols= 3 | Q. No. | Reason for Modification | Modified Question
+  Table 06: rows= 2, cols= 4 | Name of the Paper Setter | Prof. Neha Kudu | Dated Signature of the Paper Setter | Yes I shall upload the solution on 
+  Table 07: rows= 3, cols= 2 | CO1 | Understand the core concepts, termi
+
+=======================================================
+*** detailed syllabus.docx: 9 tables, 63 paragraphs ***
+=======================================================
+  Table 00: rows= 4, cols= 5 | Course Code | Contact Hours | Credits Assigned
+  Table 01: rows= 3, cols= 5 | Head of Learning | ISA | MSE | ESE | Total
+  Table 02: rows= 7, cols= 3 | Course Outcome | Course Outcome Statement | Bloom’s Level
+  Table 03: rows= 8, cols= 4 | Module No. | Module Name | Content | No of Hours
+  Table 04: rows=13, cols= 2 | Sr No. | Suggested Topic(s)
+  Table 05: rows= 7, cols= 2 |  | Mapped to Learning Outcomes
+  Table 06: rows= 8, cols=13 |  | PO 1 | PO 2 | PO 3 | PO 4 | PO 5
+  Table 07: rows= 7, cols= 5 |  | PSO 1 | PSO 2 | PSO 3 | PSO 4
+  Table 08: rows= 7, cols= 3 | Learning Outcomes: The Learner will | Assessment Criteria: The Learner ca | Evaluated In ISA, MSE,ESE
+
+=======================================================
+*** hand book.docx: 11 tables, 1040 paragraphs ***
+=======================================================
+  Table 00: rows=71, cols= 4 |  | Content | Page No:
+  Table 01: rows= 7, cols= 2 | Learning Outcomes: The Learner will | Assessment Criteria: The Learner ca
+  Table 02: rows= 7, cols= 4 | Topic No | Title | Proportion | Content
+  Table 03: rows= 4, cols= 7 | Suggested Learning Hours
+  Table 04: rows= 4, cols= 5 | Sr No: | Test | Percentage | Theory Marks (75) | Practical marks (25)
+  Table 05: rows= 3, cols= 2 | Lectures | 2 hours
+  Table 06: rows= 3, cols= 2 | Lectures | 6 hours
+  Table 07: rows= 3, cols= 2 | Lectures | 6 hours
+  Table 08: rows= 3, cols= 2 | Lectures | 6 hours
+  Table 09: rows= 3, cols= 2 | Lectures | 6 hours
+  Table 10: rows= 3, cols= 2 | Lectures | 2 hours
+
+=======================================================
+*** question paper format.docx: 3 tables, 6 paragraphs ***
+=======================================================
+  Table 00: rows= 1, cols= 4 | Date: 05/10/2026 | Text Web, Social Media Analytics | PE-6 | 20 Marks/ 45 min
+  Table 01: rows= 8, cols= 4 | 1 | Solve any two (5 marks each) | COs
+  Table 02: rows= 3, cols= 2 | CO1 | Understand the core concepts, termi

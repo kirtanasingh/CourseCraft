@@ -1,0 +1,488 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  Lock, Eye, EyeOff, ChevronDown, Clock, Globe, Moon, Sun, Check,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Toaster } from "../components/ui/sonner";
+import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+type Tab = "profile" | "preferences";
+
+const DEPARTMENTS = ["INFT", "CMPN", "EXCS", "EXTC", "BIOM"];
+const PROGRAMS    = [
+  "B.Tech in Information Technology",
+  "B.Tech in Computer Engineering",
+  "B.Tech in Electronics and Computer Science",
+  "B.Tech in Electronics and Telecommunication",
+  "B.Tech in Biomedical Engineering",
+];
+const DIVISIONS   = ["Division 1", "Division 2", "Division A", "Division B"];
+
+// ─── Small helpers ────────────────────────────────────────────────────────────
+function FieldLabel({ children, color }: { children: React.ReactNode; color: string }) {
+  return (
+    <label style={{ display: "block", fontSize: 11, fontWeight: 600, textTransform: "uppercase" as const, letterSpacing: "0.07em", color, marginBottom: 6 }}>
+      {children}
+    </label>
+  );
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
+export function SettingsScreen() {
+  const T        = useTheme();
+  const { user } = useAuth();
+  const fileRef  = useRef<HTMLInputElement>(null);
+  const [avatar, setAvatar]   = useState<string | null>(null);
+  const [tab, setTab]         = useState<Tab>("profile");
+  const [pwOpen, setPwOpen]   = useState(false);
+  const [showOld, setShowOld] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showCnf, setShowCnf] = useState(false);
+
+  const [form, setForm] = useState({
+    fullName:      user?.full_name ?? "Faculty Member",
+    employeeId:    user?.employee_id ?? "INFT-FAC-2018-031",
+    department:    user?.department ?? "INFT",
+    program:       user?.program ?? "B.Tech in Information Technology",
+    division:      user?.division ?? "Division A",
+    university:    user?.university_name ?? "Vidyalankar Institute of Technology",
+    email:         user?.email ?? "faculty@vit.edu",
+    officeFrom:    "10:00",
+    officeTo:      "13:00",
+    clusterMentor: "Prof. R. Mehta",
+    oldPw: "", newPw: "", confirmPw: "",
+  });
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      fullName: user.full_name,
+      employeeId: user.employee_id ?? current.employeeId,
+      department: user.department ?? current.department,
+      program: user.program ?? current.program,
+      division: user.division ?? current.division,
+      university: user.university_name ?? current.university,
+      email: user.email,
+    }));
+  }, [user]);
+
+  const [notifs, setNotifs] = useState({
+    generation: true,
+    compliance: true,
+    comments:   true,
+    summary:    false,
+  });
+
+  const set = (k: keyof typeof form) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setForm((p) => ({ ...p, [k]: e.target.value }));
+
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (f) setAvatar(URL.createObjectURL(f));
+  };
+
+  const handleSave = () => {
+    if (form.newPw && form.newPw !== form.confirmPw) { toast.error("Passwords do not match"); return; }
+    toast.success("Settings saved", { description: "Your profile has been updated." });
+  };
+
+  // ── Shared input style ──────────────────────────────────────────────────────
+  const INPUT: React.CSSProperties = {
+    width: "100%", background: T.inputBg, border: `1px solid ${T.inputBorder}`,
+    borderRadius: 10, color: T.inputColor, fontSize: 14, padding: "10px 14px",
+    outline: "none", transition: "border-color 0.15s, box-shadow 0.15s",
+  };
+  const INPUT_RO: React.CSSProperties = {
+    ...INPUT, opacity: 0.5, cursor: "not-allowed",
+  };
+  const onFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    e.target.style.borderColor = "#4F46E5";
+    e.target.style.boxShadow   = "0 0 0 3px rgba(79,70,229,0.12)";
+  };
+  const onBlur = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    e.target.style.borderColor = T.inputBorder;
+    e.target.style.boxShadow   = "none";
+  };
+
+  // ── Card style ──────────────────────────────────────────────────────────────
+  const CARD: React.CSSProperties = {
+    background: T.cardBg, border: `1px solid ${T.cardBorder}`,
+    borderRadius: 16, boxShadow: T.cardShadow, padding: 32,
+    transition: "background 200ms, border-color 200ms",
+  };
+
+  // ── Toggle switch ───────────────────────────────────────────────────────────
+  const Toggle = ({ on, onChange }: { on: boolean; onChange: () => void }) => (
+    <button
+      onClick={onChange}
+      className="relative flex-shrink-0 transition-colors"
+      style={{
+        width: 44, height: 24, borderRadius: 12,
+        background: on ? "#4F46E5" : (T.isDark ? "#2D3167" : "#E2E8F0"),
+      }}
+    >
+      <span
+        className="absolute top-1 transition-all"
+        style={{ width: 16, height: 16, borderRadius: 8, background: "#fff", left: on ? 24 : 4 }}
+      />
+    </button>
+  );
+
+  // ── Theme preview thumbnails ────────────────────────────────────────────────
+  const DarkPreview = () => (
+    <div className="w-full rounded-lg overflow-hidden flex" style={{ height: 100, background: "#080920" }}>
+      <div className="flex-shrink-0 flex flex-col" style={{ width: 40, background: "#0C0D24", borderRight: "1px solid #1E2050" }}>
+        {[0,1,2,3].map((i) => (
+          <div key={i} className="mx-1.5 my-1 rounded" style={{ height: 6, background: i === 1 ? "#4F46E5" : "#1E2050" }} />
+        ))}
+      </div>
+      <div className="flex-1 p-2 flex flex-col gap-1">
+        <div className="rounded" style={{ height: 18, background: "#10122A", border: "1px solid #1E2050" }} />
+        <div className="rounded" style={{ height: 18, background: "#10122A", border: "1px solid #1E2050" }} />
+        <div className="flex gap-1 mt-1">
+          <div className="flex-1 rounded" style={{ height: 14, background: "#4F46E5", opacity: 0.7 }} />
+          <div className="flex-1 rounded" style={{ height: 14, background: "#1E2050" }} />
+        </div>
+      </div>
+    </div>
+  );
+
+  const LightPreview = () => (
+    <div className="w-full rounded-lg overflow-hidden flex" style={{ height: 100, background: "#F1F5F9" }}>
+      <div className="flex-shrink-0 flex flex-col" style={{ width: 40, background: "#FFFFFF", borderRight: "1px solid #E2E8F0" }}>
+        {[0,1,2,3].map((i) => (
+          <div key={i} className="mx-1.5 my-1 rounded" style={{ height: 6, background: i === 1 ? "#4F46E5" : "#E2E8F0" }} />
+        ))}
+      </div>
+      <div className="flex-1 p-2 flex flex-col gap-1">
+        <div className="rounded" style={{ height: 18, background: "#FFFFFF", border: "1px solid #E2E8F0" }} />
+        <div className="rounded" style={{ height: 18, background: "#FFFFFF", border: "1px solid #E2E8F0" }} />
+        <div className="flex gap-1 mt-1">
+          <div className="flex-1 rounded" style={{ height: 14, background: "#4F46E5", opacity: 0.7 }} />
+          <div className="flex-1 rounded" style={{ height: 14, background: "#E2E8F0" }} />
+        </div>
+      </div>
+    </div>
+  );
+
+  const ThemeCard = ({
+    mode, selected, preview: Preview, icon: Icon, iconColor, label, desc,
+  }: {
+    mode: "dark" | "light"; selected: boolean;
+    preview: React.FC; icon: typeof Moon; iconColor: string; label: string; desc: string;
+  }) => (
+    <button
+      onClick={() => { if (selected) return; T.toggleTheme(); }}
+      className="relative flex flex-col rounded-xl overflow-hidden transition-all"
+      style={{
+        width: "48%",
+        border: selected ? "2px solid #4F46E5" : `1px solid ${T.cardBorder}`,
+        background: T.isDark ? "#0C0D24" : "#F8FAFC",
+        boxShadow: selected ? "0 0 0 3px rgba(79,70,229,0.15)" : "none",
+        padding: 0,
+        textAlign: "left",
+      }}
+    >
+      {/* Checkmark badge */}
+      {selected && (
+        <div
+          className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center z-10"
+          style={{ background: "#4F46E5" }}
+        >
+          <Check className="w-3.5 h-3.5 text-white" />
+        </div>
+      )}
+      {/* Preview */}
+      <div className="p-2">
+        <Preview />
+      </div>
+      {/* Info */}
+      <div className="px-3 pb-3 flex items-center gap-2">
+        <Icon className="w-4 h-4 flex-shrink-0" style={{ color: iconColor }} />
+        <div>
+          <p className="text-sm font-medium" style={{ color: T.textPrimary }}>{label}</p>
+          <p className="text-xs" style={{ color: T.textMuted }}>{desc}</p>
+        </div>
+      </div>
+    </button>
+  );
+
+  // ─── RENDER ─────────────────────────────────────────────────────────────────
+  return (
+    <>
+      <Toaster />
+      <div
+        className="h-full overflow-y-auto"
+        style={{ background: T.pageBg, padding: "32px", transition: "background 200ms" }}
+      >
+        <div className="max-w-3xl mx-auto">
+
+          {/* Page heading */}
+          <div className="mb-6">
+            <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Settings</h1>
+            <p className="text-sm mt-1" style={{ color: T.textSecondary }}>Manage your faculty profile and preferences</p>
+          </div>
+
+          {/* Tab navigation */}
+          <div
+            className="flex gap-1 p-1 rounded-xl mb-6 w-fit"
+            style={{ background: T.isDark ? "#0C0D24" : "#E2E8F0" }}
+          >
+            {(["profile", "preferences"] as Tab[]).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className="px-5 py-2 rounded-lg text-sm font-medium transition-all capitalize"
+                style={{
+                  background: tab === t ? "#4F46E5" : "transparent",
+                  color:      tab === t ? "#FFFFFF"  : T.textSecondary,
+                }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {/* ── PROFILE TAB ──────────────────────────────────────────────────── */}
+          {tab === "profile" && (
+            <div style={CARD}>
+
+              {/* Avatar */}
+              <div className="flex flex-col items-center mb-8">
+                <div className="relative mb-3">
+                  {avatar
+                    ? <img src={avatar} className="rounded-full object-cover" style={{ width: 72, height: 72 }} alt="Profile" />
+                    : (
+                      <div className="rounded-full flex items-center justify-center text-white font-bold" style={{ width: 72, height: 72, background: "#4F46E5", fontSize: 22 }}>
+                        SM
+                      </div>
+                    )
+                  }
+                  <button
+                    onClick={() => fileRef.current?.click()}
+                    className="absolute -bottom-1 -right-1 rounded-full flex items-center justify-center border-2 transition-all hover:scale-110"
+                    style={{ width: 22, height: 22, background: "#4F46E5", borderColor: T.cardBg }}
+                  >
+                    <svg viewBox="0 0 24 24" className="w-2.5 h-2.5 fill-white"><circle cx="12" cy="12" r="3.5"/><path d="M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
+                  </button>
+                  <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
+                </div>
+                <p className="font-semibold" style={{ color: T.textPrimary, fontSize: 18 }}>{form.fullName}</p>
+                <button onClick={() => fileRef.current?.click()} className="mt-1 hover:underline" style={{ color: "#4F46E5", fontSize: 12 }}>
+                  Change Photo
+                </button>
+              </div>
+
+              {/* 2-col form */}
+              <div className="grid grid-cols-2 gap-5" style={{ marginTop: 28 }}>
+                {/* LEFT */}
+                <div className="flex flex-col gap-4">
+                  {[
+                    { label: "Full Name",   key: "fullName"   as const, type: "text" },
+                    { label: "Employee ID", key: "employeeId" as const, type: "text" },
+                  ].map(({ label, key, type }) => (
+                    <div key={key}>
+                      <FieldLabel color={T.textMuted}>{label}</FieldLabel>
+                      <input value={form[key]} onChange={set(key)} type={type} style={INPUT} onFocus={onFocus} onBlur={onBlur} />
+                    </div>
+                  ))}
+                  <div>
+                    <FieldLabel color={T.textMuted}>Department</FieldLabel>
+                    <select value={form.department} onChange={set("department")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
+                      {DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <FieldLabel color={T.textMuted}>Program</FieldLabel>
+                    <select value={form.program} onChange={set("program")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
+                      {PROGRAMS.map((p) => <option key={p}>{p}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <FieldLabel color={T.textMuted}>Division</FieldLabel>
+                    <select value={form.division} onChange={set("division")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
+                      {DIVISIONS.map((d) => <option key={d}>{d}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                {/* RIGHT */}
+                <div className="flex flex-col gap-4">
+                  <div>
+                    <FieldLabel color={T.textMuted}>University Name</FieldLabel>
+                    <input value={form.university} onChange={set("university")} style={INPUT} onFocus={onFocus} onBlur={onBlur} />
+                  </div>
+                  <div>
+                    <FieldLabel color={T.textMuted}>Email</FieldLabel>
+                    <div className="relative">
+                      <input value={form.email} readOnly style={{ ...INPUT_RO, paddingRight: "2.5rem" }} />
+                      <Lock className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: T.textMuted }} />
+                    </div>
+                  </div>
+                  <div>
+                    <FieldLabel color={T.textMuted}>Office Hours</FieldLabel>
+                    <div className="flex gap-3">
+                      {(["officeFrom", "officeTo"] as const).map((k, i) => (
+                        <div key={k} className="flex-1 relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs" style={{ color: T.textMuted }}>{i === 0 ? "From" : "To"}</span>
+                          <input type="time" value={form[k]} onChange={(e) => setForm((p) => ({ ...p, [k]: e.target.value }))}
+                            style={{ ...INPUT, paddingLeft: i === 0 ? 52 : 36, paddingRight: 32 }} onFocus={onFocus} onBlur={onBlur} />
+                          <Clock className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: T.textMuted }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <FieldLabel color={T.textMuted}>Cluster Mentor Name</FieldLabel>
+                    <input value={form.clusterMentor} onChange={set("clusterMentor")} style={INPUT} onFocus={onFocus} onBlur={onBlur} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Change Password */}
+              <div className="mt-8 pt-6" style={{ borderTop: `1px solid ${T.divider}` }}>
+                <button
+                  onClick={() => setPwOpen((v) => !v)}
+                  className="flex items-center justify-between w-full"
+                >
+                  <span className="font-medium" style={{ color: T.textPrimary, fontSize: 15 }}>Change Password</span>
+                  <ChevronDown className="w-4 h-4 transition-transform" style={{ color: T.textMuted, transform: pwOpen ? "rotate(180deg)" : "none" }} />
+                </button>
+
+                {pwOpen && (
+                  <div className="mt-5 flex flex-col gap-4">
+                    {[
+                      { label: "Current Password", key: "oldPw" as const, show: showOld, toggle: () => setShowOld((v) => !v) },
+                      { label: "New Password",      key: "newPw" as const, show: showNew, toggle: () => setShowNew((v) => !v) },
+                      { label: "Confirm Password",  key: "confirmPw" as const, show: showCnf, toggle: () => setShowCnf((v) => !v) },
+                    ].map(({ label, key, show, toggle }) => (
+                      <div key={key}>
+                        <FieldLabel color={T.textMuted}>{label}</FieldLabel>
+                        <div className="relative">
+                          <input type={show ? "text" : "password"} value={form[key]}
+                            onChange={(e) => setForm((p) => ({ ...p, [key]: e.target.value }))}
+                            placeholder="••••••••" style={{ ...INPUT, paddingRight: "2.5rem" }} onFocus={onFocus} onBlur={onBlur} />
+                          <button type="button" onClick={toggle} className="absolute right-3 top-1/2 -translate-y-1/2 hover:opacity-70" style={{ color: T.textMuted }}>
+                            {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    <button
+                      className="px-5 py-2.5 rounded-xl text-sm font-medium border transition-colors hover:bg-indigo-900/10 w-fit"
+                      style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+                    >
+                      Update Password
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Save Changes */}
+              <div className="mt-7">
+                <button
+                  onClick={handleSave}
+                  className="w-full flex items-center justify-center text-white font-medium rounded-xl transition-all hover:opacity-90"
+                  style={{ height: 48, background: "#4F46E5", fontSize: 15, boxShadow: "0 4px 20px rgba(79,70,229,0.28)" }}
+                >
+                  Save Changes
+                </button>
+                <p className="text-center mt-3" style={{ color: T.textMuted, fontSize: 12 }}>
+                  Last saved: 23 Jan 2026 at 2:34 PM
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* ── PREFERENCES TAB ──────────────────────────────────────────────── */}
+          {tab === "preferences" && (
+            <div style={CARD}>
+
+              {/* APPEARANCE */}
+              <h2 className="font-medium mb-5" style={{ color: T.textPrimary, fontSize: 16 }}>Appearance</h2>
+
+              {/* Theme cards */}
+              <div className="flex gap-4 mb-8">
+                <ThemeCard
+                  mode="dark"
+                  selected={T.isDark}
+                  preview={DarkPreview}
+                  icon={Moon}
+                  iconColor="#818CF8"
+                  label="Dark Mode"
+                  desc="Deep navy with indigo accents"
+                />
+                <ThemeCard
+                  mode="light"
+                  selected={!T.isDark}
+                  preview={LightPreview}
+                  icon={Sun}
+                  iconColor="#F59E0B"
+                  label="Light Mode"
+                  desc="Clean white with indigo accents"
+                />
+              </div>
+
+              {/* NOTIFICATIONS */}
+              <div className="pt-6 mb-6" style={{ borderTop: `1px solid ${T.divider}` }}>
+                <h2 className="font-medium mb-4" style={{ color: T.textPrimary, fontSize: 16 }}>Notifications</h2>
+                <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
+                  {[
+                    { key: "generation" as const, label: "AAP Generation Complete",  sub: "Notify when all 17 agents finish"          },
+                    { key: "compliance" as const, label: "NBA Compliance Alert",      sub: "Alert if compliance check finds issues"    },
+                    { key: "comments"   as const, label: "HOD Comment Received",      sub: "Notify when mentor leaves feedback"        },
+                    { key: "summary"    as const, label: "Weekly Summary",            sub: "Weekly AAP generation summary email"       },
+                  ].map(({ key, label, sub }) => (
+                    <div key={key} className="flex items-center justify-between py-3.5" style={{ minHeight: 48 }}>
+                      <div>
+                        <p className="text-sm font-medium" style={{ color: T.textPrimary }}>{label}</p>
+                        <p className="text-xs" style={{ color: T.textMuted }}>{sub}</p>
+                      </div>
+                      <Toggle on={notifs[key]} onChange={() => setNotifs((p) => ({ ...p, [key]: !p[key] }))} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* LANGUAGE */}
+              <div className="pt-6" style={{ borderTop: `1px solid ${T.divider}` }}>
+                <h2 className="font-medium mb-4" style={{ color: T.textPrimary, fontSize: 16 }}>Language and Region</h2>
+                <div className="relative">
+                  <Globe className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" style={{ color: T.textMuted }} />
+                  <select
+                    defaultValue="English"
+                    style={{ ...INPUT, paddingLeft: 40, appearance: "none" as const }}
+                    onFocus={onFocus}
+                    onBlur={onBlur}
+                  >
+                    <option>English</option>
+                    <option>Hindi</option>
+                    <option>Marathi</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Save Preferences */}
+              <div className="mt-8">
+                <button
+                  onClick={() => toast.success("Preferences saved")}
+                  className="w-full flex items-center justify-center text-white font-medium rounded-xl transition-all hover:opacity-90"
+                  style={{ height: 48, background: "#4F46E5", fontSize: 15, boxShadow: "0 4px 20px rgba(79,70,229,0.28)" }}
+                >
+                  Save Preferences
+                </button>
+              </div>
+            </div>
+          )}
+
+        </div>
+      </div>
+    </>
+  );
+}

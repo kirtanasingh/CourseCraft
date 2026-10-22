@@ -1,0 +1,1371 @@
+{
+  "AAP_template": {
+    "filename": "AAP template.docx",
+    "sections_count": 1,
+    "sections": [
+      {
+        "section_index": 1,
+        "type": "default",
+        "width": "12240",
+        "height": "15840",
+        "orientation": "portrait",
+        "headers": [],
+        "footers": [
+          {
+            "type": "default",
+            "rId": "rId46"
+          }
+        ]
+      }
+    ],
+    "tables_count": 89,
+    "tables": [
+      {
+        "table_index": 0,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Version  0 9 / 27-09 Version   | Consolidated Academic  Adminis"
+      },
+      {
+        "table_index": 1,
+        "row_count": 6,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 4,
+        "header_preview": "VMIS  (ERP) | V-Refer   and  V-Live | VIT Library | VAC &  MOOC Courses"
+      },
+      {
+        "table_index": 2,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1.a | Course Objectives ( W rite in "
+      },
+      {
+        "table_index": 3,
+        "row_count": 3,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Cognitive | What do you want students to k | Basics of text, web and social"
+      },
+      {
+        "table_index": 4,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1 . b | Course Outcome (CO) Statements"
+      },
+      {
+        "table_index": 5,
+        "row_count": 7,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "CO  No. | Statement s | Related Module/s"
+      },
+      {
+        "table_index": 6,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1 . c | Course Outcome (CO) Statements"
+      },
+      {
+        "table_index": 7,
+        "row_count": 7,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | Mapped to Learning Outcomes"
+      },
+      {
+        "table_index": 8,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1 . d | Mapping of COs with POs ( As p"
+      },
+      {
+        "table_index": 9,
+        "row_count": 8,
+        "grid_cols": 13,
+        "first_row_cells": 13,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | PO 1 | PO 2 | PO 3 | PO 4"
+      },
+      {
+        "table_index": 10,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1 . e | Mapping of COs with P S Os  ( "
+      },
+      {
+        "table_index": 11,
+        "row_count": 7,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | PSO 1 | PSO 2 | PSO 3 | PSO 4"
+      },
+      {
+        "table_index": 12,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1. f | Teaching and Examination  Sche"
+      },
+      {
+        "table_index": 13,
+        "row_count": 2,
+        "grid_cols": 8,
+        "first_row_cells": 8,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Verticals | BSC/ESC | Program Courses | Multidisciplinary Courses | Skill Courses"
+      },
+      {
+        "table_index": 14,
+        "row_count": 4,
+        "grid_cols": 9,
+        "first_row_cells": 4,
+        "horizontal_merges": 2,
+        "vertical_merges": 4,
+        "header_preview": "Subject Code | Subject Name | Teaching Scheme | Credits Assigned"
+      },
+      {
+        "table_index": 15,
+        "row_count": 5,
+        "grid_cols": 10,
+        "first_row_cells": 3,
+        "horizontal_merges": 3,
+        "vertical_merges": 10,
+        "header_preview": "Subject Code | Subject Name | Examination Scheme"
+      },
+      {
+        "table_index": 16,
+        "row_count": 4,
+        "grid_cols": 5,
+        "first_row_cells": 3,
+        "horizontal_merges": 1,
+        "vertical_merges": 4,
+        "header_preview": "Subject Code | Subject Name | MSE -1 *"
+      },
+      {
+        "table_index": 17,
+        "row_count": 4,
+        "grid_cols": 5,
+        "first_row_cells": 3,
+        "horizontal_merges": 1,
+        "vertical_merges": 4,
+        "header_preview": "Subject Code | Subject Name | MSE -2 *"
+      },
+      {
+        "table_index": 18,
+        "row_count": 6,
+        "grid_cols": 5,
+        "first_row_cells": 3,
+        "horizontal_merges": 1,
+        "vertical_merges": 4,
+        "header_preview": "Subject Code | Subject Name | ESE#"
+      },
+      {
+        "table_index": 19,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1 . g | Faculty-W ise  D istribution o"
+      },
+      {
+        "table_index": 20,
+        "row_count": 3,
+        "grid_cols": 10,
+        "first_row_cells": 4,
+        "horizontal_merges": 2,
+        "vertical_merges": 4,
+        "header_preview": "Divisions | Lecture (Hrs.) | Practical (Hrs.) | Tutorial (Hrs.)"
+      },
+      {
+        "table_index": 21,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1. h | Office Hours (Faculty  will be"
+      },
+      {
+        "table_index": 22,
+        "row_count": 2,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Division | Day | Time (at least 1 Hr. / Divisio | Venue (Office Room No.)"
+      },
+      {
+        "table_index": 23,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "2.a | Syllabus:   Module W ise Teach"
+      },
+      {
+        "table_index": 24,
+        "row_count": 31,
+        "grid_cols": 7,
+        "first_row_cells": 5,
+        "horizontal_merges": 24,
+        "vertical_merges": 8,
+        "header_preview": "Module  No. | Module Title and Brief Details | Teaching Hrs. for each module | % Weightage in  auton"
+      },
+      {
+        "table_index": 25,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "2 .b | Prerequisite Courses"
+      },
+      {
+        "table_index": 26,
+        "row_count": 4,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "No. | Semester | Name of the Course | Topic / s"
+      },
+      {
+        "table_index": 27,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "2 . c | Relevance to Future  Courses"
+      },
+      {
+        "table_index": 28,
+        "row_count": 4,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "No. | Semester | Name of the Course"
+      },
+      {
+        "table_index": 29,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "2 .d | See : - Identify  real life sc"
+      },
+      {
+        "table_index": 30,
+        "row_count": 6,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Real Life Scenario | Concept Used"
+      },
+      {
+        "table_index": 31,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "3 | Past Results \u2013 Division-Wise"
+      },
+      {
+        "table_index": 32,
+        "row_count": 3,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Details | Target \u2013  DEC  202 6 | MAY  202 5 | DEC  20 24 | MAY 2024"
+      },
+      {
+        "table_index": 33,
+        "row_count": 5,
+        "grid_cols": 7,
+        "first_row_cells": 4,
+        "horizontal_merges": 3,
+        "vertical_merges": 0,
+        "header_preview": " | Division A | Division B | Division  C"
+      },
+      {
+        "table_index": 34,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 | All the Learning Resources  \u2013 "
+      },
+      {
+        "table_index": 35,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . a | List of  Textbooks  (T \u2013 Symbo"
+      },
+      {
+        "table_index": 36,
+        "row_count": 5,
+        "grid_cols": 7,
+        "first_row_cells": 7,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Sr. No | Textbook  Title s | Author /s | Publisher | Edition"
+      },
+      {
+        "table_index": 37,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . b | List of  Reference  Books (R \u2013"
+      },
+      {
+        "table_index": 38,
+        "row_count": 5,
+        "grid_cols": 7,
+        "first_row_cells": 7,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Sr. No | Reference  Book Title s | Author /s | Publisher | Edition"
+      },
+      {
+        "table_index": 39,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . c | List of  E  - Books (E \u2013 Symbo"
+      },
+      {
+        "table_index": 40,
+        "row_count": 3,
+        "grid_cols": 7,
+        "first_row_cells": 7,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Sr. No | E-  Book Title s | Author /s | Publisher | Edition"
+      },
+      {
+        "table_index": 41,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . d | Reading latest / top rated res"
+      },
+      {
+        "table_index": 42,
+        "row_count": 12,
+        "grid_cols": 6,
+        "first_row_cells": 5,
+        "horizontal_merges": 1,
+        "vertical_merges": 8,
+        "header_preview": "Name of Paper | Name of Authors (Background) | Published in | Problem Statement | Available in our L"
+      },
+      {
+        "table_index": 43,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . e | Based on research paper an ide"
+      },
+      {
+        "table_index": 44,
+        "row_count": 8,
+        "grid_cols": 7,
+        "first_row_cells": 2,
+        "horizontal_merges": 1,
+        "vertical_merges": 2,
+        "header_preview": "Problem Statement | Used in"
+      },
+      {
+        "table_index": 45,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . f | Identify Companies / Industrie"
+      },
+      {
+        "table_index": 46,
+        "row_count": 6,
+        "grid_cols": 4,
+        "first_row_cells": 2,
+        "horizontal_merges": 1,
+        "vertical_merges": 2,
+        "header_preview": "Name of the Company | To be / Contacted for"
+      },
+      {
+        "table_index": 47,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . g | Identify suitable relevant TOP"
+      },
+      {
+        "table_index": 48,
+        "row_count": 3,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Name of the Identified Guest S | Designation | Name of the Company"
+      },
+      {
+        "table_index": 49,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . h | Identify relevant  technical  "
+      },
+      {
+        "table_index": 50,
+        "row_count": 3,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Name of the Relevant Technical | Organized by | Date of the Event"
+      },
+      {
+        "table_index": 51,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4 . i | Identify faculty in TOP school"
+      },
+      {
+        "table_index": 52,
+        "row_count": 6,
+        "grid_cols": 6,
+        "first_row_cells": 4,
+        "horizontal_merges": 1,
+        "vertical_merges": 6,
+        "header_preview": "University | Name of the Course | Name of Faculty | Type of Collaboration"
+      },
+      {
+        "table_index": 53,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. j | Module Best Available in  \u2013   "
+      },
+      {
+        "table_index": 54,
+        "row_count": 9,
+        "grid_cols": 9,
+        "first_row_cells": 4,
+        "horizontal_merges": 1,
+        "vertical_merges": 6,
+        "header_preview": "Module No. | Title of the Module | Textbook | Mention the Tile"
+      },
+      {
+        "table_index": 55,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. k | Referred to any top - rated un"
+      },
+      {
+        "table_index": 56,
+        "row_count": 5,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "University | Name of the Course | Name of Faculty | Date of Delivery of the Course | Remarks"
+      },
+      {
+        "table_index": 57,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. l | Faculty received any certifica"
+      },
+      {
+        "table_index": 58,
+        "row_count": 6,
+        "grid_cols": 8,
+        "first_row_cells": 6,
+        "horizontal_merges": 2,
+        "vertical_merges": 8,
+        "header_preview": "Course | Certifying Agency | No. of Hours | Level of the  C ourse | Certification"
+      },
+      {
+        "table_index": 59,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. m | Completed subject wise/cluster"
+      },
+      {
+        "table_index": 60,
+        "row_count": 8,
+        "grid_cols": 5,
+        "first_row_cells": 4,
+        "horizontal_merges": 1,
+        "vertical_merges": 12,
+        "header_preview": "Course | Certifying Agency (As suggeste | Certification | Remarks"
+      },
+      {
+        "table_index": 61,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. n | Best Practices Identified and "
+      },
+      {
+        "table_index": 62,
+        "row_count": 12,
+        "grid_cols": 5,
+        "first_row_cells": 3,
+        "horizontal_merges": 1,
+        "vertical_merges": 4,
+        "header_preview": "No. | Item | Best Practices Identified"
+      },
+      {
+        "table_index": 63,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. o | Web  Links for  Online Notes/Y"
+      },
+      {
+        "table_index": 64,
+        "row_count": 4,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "No. | Websites /  Links | Module Nos."
+      },
+      {
+        "table_index": 65,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "4. p | Recomme nded MOOC Courses like"
+      },
+      {
+        "table_index": 66,
+        "row_count": 2,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Sr. No. | MOOC Course Link | Course conducted by \u2013 Person / | Course Duration | Certificate (Y / N)"
+      },
+      {
+        "table_index": 67,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "5 | Consolidated Course Lesson Pla"
+      },
+      {
+        "table_index": 68,
+        "row_count": 2,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | From (date/month/year) | From (date/month/year) | Total Number of Weeks"
+      },
+      {
+        "table_index": 69,
+        "row_count": 19,
+        "grid_cols": 9,
+        "first_row_cells": 8,
+        "horizontal_merges": 1,
+        "vertical_merges": 16,
+        "header_preview": "Week | Lecture no. | Module No. | Lecture Topic s  /  MSE /      | Actual date of Completion ( Ha"
+      },
+      {
+        "table_index": 70,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "6 | Rubric for Grading  and Markin"
+      },
+      {
+        "table_index": 71,
+        "row_count": 3,
+        "grid_cols": 13,
+        "first_row_cells": 2,
+        "horizontal_merges": 1,
+        "vertical_merges": 2,
+        "header_preview": "Theory (ISA= 15 ) | Total"
+      },
+      {
+        "table_index": 72,
+        "row_count": 3,
+        "grid_cols": 13,
+        "first_row_cells": 2,
+        "horizontal_merges": 1,
+        "vertical_merges": 2,
+        "header_preview": "Practical (ISA=____) | Total"
+      },
+      {
+        "table_index": 73,
+        "row_count": 2,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Class Participation | MSE-1 | MSE-2 | ESE | Total"
+      },
+      {
+        "table_index": 74,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "7 | Assignments / Tutorials  Detai"
+      },
+      {
+        "table_index": 75,
+        "row_count": 13,
+        "grid_cols": 6,
+        "first_row_cells": 6,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Assignment / Tutorial  No. | Title of the Assignment s / Tu | CO Map | Mapping  Bloom Taxonomy Level"
+      },
+      {
+        "table_index": 76,
+        "row_count": 14,
+        "grid_cols": 11,
+        "first_row_cells": 6,
+        "horizontal_merges": 3,
+        "vertical_merges": 6,
+        "header_preview": "Assignment  / Tutorial  No. | Week No. | Type*  (\u221a) | Module No. | Based on #"
+      },
+      {
+        "table_index": 77,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "8 | I n Semester  Assessment  (ISE"
+      },
+      {
+        "table_index": 78,
+        "row_count": 8,
+        "grid_cols": 6,
+        "first_row_cells": 6,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "T ests | Test  Dates | Module No. | CO Map | MSE  Question Paper Pattern"
+      },
+      {
+        "table_index": 79,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "9 . | Practical Activities"
+      },
+      {
+        "table_index": 80,
+        "row_count": 14,
+        "grid_cols": 7,
+        "first_row_cells": 6,
+        "horizontal_merges": 1,
+        "vertical_merges": 10,
+        "header_preview": "Practical No. | Module No. | Title of the  Experiments | Type of Experiment | Topics to be highlight"
+      },
+      {
+        "table_index": 81,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "10 | Uncovering syllabus with diffe"
+      },
+      {
+        "table_index": 82,
+        "row_count": 23,
+        "grid_cols": 6,
+        "first_row_cells": 5,
+        "horizontal_merges": 24,
+        "vertical_merges": 42,
+        "header_preview": "No. | Type of the Activity | Activities | Number of beneficiaries | Other  Details  \u2013 guest  profi"
+      },
+      {
+        "table_index": 83,
+        "row_count": 4,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "No. | Programme | Course | Uploaded on V-refer | Date"
+      },
+      {
+        "table_index": 84,
+        "row_count": 1,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "1 2 | Lecture Guide"
+      },
+      {
+        "table_index": 85,
+        "row_count": 4,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "No. | Programme | Course | Uploaded on V-refer | Date"
+      },
+      {
+        "table_index": 86,
+        "row_count": 1,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Faculty 1 | Faculty 2 | Faculty 3"
+      },
+      {
+        "table_index": 87,
+        "row_count": 1,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "External Industry Mentor | External Academic Mentor | VIT Cluster Mentor | Program HOD"
+      },
+      {
+        "table_index": 88,
+        "row_count": 7,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Learning   Outcomes: The   Lea | Assessment   Criteria: The   L | Evaluated In ISA,  MSE,ESE"
+      }
+    ],
+    "images_count": 1,
+    "images": [
+      {
+        "type": "drawing",
+        "rId": "rId8"
+      }
+    ],
+    "media_files": [
+      "word/media/image1.png"
+    ],
+    "fields": [],
+    "hf_fields": [
+      "word/footer1.xml: PAGE   \\* MERGEFORMAT"
+    ],
+    "headings": [
+      "[Numbered] 1.a",
+      "[Numbered] 1.b",
+      "[Numbered] 1.c",
+      "[Numbered] 1.1, 3.1, 5.1, 6.1",
+      "[Numbered] 1.2, 1.3, 2.1, 4.1",
+      "[Numbered] 1.2, 2.2, 2.3, 4.3",
+      "[Numbered] 3.2, 3.3, 4.2, 4.3, 4.4",
+      "[Numbered] 5.2, 5.3, 5.4",
+      "[Numbered] 2.4, 3.4, 4.4, 6.2, 6.3",
+      "[Numbered] 1.d",
+      "[Numbered] 1.e",
+      "[Numbered] 1.f",
+      "[Numbered] 1.g",
+      "[Numbered] 1.h",
+      "[Numbered] 2.a",
+      "[Numbered] 1.2 Information Extraction from Text: Named Entity Recognition, Relation Extract",
+      "[Numbered] 1.3 Text Representation: tokenization, stemming & Lemmatization, stop words, N- ",
+      "[Numbered] 2.2Text Classification: Feature Selection, Decision tree Classifiers, Rule- base",
+      "[Numbered] 2.3Text Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fie",
+      "[Numbered] 3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Sco",
+      "[Numbered] 3.3 Web Spamming : Content Spamming, Link Spamming, hiding Techniques, and Comba",
+      "[Numbered] 5.1 Introduction, Challenges, Types of social Network Graphs",
+      "[Numbered] 5.2Mining Social Media: Influence and Homophily, Behaviour Analytics, Recommenda",
+      "[Numbered] 2.b",
+      "[Numbered] 2.c",
+      "[Numbered] 2.d",
+      "[Numbered] 4.a",
+      "[Numbered] 4.b",
+      "[Numbered] 4.c",
+      "[Numbered] 4.d"
+    ]
+  },
+  "hand_book": {
+    "filename": "hand book.docx",
+    "sections_count": 2,
+    "sections": [
+      {
+        "section_index": 1,
+        "type": "default",
+        "width": "11906",
+        "height": "16838",
+        "orientation": "portrait",
+        "headers": [],
+        "footers": [
+          {
+            "type": "default",
+            "rId": "rId8"
+          }
+        ]
+      },
+      {
+        "section_index": 2,
+        "type": "default",
+        "width": "11906",
+        "height": "16838",
+        "orientation": "portrait",
+        "headers": [],
+        "footers": [
+          {
+            "type": "default",
+            "rId": "rId9"
+          }
+        ]
+      }
+    ],
+    "tables_count": 11,
+    "tables": [
+      {
+        "table_index": 0,
+        "row_count": 71,
+        "grid_cols": 4,
+        "first_row_cells": 3,
+        "horizontal_merges": 7,
+        "vertical_merges": 0,
+        "header_preview": " | Content | Page No:"
+      },
+      {
+        "table_index": 1,
+        "row_count": 7,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Learning   Outcomes: The   Lea | Assessment   Criteria: The   L"
+      },
+      {
+        "table_index": 2,
+        "row_count": 7,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Topic No | Title | Proportion | Content"
+      },
+      {
+        "table_index": 3,
+        "row_count": 4,
+        "grid_cols": 7,
+        "first_row_cells": 1,
+        "horizontal_merges": 2,
+        "vertical_merges": 6,
+        "header_preview": "Suggested Learning Hours"
+      },
+      {
+        "table_index": 4,
+        "row_count": 4,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Sr No: | Test | Percentage | Theory Marks (75) | Practical marks (25)"
+      },
+      {
+        "table_index": 5,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Lectures | 2  hours"
+      },
+      {
+        "table_index": 6,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Lectures | 6 hours"
+      },
+      {
+        "table_index": 7,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Lectures | 6 hours"
+      },
+      {
+        "table_index": 8,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Lectures | 6 hours"
+      },
+      {
+        "table_index": 9,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Lectures | 6 hours"
+      },
+      {
+        "table_index": 10,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Lectures | 2  hours"
+      }
+    ],
+    "images_count": 1,
+    "images": [
+      {
+        "type": "drawing",
+        "rId": "rId7"
+      }
+    ],
+    "media_files": [
+      "word/media/image1.png"
+    ],
+    "fields": [],
+    "hf_fields": [
+      "word/footer2.xml: PAGE   \\* MERGEFORMAT"
+    ],
+    "headings": [
+      "[Numbered] 5.1",
+      "[Numbered] 1.1",
+      "[Numbered] 1.2",
+      "[Numbered] 1.3",
+      "[Heading2] Timings",
+      "[Numbered] 1.4",
+      "[Numbered] 1.4.1 Guidance on the Lecture plan",
+      "[Numbered] 1.5",
+      "[Numbered] 1.5.1 Task Guidance",
+      "[Numbered] 1.6",
+      "[Numbered] 2.1",
+      "[Numbered] 2.2",
+      "[Numbered] 2.3",
+      "[Numbered] 2.4",
+      "[Numbered] 2.4.1 Guidance on the Lecture plan",
+      "[Numbered] 2.5",
+      "[Numbered] 2.5.1 Task Guidance",
+      "[Numbered] 2.6",
+      "[Numbered] 3.1",
+      "[Numbered] 3.2",
+      "[Numbered] 3.3",
+      "[Numbered] 3.4",
+      "[Numbered] 3.4.1 Guidance on the Lecture plan",
+      "[Numbered] 3.5",
+      "[Numbered] 3.5.1 Task Guidance",
+      "[Numbered] 3.6",
+      "[Numbered] 4.1",
+      "[Numbered] 4.2",
+      "[Numbered] 4.3",
+      "[Numbered] 4.4"
+    ]
+  },
+  "detailed_syllabus": {
+    "filename": "detailed syllabus.docx",
+    "sections_count": 1,
+    "sections": [
+      {
+        "section_index": 1,
+        "type": "default",
+        "width": "11906",
+        "height": "16838",
+        "orientation": "portrait",
+        "headers": [
+          {
+            "type": "default",
+            "rId": "rId19"
+          }
+        ],
+        "footers": [
+          {
+            "type": "default",
+            "rId": "rId20"
+          }
+        ]
+      }
+    ],
+    "tables_count": 9,
+    "tables": [
+      {
+        "table_index": 0,
+        "row_count": 4,
+        "grid_cols": 5,
+        "first_row_cells": 3,
+        "horizontal_merges": 2,
+        "vertical_merges": 2,
+        "header_preview": "Course Code | Contact Hours | Credits Assigned"
+      },
+      {
+        "table_index": 1,
+        "row_count": 3,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Head of Lea rning | ISA | MSE | ESE | Total"
+      },
+      {
+        "table_index": 2,
+        "row_count": 7,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "C ourse Outcome | Course Outcome  Statement | Bloom\u2019s Level"
+      },
+      {
+        "table_index": 3,
+        "row_count": 8,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 1,
+        "vertical_merges": 0,
+        "header_preview": "Module No. | Module Name | Content | No of Hours"
+      },
+      {
+        "table_index": 4,
+        "row_count": 13,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Sr No. | Suggested Topic(s)"
+      },
+      {
+        "table_index": 5,
+        "row_count": 7,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | Mapped to Learning Outcomes"
+      },
+      {
+        "table_index": 6,
+        "row_count": 8,
+        "grid_cols": 13,
+        "first_row_cells": 13,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | PO 1 | PO 2 | PO 3 | PO 4"
+      },
+      {
+        "table_index": 7,
+        "row_count": 7,
+        "grid_cols": 5,
+        "first_row_cells": 5,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": " | PSO 1 | PSO 2 | PSO 3 | PSO 4"
+      },
+      {
+        "table_index": 8,
+        "row_count": 7,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Learning   Outcomes: The   Lea | Assessment   Criteria: The   L | Evaluated In ISA,  MSE,ESE"
+      }
+    ],
+    "images_count": 0,
+    "images": [],
+    "media_files": [],
+    "fields": [],
+    "hf_fields": [
+      "word/footer1.xml: PAGE   \\* MERGEFORMAT"
+    ],
+    "headings": [
+      "[Numbered] 1.1 Introduction to Text Mining: Introduction, Algorithms for Text Mining: Topic",
+      "[Numbered] 1.2 Information Extraction from Text: Named Entity Recognition, Relation Extract",
+      "[Numbered] 1.3 Text Representation: tokenization, stemming & Lemmatization, stop words, NER",
+      "[Numbered] 2.1Text Clustering: Feature Selection and Transformation Methods, distance-based",
+      "[Numbered] 2.2Text Classification: Feature Selection, Decision tree Classifiers, Rule- base",
+      "[Numbered] 2.3Text Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fie",
+      "[Numbered] 3.1 Introduction to Web-Mining : Web Structure mining, web content mining and we",
+      "[Numbered] 3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Sco",
+      "[Numbered] 3.3 Web Spamming : Content Spamming, Link Spamming, hiding Techniques, and Comba",
+      "[Numbered] 5.1Introduction, Challenges, Types of social Network Graphs",
+      "[Numbered] 5.2Mining Social Media: Influence and Homophily, Behaviour Analytics, Recommenda",
+      "[Numbered] 1.",
+      "[Numbered] 1.3 Perform basic text preprocessing operations including tokenization, stop-wor",
+      "[Numbered] 2.",
+      "[Numbered] 3.",
+      "[Numbered] 2.1 Apply feature selection and transformation methods to prepare text data for ",
+      "[Numbered] 4.",
+      "[Numbered] 2.1 Apply feature selection and transformation methods to prepare text data for ",
+      "[Numbered] 5.",
+      "[Numbered] 6.",
+      "[Numbered] 3.4 Identify various web spamming techniques and propose strategies to detect an",
+      "[Numbered] 7.",
+      "[Numbered] 8.",
+      "[Numbered] 4.4  Use association, correlation, and classification methods to extract pattern",
+      "[Numbered] 9.",
+      "[Numbered] 10.",
+      "[Numbered] 5.4 Evaluate the effectiveness of recommendation systems in social media environ",
+      "[Numbered] 11.",
+      "[Numbered] 12.",
+      "[Numbered] 6.3 Detect opinion spam using learning-based techniques by identifying abnormal "
+    ]
+  },
+  "audit": {
+    "filename": "audit.docx",
+    "sections_count": 1,
+    "sections": [
+      {
+        "section_index": 1,
+        "type": "default",
+        "width": "11906",
+        "height": "16838",
+        "orientation": "portrait",
+        "headers": [
+          {
+            "type": "default",
+            "rId": "rId9"
+          }
+        ],
+        "footers": []
+      }
+    ],
+    "tables_count": 8,
+    "tables": [
+      {
+        "table_index": 0,
+        "row_count": 9,
+        "grid_cols": 5,
+        "first_row_cells": 3,
+        "horizontal_merges": 2,
+        "vertical_merges": 4,
+        "header_preview": "Module as per syllabus | To be Pre-filled | Actual  Marks assigned in  M S"
+      },
+      {
+        "table_index": 1,
+        "row_count": 4,
+        "grid_cols": 8,
+        "first_row_cells": 8,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Bloom\u2019s Level | 1 R emembe r | 2 U nderstand | 3 A pply | 4   A nalyze"
+      },
+      {
+        "table_index": 2,
+        "row_count": 3,
+        "grid_cols": 3,
+        "first_row_cells": 1,
+        "horizontal_merges": 1,
+        "vertical_merges": 0,
+        "header_preview": "Time required to write the mod"
+      },
+      {
+        "table_index": 3,
+        "row_count": 12,
+        "grid_cols": 10,
+        "first_row_cells": 7,
+        "horizontal_merges": 6,
+        "vertical_merges": 20,
+        "header_preview": "Q. No. | Syllabus Unit | Question | Course Outcome Mapped | Revised Bloom\u2019s Taxonomy Level"
+      },
+      {
+        "table_index": 4,
+        "row_count": 11,
+        "grid_cols": 4,
+        "first_row_cells": 3,
+        "horizontal_merges": 1,
+        "vertical_merges": 4,
+        "header_preview": "Compliance | Auditor\u2019s Remark | Mention modifications"
+      },
+      {
+        "table_index": 5,
+        "row_count": 7,
+        "grid_cols": 3,
+        "first_row_cells": 3,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Q.   No. | Reason for Modification | Modified Question"
+      },
+      {
+        "table_index": 6,
+        "row_count": 2,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Name of the Paper Setter | Prof. Neha Kudu | Dated Signature of the Paper S | Yes  I shall upload th"
+      },
+      {
+        "table_index": 7,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "CO1 | Understand the core concepts, "
+      }
+    ],
+    "images_count": 1,
+    "images": [
+      {
+        "type": "drawing",
+        "rId": "rId7"
+      }
+    ],
+    "media_files": [
+      "word/media/image1.png"
+    ],
+    "fields": [],
+    "hf_fields": [],
+    "headings": [
+      "[Numbered] Part A1- Weightage of modules covered in MSE",
+      "[Numbered] Part A2- Weightage as per Blooms Taxonomy (BT)",
+      "[Numbered] Part B-Question Paper Audit",
+      "[Numbered] Part C-Auditor\u2019s Remarks:"
+    ]
+  },
+  "question_paper_format": {
+    "filename": "question paper format.docx",
+    "sections_count": 1,
+    "sections": [
+      {
+        "section_index": 1,
+        "type": "default",
+        "width": "12240",
+        "height": "15840",
+        "orientation": "portrait",
+        "headers": [
+          {
+            "type": "default",
+            "rId": "rId7"
+          }
+        ],
+        "footers": []
+      }
+    ],
+    "tables_count": 3,
+    "tables": [
+      {
+        "table_index": 0,
+        "row_count": 1,
+        "grid_cols": 4,
+        "first_row_cells": 4,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "Date:  05/10/2026 | Text Web, Social Media Analyti | PE-6 | 20 Marks/  45   min"
+      },
+      {
+        "table_index": 1,
+        "row_count": 8,
+        "grid_cols": 4,
+        "first_row_cells": 3,
+        "horizontal_merges": 3,
+        "vertical_merges": 0,
+        "header_preview": "1 | Solve any  two   ( 5   marks e | CO s"
+      },
+      {
+        "table_index": 2,
+        "row_count": 3,
+        "grid_cols": 2,
+        "first_row_cells": 2,
+        "horizontal_merges": 0,
+        "vertical_merges": 0,
+        "header_preview": "CO 1 | Understand the core concepts, "
+      }
+    ],
+    "images_count": 0,
+    "images": [],
+    "media_files": [],
+    "fields": [],
+    "hf_fields": [],
+    "headings": []
+  }
+}

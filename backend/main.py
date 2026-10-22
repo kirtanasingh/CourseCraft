@@ -1,0 +1,46 @@
+from dotenv import load_dotenv
+load_dotenv()
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.api.routes import auth, courses, upload, generate, sections, question_paper
+from app.core.database import Base, engine
+from app.core.config import settings
+# Import models so SQLAlchemy registers them before create_all runs.
+from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models  # noqa: F401
+
+Base.metadata.create_all(bind=engine)
+print("===== RUNNING THIS MAIN.PY =====")
+app = FastAPI(title="Course Craft API", version="1.0.0")
+
+frontend_origins = [origin.strip() for origin in settings.FRONTEND_ORIGINS.split(",") if origin.strip()]
+for origin in list(frontend_origins):
+	if origin.startswith("http://localhost:"):
+		frontend_origins.append(origin.replace("http://localhost:", "http://127.0.0.1:"))
+	if origin.startswith("http://127.0.0.1:"):
+		frontend_origins.append(origin.replace("http://127.0.0.1:", "http://localhost:"))
+
+for port in ("5173", "5174"):
+	frontend_origins.append(f"http://localhost:{port}")
+	frontend_origins.append(f"http://127.0.0.1:{port}")
+
+app.add_middleware(
+	CORSMiddleware,
+		allow_origins=frontend_origins,
+	allow_credentials=True,
+	allow_methods=["*"],
+	allow_headers=["*"],
+)
+app.include_router(auth.router)
+app.include_router(courses.router, prefix="/api")
+app.include_router(upload.router, prefix="/api")
+app.include_router(generate.router, prefix="/api")
+app.include_router(sections.router, prefix="/api")
+app.include_router(question_paper.router, prefix="/api")
+
+@app.get("/")
+def root():
+        return {"message": "Course Craft API is running"}
+
+@app.get("/health")
+def health():
+        return {"status": "ok"}

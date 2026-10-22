@@ -1,0 +1,199 @@
+{
+  "pixel_variance": {
+    "aap": {
+      "page_1": {
+        "width": 1275,
+        "height": 1650,
+        "mse": 4479.68,
+        "rmse": 66.93,
+        "psnr_db": 11.62,
+        "pixel_diff_pct": 17.78
+      },
+      "page_2": {
+        "width": 1275,
+        "height": 1650,
+        "mse": 3436.39,
+        "rmse": 58.62,
+        "psnr_db": 12.77,
+        "pixel_diff_pct": 20.62
+      }
+    },
+    "handbook": {
+      "page_1": {
+        "width": 1241,
+        "height": 1754,
+        "mse": 1100.96,
+        "rmse": 33.18,
+        "psnr_db": 17.71,
+        "pixel_diff_pct": 2.42
+      },
+      "page_2": {
+        "width": 1241,
+        "height": 1754,
+        "mse": 3134.53,
+        "rmse": 55.99,
+        "psnr_db": 13.17,
+        "pixel_diff_pct": 11.57
+      }
+    },
+    "detailed_syllabus": {
+      "page_1": {
+        "width": 1241,
+        "height": 1754,
+        "mse": 1626.61,
+        "rmse": 40.33,
+        "psnr_db": 16.02,
+        "pixel_diff_pct": 7.8
+      },
+      "page_2": {
+        "width": 1241,
+        "height": 1754,
+        "mse": 3031.26,
+        "rmse": 55.06,
+        "psnr_db": 13.31,
+        "pixel_diff_pct": 16.03
+      }
+    },
+    "audit": {
+      "page_1": {
+        "width": 1241,
+        "height": 1754,
+        "mse": 96.83,
+        "rmse": 9.84,
+        "psnr_db": 28.27,
+        "pixel_diff_pct": 0.29
+      },
+      "page_2": {
+        "width": 1241,
+        "height": 1754,
+        "mse": 0.0,
+        "rmse": 0.0,
+        "psnr_db": 999.0,
+        "pixel_diff_pct": 0.0
+      }
+    },
+    "question_paper": {
+      "page_1": {
+        "width": 1275,
+        "height": 1650,
+        "mse": 2095.93,
+        "rmse": 45.78,
+        "psnr_db": 14.92,
+        "pixel_diff_pct": 9.87
+      },
+      "page_2": null
+    }
+  },
+  "latency_benchmarks": {
+    "trials": [
+      0.3493,
+      0.3859,
+      0.4009,
+      0.4348,
+      0.4763,
+      0.5335,
+      0.4603,
+      0.4775,
+      0.4227,
+      0.3856,
+      0.4758,
+      0.4937,
+      0.581,
+      0.5186,
+      0.4342,
+      0.4882,
+      0.4598,
+      0.5274,
+      0.6067,
+      0.5298
+    ],
+    "mean": 0.4721,
+    "stdev": 0.0664,
+    "min": 0.3493,
+    "max": 0.6067,
+    "per_doc_mean": {
+      "aap": 0.1853,
+      "handbook": 0.115,
+      "detailed_syllabus": 0.0917,
+      "audit": 0.055,
+      "question_paper": 0.0252
+    }
+  },
+  "qp_validation": {
+    "total_tested": 10,
+    "passed_strictly": 6,
+    "structurally_valid": 8,
+    "results": [
+      {
+        "test_idx": 1,
+        "valid": true,
+        "warnings_count": 0,
+        "errors_count": 0,
+        "status": "PASS"
+      },
+      {
+        "test_idx": 2,
+        "valid": true,
+        "warnings_count": 0,
+        "errors_count": 0,
+        "status": "PASS"
+      },
+      {
+        "test_idx": 3,
+        "valid": true,
+        "warnings_count": 0,
+        "errors_count": 0,
+        "status": "PASS"
+      },
+      {
+        "test_idx": 4,
+        "valid": true,
+        "warnings_count": 0,
+        "errors_count": 0,
+        "status": "PASS"
+      },
+      {
+        "test_idx": 5,
+        "valid": true,
+        "warnings_count": 0,
+        "errors_count": 0,
+        "status": "PASS"
+      },
+      {
+        "test_idx": 6,
+        "valid": true,
+        "warnings_count": 0,
+        "errors_count": 0,
+        "status": "PASS"
+      },
+      {
+        "test_idx": 7,
+        "valid": true,
+        "warnings_count": 1,
+        "errors_count": 0,
+        "status": "WARN"
+      },
+      {
+        "test_idx": 8,
+        "valid": true,
+        "warnings_count": 1,
+        "errors_count": 0,
+        "status": "WARN"
+      },
+      {
+        "test_idx": 9,
+        "valid": false,
+        "warnings_count": 1,
+        "errors_count": 1,
+        "status": "FAIL"
+      },
+      {
+        "test_idx": 10,
+        "valid": false,
+        "warnings_count": 1,
+        "errors_count": 1,
+        "status": "FAIL"
+      }
+    ]
+  }
+}

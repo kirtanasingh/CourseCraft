@@ -1,0 +1,321 @@
+import { useState, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { PipelineStepper } from "../components/PipelineStepper";
+import { useTheme } from "../context/ThemeContext";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileText,
+  Loader2,
+  Archive,
+  BookOpen,
+  FileCheck,
+  FileQuestion,
+  Layers,
+  Sparkles,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Toaster } from "../components/ui/sonner";
+import { exportApi, courseDocumentsApi, MissingDataReport } from "../lib/api";
+
+export function OutputScreen() {
+  const T = useTheme();
+  const CARD = T.cardStyle;
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const courseId = searchParams.get("course");
+
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [missingReport, setMissingReport] = useState<MissingDataReport | null>(null);
+  const [generatingBundle, setGeneratingBundle] = useState(false);
+  const [bundleReady, setBundleReady] = useState(false);
+
+  useEffect(() => {
+    if (courseId) {
+      courseDocumentsApi
+        .getMissingDataReport(courseId)
+        .then(setMissingReport)
+        .catch(console.error);
+    }
+  }, [courseId]);
+
+  const handleDownloadDoc = async (docType: string, defaultName: string) => {
+    if (!courseId) return;
+    setDownloading(docType);
+    setError(null);
+    try {
+      if (docType === "aap_legacy") {
+        await exportApi.downloadAap(courseId);
+      } else {
+        await courseDocumentsApi.downloadSingleDoc(courseId, docType, defaultName);
+      }
+      toast.success(`${defaultName} downloaded`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Download failed";
+      setError(msg);
+      toast.error("Download failed", { description: msg });
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    if (!courseId) return;
+    setDownloading("zip");
+    setError(null);
+    try {
+      await courseDocumentsApi.downloadAllZip(courseId);
+      toast.success("Complete Course Documents ZIP downloaded");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "ZIP download failed";
+      setError(msg);
+      toast.error("Download failed", { description: msg });
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const handleGenerateBundle = async () => {
+    if (!courseId) return;
+    setGeneratingBundle(true);
+    setError(null);
+    try {
+      await courseDocumentsApi.generateBundle(courseId);
+      setBundleReady(true);
+      toast.success("All 5 course documents generated successfully in exact VIT format!");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Generation failed";
+      setError(msg);
+      toast.error("Bundle generation failed", { description: msg });
+    } finally {
+      setGeneratingBundle(false);
+    }
+  };
+
+  const DOCUMENTS = [
+    {
+      type: "aap",
+      title: "1. Consolidated Academic Administration Plan (AAP)",
+      desc: "Full 12-section document with all 89 tables matching VIT AAP format exactly.",
+      filename: "AAP.docx",
+      icon: FileText,
+      iconColor: "#4F46E5",
+    },
+    {
+      type: "handbook",
+      title: "2. Lecturer Guide / Course Handbook",
+      desc: "Comprehensive handbook with TOC, module timings, pedagogic approaches, and private study tasks.",
+      filename: "Lecturer_Handbook.docx",
+      icon: BookOpen,
+      iconColor: "#0284C7",
+    },
+    {
+      type: "detailed_syllabus",
+      title: "3. Detailed Autonomous Syllabus",
+      desc: "Course scheme, contact hours, CO-LO-PO-PSO matrices, practical list, and performance indicators.",
+      filename: "Detailed_Syllabus.docx",
+      icon: Layers,
+      iconColor: "#7C3AED",
+    },
+    {
+      type: "audit",
+      title: "4. Question Paper Audit Document",
+      desc: "Parts A1, A2, Part B question audit with 30:40:30 splits, compliance checklist, and computed totals.",
+      filename: "Question_Paper_Audit.docx",
+      icon: FileCheck,
+      iconColor: "#059669",
+    },
+    {
+      type: "question_paper",
+      title: "5. Question Paper (Finalized Layout)",
+      desc: "Official VIT examination paper format with choice rules, question blocks, and mapped CO statements.",
+      filename: "Question_Paper.docx",
+      icon: FileQuestion,
+      iconColor: "#EA580C",
+    },
+  ];
+
+  return (
+    <>
+      <Toaster />
+      <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
+        <PipelineStepper currentStep={7} />
+
+        <div className="flex-1 p-8 overflow-auto">
+          <div className="max-w-4xl mx-auto space-y-6">
+
+            {!courseId ? (
+              <div className="rounded-2xl p-10 text-center" style={{ ...CARD }}>
+                <AlertTriangle className="w-10 h-10 mx-auto" style={{ color: "#F59E0B" }} />
+                <h1 className="font-semibold mt-4" style={{ color: T.textPrimary, fontSize: 22 }}>
+                  No course selected
+                </h1>
+                <p className="mt-2" style={{ color: T.textSecondary, fontSize: 14 }}>
+                  Open this screen from Review after approving all sections.
+                </p>
+                <button
+                  onClick={() => navigate(-1)}
+                  className="mt-6 px-5 py-2 rounded-lg text-sm font-medium text-white"
+                  style={{ background: "#4F46E5" }}
+                >
+                  Go back
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="rounded-2xl p-8 flex flex-col items-center text-center" style={{ ...CARD }}>
+                  <div
+                    className="w-16 h-16 rounded-full flex items-center justify-center"
+                    style={{ border: "2px solid #10B981", background: "rgba(16,185,129,0.1)" }}
+                  >
+                    <CheckCircle2 className="w-8 h-8" style={{ color: "#10B981" }} />
+                  </div>
+                  <h1 className="font-bold mt-4" style={{ color: T.textPrimary, fontSize: 26 }}>
+                    VIT Course Documents Suite
+                  </h1>
+                  <p className="mt-2 max-w-xl text-sm" style={{ color: T.textSecondary }}>
+                    Generate and download all 5 official VIT academic documents built in-place from pristine reference templates.
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-center gap-4 mt-6">
+                    <button
+                      onClick={handleGenerateBundle}
+                      disabled={generatingBundle}
+                      className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-white text-sm font-semibold shadow-lg shadow-indigo-500/20 hover:opacity-95 disabled:opacity-50 transition-all"
+                      style={{ background: "#4F46E5" }}
+                    >
+                      {generatingBundle ? (
+                        <><Loader2 className="w-4 h-4 animate-spin" /> Generating Documents...</>
+                      ) : (
+                        <><Sparkles className="w-4 h-4" /> Generate All Course Documents</>
+                      )}
+                    </button>
+                    <button
+                      onClick={handleDownloadZip}
+                      disabled={downloading === "zip"}
+                      className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold border hover:bg-slate-500/10 disabled:opacity-50 transition-all"
+                      style={{ borderColor: T.divider }}
+                    >
+                      {downloading === "zip" ? (
+                        <><Loader2 className="w-4 h-4 animate-spin" /> Preparing ZIP...</>
+                      ) : (
+                        <><Archive className="w-4 h-4 text-indigo-500" /> Download All (ZIP Package)</>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Missing Data Checklist Banner */}
+                {missingReport && (
+                  <div
+                    className="rounded-2xl p-5 border"
+                    style={{
+                      background: missingReport.ready ? "rgba(16,185,129,0.06)" : "rgba(245,158,11,0.06)",
+                      borderColor: missingReport.ready ? "rgba(16,185,129,0.3)" : "rgba(245,158,11,0.3)",
+                    }}
+                  >
+                    <div className="flex items-start gap-3">
+                      {missingReport.ready ? (
+                        <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-500 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-5 h-5 flex-shrink-0 text-amber-500 mt-0.5" />
+                      )}
+                      <div className="flex-1 text-sm">
+                        <p className="font-semibold" style={{ color: T.textPrimary }}>
+                          Pre-Generation Data Quality: {missingReport.summary}
+                        </p>
+                        {missingReport.missing_critical.length > 0 && (
+                          <p className="text-xs text-rose-500 mt-1">
+                            Missing fields: {missingReport.missing_critical.join(", ")}
+                          </p>
+                        )}
+                        {missingReport.warnings.length > 0 && (
+                          <ul className="text-xs text-slate-400 mt-1.5 list-disc list-inside space-y-0.5">
+                            {missingReport.warnings.map((w, idx) => (
+                              <li key={idx}>{w}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Document Downloads List */}
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 px-1">
+                    Individual Document Downloads (.docx)
+                  </p>
+
+                  {DOCUMENTS.map((doc) => {
+                    const Icon = doc.icon;
+                    const isBusy = downloading === doc.type;
+                    return (
+                      <div
+                        key={doc.type}
+                        className="p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all hover:shadow-md"
+                        style={{ ...CARD }}
+                      >
+                        <div className="flex items-start gap-4">
+                          <div
+                            className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
+                            style={{ background: `${doc.iconColor}15` }}
+                          >
+                            <Icon className="w-5 h-5" style={{ color: doc.iconColor }} />
+                          </div>
+                          <div>
+                            <p className="font-semibold text-sm" style={{ color: T.textPrimary }}>
+                              {doc.title}
+                            </p>
+                            <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                              {doc.desc}
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => handleDownloadDoc(doc.type, doc.filename)}
+                          disabled={!!downloading}
+                          className="flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-xs font-medium border hover:bg-slate-500/10 disabled:opacity-50 transition-all flex-shrink-0"
+                          style={{ borderColor: T.divider }}
+                        >
+                          {isBusy ? (
+                            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Preparing...</>
+                          ) : (
+                            <><Download className="w-3.5 h-3.5" /> Download (.docx)</>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {error && (
+                  <div
+                    className="rounded-2xl p-5 flex items-start gap-3"
+                    style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.4)" }}
+                  >
+                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: "#F59E0B" }} />
+                    <div className="flex-1">
+                      <p className="text-sm" style={{ color: T.textPrimary }}>{error}</p>
+                      <button
+                        onClick={() => navigate(`/review?course=${courseId}`)}
+                        className="mt-3 text-sm font-medium"
+                        style={{ color: "#818CF8" }}
+                      >
+                        Back to Review
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,182 @@
+{
+  "filename": "hand book.docx",
+  "sections_count": 2,
+  "sections": [
+    {
+      "section_index": 1,
+      "type": "default",
+      "width": "11906",
+      "height": "16838",
+      "orientation": "portrait",
+      "headers": [],
+      "footers": [
+        {
+          "type": "default",
+          "rId": "rId8"
+        }
+      ]
+    },
+    {
+      "section_index": 2,
+      "type": "default",
+      "width": "11906",
+      "height": "16838",
+      "orientation": "portrait",
+      "headers": [],
+      "footers": [
+        {
+          "type": "default",
+          "rId": "rId9"
+        }
+      ]
+    }
+  ],
+  "tables_count": 11,
+  "tables": [
+    {
+      "table_index": 0,
+      "row_count": 71,
+      "grid_cols": 4,
+      "first_row_cells": 3,
+      "horizontal_merges": 7,
+      "vertical_merges": 0,
+      "header_preview": " | Content | Page No:"
+    },
+    {
+      "table_index": 1,
+      "row_count": 7,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Learning   Outcomes: The   Lea | Assessment   Criteria: The   L"
+    },
+    {
+      "table_index": 2,
+      "row_count": 7,
+      "grid_cols": 4,
+      "first_row_cells": 4,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Topic No | Title | Proportion | Content"
+    },
+    {
+      "table_index": 3,
+      "row_count": 4,
+      "grid_cols": 7,
+      "first_row_cells": 1,
+      "horizontal_merges": 2,
+      "vertical_merges": 6,
+      "header_preview": "Suggested Learning Hours"
+    },
+    {
+      "table_index": 4,
+      "row_count": 4,
+      "grid_cols": 5,
+      "first_row_cells": 5,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Sr No: | Test | Percentage | Theory Marks (75) | Practical marks (25)"
+    },
+    {
+      "table_index": 5,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Lectures | 2  hours"
+    },
+    {
+      "table_index": 6,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Lectures | 6 hours"
+    },
+    {
+      "table_index": 7,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Lectures | 6 hours"
+    },
+    {
+      "table_index": 8,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Lectures | 6 hours"
+    },
+    {
+      "table_index": 9,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Lectures | 6 hours"
+    },
+    {
+      "table_index": 10,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Lectures | 2  hours"
+    }
+  ],
+  "images_count": 1,
+  "images": [
+    {
+      "type": "drawing",
+      "rId": "rId7"
+    }
+  ],
+  "media_files": [
+    "word/media/image1.png"
+  ],
+  "fields": [],
+  "hf_fields": [
+    "word/footer2.xml: PAGE   \\* MERGEFORMAT"
+  ],
+  "headings": [
+    "[Numbered] 5.1",
+    "[Numbered] 1.1",
+    "[Numbered] 1.2",
+    "[Numbered] 1.3",
+    "[Heading2] Timings",
+    "[Numbered] 1.4",
+    "[Numbered] 1.4.1 Guidance on the Lecture plan",
+    "[Numbered] 1.5",
+    "[Numbered] 1.5.1 Task Guidance",
+    "[Numbered] 1.6",
+    "[Numbered] 2.1",
+    "[Numbered] 2.2",
+    "[Numbered] 2.3",
+    "[Numbered] 2.4",
+    "[Numbered] 2.4.1 Guidance on the Lecture plan",
+    "[Numbered] 2.5",
+    "[Numbered] 2.5.1 Task Guidance",
+    "[Numbered] 2.6",
+    "[Numbered] 3.1",
+    "[Numbered] 3.2",
+    "[Numbered] 3.3",
+    "[Numbered] 3.4",
+    "[Numbered] 3.4.1 Guidance on the Lecture plan",
+    "[Numbered] 3.5",
+    "[Numbered] 3.5.1 Task Guidance",
+    "[Numbered] 3.6",
+    "[Numbered] 4.1",
+    "[Numbered] 4.2",
+    "[Numbered] 4.3",
+    "[Numbered] 4.4"
+  ]
+}

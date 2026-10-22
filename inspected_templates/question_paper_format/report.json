@@ -1,0 +1,56 @@
+{
+  "filename": "question paper format.docx",
+  "sections_count": 1,
+  "sections": [
+    {
+      "section_index": 1,
+      "type": "default",
+      "width": "12240",
+      "height": "15840",
+      "orientation": "portrait",
+      "headers": [
+        {
+          "type": "default",
+          "rId": "rId7"
+        }
+      ],
+      "footers": []
+    }
+  ],
+  "tables_count": 3,
+  "tables": [
+    {
+      "table_index": 0,
+      "row_count": 1,
+      "grid_cols": 4,
+      "first_row_cells": 4,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Date:  05/10/2026 | Text Web, Social Media Analyti | PE-6 | 20 Marks/  45   min"
+    },
+    {
+      "table_index": 1,
+      "row_count": 8,
+      "grid_cols": 4,
+      "first_row_cells": 3,
+      "horizontal_merges": 3,
+      "vertical_merges": 0,
+      "header_preview": "1 | Solve any  two   ( 5   marks e | CO s"
+    },
+    {
+      "table_index": 2,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "CO 1 | Understand the core concepts, "
+    }
+  ],
+  "images_count": 0,
+  "images": [],
+  "media_files": [],
+  "fields": [],
+  "hf_fields": [],
+  "headings": []
+}

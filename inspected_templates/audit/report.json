@@ -1,0 +1,113 @@
+{
+  "filename": "audit.docx",
+  "sections_count": 1,
+  "sections": [
+    {
+      "section_index": 1,
+      "type": "default",
+      "width": "11906",
+      "height": "16838",
+      "orientation": "portrait",
+      "headers": [
+        {
+          "type": "default",
+          "rId": "rId9"
+        }
+      ],
+      "footers": []
+    }
+  ],
+  "tables_count": 8,
+  "tables": [
+    {
+      "table_index": 0,
+      "row_count": 9,
+      "grid_cols": 5,
+      "first_row_cells": 3,
+      "horizontal_merges": 2,
+      "vertical_merges": 4,
+      "header_preview": "Module as per syllabus | To be Pre-filled | Actual  Marks assigned in  M S"
+    },
+    {
+      "table_index": 1,
+      "row_count": 4,
+      "grid_cols": 8,
+      "first_row_cells": 8,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Bloom\u2019s Level | 1 R emembe r | 2 U nderstand | 3 A pply | 4   A nalyze"
+    },
+    {
+      "table_index": 2,
+      "row_count": 3,
+      "grid_cols": 3,
+      "first_row_cells": 1,
+      "horizontal_merges": 1,
+      "vertical_merges": 0,
+      "header_preview": "Time required to write the mod"
+    },
+    {
+      "table_index": 3,
+      "row_count": 12,
+      "grid_cols": 10,
+      "first_row_cells": 7,
+      "horizontal_merges": 6,
+      "vertical_merges": 20,
+      "header_preview": "Q. No. | Syllabus Unit | Question | Course Outcome Mapped | Revised Bloom\u2019s Taxonomy Level"
+    },
+    {
+      "table_index": 4,
+      "row_count": 11,
+      "grid_cols": 4,
+      "first_row_cells": 3,
+      "horizontal_merges": 1,
+      "vertical_merges": 4,
+      "header_preview": "Compliance | Auditor\u2019s Remark | Mention modifications"
+    },
+    {
+      "table_index": 5,
+      "row_count": 7,
+      "grid_cols": 3,
+      "first_row_cells": 3,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Q.   No. | Reason for Modification | Modified Question"
+    },
+    {
+      "table_index": 6,
+      "row_count": 2,
+      "grid_cols": 4,
+      "first_row_cells": 4,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "Name of the Paper Setter | Prof. Neha Kudu | Dated Signature of the Paper S | Yes  I shall upload th"
+    },
+    {
+      "table_index": 7,
+      "row_count": 3,
+      "grid_cols": 2,
+      "first_row_cells": 2,
+      "horizontal_merges": 0,
+      "vertical_merges": 0,
+      "header_preview": "CO1 | Understand the core concepts, "
+    }
+  ],
+  "images_count": 1,
+  "images": [
+    {
+      "type": "drawing",
+      "rId": "rId7"
+    }
+  ],
+  "media_files": [
+    "word/media/image1.png"
+  ],
+  "fields": [],
+  "hf_fields": [],
+  "headings": [
+    "[Numbered] Part A1- Weightage of modules covered in MSE",
+    "[Numbered] Part A2- Weightage as per Blooms Taxonomy (BT)",
+    "[Numbered] Part B-Question Paper Audit",
+    "[Numbered] Part C-Auditor\u2019s Remarks:"
+  ]
+}
