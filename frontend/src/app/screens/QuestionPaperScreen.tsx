@@ -18,6 +18,7 @@ import {
   Edit2,
   FileCheck,
   Loader2,
+  Plus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -158,6 +159,193 @@ export function QuestionPaperScreen() {
     });
     return acc;
   }, {} as Record<string, number>);
+
+  const applyPreset = (presetName: string) => {
+    if (presetName === "mse20") {
+      setExamType("MSE-2");
+      setTotalMarks(20);
+      setDuration("45 min");
+      setQuestionsConfig([
+        {
+          question_number: 1,
+          choice_rule: "Solve any two (5 marks each)",
+          marks_per_subquestion: 5,
+          num_attempt: 2,
+          sub_questions: [
+            { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+            { sub_letter: "B", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "C", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+        {
+          question_number: 2,
+          choice_rule: "Solve any one (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 1,
+          sub_questions: [
+            { sub_letter: "A", module_no: "3", co_mapped: "CO3", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+      ]);
+      toast.info("Applied MSE-2 (20 Marks, 2 Questions) blueprint");
+    } else if (presetName === "mse30") {
+      setExamType("MSE-1");
+      setTotalMarks(30);
+      setDuration("60 min");
+      setQuestionsConfig([
+        {
+          question_number: 1,
+          choice_rule: "Solve any two (5 marks each)",
+          marks_per_subquestion: 5,
+          num_attempt: 2,
+          sub_questions: [
+            { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+            { sub_letter: "B", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "C", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+        {
+          question_number: 2,
+          choice_rule: "Solve all questions (5 marks each)",
+          marks_per_subquestion: 5,
+          num_attempt: 2,
+          sub_questions: [
+            { sub_letter: "A", module_no: "3", co_mapped: "CO3", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", module_no: "3", co_mapped: "CO3", bloom_level: "Analyze", category: "30% From Assignments" },
+          ],
+        },
+        {
+          question_number: 3,
+          choice_rule: "Solve any one (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 1,
+          sub_questions: [
+            { sub_letter: "A", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", module_no: "5", co_mapped: "CO5", bloom_level: "Evaluate", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+      ]);
+      toast.info("Applied 3-Question (30 Marks) blueprint");
+    } else if (presetName === "ese60") {
+      setExamType("ESE");
+      setTotalMarks(60);
+      setDuration("180 min");
+      setQuestionsConfig([
+        {
+          question_number: 1,
+          choice_rule: "Solve any one (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 1,
+          sub_questions: [
+            { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+            { sub_letter: "B", module_no: "1", co_mapped: "CO1", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+          ],
+        },
+        {
+          question_number: 2,
+          choice_rule: "Solve any one (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 1,
+          sub_questions: [
+            { sub_letter: "A", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+        {
+          question_number: 3,
+          choice_rule: "Solve any one (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 1,
+          sub_questions: [
+            { sub_letter: "A", module_no: "3", co_mapped: "CO3", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", module_no: "3", co_mapped: "CO3", bloom_level: "Evaluate", category: "30% From Assignments" },
+          ],
+        },
+        {
+          question_number: 4,
+          choice_rule: "Solve any one (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 1,
+          sub_questions: [
+            { sub_letter: "A", module_no: "4", co_mapped: "CO4", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+        {
+          question_number: 5,
+          choice_rule: "Solve any two (10 marks each)",
+          marks_per_subquestion: 10,
+          num_attempt: 2,
+          sub_questions: [
+            { sub_letter: "A", module_no: "5", co_mapped: "CO5", bloom_level: "Evaluate", category: "30% From Assignments" },
+            { sub_letter: "B", module_no: "6", co_mapped: "CO6", bloom_level: "Create", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "C", module_no: "6", co_mapped: "CO6", bloom_level: "Create", category: "30% GATE / Thought Provoking" },
+          ],
+        },
+      ]);
+      toast.info("Applied ESE (60 Marks, 5 Questions) blueprint");
+    }
+  };
+
+  const addMajorQuestion = () => {
+    const nextQNum = questionsConfig.length + 1;
+    const newQ = {
+      question_number: nextQNum,
+      choice_rule: "Solve any one (10 marks each)",
+      marks_per_subquestion: 10,
+      num_attempt: 1,
+      sub_questions: [
+        { sub_letter: "A", module_no: String(Math.min(nextQNum, 6)), co_mapped: `CO${Math.min(nextQNum, 6)}`, bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+        { sub_letter: "B", module_no: String(Math.min(nextQNum, 6)), co_mapped: `CO${Math.min(nextQNum, 6)}`, bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+      ],
+    };
+    setQuestionsConfig([...questionsConfig, newQ]);
+    toast.success(`Added Question ${nextQNum}`);
+  };
+
+  const removeMajorQuestion = (qIndex: number) => {
+    if (questionsConfig.length <= 1) {
+      toast.error("Question paper must have at least one question.");
+      return;
+    }
+    const updated = questionsConfig
+      .filter((_, idx) => idx !== qIndex)
+      .map((q, idx) => ({ ...q, question_number: idx + 1 }));
+    setQuestionsConfig(updated);
+    toast.info(`Removed question and re-indexed remaining questions.`);
+  };
+
+  const addSubQuestion = (qIndex: number) => {
+    const q = questionsConfig[qIndex];
+    const nextLetter = String.fromCharCode(65 + q.sub_questions.length);
+    const newSq = {
+      sub_letter: nextLetter,
+      module_no: q.sub_questions[0]?.module_no || "1",
+      co_mapped: q.sub_questions[0]?.co_mapped || `CO${q.question_number}`,
+      bloom_level: "Apply",
+      category: "40% Other than Assignments & Advanced",
+    };
+    const updated = [...questionsConfig];
+    updated[qIndex].sub_questions.push(newSq);
+    setQuestionsConfig(updated);
+  };
+
+  const removeSubQuestion = (qIndex: number, sIndex: number) => {
+    const q = questionsConfig[qIndex];
+    if (q.sub_questions.length <= 1) {
+      toast.error("Each question must contain at least one sub-question.");
+      return;
+    }
+    const updated = [...questionsConfig];
+    updated[qIndex].sub_questions = q.sub_questions
+      .filter((_: any, idx: number) => idx !== sIndex)
+      .map((sq: any, idx: number) => ({ ...sq, sub_letter: String.fromCharCode(65 + idx) }));
+    if (updated[qIndex].num_attempt > updated[qIndex].sub_questions.length) {
+      updated[qIndex].num_attempt = updated[qIndex].sub_questions.length;
+    }
+    setQuestionsConfig(updated);
+  };
 
   const handleSaveSettings = async () => {
     if (!selectedCourseId) return;
@@ -423,6 +611,48 @@ export function QuestionPaperScreen() {
 
           {activeTab === "settings" && (
             <div className="space-y-6">
+              {/* Presets Bar */}
+              <div className="p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 border" style={{ ...CARD, borderColor: T.divider }}>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">VIT Blueprints:</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => applyPreset("mse20")}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-indigo-500/40 hover:bg-indigo-500/10 transition-colors"
+                      style={{ color: T.textPrimary }}
+                    >
+                      MSE 20M (2 Qs)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset("mse30")}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-indigo-500/40 hover:bg-indigo-500/10 transition-colors"
+                      style={{ color: T.textPrimary }}
+                    >
+                      MSE 30M (3 Qs)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset("ese60")}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-indigo-500/40 hover:bg-indigo-500/10 transition-colors"
+                      style={{ color: T.textPrimary }}
+                    >
+                      ESE 60M (5 Qs)
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addMajorQuestion}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Major Question
+                </button>
+              </div>
+
+              {/* General Exam Config */}
               <div className="p-6 rounded-2xl grid grid-cols-1 md:grid-cols-4 gap-4" style={{ ...CARD }}>
                 <div>
                   <label className="block text-xs font-medium mb-1">Exam Type</label>
@@ -430,7 +660,7 @@ export function QuestionPaperScreen() {
                     value={examType}
                     onChange={(e) => setExamType(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg text-sm border"
-                    style={{ background: T.inputBg || "transparent", borderColor: T.divider }}
+                    style={{ background: T.inputBg || "transparent", borderColor: T.divider, color: T.textPrimary }}
                   >
                     <option value="MSE-1">MSE-1</option>
                     <option value="MSE-2">MSE-2</option>
@@ -444,7 +674,7 @@ export function QuestionPaperScreen() {
                     value={examDate}
                     onChange={(e) => setExamDate(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg text-sm border"
-                    style={{ background: T.inputBg || "transparent", borderColor: T.divider }}
+                    style={{ background: T.inputBg || "transparent", borderColor: T.divider, color: T.textPrimary }}
                   />
                 </div>
                 <div>
@@ -454,7 +684,7 @@ export function QuestionPaperScreen() {
                     value={duration}
                     onChange={(e) => setDuration(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg text-sm border"
-                    style={{ background: T.inputBg || "transparent", borderColor: T.divider }}
+                    style={{ background: T.inputBg || "transparent", borderColor: T.divider, color: T.textPrimary }}
                   />
                 </div>
                 <div>
@@ -463,12 +693,13 @@ export function QuestionPaperScreen() {
                     type="number"
                     value={totalMarks}
                     onChange={(e) => setTotalMarks(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg text-sm border"
-                    style={{ background: T.inputBg || "transparent", borderColor: T.divider }}
+                    className="w-full px-3 py-2 rounded-lg text-sm border font-semibold"
+                    style={{ background: T.inputBg || "transparent", borderColor: T.divider, color: T.textPrimary }}
                   />
                 </div>
               </div>
 
+              {/* Questions List (N Questions) */}
               <div className="space-y-4">
                 {questionsConfig.map((q, qIndex) => (
                   <div key={q.question_number} className="p-6 rounded-2xl space-y-4" style={{ ...CARD }}>
@@ -490,30 +721,59 @@ export function QuestionPaperScreen() {
                             style={{ background: "transparent", color: T.textPrimary }}
                           />
                           <p className="text-xs text-slate-400 mt-0.5">
-                            Attempt {q.num_attempt} out of {q.sub_questions.length} • {q.marks_per_subquestion} marks each
+                            Attempt {q.num_attempt} out of {q.sub_questions.length} • {q.marks_per_subquestion} marks each = {(q.num_attempt || 0) * (q.marks_per_subquestion || 0)} marks
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium">Marks each:</span>
-                        <input
-                          type="number"
-                          value={q.marks_per_subquestion}
-                          onChange={(e) => {
-                            const updated = [...questionsConfig];
-                            updated[qIndex].marks_per_subquestion = Number(e.target.value);
-                            setQuestionsConfig(updated);
-                          }}
-                          className="w-16 px-2 py-1 text-xs rounded border text-center"
-                          style={{ background: "transparent", borderColor: T.divider }}
-                        />
+
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-slate-400">Attempt:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={q.sub_questions.length}
+                            value={q.num_attempt}
+                            onChange={(e) => {
+                              const updated = [...questionsConfig];
+                              updated[qIndex].num_attempt = Math.min(Number(e.target.value), q.sub_questions.length);
+                              setQuestionsConfig(updated);
+                            }}
+                            className="w-12 px-1.5 py-1 text-xs rounded border text-center"
+                            style={{ background: "transparent", borderColor: T.divider, color: T.textPrimary }}
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-slate-400">Marks each:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={q.marks_per_subquestion}
+                            onChange={(e) => {
+                              const updated = [...questionsConfig];
+                              updated[qIndex].marks_per_subquestion = Number(e.target.value);
+                              setQuestionsConfig(updated);
+                            }}
+                            className="w-14 px-1.5 py-1 text-xs rounded border text-center font-bold"
+                            style={{ background: "transparent", borderColor: T.divider, color: T.textPrimary }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeMajorQuestion(qIndex)}
+                          className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
+                          title="Delete Question"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
+                    {/* Sub-questions List */}
                     <div className="space-y-2">
                       {q.sub_questions.map((sq: any, sIndex: number) => (
                         <div key={sq.sub_letter} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center p-2 rounded-lg bg-slate-500/5 text-xs">
-                          <div className="md:col-span-1 font-bold text-center">{sq.sub_letter}</div>
+                          <div className="md:col-span-1 font-bold text-center text-indigo-400">{sq.sub_letter}</div>
                           <div className="md:col-span-2">
                             <select
                               value={sq.module_no}
@@ -523,7 +783,7 @@ export function QuestionPaperScreen() {
                                 setQuestionsConfig(updated);
                               }}
                               className="w-full px-2 py-1 rounded border"
-                              style={{ background: "transparent", borderColor: T.divider }}
+                              style={{ background: "transparent", borderColor: T.divider, color: T.textPrimary }}
                             >
                               {[1, 2, 3, 4, 5, 6].map((m) => (
                                 <option key={m} value={m}>Module {m}</option>
@@ -539,8 +799,8 @@ export function QuestionPaperScreen() {
                                 updated[qIndex].sub_questions[sIndex].co_mapped = e.target.value;
                                 setQuestionsConfig(updated);
                               }}
-                              className="w-full px-2 py-1 rounded border text-center"
-                              style={{ background: "transparent", borderColor: T.divider }}
+                              className="w-full px-2 py-1 rounded border text-center font-medium"
+                              style={{ background: "transparent", borderColor: T.divider, color: T.textPrimary }}
                             />
                           </div>
                           <div className="md:col-span-3">
@@ -552,14 +812,14 @@ export function QuestionPaperScreen() {
                                 setQuestionsConfig(updated);
                               }}
                               className="w-full px-2 py-1 rounded border"
-                              style={{ background: "transparent", borderColor: T.divider }}
+                              style={{ background: "transparent", borderColor: T.divider, color: T.textPrimary }}
                             >
                               {["Remember", "Understand", "Apply", "Analyze", "Evaluate", "Create"].map((b) => (
                                 <option key={b} value={b}>{b}</option>
                               ))}
                             </select>
                           </div>
-                          <div className="md:col-span-4">
+                          <div className="md:col-span-3">
                             <select
                               value={sq.category}
                               onChange={(e) => {
@@ -568,36 +828,66 @@ export function QuestionPaperScreen() {
                                 setQuestionsConfig(updated);
                               }}
                               className="w-full px-2 py-1 rounded border"
-                              style={{ background: "transparent", borderColor: T.divider }}
+                              style={{ background: "transparent", borderColor: T.divider, color: T.textPrimary }}
                             >
                               <option value="30% From Assignments">30% From Assignments</option>
                               <option value="40% Other than Assignments & Advanced">40% Other & Advanced</option>
                               <option value="30% GATE / Thought Provoking">30% GATE / Thought Provoking</option>
                             </select>
                           </div>
+                          <div className="md:col-span-1 text-right">
+                            <button
+                              type="button"
+                              onClick={() => removeSubQuestion(qIndex, sIndex)}
+                              className="p-1 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                              title="Delete Sub-question"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ))}
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => addSubQuestion(qIndex)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs border border-dashed border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/10 transition-colors"
+                      >
+                        <Plus className="w-3 h-3" /> Add Sub-question ({String.fromCharCode(65 + q.sub_questions.length)})
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
 
+              {/* Validation & Actions Bar */}
               <div className="p-6 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4" style={{ ...CARD }}>
                 <div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold">Total Attempt Marks:</span>
-                    <span className={`text-base font-bold ${computedAttemptedMarks === totalMarks ? "text-emerald-500" : "text-amber-500"}`}>
+                    <span className={`text-base font-bold ${computedAttemptedMarks === totalMarks ? "text-emerald-400" : "text-amber-400"}`}>
                       {computedAttemptedMarks} / {totalMarks}
                     </span>
                     {computedAttemptedMarks === totalMarks ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Balanced
+                      </span>
                     ) : (
-                      <AlertTriangle className="w-5 h-5 text-amber-500" />
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 font-medium">
+                        <AlertTriangle className="w-3.5 h-3.5" /> Difference of {Math.abs(computedAttemptedMarks - totalMarks)}m
+                      </span>
                     )}
                   </div>
                   <p className="text-xs text-slate-400 mt-1">
-                    Category Distribution: Assignments {Math.round(((categorySplit["30% From Assignments"] || 0) / (totalMaxMarks || 1)) * 100)}% | Other {Math.round(((categorySplit["40% Other than Assignments & Advanced"] || 0) / (totalMaxMarks || 1)) * 100)}% | GATE {Math.round(((categorySplit["30% GATE / Thought Provoking"] || 0) / (totalMaxMarks || 1)) * 100)}%
+                    VIT Weighting: Assignments {Math.round(((categorySplit["30% From Assignments"] || 0) / (totalMaxMarks || 1)) * 100)}% | Other {Math.round(((categorySplit["40% Other than Assignments & Advanced"] || 0) / (totalMaxMarks || 1)) * 100)}% | GATE {Math.round(((categorySplit["30% GATE / Thought Provoking"] || 0) / (totalMaxMarks || 1)) * 100)}%
                   </p>
+                  {computedAttemptedMarks !== totalMarks && (
+                    <p className="text-xs text-amber-400 mt-1 font-medium">
+                      ⚠️ Adjust question marks or attempts so total attempted marks equals {totalMarks} before generating.
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -608,7 +898,7 @@ export function QuestionPaperScreen() {
                     style={{ borderColor: T.divider }}
                   >
                     <Save className="w-4 h-4" />
-                    {savingSettings ? "Saving..." : "Save Settings"}
+                    {savingSettings ? "Saving..." : "Save Blueprint"}
                   </button>
                   <button
                     onClick={handleGenerate}
