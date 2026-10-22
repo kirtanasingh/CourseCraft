@@ -8,6 +8,9 @@ GET  /me          -> always a fresh DB read by user_id — this is the one
 PUT  /profile     -> update name/department/program
 """
 
+import time
+import threading
+from collections import defaultdict
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -44,12 +47,13 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         full_name=body.full_name,
         department=body.department,
         program=body.program,
+        token_version=1,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(data={"sub": str(user.id)})
+    token = create_access_token(data={"sub": str(user.id), "token_version": user.token_version})
 
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
 
@@ -60,7 +64,7 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
     if not user or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
-    token = create_access_token(data={"sub": str(user.id)})
+    token = create_access_token(data={"sub": str(user.id), "token_version": getattr(user, "token_version", 1)})
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
 
 
@@ -84,17 +88,65 @@ def update_profile(
     return user
 
 
-@router.put("/profile/password", status_code=204)
-def change_password(
+_failed_password_attempts: dict[str, list[float]] = defaultdict(list)
+_rate_limit_lock = threading.Lock()
+_ATTEMPT_WINDOW_SECONDS = 900.0  # 15 minutes
+_MAX_FAILED_ATTEMPTS = 5
+
+
+def _check_and_record_failed_attempt(user_id: str, is_failed: bool):
+    with _rate_limit_lock:
+        now = time.time()
+        # Clean expired attempts
+        attempts = [t for t in _failed_password_attempts[user_id] if now - t < _ATTEMPT_WINDOW_SECONDS]
+        _failed_password_attempts[user_id] = attempts
+        if len(attempts) >= _MAX_FAILED_ATTEMPTS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed password attempts. Please try again after 15 minutes."
+            )
+        if is_failed:
+            _failed_password_attempts[user_id].append(now)
+
+
+def _execute_password_change(body: PasswordChangeRequest, db: Session, user: User):
+    user_id_str = str(user.id)
+    _check_and_record_failed_attempt(user_id_str, is_failed=False)
+
+    if not verify_password(body.current_password, user.hashed_password):
+        _check_and_record_failed_attempt(user_id_str, is_failed=True)
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+    # Clear failed attempts on success
+    with _rate_limit_lock:
+        _failed_password_attempts.pop(user_id_str, None)
+
+    user.hashed_password = hash_password(body.new_password)
+    # Invalidate all prior sessions/tokens
+    user.token_version = getattr(user, "token_version", 1) + 1
+    db.commit()
+    db.refresh(user)
+
+    return {
+        "status": "success",
+        "message": "Password changed successfully. Please log in again with your new password.",
+        "token_version": user.token_version,
+    }
+
+
+@router.post("/change-password")
+def change_password_post(
     body: PasswordChangeRequest,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if not verify_password(body.current_password, user.hashed_password):
-        raise HTTPException(status_code=401, detail="Current password is incorrect")
+    return _execute_password_change(body, db, user)
 
-    # PasswordChangeRequest.new_password already ran through
-    # validate_password_strength() at the schema level — no additional
-    # check needed here.
-    user.hashed_password = hash_password(body.new_password)
-    db.commit()
+
+@router.put("/profile/password")
+def change_password_put(
+    body: PasswordChangeRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return _execute_password_change(body, db, user)

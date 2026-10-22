@@ -1,7 +1,7 @@
 import re
 import uuid
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.schemas.enums import DepartmentCode
 
@@ -87,11 +87,25 @@ class ProfileUpdateRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8)
+    confirm_password: str
 
     @field_validator("new_password")
     @classmethod
     def _check_password_strength(cls, v: str) -> str:
         return validate_password_strength(v)
+
+    @field_validator("confirm_password")
+    @classmethod
+    def _check_confirm_password(cls, v: str, info) -> str:
+        if "new_password" in info.data and v != info.data["new_password"]:
+            raise ValueError("New password and confirm password do not match")
+        return v
+
+    @model_validator(mode="after")
+    def _check_different_password(self):
+        if self.new_password == self.current_password:
+            raise ValueError("New password must be different from current password")
+        return self
 
 
 TokenResponse.model_rebuild()

@@ -223,6 +223,16 @@ export const authApi = {
     authorizedRequest<UserProfile>("/api/auth/me", {
       method: "GET",
     }),
+
+  changePassword: (data: {
+    current_password: string;
+    new_password: string;
+    confirm_password: string;
+  }) =>
+    authorizedRequest<{ status: string; message: string }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 };
 
 export function saveSession(token: string) {

@@ -1,11 +1,13 @@
 import { useEffect, useState, useRef } from "react";
+import { useNavigate } from "react-router";
 import {
-  Lock, Eye, EyeOff, ChevronDown, Clock, Globe, Moon, Sun, Check,
+  Lock, Eye, EyeOff, ChevronDown, Clock, Globe, Moon, Sun, Check, AlertCircle, CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { authApi } from "../lib/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Tab = "profile" | "preferences";
@@ -31,8 +33,8 @@ function FieldLabel({ children, color }: { children: React.ReactNode; color: str
 
 // ─── Main component ───────────────────────────────────────────────────────────
 export function SettingsScreen() {
-  const T        = useTheme();
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const fileRef  = useRef<HTMLInputElement>(null);
   const [avatar, setAvatar]   = useState<string | null>(null);
   const [tab, setTab]         = useState<Tab>("profile");
@@ -40,6 +42,9 @@ export function SettingsScreen() {
   const [showOld, setShowOld] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showCnf, setShowCnf] = useState(false);
+  const [pwErrors, setPwErrors] = useState<{ oldPw?: string; newPw?: string; confirmPw?: string; general?: string }>({});
+  const [pwSubmitting, setPwSubmitting] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   const [form, setForm] = useState({
     fullName:      user?.full_name ?? "Faculty Member",
@@ -87,8 +92,67 @@ export function SettingsScreen() {
     if (f) setAvatar(URL.createObjectURL(f));
   };
 
+  const handleUpdatePassword = async () => {
+    const errs: { oldPw?: string; newPw?: string; confirmPw?: string; general?: string } = {};
+    if (!form.oldPw) {
+      errs.oldPw = "Current password is required";
+    }
+    if (!form.newPw) {
+      errs.newPw = "New password is required";
+    } else {
+      if (form.newPw.length < 8) {
+        errs.newPw = "Password must be at least 8 characters long";
+      } else if (!/[A-Z]/.test(form.newPw)) {
+        errs.newPw = "Password must contain at least one uppercase letter";
+      } else if (!/[a-z]/.test(form.newPw)) {
+        errs.newPw = "Password must contain at least one lowercase letter";
+      } else if (!/\d/.test(form.newPw)) {
+        errs.newPw = "Password must contain at least one number";
+      } else if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(form.newPw)) {
+        errs.newPw = "Password must contain at least one special character";
+      } else if (form.newPw === form.oldPw) {
+        errs.newPw = "New password must be different from current password";
+      }
+    }
+
+    if (!form.confirmPw) {
+      errs.confirmPw = "Please confirm your new password";
+    } else if (form.newPw && form.confirmPw !== form.newPw) {
+      errs.confirmPw = "New password and confirm password do not match";
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setPwErrors(errs);
+      return;
+    }
+
+    setPwErrors({});
+    setPwSubmitting(true);
+    try {
+      await authApi.changePassword({
+        current_password: form.oldPw,
+        new_password: form.newPw,
+        confirm_password: form.confirmPw,
+      });
+      setForm((p) => ({ ...p, oldPw: "", newPw: "", confirmPw: "" }));
+      setShowSuccessModal(true);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to update password";
+      if (msg.toLowerCase().includes("current password")) {
+        setPwErrors({ oldPw: "Current password is incorrect" });
+      } else if (msg.toLowerCase().includes("too many failed")) {
+        setPwErrors({ general: "Too many failed attempts. Please wait 15 minutes." });
+        toast.error("Rate limit exceeded", { description: "Too many failed attempts. Please wait 15 minutes." });
+      } else {
+        setPwErrors({ general: msg });
+        toast.error("Password update failed", { description: msg });
+      }
+    } finally {
+      setPwSubmitting(false);
+    }
+  };
+
   const handleSave = () => {
-    if (form.newPw && form.newPw !== form.confirmPw) { toast.error("Passwords do not match"); return; }
     toast.success("Settings saved", { description: "Your profile has been updated." });
   };
 
@@ -357,6 +421,12 @@ export function SettingsScreen() {
 
                 {pwOpen && (
                   <div className="mt-5 flex flex-col gap-4">
+                    {pwErrors.general && (
+                      <div className="flex items-center gap-2 p-3 rounded-xl text-xs bg-rose-500/10 text-rose-500 border border-rose-500/20">
+                        <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                        <span>{pwErrors.general}</span>
+                      </div>
+                    )}
                     {[
                       { label: "Current Password", key: "oldPw" as const, show: showOld, toggle: () => setShowOld((v) => !v) },
                       { label: "New Password",      key: "newPw" as const, show: showNew, toggle: () => setShowNew((v) => !v) },
@@ -365,20 +435,48 @@ export function SettingsScreen() {
                       <div key={key}>
                         <FieldLabel color={T.textMuted}>{label}</FieldLabel>
                         <div className="relative">
-                          <input type={show ? "text" : "password"} value={form[key]}
-                            onChange={(e) => setForm((p) => ({ ...p, [key]: e.target.value }))}
-                            placeholder="••••••••" style={{ ...INPUT, paddingRight: "2.5rem" }} onFocus={onFocus} onBlur={onBlur} />
+                          <input
+                            type={show ? "text" : "password"}
+                            value={form[key]}
+                            onChange={(e) => {
+                              setForm((p) => ({ ...p, [key]: e.target.value }));
+                              if (pwErrors[key]) setPwErrors((p) => ({ ...p, [key]: undefined }));
+                            }}
+                            placeholder="••••••••"
+                            style={{
+                              ...INPUT,
+                              paddingRight: "2.5rem",
+                              borderColor: pwErrors[key] ? "#EF4444" : undefined,
+                            }}
+                            onFocus={onFocus}
+                            onBlur={onBlur}
+                          />
                           <button type="button" onClick={toggle} className="absolute right-3 top-1/2 -translate-y-1/2 hover:opacity-70" style={{ color: T.textMuted }}>
                             {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
+                        {pwErrors[key] && (
+                          <p className="text-xs text-rose-500 mt-1 flex items-center gap-1">
+                            <span>{pwErrors[key]}</span>
+                          </p>
+                        )}
                       </div>
                     ))}
                     <button
-                      className="px-5 py-2.5 rounded-xl text-sm font-medium border transition-colors hover:bg-indigo-900/10 w-fit"
+                      type="button"
+                      disabled={pwSubmitting}
+                      onClick={handleUpdatePassword}
+                      className="px-5 py-2.5 rounded-xl text-sm font-medium border transition-all hover:bg-indigo-900/10 w-fit flex items-center gap-2 disabled:opacity-50"
                       style={{ borderColor: "#4F46E5", color: "#818CF8" }}
                     >
-                      Update Password
+                      {pwSubmitting ? (
+                        <>
+                          <span className="w-3.5 h-3.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                          <span>Updating Password...</span>
+                        </>
+                      ) : (
+                        <span>Update Password</span>
+                      )}
                     </button>
                   </div>
                 )}
@@ -483,6 +581,36 @@ export function SettingsScreen() {
 
         </div>
       </div>
+
+      {/* Password Changed Success Modal */}
+      {showSuccessModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div
+            className="w-full max-w-md rounded-2xl p-6 shadow-2xl flex flex-col items-center text-center animate-in zoom-in-95 duration-200"
+            style={{ background: T.cardBg, border: `1px solid ${T.cardBorder}` }}
+          >
+            <div className="w-14 h-14 rounded-full flex items-center justify-center mb-4" style={{ background: "rgba(52, 211, 153, 0.15)" }}>
+              <CheckCircle2 className="w-8 h-8 text-emerald-500" />
+            </div>
+            <h3 className="text-lg font-semibold mb-2" style={{ color: T.textPrimary }}>
+              Password Changed Successfully
+            </h3>
+            <p className="text-sm mb-6" style={{ color: T.textSecondary, lineHeight: 1.6 }}>
+              Password changed successfully. Please log in again with your new password.
+            </p>
+            <button
+              onClick={() => {
+                logout();
+                navigate("/login");
+              }}
+              className="w-full py-3 rounded-xl font-medium text-white transition-opacity hover:opacity-90 cursor-pointer"
+              style={{ background: "#4F46E5" }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

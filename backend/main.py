@@ -8,7 +8,16 @@ from app.core.config import settings
 # Import models so SQLAlchemy registers them before create_all runs.
 from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models  # noqa: F401
 
+from sqlalchemy import text
+
 Base.metadata.create_all(bind=engine)
+with engine.connect() as conn:
+    try:
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;"))
+        conn.commit()
+    except Exception as e:
+        print(f"Migration notice: {e}")
+
 print("===== RUNNING THIS MAIN.PY =====")
 app = FastAPI(title="Course Craft API", version="1.0.0")
 

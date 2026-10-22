@@ -24,14 +24,23 @@ def get_current_user(
 ) -> User:
     try:
         payload = decode_token(credentials.credentials)
+        if not payload:
+            raise HTTPException(status_code=401, detail="Invalid or expired token")
         user_id = payload.get("sub")
         if not user_id:
             raise ValueError("token missing sub claim")
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+
+    token_ver = payload.get("token_version")
+    user_ver = getattr(user, "token_version", 1)
+    if token_ver is not None and token_ver != user_ver:
+        raise HTTPException(status_code=401, detail="Session expired. Please log in again with your new password.")
 
     return user
