@@ -26,6 +26,7 @@ from app.schemas.upload import UploadResponse, ExtractionStatus
 from app.services.pdf_extraction_service import extract_pdf
 from app.services.rag_service import embed_and_store
 from app.services.document_validation_service import validate_document, DocumentValidationError
+from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/upload", tags=["upload"])
 
@@ -90,6 +91,19 @@ async def _handle_upload(
     field_name = "syllabus_path" if kind == "syllabus" else "marking_scheme_path"
     setattr(course, field_name, file_path)
     db.commit()
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="file_uploaded",
+        course_id=course_id,
+        metadata={
+            "description": f"Uploaded and processed {kind.replace('_', ' ')} ({len(extraction.pages)} pages, {chunks_created} chunks)",
+            "kind": kind,
+            "pages": len(extraction.pages),
+            "chunks": chunks_created,
+        },
+    )
 
     return UploadResponse(
         course_id=course_id,

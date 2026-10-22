@@ -21,6 +21,7 @@ from app.core.database import get_db
 from app.core.security import hash_password, verify_password, create_access_token
 from app.core.dependencies import get_current_user
 from app.models.user import User
+from app.services.analytics_service import log_activity_event
 from app.schemas.auth import (
     RegisterRequest,
     LoginRequest,
@@ -53,6 +54,13 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="register",
+        metadata={"description": f"User account created ({user.email})"},
+    )
+
     token = create_access_token(data={"sub": str(user.id), "token_version": user.token_version})
 
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
@@ -63,6 +71,13 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
     user = db.execute(select(User).where(User.email == body.email)).scalar_one_or_none()
     if not user or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password")
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="login",
+        metadata={"description": f"User logged in ({user.email})"},
+    )
 
     token = create_access_token(data={"sub": str(user.id), "token_version": getattr(user, "token_version", 1)})
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
@@ -126,6 +141,13 @@ def _execute_password_change(body: PasswordChangeRequest, db: Session, user: Use
     user.token_version = getattr(user, "token_version", 1) + 1
     db.commit()
     db.refresh(user)
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="security",
+        metadata={"description": "Changed account password; invalidated active sessions"},
+    )
 
     return {
         "status": "success",

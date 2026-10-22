@@ -1,4 +1,4 @@
-﻿import io
+import io
 import json
 import shutil
 import uuid
@@ -22,6 +22,7 @@ from app.services.question_paper_service import (
     validate_paper_structure,
 )
 from app.services.reference_material_service import process_material_file
+from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/question-paper", tags=["question-paper"])
 
@@ -307,6 +308,18 @@ def generate_questions(
     db.commit()
     db.refresh(paper)
 
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="question_paper_created",
+        course_id=course_id,
+        metadata={
+            "description": f"Generated {exam_type} question paper with {len(generated)} questions",
+            "exam_type": exam_type,
+            "questions_count": len(generated),
+        },
+    )
+
     return {
         "id": str(paper.id),
         "status": paper.status,
@@ -405,6 +418,15 @@ def download_question_paper_docx(
     }
 
     path = generate_question_paper_docx(paper_dict)
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="download",
+        course_id=course_id,
+        metadata={"description": f"Downloaded Question Paper for {course.course_code or 'course'}"},
+    )
+
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

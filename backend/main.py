@@ -2,11 +2,11 @@ from dotenv import load_dotenv
 load_dotenv()
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.routes import auth, courses, upload, generate, sections, question_paper
+from app.api.routes import auth, courses, upload, generate, sections, question_paper, analytics
 from app.core.database import Base, engine
 from app.core.config import settings
 # Import models so SQLAlchemy registers them before create_all runs.
-from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models  # noqa: F401
+from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models, activity_event  # noqa: F401
 
 from sqlalchemy import text
 
@@ -45,6 +45,7 @@ app.include_router(upload.router, prefix="/api")
 app.include_router(generate.router, prefix="/api")
 app.include_router(sections.router, prefix="/api")
 app.include_router(question_paper.router, prefix="/api")
+app.include_router(analytics.router, prefix="/api")
 
 @app.get("/")
 def root():

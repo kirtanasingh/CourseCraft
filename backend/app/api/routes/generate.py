@@ -22,6 +22,7 @@ from app.models.user import User
 from app.models.course import Course
 from app.models.generation_job import GenerationJob
 from app.tasks.generation_tasks import generate_aap_task
+from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/generate", tags=["generate"])
 
@@ -157,6 +158,15 @@ def download_aap(
 
     context = build_context_from_db(course, sections)
     path = generate_aap_docx(context)
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="download",
+        course_id=course_id,
+        metadata={"description": f"Downloaded AAP document for {course.course_code or 'course'}"},
+    )
+
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -272,6 +282,14 @@ def download_single_document(
     else:
         raise HTTPException(status_code=400, detail=f"Invalid document type: {doc_type}")
 
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="download",
+        course_id=course_id,
+        metadata={"description": f"Downloaded {doc_type.replace('_', ' ')} for {course.course_code or 'course'}"},
+    )
+
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -311,6 +329,15 @@ def download_all_documents_zip(
 
     result = generate_course_documents_bundle(context, paper_dict, audit_dict)
     safe_code = course.course_code or "course"
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="download",
+        course_id=course_id,
+        metadata={"description": f"Downloaded complete 5-document bundle for {course.course_code or 'course'}"},
+    )
+
     return FileResponse(
         result["zip_path"],
         media_type="application/zip",

@@ -553,3 +553,62 @@ export const questionPaperApi = {
     URL.revokeObjectURL(url);
   },
 };
+
+export type KpiMetric = {
+  label: string;
+  value: string;
+  sub: string;
+  sub_color: string;
+  icon_type: string;
+};
+
+export type CoCoverageItem = {
+  co: string;
+  pct: number;
+};
+
+export type BloomDistributionItem = {
+  level: string;
+  label: string;
+  count: number;
+};
+
+export type ActivityEventItem = {
+  id: string;
+  event_type: string;
+  description: string;
+  timestamp: string;
+  status: string;
+  course_id?: string | null;
+};
+
+export type QualityReportSection = {
+  strengths: string[];
+  improvements: string[];
+  recommendations: string[];
+};
+
+export type AnalyticsDashboardResponse = {
+  empty: boolean;
+  total_courses: number;
+  total_aaps: number;
+  nba_pass_rate: string;
+  avg_co_coverage: string;
+  quality_score: string;
+  hours_saved: number;
+  traditional_hours: number;
+  coursecraft_hours: number;
+  kpis: KpiMetric[];
+  co_data: CoCoverageItem[];
+  bloom_data: BloomDistributionItem[];
+  quality_report: QualityReportSection;
+  recent_activity: ActivityEventItem[];
+};
+
+export const analyticsApi = {
+  getDashboard: (range = "This Semester") =>
+    authorizedRequest<AnalyticsDashboardResponse>(
+      `/api/analytics/dashboard?range=${encodeURIComponent(range)}`,
+      { method: "GET" }
+    ),
+};

@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from typing import Optional, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +13,7 @@ from app.models.course import Course
 from app.models.aap_section import AAPSection
 from app.models.generation_job import GenerationJob
 from app.schemas.enums import ProgramName
+from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/courses", tags=["courses"])
 
@@ -80,6 +81,15 @@ def create_course(
     db.add(course)
     db.commit()
     db.refresh(course)
+
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="course_created",
+        course_id=course.id,
+        metadata={"description": f"Created course {course.course_code}: {course.course_name}"},
+    )
+
     return course
 
 
