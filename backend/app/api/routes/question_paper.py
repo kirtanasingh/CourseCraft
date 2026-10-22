@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.models.course import Course
 from app.models.question_paper import QuestionPaper, ReferenceMaterial
+from app.models.aap_section import AAPSection
 from app.models.user import User
 from app.services.assembly_service import build_context_from_db
 from app.services.export_service import generate_question_paper_docx
@@ -278,10 +279,14 @@ def generate_questions(
         if m.chunks:
             all_chunks.extend(m.chunks)
 
+    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
+    context = build_context_from_db(course, sections)
+
     generated = generate_questions_for_paper(
         course_name=course.course_name,
         settings_dict=structure,
         all_chunks=all_chunks,
+        course_context=context,
     )
 
     paper = (

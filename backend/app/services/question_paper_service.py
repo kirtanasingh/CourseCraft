@@ -1,4 +1,4 @@
-﻿import json
+import json
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -65,11 +65,250 @@ def validate_paper_structure(settings_dict: Dict[str, Any], aap_context: Optiona
     }
 
 
+ARCHETYPES = [
+    "applied_scenario",
+    "design_problem",
+    "differentiate_compare",
+    "numerical_calculation",
+    "derive_prove",
+    "case_study",
+]
+
+BLOOM_LEVELS = ["Understand", "Apply", "Analyze", "Evaluate", "Create"]
+
+FALLBACK_TEMPLATES_POOL = [
+    # Slot 0: Applied Scenario
+    (
+        "Apply", "applied_scenario",
+        "A high-traffic web platform experiences severe latency spikes during daily peak query surges. "
+        "Formulate an applied technical strategy using {subtopic} to mitigate these bottlenecks in {course_name}. "
+        "Detail the operational pipeline, caching policies, and measurable validation metrics."
+    ),
+    # Slot 1: Differentiate / Compare
+    (
+        "Analyze", "differentiate_compare",
+        "Conduct a rigorous comparative evaluation contrasting {subtopic} against traditional alternative paradigms in {course_name}. "
+        "Contrast their asymptotic time complexity, auxiliary memory consumption, and implementation overheads in a structured comparative table."
+    ),
+    # Slot 2: Numerical / Calculation
+    (
+        "Evaluate", "numerical_calculation",
+        "A system deployment is configured with an incoming request rate lambda = 850 req/sec and an effective buffer capacity B = 64 MB. "
+        "Applying the mathematical formulations of {subtopic}, calculate the critical utilization factor, trace the queue state progression, and determine if buffer overflow occurs."
+    ),
+    # Slot 3: Design Problem
+    (
+        "Create", "design_problem",
+        "Architect a scalable, modular subsystem centered on {subtopic} for enterprise {course_name} infrastructure. "
+        "Illustrate the design with a block component diagram description, define concrete API interface contracts, and specify fault-recovery mechanisms."
+    ),
+    # Slot 4: Case Study
+    (
+        "Understand", "case_study",
+        "Examine an industrial case study where an organization modernized its legacy {course_name} software by integrating {subtopic}. "
+        "Identify the primary root cause of data inconsistency observed during initial rollout, and evaluate the specific architectural countermeasures adopted."
+    ),
+    # Slot 5: Applied Scenario
+    (
+        "Apply", "applied_scenario",
+        "In a distributed IoT sensor grid, resource-constrained edge gateways must detect anomalous readings locally. "
+        "Demonstrate how {subtopic} can be tailored to perform real-time pattern validation within strict CPU and memory limits for {course_name}."
+    ),
+    # Slot 6: Differentiate / Compare
+    (
+        "Analyze", "differentiate_compare",
+        "Differentiate the underlying representational models, structural constraints, and optimization objectives of {subtopic} from related techniques in {course_name}. "
+        "Provide specific criteria explaining when an engineering team should favor {subtopic} over competing mechanisms."
+    ),
+    # Slot 7: Derive / Prove
+    (
+        "Analyze", "derive_prove",
+        "Formally derive the correctness invariant governing {subtopic} in {course_name}. "
+        "Construct a rigorous mathematical proof demonstrating that the invariant is preserved across state transitions, and analyze the asymptotic boundary conditions."
+    ),
+    # Slot 8: Design Problem
+    (
+        "Create", "design_problem",
+        "Formulate an end-to-end data processing workflow for {course_name} that leverages {subtopic}. "
+        "Specify the input validation schemas, intermediate transformation stages, serialization protocols, and error handling routines."
+    ),
+    # Slot 9: Numerical / Calculation
+    (
+        "Apply", "numerical_calculation",
+        "Given the sample discrete observation series D = [14, 22, 35, 48, 65, 89, 112] gathered from a {course_name} monitoring environment: "
+        "Execute the algorithmic steps of {subtopic} to compute the optimal partition thresholds, normalize the score vector, and evaluate the final convergence metric."
+    ),
+    # Slot 10: Applied Scenario
+    (
+        "Apply", "applied_scenario",
+        "A financial transaction processor requires strict non-repudiation and auditability across asynchronous microservices. "
+        "Explain how the implementation of {subtopic} guarantees audit integrity and state synchronization during high concurrency in {course_name}."
+    ),
+    # Slot 11: Case Study
+    (
+        "Evaluate", "case_study",
+        "Review an enterprise benchmarking report evaluating {subtopic} against stringent SLA targets in a production {course_name} ecosystem. "
+        "Analyze why the initial deployment failed 99th-percentile latency thresholds and propose two concrete architectural refactorings."
+    ),
+    # Slot 12: Derive / Prove
+    (
+        "Analyze", "derive_prove",
+        "Derive the tight lower bound for the execution cost of {subtopic} under adversarial worst-case inputs in {course_name}. "
+        "State all structural assumptions and prove why no deterministic algorithm in this class can achieve strictly better complexity."
+    ),
+    # Slot 13: Design Problem
+    (
+        "Create", "design_problem",
+        "Design a resilient consensus and coordination protocol utilizing {subtopic} for multi-region {course_name} clusters. "
+        "Detail the heartbeat mechanism, split-brain resolution rules, and dynamic membership reconfiguration policies."
+    ),
+    # Slot 14: Differentiate / Compare
+    (
+        "Analyze", "differentiate_compare",
+        "Critically analyze the trade-offs between horizontal scaling and vertical partitioning strategies when implementing {subtopic} in {course_name}. "
+        "Compare their communication overheads, cache coherence penalties, and maintenance operational burdens."
+    ),
+]
+
+
+def compute_token_jaccard(q1: str, q2: str) -> float:
+    """Computes Jaccard similarity across word tokens of length >= 3."""
+    import re
+    w1 = set(re.findall(r"\b\w{3,}\b", q1.lower()))
+    w2 = set(re.findall(r"\b\w{3,}\b", q2.lower()))
+    if not w1 or not w2:
+        return 0.0
+    return len(w1 & w2) / len(w1 | w2)
+
+
+def extract_subtopics_from_context(course_context: Optional[Dict[str, Any]], course_name: str) -> Dict[int, List[str]]:
+    """Extracts granular subtopics per module from syllabus context or fallback taxonomy."""
+    import re
+    module_subtopics: Dict[int, List[str]] = {}
+    modules = (course_context or {}).get("modules") or ((course_context or {}).get("parsed_syllabus") or {}).get("modules") or []
+    
+    for idx in range(6):
+        k = idx + 1
+        m_info = modules[idx] if idx < len(modules) else {}
+        content = m_info.get("content") or m_info.get("topics") or m_info.get("title") or ""
+        items = [t.strip() for t in re.split(r"[,;]\s*", content) if len(t.strip()) > 3]
+        if not items:
+            items = [
+                f"Foundational Architecture of Module {k}",
+                f"Core Algorithmic Protocols of Module {k}",
+                f"Performance Profiling and Optimization in Module {k}",
+                f"Applied Enterprise Deployments in {course_name}",
+            ]
+        module_subtopics[k] = items
+
+    return module_subtopics
+
+
+def plan_paper_slots(
+    course_name: str,
+    questions_config: List[Dict[str, Any]],
+    course_context: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Planner: assigns each sub-question a distinct slot (module, subtopic, CO, Bloom level, archetype, marks)."""
+    mod_subtopics = extract_subtopics_from_context(course_context, course_context.get("course", {}).get("course_name") if course_context else course_name)
+    cos = (course_context or {}).get("course_outcomes") or []
+
+    archetype_patterns = [
+        ["applied_scenario", "differentiate_compare", "numerical_calculation"],
+        ["design_problem", "case_study", "applied_scenario"],
+        ["differentiate_compare", "derive_prove", "design_problem"],
+        ["numerical_calculation", "applied_scenario", "case_study"],
+        ["derive_prove", "design_problem", "differentiate_compare"],
+    ]
+
+    module_patterns = [
+        [1, 2, 1],
+        [2, 3, 2],
+        [3, 4, 3],
+        [4, 5, 4],
+        [5, 6, 6],
+    ]
+
+    bloom_patterns = [
+        ["Apply", "Analyze", "Evaluate"],
+        ["Create", "Evaluate", "Apply"],
+        ["Analyze", "Analyze", "Create"],
+        ["Evaluate", "Apply", "Understand"],
+        ["Analyze", "Create", "Analyze"],
+    ]
+
+    slots = []
+    used_subtopics_per_module: Dict[int, int] = {k: 0 for k in range(1, 7)}
+    used_pairs = set()
+
+    slot_counter = 0
+    for q_i, q in enumerate(questions_config):
+        q_num = q.get("question_number", q_i + 1)
+        sub_qs = q.get("sub_questions", [])
+        marks_each = int(q.get("marks_per_subquestion", 5))
+        choice_rule = q.get("choice_rule", f"Solve any two ({marks_each} marks each)")
+
+        arch_row = archetype_patterns[q_i % len(archetype_patterns)]
+        mod_row = module_patterns[q_i % len(module_patterns)]
+        bloom_row = bloom_patterns[q_i % len(bloom_patterns)]
+
+        for s_i, sq in enumerate(sub_qs):
+            sub_letter = chr(65 + s_i)
+            # Use configured module if present and non-empty, else planner distribution
+            conf_mod = str(sq.get("module_no") or "").strip()
+            m_no = int(conf_mod) if conf_mod.isdigit() and 1 <= int(conf_mod) <= 6 else mod_row[s_i % len(mod_row)]
+            
+            # Bloom level
+            bloom = sq.get("bloom_level") or bloom_row[s_i % len(bloom_row)]
+            
+            # Archetype
+            arch = sq.get("archetype") or arch_row[s_i % len(arch_row)]
+            
+            cat = sq.get("category") or ("30% From Assignments" if s_i == 0 else ("40% Other than Assignments & Advanced" if s_i == 1 else "30% GATE / Thought Provoking"))
+
+            # Pick distinct subtopic for this module
+            avail_subtopics = mod_subtopics.get(m_no, [f"Module {m_no} concepts"])
+            sub_idx = used_subtopics_per_module[m_no] % len(avail_subtopics)
+            subtopic = avail_subtopics[sub_idx]
+            used_subtopics_per_module[m_no] += 1
+
+            pair_key = (subtopic, arch)
+            retry_count = 0
+            while pair_key in used_pairs and retry_count < len(avail_subtopics):
+                sub_idx = used_subtopics_per_module[m_no] % len(avail_subtopics)
+                subtopic = avail_subtopics[sub_idx]
+                used_subtopics_per_module[m_no] += 1
+                pair_key = (subtopic, arch)
+                retry_count += 1
+            used_pairs.add(pair_key)
+
+            co_id = sq.get("co_mapped") or (f"CO{min(m_no, len(cos))}" if cos else f"CO{m_no}")
+
+            slots.append({
+                "slot_index": slot_counter,
+                "question_number": q_num,
+                "sub_letter": sub_letter,
+                "choice_rule": choice_rule,
+                "module_no": m_no,
+                "subtopic": subtopic,
+                "co_mapped": co_id,
+                "bloom_level": bloom,
+                "archetype": arch,
+                "category": cat,
+                "marks": marks_each,
+            })
+            slot_counter += 1
+
+    return slots
+
+
 def generate_single_question_prompt(
     course_name: str,
-    module_no: str,
+    module_no: int,
+    subtopic: str,
     co_mapped: str,
     bloom_level: str,
+    archetype: str,
     category: str,
     marks: int,
     retrieved_chunks: List[Dict[str, Any]],
@@ -79,40 +318,67 @@ def generate_single_question_prompt(
     context_text = "\n\n".join([
         f"[Source: {c['filename']}, Page/Slide: {c.get('page_or_slide', 1)}]\n{c['text']}"
         for c in retrieved_chunks
-    ]) if retrieved_chunks else "No textbook excerpts uploaded. Use core syllabus concepts."
+    ]) if retrieved_chunks else f"Core curriculum coverage for {subtopic}."
 
-    avoid_text = "\n- ".join(existing_questions[-5:]) if existing_questions else "None"
+    avoid_text = "\n- ".join([f'"{q[:120]}..."' for q in existing_questions[-6:]]) if existing_questions else "None"
+
+    archetype_instructions = {
+        "applied_scenario": "Frame the question around a realistic industrial or enterprise operational scenario where an organization/system uses this subtopic to overcome real performance or scaling challenges.",
+        "design_problem": "Require the student to architect an end-to-end component, schema, or processing pipeline specifying interfaces, component interactions, and fault-tolerance.",
+        "differentiate_compare": "Require a deep technical comparison between this subtopic and alternative approaches, comparing computational complexity, memory overhead, and trade-offs in a structured matrix.",
+        "numerical_calculation": "Provide concrete numerical parameters or input distributions and require step-by-step mathematical calculations and state transitions.",
+        "derive_prove": "Require the student to derive mathematical bounds, formal invariants, or asymptotic complexity proofs.",
+        "case_study": "Present a concrete industrial case study with specific failure modes or bottlenecks requiring architectural audit and diagnosis.",
+    }
+
+    arch_guide = archetype_instructions.get(archetype, archetype_instructions["applied_scenario"])
 
     return f"""You are a senior VIT faculty and examination committee member setting a formal exam paper for:
 Course: {course_name}
 Target Module: Module {module_no}
+Subtopic: {subtopic}
 Mapped Course Outcome: {co_mapped}
 Target Bloom's Taxonomy Level: {bloom_level}
+Target Archetype: {archetype}
 Question Category: {category}
 Weightage: {marks} Marks
+
+ARCHETYPE GUIDANCE:
+{arch_guide}
 
 REFERENCE MATERIAL GROUNDING:
 {context_text}
 
-RECENT QUESTIONS ALREADY SET (DO NOT REPEAT CONCEPTS OR PHRASINGS):
+CRITICAL DIVERSITY INSTRUCTION:
+Do NOT repeat, mirror, or paraphrase the sentence structures, opening phrases, or scenarios of the following questions already set in this paper:
 - {avoid_text}
 
 STYLE REQUIREMENTS (VIT STANDARD):
-1. Format as an applied, scenario-based examination question (e.g., 'An online shopping platform analyzes...', 'A search engine observes...', 'An e-commerce company wants to develop...').
-2. Match the specified Bloom's level ({bloom_level}) and category.
-3. For '30% GATE / Thought Provoking': include analytical reasoning, edge cases, or optimization challenges.
-4. For '30% From Assignments': focus on standard problem-solving and algorithmic implementation.
-5. Provide a clear, concise model answer outline (4-6 key technical evaluation points for faculty marking).
+1. Never produce generic 'Explain the core principles of...' questions.
+2. Directly integrate technical terminology and specific parameters from {subtopic}.
+3. Provide a clear model answer outline (4-5 key evaluation points with mark allocations summing to {marks} marks).
 
 Return ONLY a JSON object with this exact shape:
 {{
   "question_text": "...",
-  "model_answer_outline": "1. ...\\n2. ...\\n3. ...",
+  "model_answer_outline": "1. ... ({marks//2} marks)\\n2. ... ({marks - marks//2} marks)",
   "key_concepts_tested": ["..."],
-  "citation_filename": "{retrieved_chunks[0]['filename'] if retrieved_chunks else 'Syllabus'}",
+  "citation_filename": "{retrieved_chunks[0]['filename'] if retrieved_chunks else 'Course Syllabus'}",
   "citation_page": {retrieved_chunks[0].get('page_or_slide', 1) if retrieved_chunks else 1}
 }}
 """
+
+
+def generate_fallback_question_for_slot(course_name: str, slot: Dict[str, Any]) -> str:
+    """Generates guaranteed diverse, structural question using slot index from curated template pool."""
+    idx = slot.get("slot_index", 0) % len(FALLBACK_TEMPLATES_POOL)
+    bloom, arch, tmpl = FALLBACK_TEMPLATES_POOL[idx]
+    return tmpl.format(
+        course_name=course_name,
+        subtopic=slot.get("subtopic", f"Module {slot.get('module_no', 1)} concepts"),
+        module_no=slot.get("module_no", 1),
+        co=slot.get("co_mapped", "CO1"),
+    )
 
 
 def generate_questions_for_paper(
@@ -120,78 +386,126 @@ def generate_questions_for_paper(
     settings_dict: Dict[str, Any],
     all_chunks: List[Dict[str, Any]],
     existing_questions: Optional[List[Dict[str, Any]]] = None,
+    course_context: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """Generates all sub-questions for a question paper using Groq."""
+    """Generates all sub-questions for a question paper using the Planner-Retrieval-Generator-Verifier pipeline."""
     questions_config = settings_dict.get("questions_config", [])
+    if not questions_config:
+        # Default 5 questions x 3 sub-questions if none specified
+        questions_config = [
+            {
+                "question_number": i + 1,
+                "choice_rule": "Solve any two (5 marks each)",
+                "marks_per_subquestion": 5,
+                "num_attempt": 2,
+                "sub_questions": [
+                    {"sub_letter": "A", "module_no": str(i + 1)},
+                    {"sub_letter": "B", "module_no": str((i + 1) % 6 + 1)},
+                    {"sub_letter": "C", "module_no": str(i + 1)},
+                ],
+            }
+            for i in range(5)
+        ]
+
+    # 1. Planner Phase: assign distinct slots
+    planned_slots = plan_paper_slots(course_name, questions_config, course_context)
+
     output_questions = []
-    generated_texts: List[str] = [q.get("question_text", "") for q in (existing_questions or [])]
+    generated_texts: List[str] = [q.get("question_text", "") for q in (existing_questions or []) if q.get("question_text")]
 
-    for q in questions_config:
-        q_num = q.get("question_number", 1)
-        choice_rule = q.get("choice_rule", "Solve any two (5 marks each)")
-        marks_each = int(q.get("marks_per_subquestion", 5))
-        sub_qs = q.get("sub_questions", [])
+    for slot in planned_slots:
+        mod_no = slot["module_no"]
+        subtopic = slot["subtopic"]
+        co = slot["co_mapped"]
+        bloom = slot["bloom_level"]
+        arch = slot["archetype"]
+        cat = slot["category"]
+        marks_each = slot["marks"]
+        q_num = slot["question_number"]
+        sub_letter = slot["sub_letter"]
+        choice_rule = slot["choice_rule"]
 
-        for s_idx, sq in enumerate(sub_qs):
-            sub_letter = chr(65 + s_idx)
-            mod_no = str(sq.get("module_no", "1"))
-            co = str(sq.get("co_mapped", f"CO{q_num}"))
-            bloom = str(sq.get("bloom_level", "Understand"))
-            cat = str(sq.get("category", "40% Other than Assignments & Advanced"))
+        # 2. Subtopic Retrieval Phase: search for granular subtopic terms
+        chunks = search_chunks(
+            all_chunks,
+            query_terms=[subtopic, f"Module {mod_no}"],
+            target_module=str(mod_no),
+            top_k=3,
+        )
 
-            # Retrieve chunks for this module
-            chunks = search_chunks(all_chunks, query_terms=[course_name, f"Module {mod_no}", co], target_module=mod_no, top_k=3)
+        q_text = ""
+        ans_outline = ""
+        cite_file = chunks[0]["filename"] if chunks else "Course Syllabus"
+        cite_page = chunks[0].get("page_or_slide", 1) if chunks else 1
 
-            prompt = generate_single_question_prompt(
-                course_name=course_name,
-                module_no=mod_no,
-                co_mapped=co,
-                bloom_level=bloom,
-                category=cat,
-                marks=marks_each,
-                retrieved_chunks=chunks,
-                existing_questions=generated_texts,
-            )
-
-            try:
-                response = request_groq_completion(
-                    model=settings.GROQ_MODEL,
-                    messages=[
-                        {"role": "system", "content": "You are a university examination expert. You output only valid JSON objects."},
-                        {"role": "user", "content": prompt},
-                    ],
-                    json_mode=True,
-                    temperature=0.4,
+        # 3. Generator + Verifier Phase (up to 3 retries with Groq)
+        if getattr(settings, "GROQ_API_KEY", None):
+            for attempt in range(3):
+                prompt = generate_single_question_prompt(
+                    course_name=course_name,
+                    module_no=mod_no,
+                    subtopic=subtopic,
+                    co_mapped=co,
+                    bloom_level=bloom,
+                    archetype=arch,
+                    category=cat,
+                    marks=marks_each,
+                    retrieved_chunks=chunks,
+                    existing_questions=generated_texts,
                 )
-                data = _parse_json_object(response.choices[0].message.content)
-                q_text = data.get("question_text", "").strip()
-                ans_outline = data.get("model_answer_outline", "").strip()
-                cite_file = data.get("citation_filename", chunks[0]["filename"] if chunks else "Course Syllabus")
-                cite_page = data.get("citation_page", chunks[0].get("page_or_slide", 1) if chunks else 1)
-            except Exception as e:
-                # Deterministic fallback if API fails
-                q_text = f"Analyze the core concepts and methodologies of Module {mod_no} with respect to {co}. Provide a real-world application illustrating its significance and practical trade-offs."
-                ans_outline = "1. Definition of core concepts (2 marks)\n2. Working principles and methodology (2 marks)\n3. Application scenario and trade-off analysis (1 mark)"
-                cite_file = chunks[0]["filename"] if chunks else "Syllabus"
-                cite_page = 1
+                try:
+                    response = request_groq_completion(
+                        model=settings.GROQ_MODEL,
+                        messages=[
+                            {"role": "system", "content": "You are a university examination expert. You output only valid JSON objects."},
+                            {"role": "user", "content": prompt},
+                        ],
+                        json_mode=True,
+                        temperature=0.45 + (attempt * 0.1),
+                    )
+                    data = _parse_json_object(response.choices[0].message.content)
+                    cand_text = data.get("question_text", "").strip()
+                    
+                    # Verifier: check pairwise similarity against all generated questions
+                    is_valid = True
+                    for prev_text in generated_texts:
+                        if compute_token_jaccard(cand_text, prev_text) >= 0.75:
+                            is_valid = False
+                            break
 
-            generated_texts.append(q_text)
+                    if is_valid and len(cand_text) > 30:
+                        q_text = cand_text
+                        ans_outline = data.get("model_answer_outline", "").strip()
+                        cite_file = data.get("citation_filename", cite_file)
+                        cite_page = data.get("citation_page", cite_page)
+                        break
+                except Exception:
+                    continue
 
-            output_questions.append({
-                "id": str(uuid.uuid4()),
-                "question_number": q_num,
-                "sub_letter": sub_letter,
-                "choice_rule": choice_rule,
-                "question_text": q_text,
-                "module_no": mod_no,
-                "co_mapped": co,
-                "bloom_level": bloom,
-                "category": cat,
-                "marks": marks_each,
-                "model_answer_outline": ans_outline,
-                "source_file": cite_file,
-                "source_page": cite_page,
-            })
+        # If LLM generation failed or was bypassed or failed similarity check, use curated fallback
+        if not q_text:
+            q_text = generate_fallback_question_for_slot(course_name, slot)
+            ans_outline = f"1. Theoretical foundation of {subtopic} ({marks_each//2} marks)\n2. Applied implementation & trade-off analysis ({marks_each - marks_each//2} marks)"
+
+        generated_texts.append(q_text)
+
+        output_questions.append({
+            "id": str(uuid.uuid4()),
+            "question_number": q_num,
+            "sub_letter": sub_letter,
+            "choice_rule": choice_rule,
+            "question_text": q_text,
+            "module_no": str(mod_no),
+            "subtopic": subtopic,
+            "co_mapped": co,
+            "bloom_level": bloom,
+            "archetype": arch,
+            "category": cat,
+            "marks": marks_each,
+            "model_answer_outline": ans_outline,
+            "source_file": cite_file,
+            "source_page": cite_page,
+        })
 
     return output_questions
 
