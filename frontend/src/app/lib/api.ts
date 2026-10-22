@@ -233,6 +233,19 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  updateProfile: (data: {
+    full_name?: string;
+    employee_id?: string;
+    department?: string;
+    program?: string;
+    division?: string;
+    university_name?: string;
+  }) =>
+    authorizedRequest<UserProfile>("/api/auth/profile", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
 };
 
 export function saveSession(token: string) {

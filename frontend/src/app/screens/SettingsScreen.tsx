@@ -34,7 +34,8 @@ function FieldLabel({ children, color }: { children: React.ReactNode; color: str
 // ─── Main component ───────────────────────────────────────────────────────────
 export function SettingsScreen() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const T = useTheme();
+  const { user, refreshUser, logout } = useAuth();
   const fileRef  = useRef<HTMLInputElement>(null);
   const [avatar, setAvatar]   = useState<string | null>(null);
   const [tab, setTab]         = useState<Tab>("profile");
@@ -152,8 +153,26 @@ export function SettingsScreen() {
     }
   };
 
-  const handleSave = () => {
-    toast.success("Settings saved", { description: "Your profile has been updated." });
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await authApi.updateProfile({
+        full_name: form.fullName,
+        employee_id: form.employeeId,
+        department: form.department,
+        program: form.program,
+        division: form.division,
+        university_name: form.university,
+      });
+      await refreshUser();
+      toast.success("Settings saved", { description: "Your profile has been updated successfully." });
+    } catch (err: any) {
+      toast.error("Save failed", { description: err?.message || "Could not update profile" });
+    } finally {
+      setSaving(false);
+    }
   };
 
   // ── Shared input style ──────────────────────────────────────────────────────
@@ -486,10 +505,11 @@ export function SettingsScreen() {
               <div className="mt-7">
                 <button
                   onClick={handleSave}
-                  className="w-full flex items-center justify-center text-white font-medium rounded-xl transition-all hover:opacity-90"
+                  disabled={saving}
+                  className="w-full flex items-center justify-center text-white font-medium rounded-xl transition-all hover:opacity-90 disabled:opacity-50"
                   style={{ height: 48, background: "#4F46E5", fontSize: 15, boxShadow: "0 4px 20px rgba(79,70,229,0.28)" }}
                 >
-                  Save Changes
+                  {saving ? "Saving Changes..." : "Save Changes"}
                 </button>
                 <p className="text-center mt-3" style={{ color: T.textMuted, fontSize: 12 }}>
                   Last saved: 23 Jan 2026 at 2:34 PM

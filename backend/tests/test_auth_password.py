@@ -135,5 +135,40 @@ class TestAuthPasswordChange(unittest.TestCase):
         self.assertEqual(res.status_code, 401)
         self.assertIn("Session expired", res.json()["detail"])
 
+    def test_09_profile_update_persistence(self):
+        # Login with new password to get active token
+        login_res = self.client.post("/api/auth/login", json={
+            "email": self.test_email,
+            "password": "BrandNewStrongPassword456@"
+        })
+        token = login_res.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        update_payload = {
+            "full_name": "Prof. Updated Name",
+            "employee_id": "VIT-EMP-9999",
+            "department": "CMPN",
+            "program": "B.Tech in Computer Engineering",
+            "division": "Division 2",
+            "university_name": "Vidyalankar Institute of Technology",
+        }
+        put_res = self.client.put("/api/auth/profile", json=update_payload, headers=headers)
+        self.assertEqual(put_res.status_code, 200)
+        data = put_res.json()
+        self.assertEqual(data["full_name"], "Prof. Updated Name")
+        self.assertEqual(data["employee_id"], "VIT-EMP-9999")
+        self.assertEqual(data["department"], "CMPN")
+        self.assertEqual(data["division"], "Division 2")
+
+        # Verify persistent read from /api/auth/me
+        me_res = self.client.get("/api/auth/me", headers=headers)
+        self.assertEqual(me_res.status_code, 200)
+        me_data = me_res.json()
+        self.assertEqual(me_data["full_name"], "Prof. Updated Name")
+        self.assertEqual(me_data["employee_id"], "VIT-EMP-9999")
+        self.assertEqual(me_data["department"], "CMPN")
+        self.assertEqual(me_data["division"], "Division 2")
+
+
 if __name__ == "__main__":
     unittest.main()

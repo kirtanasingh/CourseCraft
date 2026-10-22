@@ -71,8 +71,12 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     email: EmailStr
     full_name: str
-    department: Optional[DepartmentCode] = None
+    employee_id: Optional[str] = None
+    department: Optional[str] = None
     program: Optional[str] = None
+    division: Optional[str] = None
+    university_name: Optional[str] = None
+    office_hours: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -80,8 +84,12 @@ class UserResponse(BaseModel):
 
 class ProfileUpdateRequest(BaseModel):
     full_name: Optional[str] = None
-    department: Optional[DepartmentCode] = None
+    employee_id: Optional[str] = None
+    department: Optional[str] = None
     program: Optional[str] = None
+    division: Optional[str] = None
+    university_name: Optional[str] = None
+    office_hours: Optional[str] = None
 
 
 class PasswordChangeRequest(BaseModel):
