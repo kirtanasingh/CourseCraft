@@ -10,3 +10,5 @@ storage/reference_materials/
 storage/documents/
 storage/test_outputs/
 backend/storage/
+debug_outputs/
+*.zip
