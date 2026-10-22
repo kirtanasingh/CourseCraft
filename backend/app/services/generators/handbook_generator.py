@@ -1,6 +1,9 @@
+import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
+from docx.shared import Pt
 
 from app.services.generators.base_generator import (
     prepare_document_from_template,
@@ -8,7 +11,6 @@ from app.services.generators.base_generator import (
     clone_table_row,
     remove_row,
     unique_cells,
-    replace_in_paragraph,
     scrub_template_residuals,
 )
 
@@ -20,58 +22,328 @@ def _safe_str(val: Any, default: str = "NA") -> str:
     return s if s else default
 
 
+def add_p(
+    doc: docx.Document,
+    text: str = "",
+    style: str = "Normal",
+    bold: bool = False,
+    size_pt: Optional[float] = None,
+    before_elem: Any = None,
+    space_after: float = 3.0,
+) -> docx.text.paragraph.Paragraph:
+    p = doc.add_paragraph(style=style)
+    p.paragraph_format.space_after = Pt(space_after)
+    if text:
+        run = p.add_run(text)
+        run.font.name = "Segoe UI"
+        if bold:
+            run.bold = True
+        if size_pt:
+            run.font.size = Pt(size_pt)
+    if before_elem is not None:
+        before_elem.addprevious(p._element)
+    return p
+
+
+def remove_elements_between(start_elem: Any, end_elem: Any, body: Any) -> None:
+    to_remove = []
+    recording = False
+    for child in body:
+        if child == start_elem:
+            recording = True
+            continue
+        if child == end_elem:
+            break
+        if recording:
+            to_remove.append(child)
+    for elem in to_remove:
+        body.remove(elem)
+
+
+def _generate_module_narratives_llm(
+    course_name: str,
+    course_code: str,
+    modules: List[Dict[str, Any]],
+) -> Optional[List[Dict[str, Any]]]:
+    """Invokes Groq in a single structured batch request to generate curriculum-grounded narrative if available."""
+    try:
+        from app.agents.base import request_groq_completion, _parse_json_object
+        from app.core.config import settings
+
+        if not getattr(settings, "GROQ_API_KEY", None):
+            return None
+
+        prompt = f"""You are a senior VIT curriculum expert.
+Generate detailed academic guidance for the course '{course_name}' ({course_code}).
+Modules:
+{json.dumps([{"module": i+1, "title": m.get("title", f"Module {i+1}"), "content": m.get("content", "")} for i, m in enumerate(modules[:6])], indent=2)}
+
+Output a JSON object with this exact structure:
+{{
+  "modules": [
+    {{
+      "module_number": 1,
+      "learning_objectives": ["Explain...", "Apply...", "Analyze..."],
+      "pedagogic_approach": "The module will consist of 6 lectures combining...",
+      "guidance_on_lecture_plan": ["Guide point 1", "Guide point 2", "Guide point 3"],
+      "task_guidance": "Students must ensure...",
+      "private_study_activities": ["Activity 1", "Activity 2", "Activity 3"],
+      "minute_paper_topic": "Explain...",
+      "design_problem_topic": "Design and implement..."
+    }}
+  ]
+}}"""
+        response = request_groq_completion(
+            model=settings.GROQ_MODEL,
+            messages=[
+                {"role": "system", "content": "You are a senior VIT academic curriculum expert. Return strictly valid JSON only."},
+                {"role": "user", "content": prompt},
+            ],
+            json_mode=True,
+            temperature=0.3,
+        )
+        data = _parse_json_object(response.choices[0].message.content)
+        if data and "modules" in data and len(data["modules"]) >= len(modules[:6]):
+            return data["modules"]
+    except Exception:
+        pass
+    return None
+
+
+def get_module_data(
+    m_idx: int,
+    course_name: str,
+    course_code: str,
+    module_info: Dict[str, Any],
+    practicals: List[Any],
+    cos: List[Any],
+    llm_mod_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    k = m_idx + 1
+    m_title = module_info.get("title") or module_info.get("module_name") or f"Module {k}"
+    m_hrs = int(module_info.get("hours") or module_info.get("teaching_hrs") or 6)
+    m_content = module_info.get("content") or module_info.get("topics") or f"Core principles and methods of {m_title}"
+
+    raw_topics = [t.strip() for t in re.split(r"[,;]\s*", m_content) if t.strip()]
+    if not raw_topics:
+        raw_topics = [
+            f"Foundations of {m_title}",
+            f"Core Methods and Algorithms of {m_title}",
+            f"Implementation and Performance of {m_title}",
+            f"Advanced Applications in {course_name}",
+        ]
+
+    subtopics = []
+    for s_i, st in enumerate(raw_topics[:4]):
+        subtopics.append({
+            "title": st,
+            "concepts": [
+                f"Theoretical framework and key definitions of {st}",
+                f"Algorithmic structure, computational complexity, and execution model",
+                f"Comparative trade-offs and deployment best practices in {course_name}",
+            ],
+        })
+
+    p1 = practicals[m_idx * 2].get("title", f"Implementation of {m_title} algorithms") if (m_idx * 2) < len(practicals) and isinstance(practicals[m_idx * 2], dict) else (practicals[m_idx * 2] if (m_idx * 2) < len(practicals) else f"Implementation and empirical evaluation of {m_title} methods")
+    p2 = practicals[m_idx * 2 + 1].get("title", f"Benchmarking and optimization for {m_title}") if (m_idx * 2 + 1) < len(practicals) and isinstance(practicals[m_idx * 2 + 1], dict) else (practicals[m_idx * 2 + 1] if (m_idx * 2 + 1) < len(practicals) else f"Performance profiling and validation of {m_title}")
+
+    # Fallbacks
+    lo1 = f"Explain foundational theories, mathematical formulations, and architectural paradigms of {m_title}."
+    lo2 = f"Apply algorithmic procedures and engineering techniques to formulate solutions for {raw_topics[0]}."
+    lo3 = f"Analyze design trade-offs, system constraints, and efficiency metrics in {course_name} applications."
+    los = [lo1, lo2, lo3]
+    pedagogy = f"The module will consist of {m_hrs} lectures designed to maximize interactive learning and practical problem-solving. Delivery combines conceptual chalkboard demonstrations, slide walkthroughs of architectural diagrams, live coding demonstrations, and active discussion on real-world engineering constraints."
+    guidance = [
+        f"During the lecture period, the lecturer will show structured slides outlining key definitions and execution flows of {m_title}.",
+        f"The lecturer will explain and elaborate concepts through chalkboard derivations, highlighting edge cases and architectural trade-offs.",
+        f"Students are encouraged to actively annotate lecture notes and solve short checkpoint questions to verify comprehension before advancing.",
+    ]
+    task_guidance = f"Students must ensure their development environment is properly initialized with required libraries and tools for {course_name}. Verify input schemas before program execution. Maintain structured code documentation and adhere to standard engineering guidelines."
+    private_study = [
+        f"Survey reference textbooks and contemporary research papers on {m_title} available in the university digital library.",
+        f"Develop individual synthesis notes summarizing architectural variations and algorithmic complexities in {m_title}.",
+        f"Formulate and implement miniature case studies demonstrating real-world applications of {course_name} techniques.",
+    ]
+    minute_paper_topic = f"Explain the underlying operational mechanics, performance bottlenecks, and primary architectural advantages of {subtopics[0]['title']}."
+    design_problem_topic = f"Formulate a detailed architectural design and pseudocode implementation addressing real-world constraints for {subtopics[min(1, len(subtopics)-1)]['title']}."
+
+    # Enrich from LLM if available
+    if llm_mod_data:
+        if llm_mod_data.get("learning_objectives") and len(llm_mod_data["learning_objectives"]) >= 2:
+            los = llm_mod_data["learning_objectives"][:3]
+        if llm_mod_data.get("pedagogic_approach"):
+            pedagogy = llm_mod_data["pedagogic_approach"]
+        if llm_mod_data.get("guidance_on_lecture_plan") and len(llm_mod_data["guidance_on_lecture_plan"]) >= 2:
+            guidance = llm_mod_data["guidance_on_lecture_plan"][:3]
+        if llm_mod_data.get("task_guidance"):
+            task_guidance = llm_mod_data["task_guidance"]
+        if llm_mod_data.get("private_study_activities") and len(llm_mod_data["private_study_activities"]) >= 2:
+            private_study = llm_mod_data["private_study_activities"][:3]
+        if llm_mod_data.get("minute_paper_topic"):
+            minute_paper_topic = llm_mod_data["minute_paper_topic"]
+        if llm_mod_data.get("design_problem_topic"):
+            design_problem_topic = llm_mod_data["design_problem_topic"]
+
+    return {
+        "k": k,
+        "title": m_title,
+        "hours": m_hrs,
+        "content": m_content,
+        "subtopics": subtopics,
+        "p1": p1,
+        "p2": p2,
+        "los": los,
+        "pedagogy": pedagogy,
+        "guidance": guidance,
+        "task_guidance": task_guidance,
+        "private_study": private_study,
+        "minute_paper_topic": minute_paper_topic,
+        "design_problem_topic": design_problem_topic,
+    }
+
+
+def insert_topic_part1(doc: docx.Document, m_data: Dict[str, Any], before_elem: Any) -> None:
+    k = m_data["k"]
+    m_title = m_data["title"]
+
+    add_p(doc, f"Topic {k} : {m_title}", style="Normal", bold=True, size_pt=14, before_elem=before_elem, space_after=6)
+    add_p(doc, f"{k}.1 Learning Objectives", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, f"This module provides foundational knowledge and applied techniques for {m_title}. On completion of this topic, students will be able to:", style="Normal", before_elem=before_elem, space_after=3)
+    for lo in m_data["los"]:
+        add_p(doc, lo, style="List Paragraph", before_elem=before_elem, space_after=2)
+
+    add_p(doc, f"{k}.2 Pedagogic Approach", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, m_data["pedagogy"], style="Normal", before_elem=before_elem, space_after=4)
+
+    add_p(doc, f"{k}.3 Timings", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, f"The structure of this topic and suggested time breakdown is as follows:", style="Normal", before_elem=before_elem, space_after=3)
+
+
+def insert_topic_part2(doc: docx.Document, m_data: Dict[str, Any], course_name: str, before_elem: Any) -> None:
+    k = m_data["k"]
+    m_title = m_data["title"]
+
+    add_p(doc, f"{k}.4 Lecture Notes", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, f"The following is an outline of the material to be covered during the lectures for {m_title}:", style="Normal", before_elem=before_elem, space_after=3)
+    add_p(doc, f"The structure of this topic is as follows:", style="Normal", before_elem=before_elem, space_after=3)
+
+    for s_idx, st in enumerate(m_data["subtopics"]):
+        add_p(doc, f"{k}.4.{s_idx+1} {st['title']}", style="Normal", bold=True, size_pt=11, before_elem=before_elem, space_after=2)
+        for c in st["concepts"]:
+            add_p(doc, c, style="List Paragraph", before_elem=before_elem, space_after=2)
+
+    add_p(doc, f"{k}.4.1 Guidance on Lecture Plan", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    for g in m_data["guidance"]:
+        add_p(doc, g, style="List Paragraph", before_elem=before_elem, space_after=2)
+
+    add_p(doc, f"{k}.5 Laboratory Sessions", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, f"The laboratory time allocation for this topic is 4 hours.", style="Normal", before_elem=before_elem, space_after=3)
+    add_p(doc, f"Exercise 1", style="Normal", bold=True, before_elem=before_elem, space_after=2)
+    add_p(doc, f"Problem Statement: {m_data['p1']}. Students will configure the required dataset, write clean and modular code, and validate correctness against benchmark test suites.", style="Normal", before_elem=before_elem, space_after=3)
+    add_p(doc, f"Exercise 2", style="Normal", bold=True, before_elem=before_elem, space_after=2)
+    add_p(doc, f"Problem Statement: {m_data['p2']}. Students will perform comparative analysis, record execution metrics, and document experimental conclusions.", style="Normal", before_elem=before_elem, space_after=4)
+
+    add_p(doc, f"{k}.5.1 Task Guidance", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, m_data["task_guidance"], style="Normal", before_elem=before_elem, space_after=4)
+
+    add_p(doc, f"{k}.6 Private Study Activities", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, f"Assignments 1 and 2 will be based on {m_title}. In addition to the assignments, students should perform the following self-directed activities:", style="Normal", before_elem=before_elem, space_after=3)
+    for a in m_data["private_study"]:
+        add_p(doc, a, style="List Paragraph", before_elem=before_elem, space_after=2)
+
+    add_p(doc, f"Assignment 1: Conceptual Synthesis (Minute Paper)", style="Normal", bold=True, before_elem=before_elem, space_after=2)
+    add_p(doc, f"Activity Type: Minute Paper / Conceptual Synthesis", style="Normal", before_elem=before_elem, space_after=2)
+    add_p(doc, f"Topic: {m_data['minute_paper_topic']}", style="Normal", before_elem=before_elem, space_after=3)
+
+    add_p(doc, f"Assignment 2: Applied Design Problem", style="Normal", bold=True, before_elem=before_elem, space_after=2)
+    add_p(doc, f"Activity Type: Design and Implementation Problem", style="Normal", before_elem=before_elem, space_after=2)
+    add_p(doc, f"Topic: {m_data['design_problem_topic']}", style="Normal", before_elem=before_elem, space_after=4)
+
+    add_p(doc, f"{k}.6.1 Private Study Follow-up", style="Normal", bold=True, size_pt=12, before_elem=before_elem, space_after=4)
+    add_p(doc, f"Private Study Follow-up: Faculty will review completed assignments during tutorial sessions, provide individualized formative feedback, and resolve conceptual questions in subsequent lecture reviews.", style="Normal", before_elem=before_elem, space_after=6)
+
+
 def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
-    """Fills hand book.docx in place with exact VIT styling and dynamic module structures."""
+    """Fills hand book.docx in place with exact VIT styling, removing all template sample content and injecting real course curriculum."""
     doc = prepare_document_from_template("handbook", output_path)
+    body = doc._body._element
 
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")
     course_code = _safe_str(course.get("course_code"), "CS101")
     faculty_name = _safe_str(course.get("faculty_list") or course.get("faculty_name"), "Course Faculty")
+    modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
+    cos = context.get("course_outcomes") or []
+    practicals = context.get("lab_practicals") or context.get("practicals") or []
+    textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
+    references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
 
-    # Cover page course name and codes
+    # 1. Cover Page
     if len(doc.paragraphs) > 3:
         doc.paragraphs[3].text = course_name
     if len(doc.paragraphs) > 4:
         doc.paragraphs[4].text = f"Course Code : {course_code} and {course_code}P"
 
+    # 2. Table 0: Table of Contents (71 rows)
+    t0 = doc.tables[0]
+    for idx, m in enumerate(modules[:6]):
+        k = idx + 1
+        m_title = m.get("title") or m.get("module_name") or f"Module {k}"
+        title_row_idx = 12 + (k - 1) * 10
+        if title_row_idx < len(t0.rows):
+            r = t0.rows[title_row_idx]
+            set_cell_text(r.cells[0], f"Topic {k}")
+            set_cell_text(r.cells[1], f"Topic {k}")
+            set_cell_text(r.cells[2], m_title)
+
+        sub_items = [
+            (f"{k}.1", "Learning Objectives"),
+            (f"{k}.2", "Pedagogic Approach"),
+            (f"{k}.3", "Timings"),
+            (f"{k}.4", "Lecture Notes"),
+            ("", f"{k}.4.1 Guidance on the Lecture plan"),
+            (f"{k}.5", "Laboratory Sessions"),
+            ("", f"{k}.5.1 Task Guidance"),
+            (f"{k}.6", "Private Study Activities"),
+        ]
+        for sub_i, (num_str, sub_name) in enumerate(sub_items):
+            sub_row_idx = title_row_idx + 1 + sub_i
+            if sub_row_idx < len(t0.rows):
+                sr = t0.rows[sub_row_idx]
+                set_cell_text(sr.cells[1], num_str)
+                set_cell_text(sr.cells[2], sub_name)
+
+    # 3. Section 1 Overview & Narrative
+    if len(doc.paragraphs) > 38:
+        doc.paragraphs[38].text = (
+            f"This course on {course_name} ({course_code}) provides comprehensive coverage of modern principles, "
+            f"architectural paradigms, algorithmic foundations, and applied system implementations. "
+            f"The curriculum is designed to balance theoretical rigor with practical problem-solving skills."
+        )
+
     # Table 1: Learning Outcomes & Assessment Criteria
     t1 = doc.tables[1]
-    annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or [
-        {"lo": f"1.1 Explain foundational concepts, models, and architectures of {course_name}.", "criteria": f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}.", "evaluated_in": "ISA, MSE"},
-        {"lo": f"2.1 Apply algorithmic techniques and structured methods to solve problems in {course_name}.", "criteria": f"Design and implement appropriate data handling and computation routines for {course_name}.", "evaluated_in": "ISA, MSE"},
-        {"lo": f"3.1 Analyze subsystem performance, resource allocation, and trade-offs in {course_name}.", "criteria": f"Evaluate comparative execution characteristics, latency, and scalability bottlenecks.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"4.1 Synthesize and design integrated architectures conforming to {course_name} standards.", "criteria": f"Formulate and develop modular, robust system components for complex specifications.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"5.1 Evaluate verification strategies, reliability metrics, and security mechanisms.", "criteria": f"Formulate assessment criteria, risk mitigations, and optimization protocols.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"6.1 Investigate contemporary tools, industry frameworks, and advanced trends in {course_name}.", "criteria": f"Review state-of-the-art implementations, literature, and deployment paradigms.", "evaluated_in": "ISA, ESE"},
-    ]
-    for idx, item in enumerate(annexure_data[:6]):
+    annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
+    for idx in range(min(max(len(cos), len(annexure_data), 6), len(t1.rows) - 1)):
         r_idx = idx + 1
-        if r_idx < len(t1.rows):
-            if isinstance(item, dict):
-                set_cell_text(t1.rows[r_idx].cells[0], _safe_str(item.get("lo"), f"LO {idx+1}"))
-                set_cell_text(t1.rows[r_idx].cells[1], _safe_str(item.get("criteria"), "Criteria details"))
+        co_stmt = cos[idx].get("statement") if idx < len(cos) else None
+        an_item = annexure_data[idx] if idx < len(annexure_data) else None
+        lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {course_name}")
+        crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}."
+        set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
+        set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
 
-    # Table 2: Syllabus Table (Dynamic module rows)
+    # Table 2: Syllabus Table
     t2 = doc.tables[2]
-    modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or [
-        {"title": f"Fundamentals of {course_name}", "hours": 6, "content": f"Foundational concepts, models, and core algorithms of {course_name}"},
-        {"title": f"Architectures and Subsystems of {course_name}", "hours": 6, "content": f"Subsystem design, execution pipelines, and management routines"},
-        {"title": f"Algorithmic Problem Solving in {course_name}", "hours": 6, "content": f"Optimization techniques, computational paradigms, and performance bounds"},
-        {"title": f"Concurrency, Reliability and Scalability", "hours": 6, "content": f"High availability, distributed coordination, and trade-off analysis"},
-        {"title": f"Security and Protection in {course_name}", "hours": 6, "content": f"Protection domains, security policies, and fault isolation mechanisms"},
-        {"title": f"Advanced Trends and Case Studies", "hours": 6, "content": f"Modern enterprise deployments, state-of-the-art architectures, and research frontiers"},
-    ]
     if modules:
         target_count = len(modules)
-        current_rows = len(t2.rows) - 1  # excluding header
+        current_rows = len(t2.rows) - 1
         while current_rows < target_count:
             clone_table_row(t2, len(t2.rows) - 1)
             current_rows += 1
         while current_rows > target_count and len(t2.rows) > 2:
             remove_row(t2, len(t2.rows) - 1)
             current_rows -= 1
-
         for idx, m in enumerate(modules):
             r_idx = idx + 1
             if r_idx < len(t2.rows):
@@ -84,14 +356,125 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(t2.rows[r_idx].cells[2], f"{pct}% {m_hrs} hours of Lectures")
                 set_cell_text(t2.rows[r_idx].cells[3], m_content)
 
+    # Section 1 Resources
+    if len(doc.paragraphs) > 49:
+        doc.paragraphs[49].text = f"Lecturer Guide: Comprehensive pedagogical notes, lecture delivery outlines, and assessment schemes for {course_name}."
+    if len(doc.paragraphs) > 51:
+        doc.paragraphs[51].text = f"Course Delivery: Interactive theory lectures, hands-on laboratory exercises, and guided self-study modules."
+    if len(doc.paragraphs) > 53:
+        doc.paragraphs[53].text = f"Student Guide: Laboratory assignments, practice problems, and reading materials for {course_name}."
+    if len(doc.paragraphs) > 54:
+        doc.paragraphs[54].text = f"All laboratory sessions require workstations configured with development tools, libraries, and simulation frameworks for {course_name}."
+
+    # Table 3: Suggested Learning Hours
+    t3 = doc.tables[3]
+    tot_lect = sum(int(m.get("hours") or m.get("teaching_hrs") or 6) for m in modules) or 36
+    tot_lab = len(practicals) * 2 if practicals else 24
+    tot_priv = tot_lect
+    grand_tot = tot_lect + tot_lab + 10 + tot_priv
+    if len(t3.rows) > 3:
+        set_cell_text(t3.rows[3].cells[0], f"{tot_lect}hrs")
+        set_cell_text(t3.rows[3].cells[3], f"{tot_lab}hrs")
+        set_cell_text(t3.rows[3].cells[4], "10")
+        set_cell_text(t3.rows[3].cells[5], f"{tot_priv}")
+        set_cell_text(t3.rows[3].cells[6], f"{grand_tot}")
+
+    # Pedagogic Approach - Laboratory (Para 66 - removes "Engineering chemistry Laboratory")
+    if len(doc.paragraphs) > 66:
+        doc.paragraphs[66].text = (
+            f"During these sessions, students work through practical implementations and system design exercises for {course_name}. "
+            f"The laboratory methodology focuses on experimental validation, code implementation, and empirical analysis."
+        )
+
     # Table 4: Assessment Scheme
     t4 = doc.tables[4]
     set_cell_text(t4.rows[1].cells[3], "15")
     set_cell_text(t4.rows[2].cells[3], "20")
     set_cell_text(t4.rows[3].cells[3], "40")
 
-    # Scrub residual template strings
+    # Further Reading List (Paras 86..96)
+    tb_list = textbooks or [
+        {"title": f"Core Principles and Foundations of {course_name}", "author": "Academic Authors", "edition": "Latest Edition, 2023"},
+        {"title": f"Applied Engineering Systems in {course_name}", "author": "Systems Group", "edition": "2nd Edition, 2022"},
+    ]
+    for i, tb in enumerate(tb_list[:4]):
+        p_idx = 86 + i
+        if p_idx < len(doc.paragraphs):
+            doc.paragraphs[p_idx].text = f"{i+1}. {tb.get('title')}, {tb.get('author', 'Author')}, {tb.get('edition', '')}"
+
+    ref_list = references or [
+        {"title": f"Advanced Research and Implementations in {course_name}", "author": "Research Press", "edition": "2021"},
+        {"title": f"Industry Best Practices and Design Patterns for {course_name}", "author": "Enterprise Press", "edition": "2022"},
+    ]
+    for i, ref in enumerate(ref_list[:4]):
+        p_idx = 93 + i
+        if p_idx < len(doc.paragraphs):
+            doc.paragraphs[p_idx].text = f"{i+1}. {ref.get('title')}, {ref.get('author', 'Author')}, {ref.get('edition', '')}"
+
+    # 4. Update Topic Tables 5 to 10
+    tbl_map = [doc.tables[4 + k] for k in range(1, 7)]
+    for idx, t_timing in enumerate(tbl_map):
+        k = idx + 1
+        m_info = modules[idx] if idx < len(modules) else {}
+        m_hrs = int(m_info.get("hours") or m_info.get("teaching_hrs") or 6)
+        set_cell_text(t_timing.rows[0].cells[1], f"{m_hrs} hours")
+        set_cell_text(t_timing.rows[1].cells[1], "2 hours")
+        set_cell_text(t_timing.rows[2].cells[1], f"{m_hrs} hours")
+
+    # Optional Groq narrative batch call
+    llm_modules = _generate_module_narratives_llm(course_name, course_code, modules)
+    llm_map = {m.get("module_number", i+1): m for i, m in enumerate(llm_modules)} if llm_modules else {}
+
+    # Prepare module datasets
+    mod_data = [
+        get_module_data(
+            idx,
+            course_name,
+            course_code,
+            modules[idx] if idx < len(modules) else {"title": f"Module {idx+1}", "hours": 6},
+            practicals,
+            cos,
+            llm_map.get(idx + 1),
+        )
+        for idx in range(6)
+    ]
+
+    p100_elem = doc.paragraphs[100]._element
+    sectPr_elem = body[-1] if body[-1].tag.endswith("sectPr") else [c for c in body if c.tag.endswith("sectPr")][0]
+
+    # Clean replacement across the 6 topic intervals
+    remove_elements_between(p100_elem, tbl_map[0]._element, body)
+    insert_topic_part1(doc, mod_data[0], tbl_map[0]._element)
+
+    remove_elements_between(tbl_map[0]._element, tbl_map[1]._element, body)
+    insert_topic_part2(doc, mod_data[0], course_name, tbl_map[1]._element)
+    insert_topic_part1(doc, mod_data[1], tbl_map[1]._element)
+
+    remove_elements_between(tbl_map[1]._element, tbl_map[2]._element, body)
+    insert_topic_part2(doc, mod_data[1], course_name, tbl_map[2]._element)
+    insert_topic_part1(doc, mod_data[2], tbl_map[2]._element)
+
+    remove_elements_between(tbl_map[2]._element, tbl_map[3]._element, body)
+    insert_topic_part2(doc, mod_data[2], course_name, tbl_map[3]._element)
+    insert_topic_part1(doc, mod_data[3], tbl_map[3]._element)
+
+    remove_elements_between(tbl_map[3]._element, tbl_map[4]._element, body)
+    insert_topic_part2(doc, mod_data[3], course_name, tbl_map[4]._element)
+    insert_topic_part1(doc, mod_data[4], tbl_map[4]._element)
+
+    remove_elements_between(tbl_map[4]._element, tbl_map[5]._element, body)
+    insert_topic_part2(doc, mod_data[4], course_name, tbl_map[5]._element)
+    insert_topic_part1(doc, mod_data[5], tbl_map[5]._element)
+
+    remove_elements_between(tbl_map[5]._element, sectPr_elem, body)
+    insert_topic_part2(doc, mod_data[5], course_name, sectPr_elem)
+
+    if p100_elem.getparent() is not None:
+        p100_elem.getparent().remove(p100_elem)
+
+    # Final scrub of residual template markers
     scrub_template_residuals(doc, course_name, course_code, faculty_name)
 
     doc.save(str(output_path))
     return output_path
+
