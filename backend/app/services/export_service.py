@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 import zipfile
 from pathlib import Path
@@ -129,7 +129,7 @@ def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Option
     # 4. Question Paper
     qp_data = dict(paper_data or {})
     if not qp_data.get("course_name"):
-        qp_data["course_name"] = course.get("course_name", "Text, Web & Social Media Analytics")
+        qp_data["course_name"] = course.get("course_name", "Course Name")
         qp_data["course_code"] = course.get("course_code", code)
         qp_data["semester"] = course.get("semester", "7")
         qp_data["course_outcomes"] = context.get("course_outcomes", [])

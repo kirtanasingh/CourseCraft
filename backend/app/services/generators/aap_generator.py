@@ -1,4 +1,4 @@
-﻿import copy
+import copy
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
@@ -11,6 +11,7 @@ from app.services.generators.base_generator import (
     remove_row,
     unique_cells,
     replace_in_paragraph,
+    scrub_template_residuals,
 )
 
 
@@ -27,15 +28,23 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")
-    course_code = _safe_str(course.get("course_code"), "IT41T")
-    semester = _safe_str(course.get("semester"), "VII")
-    program = _safe_str(course.get("program"), "Information Technology")
+    course_code = _safe_str(course.get("course_code"), "CS101")
+    semester = _safe_str(course.get("semester"), "V")
+    program = _safe_str(course.get("program"), course.get("department") or "Engineering")
     academic_year = _safe_str(course.get("academic_year"), "2026-27")
     faculty_list = _safe_str(course.get("faculty_list") or course.get("faculty_name"), "Course Faculty")
 
     # Roman numeral semester if integer string
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
     sem_roman = roman_map.get(str(semester).strip(), str(semester))
+
+    # Update footer
+    for sec in doc.sections:
+        for f in [sec.footer, getattr(sec, 'first_page_footer', None), getattr(sec, 'even_page_footer', None)]:
+            if f:
+                for p in f.paragraphs:
+                    if p.text.strip():
+                        p.text = f"Course Academic Administration Plan – Course {course_name} – Semester {sem_roman}- Program {program}\tPage | 3"
 
     # ==========================================
     # Table 0: Title Block (cell 0,1)
@@ -164,18 +173,15 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
     t24 = doc.tables[24]
     if modules and len(modules) > 0:
-        # Update existing module rows in Table 24
-        # Table 24 rows alternate: Module 1 row, LO rows, Module 2 row, etc.
-        # We fill module titles into the module rows
-        mod_row_indices = [2, 7, 12, 17, 22, 27]
-        for m_idx, m in enumerate(modules[:6]):
+        # Find module rows dynamically by checking if cell 0 is a digit (1..N)
+        mod_row_indices = [idx for idx, r in enumerate(t24.rows) if r.cells[0].text.strip().isdigit()]
+        for m_idx, m in enumerate(modules):
             if m_idx < len(mod_row_indices):
                 r_num = mod_row_indices[m_idx]
-                if r_num < len(t24.rows):
-                    m_title = m.get("title") or m.get("module_name") or f"Module {m_idx+1}"
-                    m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
-                    set_cell_text(t24.rows[r_num].cells[1], f"Module {m_idx+1}: {m_title}")
-                    set_cell_text(t24.rows[r_num].cells[2], m_hrs)
+                m_title = m.get("title") or m.get("module_name") or f"Module {m_idx+1}"
+                m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
+                set_cell_text(t24.rows[r_num].cells[1], f"Module {m_idx+1}: {m_title}")
+                set_cell_text(t24.rows[r_num].cells[2], m_hrs)
 
     # ==========================================
     # 2.b Prerequisites (Table 26) & 2.c Future courses (Table 28) & 2.d Real-life (Table 30)
@@ -201,7 +207,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if isinstance(b, dict):
             set_cell_text(r.cells[1], _safe_str(b.get("title"), "Textbook Title"))
             set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "Author Name"))
-            set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "Pearson / McGraw Hill"))
+            set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "Academic Press"))
             set_cell_text(r.cells[4], _safe_str(b.get("edition"), "Latest Edition"))
         else:
             set_cell_text(r.cells[1], str(b))
@@ -213,7 +219,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if isinstance(b, dict):
             set_cell_text(r.cells[1], _safe_str(b.get("title"), "Reference Book Title"))
             set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "Author Name"))
-            set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "Wiley / Springer"))
+            set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "University Press"))
             set_cell_text(r.cells[4], _safe_str(b.get("edition"), "2nd Edition"))
         else:
             set_cell_text(r.cells[1], str(b))
@@ -319,6 +325,22 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     set_cell_text(t86.rows[0].cells[0], f"Faculty: {faculty_list}")
 
     # ==========================================
+    # 4.h Technical Competitions (Table 50)
+    # ==========================================
+    if len(doc.tables) > 50:
+        t50 = doc.tables[50]
+        competitions = context.get("technical_competitions") or [
+            {"name": f"{course_name} Design Challenge", "organized_by": "VIT", "date": "March 2027"},
+            {"name": f"National {course_name} Colloquium", "organized_by": "IEEE / CSI", "date": "April 2027"},
+        ]
+        for idx, comp in enumerate(competitions[:2]):
+            r_idx = idx + 1
+            if r_idx < len(t50.rows):
+                set_cell_text(t50.rows[r_idx].cells[0], comp.get("name", ""))
+                set_cell_text(t50.rows[r_idx].cells[1], comp.get("organized_by", "VIT"))
+                set_cell_text(t50.rows[r_idx].cells[2], comp.get("date", "April 2027"))
+
+    # ==========================================
     # Annexure: Assessment Criteria (Table 88)
     # ==========================================
     annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
@@ -330,6 +352,9 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(r.cells[0], _safe_str(item.get("lo"), f"LO {a_idx+1}"))
                 set_cell_text(r.cells[1], _safe_str(item.get("criteria"), "Criteria details"))
                 set_cell_text(r.cells[2], _safe_str(item.get("evaluated_in"), "ISA, MSE, ESE"))
+
+    # Final scrubber pass to guarantee zero residual template strings
+    scrub_template_residuals(doc, course_name, course_code, faculty_list)
 
     doc.save(str(output_path))
     return output_path

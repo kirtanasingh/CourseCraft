@@ -1,4 +1,4 @@
-﻿import copy
+import copy
 import os
 import shutil
 from pathlib import Path
@@ -131,17 +131,125 @@ def replace_in_paragraph(paragraph: Paragraph, placeholder: str, replacement: st
     """Replaces placeholder in paragraph while keeping styles where possible."""
     if placeholder not in paragraph.text:
         return False
-    # If placeholder is in one run
+    # If all occurrences can be replaced within individual runs
+    replaced_any = False
     for run in paragraph.runs:
         if placeholder in run.text:
             run.text = run.text.replace(placeholder, replacement)
-            return True
-    # If spans multiple runs, replace entire text in first run and clear others
-    full_text = paragraph.text.replace(placeholder, replacement)
-    if paragraph.runs:
-        paragraph.runs[0].text = full_text
-        for r in paragraph.runs[1:]:
-            r.text = ""
-    else:
-        paragraph.text = full_text
-    return True
+            replaced_any = True
+    # If placeholder was split across runs and still appears in paragraph.text
+    if placeholder in paragraph.text:
+        full_text = paragraph.text.replace(placeholder, replacement)
+        if paragraph.runs:
+            paragraph.runs[0].text = full_text
+            for r in paragraph.runs[1:]:
+                r.text = ""
+        else:
+            paragraph.text = full_text
+        return True
+    return replaced_any
+
+
+def scrub_template_residuals(
+    doc: docx.Document,
+    course_name: str,
+    course_code: str,
+    faculty_name: Optional[str] = None,
+) -> None:
+    """Scans and scrubs residual sample strings from reference templates across all paragraphs, tables, headers, and footers."""
+    fac = faculty_name or "Course Faculty"
+    replacements = [
+        # Full course title variations
+        ("Text, Web & Social Media Analytics", course_name),
+        ("Text, Web and Social Media Analytics", course_name),
+        ("Text Web, Social Media Analytics", course_name),
+        ("Text, web and Social Media Analytics", course_name),
+        ("Text,web, social media analytics", course_name),
+        ("text, web and social media analytics", course_name.lower()),
+        ("Social Media Data Mining and Analytics", f"{course_name} Advanced Analytics"),
+        ("Social Media Mining: An Introduction", f"{course_name}: Comprehensive Guide"),
+        ("Social Media Mining", f"{course_name} Fundamentals"),
+        ("Social Media Analytics Specialization", f"{course_name} Specialization"),
+        ("Social Media Analytics", f"{course_name} Systems"),
+        ("Social media analytics", f"{course_name} systems"),
+        ("Social Media", course_name),
+        ("social media", course_name.lower()),
+        ("Web Structure Mining", f"{course_name} Structure Analysis"),
+        ("Web Content Mining", f"{course_name} Content Analysis"),
+        ("Web Usage Mining", f"{course_name} Usage Analysis"),
+        ("Web Data Mining", f"{course_name} Data Analysis"),
+        ("Web Mining", f"{course_name} Analysis"),
+        ("web mining", f"{course_name.lower()} analysis"),
+        ("Text Mining", f"{course_name} Foundations"),
+        ("text mining", f"{course_name.lower()} foundations"),
+        ("Text, Web", course_name),
+        ("Text Web", course_name),
+        ("text, web", course_name.lower()),
+        ("text web", course_name.lower()),
+        ("IT41P", f"{course_code}P"),
+        ("IT41T", course_code),
+        ("PE-6", course_code),
+        ("Dr. Santosh Tamboli", fac),
+        ("Prof. Neha Kudu", fac),
+        ("Dr. Santosh", fac),
+        ("Prof. Neha", fac),
+        ("Santosh Tamboli", fac),
+        ("Neha Kudu", fac),
+        ("Santosh", fac),
+        ("Neha", fac),
+        ("ICON 2026", f"{course_name} Technical Colloquium"),
+    ]
+
+    # Paragraphs in body
+    for p in doc.paragraphs:
+        for old, new in replacements:
+            if old in p.text:
+                replace_in_paragraph(p, old, new)
+
+    # Tables in body
+    for tbl in doc.tables:
+        for row in tbl.rows:
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    for old, new in replacements:
+                        if old in p.text:
+                            replace_in_paragraph(p, old, new)
+
+    # Headers and Footers
+    for section in doc.sections:
+        headers = [section.header]
+        if hasattr(section, "first_page_header") and section.first_page_header:
+            headers.append(section.first_page_header)
+        if hasattr(section, "even_page_header") and section.even_page_header:
+            headers.append(section.even_page_header)
+        for h in headers:
+            for p in h.paragraphs:
+                for old, new in replacements:
+                    if old in p.text:
+                        replace_in_paragraph(p, old, new)
+            for tbl in h.tables:
+                for row in tbl.rows:
+                    for cell in row.cells:
+                        for p in cell.paragraphs:
+                            for old, new in replacements:
+                                if old in p.text:
+                                    replace_in_paragraph(p, old, new)
+
+        footers = [section.footer]
+        if hasattr(section, "first_page_footer") and section.first_page_footer:
+            footers.append(section.first_page_footer)
+        if hasattr(section, "even_page_footer") and section.even_page_footer:
+            footers.append(section.even_page_footer)
+        for f in footers:
+            for p in f.paragraphs:
+                for old, new in replacements:
+                    if old in p.text:
+                        replace_in_paragraph(p, old, new)
+            for tbl in f.tables:
+                for row in tbl.rows:
+                    for cell in row.cells:
+                        for p in cell.paragraphs:
+                            for old, new in replacements:
+                                if old in p.text:
+                                    replace_in_paragraph(p, old, new)
+

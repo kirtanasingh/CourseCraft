@@ -1,4 +1,5 @@
-﻿from pathlib import Path
+import copy
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
 
@@ -8,12 +9,36 @@ from app.services.generators.base_generator import (
     clone_table_row,
     remove_row,
     unique_cells,
+    scrub_template_residuals,
 )
 
 
+def _safe_str(val: Any, default: str = "NA") -> str:
+    if val is None:
+        return default
+    s = str(val).strip()
+    return s if s else default
+
+
 def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
-    """Fills audit.docx in place with exact VIT styling and computed totals."""
+    """Fills audit.docx in place with exact VIT styling and dynamic question/outcome structures."""
     doc = prepare_document_from_template("audit", output_path)
+
+    course = audit_data.get("course", {}) or {}
+    course_name = _safe_str(course.get("course_name") or audit_data.get("course_name"), "Course Name")
+    course_code = _safe_str(course.get("course_code") or audit_data.get("course_code"), "CS101")
+    semester = _safe_str(course.get("semester") or audit_data.get("semester"), "VII")
+    department = _safe_str(course.get("department") or audit_data.get("department"), "Engineering")
+    exam_name = _safe_str(audit_data.get("exam_name"), "Mid Semester Examination – 2")
+    setter_name = _safe_str(audit_data.get("paper_setter") or course.get("faculty_name"), "Paper Setter")
+    mentor_name = _safe_str(audit_data.get("cluster_mentor"), "Cluster Mentor")
+
+    # Update section headers
+    roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
+    sem_roman = roman_map.get(str(semester).strip(), str(semester))
+    for sec in doc.sections:
+        if len(sec.header.paragraphs) > 1:
+            sec.header.paragraphs[1].text = f"Semester {sem_roman} – {department} - {exam_name}"
 
     # ==========================================
     # Part A1: Module Weightage (Table 0)
@@ -30,7 +55,6 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Rows 2..7 are Modules 1 to 6
     for m_num in range(1, 7):
         r_idx = m_num + 1
-        # Find weight entry for module
         mw = next((item for item in module_weights if str(item.get("module_no")) == str(m_num)), None)
         if mw:
             aap_pct = float(mw.get("aap_pct", 0) or 0)
@@ -60,7 +84,6 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     t1 = doc.tables[1]
     bloom_weights = audit_data.get("bloom_weights", {})
-    # Cols: 1 Remember, 2 Understand, 3 Apply, 4 Analyze, 5 Evaluate, 6 Create
     bloom_keys = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
     tot_bloom_pct = 0.0
     tot_bloom_actual = 0.0
@@ -90,59 +113,66 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t2.rows[2].cells[2], time_info.get("total_time", "01:00"))
 
     # ==========================================
-    # Part B: Question Paper Audit (Table 3)
+    # Part B: Question Paper Audit (Table 3) - Dynamic Row Generation
     # ==========================================
     t3 = doc.tables[3]
     question_rows = audit_data.get("question_rows", [])
-    if question_rows:
-        # Populate up to template row capacity or clone
-        # Template sample:
-        # row 4: Q1 header
-        # row 5, 6, 7: Q1 sub-questions A, B, C
-        # row 8: spacer
-        # row 9: Q2 header
-        # row 10, 11: Q2 sub-questions A, B
-        q1_items = [q for q in question_rows if q.get("question_number", 1) == 1]
-        for s_idx, q in enumerate(q1_items[:3]):
-            r_idx = 5 + s_idx
-            if r_idx < len(t3.rows):
-                r = t3.rows[r_idx]
-                set_cell_text(r.cells[0], chr(65 + s_idx))
-                set_cell_text(r.cells[1], str(q.get("module_no") or q.get("unit") or "1"))
-                set_cell_text(r.cells[2], q.get("question_text", ""))
-                set_cell_text(r.cells[3], q.get("co_mapped", "CO1"))
-                set_cell_text(r.cells[4], q.get("bloom_level", "Understand"))
-                # category checkmark
-                cat = str(q.get("category", "")).lower()
-                set_cell_text(r.cells[5], "✔" if "assign" in cat else "")
-                set_cell_text(r.cells[6], "✔" if "other" in cat or "advanced" in cat else "")
-                set_cell_text(r.cells[7], "✔" if "gate" in cat or "thought" in cat else "")
-                set_cell_text(r.cells[8], str(q.get("marks", 5)))
-                set_cell_text(r.cells[9], str(q.get("auditor_marks", q.get("marks", 5))))
+    if not question_rows:
+        question_rows = [
+            {"question_number": 1, "sub_letter": "A", "unit": "1", "question_text": f"Explain the fundamental principles and architectural components of {course_name}.", "co_mapped": "CO1", "bloom_level": "Understand", "category": "30% From Assignments", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
+            {"question_number": 1, "sub_letter": "B", "unit": "1", "question_text": f"Analyze the core algorithms and data representation paradigms utilized in {course_name}.", "co_mapped": "CO2", "bloom_level": "Apply", "category": "40% Other than Assignments & Advanced", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
+            {"question_number": 1, "sub_letter": "C", "unit": "2", "question_text": f"Evaluate the performance characteristics and scalability trade-offs in {course_name} implementations.", "co_mapped": "CO3", "bloom_level": "Analyze", "category": "30% GATE / Thought Provoking", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
+            {"question_number": 2, "sub_letter": "A", "unit": "2", "question_text": f"Design a comprehensive system workflow applying {course_name} methodologies to solve an enterprise problem.", "co_mapped": "CO4", "bloom_level": "Create", "category": "40% Other than Assignments & Advanced", "marks": 10, "auditor_marks": 10, "choice_rule": "Attempt any One (10 Marks Each)"},
+            {"question_number": 2, "sub_letter": "B", "unit": "3", "question_text": f"Investigate critical failure modes, security considerations, and edge cases encountered in {course_name}.", "co_mapped": "CO5", "bloom_level": "Evaluate", "category": "30% GATE / Thought Provoking", "marks": 10, "auditor_marks": 10, "choice_rule": "Attempt any One (10 Marks Each)"},
+        ]
 
-        q2_items = [q for q in question_rows if q.get("question_number", 1) == 2]
-        for s_idx, q in enumerate(q2_items[:2]):
-            r_idx = 10 + s_idx
-            if r_idx < len(t3.rows):
-                r = t3.rows[r_idx]
-                set_cell_text(r.cells[0], chr(65 + s_idx))
-                set_cell_text(r.cells[1], str(q.get("module_no") or q.get("unit") or "2"))
-                set_cell_text(r.cells[2], q.get("question_text", ""))
-                set_cell_text(r.cells[3], q.get("co_mapped", "CO2"))
-                set_cell_text(r.cells[4], q.get("bloom_level", "Apply"))
-                cat = str(q.get("category", "")).lower()
-                set_cell_text(r.cells[5], "✔" if "assign" in cat else "")
-                set_cell_text(r.cells[6], "✔" if "other" in cat or "advanced" in cat else "")
-                set_cell_text(r.cells[7], "✔" if "gate" in cat or "thought" in cat else "")
-                set_cell_text(r.cells[8], str(q.get("marks", 10)))
-                set_cell_text(r.cells[9], str(q.get("auditor_marks", q.get("marks", 10))))
+    # Capture archetypes
+    tr_header = copy.deepcopy(t3.rows[4]._tr)
+    tr_subq = copy.deepcopy(t3.rows[5]._tr)
+    tr_spacer = copy.deepcopy(t3.rows[8]._tr)
+
+    # Clear rows from 4 onwards
+    while len(t3.rows) > 4:
+        remove_row(t3, len(t3.rows) - 1)
+
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    for q in question_rows:
+        qn = q.get("question_number", 1)
+        if qn not in grouped:
+            grouped[qn] = []
+        grouped[qn].append(q)
+
+    for q_idx, q_num in enumerate(sorted(grouped.keys())):
+        sub_qs = grouped[q_num]
+        choice_rule = sub_qs[0].get("choice_rule", f"Attempt any sub-questions ({sub_qs[0].get('marks', 5)} Marks Each)")
+        if q_idx > 0:
+            t3._tbl.append(copy.deepcopy(tr_spacer))
+        t3._tbl.append(copy.deepcopy(tr_header))
+        u_h = unique_cells(t3.rows[-1])
+        set_cell_text(u_h[0], f"Q. {q_num})")
+        set_cell_text(u_h[1], choice_rule)
+
+        for s_idx, q in enumerate(sub_qs):
+            t3._tbl.append(copy.deepcopy(tr_subq))
+            u_s = unique_cells(t3.rows[-1])
+            sub_letter = q.get("sub_letter") or chr(65 + s_idx)
+            set_cell_text(u_s[0], sub_letter)
+            set_cell_text(u_s[1], str(q.get("unit") or q.get("module_no") or "1"))
+            set_cell_text(u_s[2], q.get("question_text", ""))
+            set_cell_text(u_s[3], q.get("co_mapped", "CO1"))
+            set_cell_text(u_s[4], q.get("bloom_level", "Understand"))
+            cat = str(q.get("category", "")).lower()
+            set_cell_text(u_s[5], "✔" if "assign" in cat else "")
+            set_cell_text(u_s[6], "✔" if "other" in cat or "advanced" in cat else "")
+            set_cell_text(u_s[7], "✔" if "gate" in cat or "thought" in cat else "")
+            set_cell_text(u_s[8], str(q.get("marks", 5)))
+            set_cell_text(u_s[9], str(q.get("auditor_marks", q.get("marks", 5))))
 
     # ==========================================
     # Part C: Compliance Remarks (Table 4)
     # ==========================================
     t4 = doc.tables[4]
     compliance_remarks = audit_data.get("compliance_remarks", [])
-    # 9 compliance rows from row 2 to 10
     for idx, c in enumerate(compliance_remarks[:9]):
         r_idx = idx + 2
         if r_idx < len(t4.rows):
@@ -155,19 +185,30 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Signatures (Table 6)
     # ==========================================
     t6 = doc.tables[6]
-    setter_name = audit_data.get("paper_setter", "Faculty Member")
-    mentor_name = audit_data.get("cluster_mentor", "Cluster Mentor")
     set_cell_text(t6.rows[0].cells[1], setter_name)
     set_cell_text(t6.rows[1].cells[1], mentor_name)
 
     # ==========================================
-    # Course Outcomes (Table 7)
+    # Course Outcomes (Table 7) - Dynamic All Rows Overwrite
     # ==========================================
     t7 = doc.tables[7]
     cos = audit_data.get("course_outcomes", [])
-    for idx, co in enumerate(cos[:len(t7.rows)]):
+    if not cos:
+        cos = [
+            {"co_id": f"CO{i}", "statement": f"Demonstrate mastery of core theoretical concepts and applied methods for {course_name}."}
+            for i in range(1, 4)
+        ]
+    target_count = len(cos)
+    while len(t7.rows) < target_count:
+        clone_table_row(t7, len(t7.rows) - 1)
+    while len(t7.rows) > target_count and len(t7.rows) > 1:
+        remove_row(t7, len(t7.rows) - 1)
+    for idx, co in enumerate(cos):
         set_cell_text(t7.rows[idx].cells[0], co.get("co_id", f"CO{idx+1}"))
-        set_cell_text(t7.rows[idx].cells[1], co.get("statement", ""))
+        set_cell_text(t7.rows[idx].cells[1], co.get("statement", f"Course Outcome {idx+1} for {course_name}"))
+
+    # Scrub residual template strings
+    scrub_template_residuals(doc, course_name, course_code, setter_name)
 
     doc.save(str(output_path))
     return output_path
