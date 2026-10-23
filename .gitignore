@@ -9,6 +9,7 @@ storage/uploads/
 storage/reference_materials/
 storage/documents/
 storage/test_outputs/
+storage/exports/
 backend/storage/
 debug_outputs/
 *.zip
