@@ -77,18 +77,44 @@ export function OutputScreen() {
     }
   };
 
+  const [jobProgress, setJobProgress] = useState<number>(0);
+  const [jobMessage, setJobMessage] = useState<string>("");
+
   const handleGenerateBundle = async () => {
     if (!courseId) return;
     setGeneratingBundle(true);
+    setJobProgress(5);
+    setJobMessage("Starting generation job...");
     setError(null);
     try {
-      await courseDocumentsApi.generateBundle(courseId);
-      setBundleReady(true);
-      toast.success("All 5 course documents generated successfully in exact VIT format!");
+      const job = await courseDocumentsApi.startJob(courseId, "all");
+      const jobId = job.job_id;
+
+      let finished = false;
+      while (!finished) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const status = await courseDocumentsApi.getJobStatus(courseId, jobId);
+        setJobProgress(status.progress || 10);
+        setJobMessage(status.current_message || "Generating course documents...");
+
+        if (status.status === "complete" || status.status === "success") {
+          finished = true;
+          setBundleReady(true);
+          toast.success("All 5 course documents generated and validated successfully!");
+        } else if (status.status === "partial") {
+          finished = true;
+          setBundleReady(true);
+          const failCount = Object.keys(status.errors || {}).length;
+          toast.warning(`Documents ready with ${failCount} warnings. Check manifest.`);
+        } else if (status.status === "failed") {
+          finished = true;
+          throw new Error(status.current_message || "Document generation job failed.");
+        }
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Generation failed";
       setError(msg);
-      toast.error("Bundle generation failed", { description: msg });
+      toast.error("Generation failed", { description: msg });
     } finally {
       setGeneratingBundle(false);
     }
@@ -205,6 +231,21 @@ export function OutputScreen() {
                       )}
                     </button>
                   </div>
+
+                  {generatingBundle && (
+                    <div className="w-full max-w-md mt-6 p-4 rounded-xl border bg-indigo-500/5 border-indigo-500/20 text-left">
+                      <div className="flex justify-between text-xs font-semibold mb-1.5" style={{ color: T.textPrimary }}>
+                        <span className="truncate pr-2">{jobMessage}</span>
+                        <span className="flex-shrink-0">{jobProgress}%</span>
+                      </div>
+                      <div className="w-full bg-slate-700/20 rounded-full h-2 overflow-hidden">
+                        <div
+                          className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
+                          style={{ width: `${Math.max(5, jobProgress)}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Missing Data Checklist Banner */}

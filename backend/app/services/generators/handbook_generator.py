@@ -393,23 +393,33 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     set_cell_text(t4.rows[3].cells[3], "40")
 
     # Further Reading List (Paras 86..96)
-    tb_list = textbooks or [
-        {"title": f"Core Principles and Foundations of {course_name}", "author": "Academic Authors", "edition": "Latest Edition, 2023"},
-        {"title": f"Applied Engineering Systems in {course_name}", "author": "Systems Group", "edition": "2nd Edition, 2022"},
-    ]
-    for i, tb in enumerate(tb_list[:4]):
+    tb_list = textbooks or []
+    for i in range(4):
         p_idx = 86 + i
         if p_idx < len(doc.paragraphs):
-            doc.paragraphs[p_idx].text = f"{i+1}. {tb.get('title')}, {tb.get('author', 'Author')}, {tb.get('edition', '')}"
+            if i < len(tb_list):
+                tb = tb_list[i]
+                if isinstance(tb, dict):
+                    t_str = f"{tb.get('title', 'Textbook')}, {tb.get('author', 'Author')}, {tb.get('edition', '')}".strip().rstrip(",")
+                else:
+                    t_str = str(tb).strip()
+                doc.paragraphs[p_idx].text = f"{i+1}. {t_str}"
+            else:
+                doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not tb_list) else ""
 
-    ref_list = references or [
-        {"title": f"Advanced Research and Implementations in {course_name}", "author": "Research Press", "edition": "2021"},
-        {"title": f"Industry Best Practices and Design Patterns for {course_name}", "author": "Enterprise Press", "edition": "2022"},
-    ]
-    for i, ref in enumerate(ref_list[:4]):
+    ref_list = references or []
+    for i in range(4):
         p_idx = 93 + i
         if p_idx < len(doc.paragraphs):
-            doc.paragraphs[p_idx].text = f"{i+1}. {ref.get('title')}, {ref.get('author', 'Author')}, {ref.get('edition', '')}"
+            if i < len(ref_list):
+                ref = ref_list[i]
+                if isinstance(ref, dict):
+                    r_str = f"{ref.get('title', 'Reference Book')}, {ref.get('author', 'Author')}, {ref.get('edition', '')}".strip().rstrip(",")
+                else:
+                    r_str = str(ref).strip()
+                doc.paragraphs[p_idx].text = f"{i+1}. {r_str}"
+            else:
+                doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not ref_list) else ""
 
     # 4. Update Topic Tables 5 to 10
     tbl_map = [doc.tables[4 + k] for k in range(1, 7)]

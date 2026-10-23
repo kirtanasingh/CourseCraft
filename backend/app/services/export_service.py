@@ -68,97 +68,138 @@ def get_missing_data_report(context: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+import json
+import logging
+from app.services.docx_validation_service import validate_docx_file
+
+logger = logging.getLogger(__name__)
+
+
 def generate_aap_docx(context: Dict[str, Any]) -> str:
-    """Generates the official VIT AAP docx using the exact template."""
+    """Generates the official VIT AAP docx using the exact template and validates it."""
     course = context.get("course", {}) or {}
     code = _safe_code(course)
     out_path = EXPORTS_DIR / f"{code}_AAP.docx"
     fill_aap_template(context, out_path)
+    valid, err = validate_docx_file(out_path)
+    if not valid:
+        logger.error(f"AAP validation failed: {err}")
+        raise RuntimeError(f"Generated AAP docx failed validation: {err}")
     return str(out_path)
 
 
 def generate_handbook_docx(context: Dict[str, Any]) -> str:
-    """Generates the official VIT Handbook docx using the exact template."""
+    """Generates the official VIT Handbook docx using the exact template and validates it."""
     course = context.get("course", {}) or {}
     code = _safe_code(course)
     out_path = EXPORTS_DIR / f"{code}_Handbook.docx"
     fill_handbook_template(context, out_path)
+    valid, err = validate_docx_file(out_path)
+    if not valid:
+        logger.error(f"Handbook validation failed: {err}")
+        raise RuntimeError(f"Generated Handbook docx failed validation: {err}")
     return str(out_path)
 
 
 def generate_detailed_syllabus_docx(context: Dict[str, Any]) -> str:
-    """Generates the official VIT Detailed Syllabus docx using the exact template."""
+    """Generates the official VIT Detailed Syllabus docx using the exact template and validates it."""
     course = context.get("course", {}) or {}
     code = _safe_code(course)
     out_path = EXPORTS_DIR / f"{code}_Detailed_Syllabus.docx"
     fill_detailed_syllabus_template(context, out_path)
+    valid, err = validate_docx_file(out_path)
+    if not valid:
+        logger.error(f"Detailed Syllabus validation failed: {err}")
+        raise RuntimeError(f"Generated Detailed Syllabus docx failed validation: {err}")
     return str(out_path)
 
 
 def generate_audit_docx(audit_data: Dict[str, Any]) -> str:
-    """Generates the official VIT Question Paper Audit docx using the exact template."""
+    """Generates the official VIT Question Paper Audit docx using the exact template and validates it."""
     course = audit_data.get("course", {}) or {}
     code = _safe_code(course)
     out_path = EXPORTS_DIR / f"{code}_Question_Paper_Audit.docx"
     fill_audit_template(audit_data, out_path)
+    valid, err = validate_docx_file(out_path)
+    if not valid:
+        logger.error(f"Audit document validation failed: {err}")
+        raise RuntimeError(f"Generated Audit docx failed validation: {err}")
     return str(out_path)
 
 
 def generate_question_paper_docx(paper_data: Dict[str, Any]) -> str:
-    """Generates the official VIT Question Paper docx using the exact template."""
+    """Generates the official VIT Question Paper docx using the exact template and validates it."""
     code = _safe_code(paper_data)
     out_path = EXPORTS_DIR / f"{code}_Question_Paper.docx"
     fill_question_paper_template(paper_data, out_path)
+    valid, err = validate_docx_file(out_path)
+    if not valid:
+        logger.error(f"Question Paper validation failed: {err}")
+        raise RuntimeError(f"Generated Question Paper docx failed validation: {err}")
     return str(out_path)
 
 
 def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Optional[Dict[str, Any]] = None, audit_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Generates all 5 course documents and packages them into a single ZIP archive."""
+    """Generates all 5 course documents with independent fault-tolerance and packages successful ones into a ZIP archive."""
     course = context.get("course", {}) or {}
     code = _safe_code(course)
-    
-    # 1. AAP
-    aap_path = generate_aap_docx(context)
-    
-    # 2. Handbook
-    handbook_path = generate_handbook_docx(context)
-    
-    # 3. Detailed Syllabus
-    syllabus_path = generate_detailed_syllabus_docx(context)
-    
-    # 4. Question Paper
+
     qp_data = dict(paper_data or {})
     if not qp_data.get("course_name"):
         qp_data["course_name"] = course.get("course_name", "Course Name")
         qp_data["course_code"] = course.get("course_code", code)
         qp_data["semester"] = course.get("semester", "7")
         qp_data["course_outcomes"] = context.get("course_outcomes", [])
-    qp_path = generate_question_paper_docx(qp_data)
-    
-    # 5. Audit
+
     aud_data = dict(audit_data or {})
     if not aud_data.get("course"):
         aud_data["course"] = course
     if not aud_data.get("course_outcomes"):
         aud_data["course_outcomes"] = context.get("course_outcomes", [])
-    audit_path = generate_audit_docx(aud_data)
 
-    # Build ZIP archive
+    generators = [
+        ("aap", f"{code}_1_AAP.docx", lambda: generate_aap_docx(context)),
+        ("handbook", f"{code}_2_Lecturer_Handbook.docx", lambda: generate_handbook_docx(context)),
+        ("detailed_syllabus", f"{code}_3_Detailed_Syllabus.docx", lambda: generate_detailed_syllabus_docx(context)),
+        ("audit", f"{code}_4_Question_Paper_Audit.docx", lambda: generate_audit_docx(aud_data)),
+        ("question_paper", f"{code}_5_Question_Paper.docx", lambda: generate_question_paper_docx(qp_data)),
+    ]
+
+    successful_files: Dict[str, str] = {}
+    errors: Dict[str, str] = {}
+    zip_entries: List[Tuple[str, str]] = []
+
+    for doc_key, arcname, gen_func in generators:
+        try:
+            doc_path = gen_func()
+            successful_files[doc_key] = doc_path
+            zip_entries.append((doc_path, arcname))
+        except Exception as e:
+            logger.exception(f"Document generation failed for {doc_key}: {e}")
+            errors[doc_key] = str(e)
+
+    # Build ZIP archive from all documents that succeeded
     zip_path = EXPORTS_DIR / f"{code}_VIT_Course_Documents.zip"
+    manifest = {
+        "course_code": code,
+        "course_name": course.get("course_name", "Course Name"),
+        "total_requested": len(generators),
+        "total_succeeded": len(successful_files),
+        "total_failed": len(errors),
+        "files": {k: Path(v).name for k, v in successful_files.items()},
+        "errors": errors,
+    }
+
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(aap_path, arcname=f"{code}_1_AAP.docx")
-        zf.write(handbook_path, arcname=f"{code}_2_Lecturer_Handbook.docx")
-        zf.write(syllabus_path, arcname=f"{code}_3_Detailed_Syllabus.docx")
-        zf.write(audit_path, arcname=f"{code}_4_Question_Paper_Audit.docx")
-        zf.write(qp_path, arcname=f"{code}_5_Question_Paper.docx")
+        for file_path, arcname in zip_entries:
+            if Path(file_path).exists():
+                zf.write(file_path, arcname=arcname)
+        zf.writestr("manifest.json", json.dumps(manifest, indent=2))
 
     return {
         "zip_path": str(zip_path),
-        "files": {
-            "aap": aap_path,
-            "handbook": handbook_path,
-            "detailed_syllabus": syllabus_path,
-            "audit": audit_path,
-            "question_paper": qp_path,
-        }
+        "files": successful_files,
+        "errors": errors,
+        "status": "success" if not errors else "partial",
+        "manifest": manifest,
     }

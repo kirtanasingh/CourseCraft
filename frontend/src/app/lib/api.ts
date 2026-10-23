@@ -413,11 +413,34 @@ export interface MissingDataReport {
   summary: string;
 }
 
+export interface DocumentJobResponse {
+  job_id: string;
+  course_id: string;
+  status: "queued" | "generating" | "complete" | "partial" | "failed";
+  progress: number;
+  current_message: string;
+  files: Record<string, string>;
+  errors: Record<string, string>;
+  zip_filename?: string;
+}
+
 export const courseDocumentsApi = {
   getMissingDataReport: (courseId: string) =>
     authorizedRequest<MissingDataReport>(`/api/generate/${encodeURIComponent(courseId)}/documents/missing-data`, {
       method: "GET",
     }),
+
+  startJob: (courseId: string, docType = "all") =>
+    authorizedRequest<DocumentJobResponse>(
+      `/api/generate/${encodeURIComponent(courseId)}/documents/job?doc_type=${encodeURIComponent(docType)}`,
+      { method: "POST" }
+    ),
+
+  getJobStatus: (courseId: string, jobId: string) =>
+    authorizedRequest<DocumentJobResponse>(
+      `/api/generate/${encodeURIComponent(courseId)}/documents/job/${encodeURIComponent(jobId)}`,
+      { method: "GET" }
+    ),
 
   generateBundle: (courseId: string) =>
     authorizedRequest<{ status: string; message: string; files: Record<string, string>; zip_filename: string }>(

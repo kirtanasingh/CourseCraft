@@ -5,7 +5,11 @@ GET  /generate/progress/{job_id}    SSE stream of progress until status is compl
 
 import asyncio
 import json
+import logging
 import uuid
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from fastapi.responses import FileResponse
 from app.models.aap_section import AAPSection
@@ -187,13 +191,45 @@ def check_documents_missing_data(
     return get_missing_data_report(context)
 
 
+from app.services.document_job_service import start_document_job, get_document_job
+from app.services.docx_validation_service import validate_docx_file
+
+
+@router.post("/{course_id}/documents/job")
+def start_document_generation_job_endpoint(
+    course_id: uuid.UUID,
+    doc_type: str = "all",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Starts asynchronous background generation of course document(s). Returns job_id immediately."""
+    _assert_owns_course(db, course_id, user)
+    job = start_document_job(course_id=course_id, user_id=user.id, doc_type=doc_type)
+    return job.to_dict()
+
+
+@router.get("/{course_id}/documents/job/{job_id}")
+def get_document_generation_job_endpoint(
+    course_id: uuid.UUID,
+    job_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Polls live status and progress of a background document generation job."""
+    _assert_owns_course(db, course_id, user)
+    job = get_document_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Document job not found")
+    return job.to_dict()
+
+
 @router.post("/{course_id}/documents/bundle")
 def generate_all_course_documents_endpoint(
     course_id: uuid.UUID,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Generates all 5 course documents (AAP, Handbook, Detailed Syllabus, Audit, Question Paper) and a unified ZIP."""
+    """Synchronous / immediate generation of all 5 course documents and unified ZIP."""
     from app.services.export_service import generate_course_documents_bundle
     from app.models.question_paper import QuestionPaper
 
@@ -217,13 +253,18 @@ def generate_all_course_documents_endpoint(
         "course_outcomes": context.get("course_outcomes", []),
     }
 
-    result = generate_course_documents_bundle(context, paper_dict, audit_dict)
-    return {
-        "status": "success",
-        "message": "All 5 course documents generated successfully",
-        "files": {k: Path(v).name for k, v in result["files"].items()},
-        "zip_filename": Path(result["zip_path"]).name,
-    }
+    try:
+        result = generate_course_documents_bundle(context, paper_dict, audit_dict)
+        return {
+            "status": result["status"],
+            "message": "Course documents bundle generated",
+            "files": {k: Path(v).name for k, v in result["files"].items()},
+            "errors": result.get("errors", {}),
+            "zip_filename": Path(result["zip_path"]).name,
+        }
+    except Exception as e:
+        logger.exception(f"Bundle generation failed for course {course_id}: {e}")
+        raise HTTPException(status_code=500, detail={"message": f"Bundle generation failed: {e}"})
 
 
 @router.get("/{course_id}/documents/download/{doc_type}")
@@ -233,7 +274,7 @@ def download_single_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Downloads an individual generated document (.docx) by doc_type."""
+    """Downloads an individual generated document (.docx) by doc_type with pre-validation and safe headers."""
     from app.services.export_service import (
         generate_aap_docx,
         generate_handbook_docx,
@@ -250,37 +291,62 @@ def download_single_document(
 
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
 
-    if doc_type == "aap":
-        path = generate_aap_docx(context)
-        filename = f"{safe_code}_AAP.docx"
-    elif doc_type == "handbook":
-        path = generate_handbook_docx(context)
-        filename = f"{safe_code}_Lecturer_Handbook.docx"
-    elif doc_type == "detailed_syllabus":
-        path = generate_detailed_syllabus_docx(context)
-        filename = f"{safe_code}_Detailed_Syllabus.docx"
-    elif doc_type == "audit":
-        audit_dict = paper.audit_data if (paper and paper.audit_data) else {
-            "course": {"course_name": course.course_name, "course_code": course.course_code},
-            "total_marks": paper.total_marks if paper else 20,
-            "course_outcomes": context.get("course_outcomes", []),
-        }
-        path = generate_audit_docx(audit_dict)
-        filename = f"{safe_code}_Question_Paper_Audit.docx"
-    elif doc_type == "question_paper":
-        paper_dict = {
-            "course_name": course.course_name,
-            "course_code": course.course_code or "course",
-            "semester": course.semester or "VII",
-            "department": course.department or "INFT",
-            "questions": paper.questions if paper else [],
-            "total_marks": paper.total_marks if paper else 20,
-            "course_outcomes": context.get("course_outcomes", []),
-        }
-        path = generate_question_paper_docx(paper_dict)
-        filename = f"{safe_code}_Question_Paper.docx"
-    else:
+    filename_map = {
+        "aap": f"{safe_code}_AAP.docx",
+        "handbook": f"{safe_code}_Handbook.docx",
+        "detailed_syllabus": f"{safe_code}_Detailed_Syllabus.docx",
+        "audit": f"{safe_code}_Question_Paper_Audit.docx",
+        "question_paper": f"{safe_code}_Question_Paper.docx",
+    }
+
+    if doc_type not in filename_map:
         raise HTTPException(status_code=400, detail=f"Invalid document type: {doc_type}")
+
+    filename = filename_map[doc_type]
+    file_path = Path("storage") / "exports" / filename
+
+    # Check if a valid pre-generated file already exists on disk
+    is_valid = False
+    if file_path.exists():
+        valid, _ = validate_docx_file(file_path)
+        is_valid = valid
+
+    if not is_valid:
+        try:
+            if doc_type == "aap":
+                path_str = generate_aap_docx(context)
+            elif doc_type == "handbook":
+                path_str = generate_handbook_docx(context)
+            elif doc_type == "detailed_syllabus":
+                path_str = generate_detailed_syllabus_docx(context)
+            elif doc_type == "audit":
+                audit_dict = paper.audit_data if (paper and paper.audit_data) else {
+                    "course": {"course_name": course.course_name, "course_code": course.course_code},
+                    "total_marks": paper.total_marks if paper else 20,
+                    "course_outcomes": context.get("course_outcomes", []),
+                }
+                path_str = generate_audit_docx(audit_dict)
+            elif doc_type == "question_paper":
+                paper_dict = {
+                    "course_name": course.course_name,
+                    "course_code": course.course_code or "course",
+                    "semester": course.semester or "VII",
+                    "department": course.department or "INFT",
+                    "questions": paper.questions if paper else [],
+                    "total_marks": paper.total_marks if paper else 20,
+                    "course_outcomes": context.get("course_outcomes", []),
+                }
+                path_str = generate_question_paper_docx(paper_dict)
+            file_path = Path(path_str)
+        except Exception as e:
+            logger.exception(f"Failed to generate {doc_type} for course {course_id}: {e}")
+            raise HTTPException(status_code=500, detail=f"Failed to generate {doc_type}: {e}")
+
+    # Final validation check before serving
+    valid, val_err = validate_docx_file(file_path)
+    if not valid:
+        logger.error(f"Cannot serve corrupted file {file_path}: {val_err}")
+        raise HTTPException(status_code=422, detail=f"Generated document failed validation: {val_err}")
 
     log_activity_event(
         db=db,
@@ -291,9 +357,10 @@ def download_single_document(
     )
 
     return FileResponse(
-        path,
+        str(file_path),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=filename,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -303,13 +370,14 @@ def download_all_documents_zip(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Downloads all 5 documents in a single unified ZIP archive."""
+    """Downloads all generated documents in a single unified ZIP archive, built from all succeeded files."""
     from app.services.export_service import generate_course_documents_bundle
     from app.models.question_paper import QuestionPaper
 
     course = _assert_owns_course(db, course_id, user)
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
     context = build_context_from_db(course, sections)
+    safe_code = course.course_code or "course"
 
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
     paper_dict = {
@@ -327,19 +395,25 @@ def download_all_documents_zip(
         "course_outcomes": context.get("course_outcomes", []),
     }
 
-    result = generate_course_documents_bundle(context, paper_dict, audit_dict)
-    safe_code = course.course_code or "course"
+    try:
+        result = generate_course_documents_bundle(context, paper_dict, audit_dict)
+    except Exception as e:
+        logger.exception(f"Failed to generate ZIP bundle for course {course_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to package document bundle: {e}")
+
+    zip_filename = f"{safe_code}_VIT_Course_Documents.zip"
 
     log_activity_event(
         db=db,
         user_id=user.id,
         event_type="download",
         course_id=course_id,
-        metadata={"description": f"Downloaded complete 5-document bundle for {course.course_code or 'course'}"},
+        metadata={"description": f"Downloaded 5-document bundle for {course.course_code or 'course'}"},
     )
 
     return FileResponse(
         result["zip_path"],
         media_type="application/zip",
-        filename=f"{safe_code}_VIT_Course_Documents.zip",
+        filename=zip_filename,
+        headers={"Content-Disposition": f'attachment; filename="{zip_filename}"'},
     )
