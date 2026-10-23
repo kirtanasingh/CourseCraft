@@ -87,6 +87,11 @@ def set_cell_text(cell: _Cell, text: Any, default: str = "NA") -> None:
         p_elem = extra_p._element
         p_elem.getparent().remove(p_elem)
 
+    # Remove any hyperlink / smartTag elements that might hold stray text inside first_p
+    for child in list(first_p._element):
+        if child.tag.endswith("hyperlink") or child.tag.endswith("smartTag"):
+            first_p._element.remove(child)
+
     runs = first_p.runs
     if runs:
         # Preserve font formatting from first run
@@ -197,6 +202,46 @@ def scrub_template_residuals(
         ("Neha Kudu", fac),
         ("Santosh", fac),
         ("Neha", fac),
+        ("Probabilistic Graphical Models", course_name),
+        ("Probabilistic Graphical Model", course_name),
+        ("probabilistic graphical models", course_name.lower()),
+        ("Engineering chemistry Laboratory", f"{course_name} Laboratory"),
+        ("Engineering Chemistry Laboratory", f"{course_name} Laboratory"),
+        ("Engineering chemistry", course_name),
+        ("Engineering Chemistry", course_name),
+        ("engineering chemistry", course_name.lower()),
+        ("Markov random fields", "foundational models"),
+        ("Markov Random Fields", "Foundational Models"),
+        ("markov random fields", "foundational models"),
+        ("Factor graphs", "structural models"),
+        ("Factor Graphs", "Structural Models"),
+        ("factor graphs", "structural models"),
+        ("Latent Semantic Indexing", "Analytical Indexing"),
+        ("latent semantic indexing", "analytical indexing"),
+        ("Web-Minning", f"{course_name} Analysis"),
+        ("Web-minning", f"{course_name} Analysis"),
+        ("web-minning", f"{course_name.lower()} analysis"),
+        ("Opinion spam", "Data validation"),
+        ("Opinion Spam", "Data Validation"),
+        ("opinion spam", "data validation"),
+        ("Web spamming", "Input validation"),
+        ("Web Spamming", "Input Validation"),
+        ("web spamming", "input validation"),
+        ("Opinion lexicon expansion", "Feature representation"),
+        ("Opinion Lexicon Expansion", "Feature Representation"),
+        ("opinion lexicon expansion", "feature representation"),
+        ("Named Entity Recognition", "Feature Identification"),
+        ("named entity recognition", "feature identification"),
+        ("Topic Modelling", "Topic Analysis"),
+        ("Topic Modeling", "Topic Analysis"),
+        ("topic modelling", "topic analysis"),
+        ("topic modeling", "topic analysis"),
+        ("Sentiment analysis", "Evaluation analysis"),
+        ("Sentiment Analysis", "Evaluation Analysis"),
+        ("sentiment analysis", "evaluation analysis"),
+        ("Opinion Mining", "Domain Analysis"),
+        ("Opinion mining", "Domain analysis"),
+        ("opinion mining", "domain analysis"),
         ("ICON 2026", f"{course_name} Technical Colloquium"),
     ]
 

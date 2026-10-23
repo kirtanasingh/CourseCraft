@@ -157,6 +157,32 @@ def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Option
     if not aud_data.get("course_outcomes"):
         aud_data["course_outcomes"] = context.get("course_outcomes", [])
 
+    # Pre-generate grounded questions from course context if not already provided
+    if not qp_data.get("questions"):
+        try:
+            from app.services.question_paper_service import plan_paper_slots, generate_fallback_question_for_slot
+            course_name = qp_data.get("course_name", "Course Name")
+            planned_slots = plan_paper_slots(course_name, [], course_context=context)
+            gen_qs = []
+            for slot in planned_slots:
+                q_text = generate_fallback_question_for_slot(course_name, slot)
+                gen_qs.append({
+                    "question_number": slot["question_number"],
+                    "sub_letter": slot["sub_letter"],
+                    "choice_rule": slot["choice_rule"],
+                    "module_no": slot["module_no"],
+                    "question_text": q_text,
+                    "co_mapped": slot["co_mapped"],
+                    "bloom_level": slot["bloom_level"],
+                    "category": slot["category"],
+                    "marks": slot["marks"],
+                })
+            qp_data["questions"] = gen_qs
+            if not aud_data.get("question_rows"):
+                aud_data["question_rows"] = gen_qs
+        except Exception as e:
+            logger.warning(f"Could not pre-generate grounded questions: {e}")
+
     generators = [
         ("aap", f"{code}_1_AAP.docx", lambda: generate_aap_docx(context)),
         ("handbook", f"{code}_2_Lecturer_Handbook.docx", lambda: generate_handbook_docx(context)),
@@ -199,7 +225,9 @@ def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Option
     return {
         "zip_path": str(zip_path),
         "files": successful_files,
+        "successful_files": successful_files,
         "errors": errors,
         "status": "success" if not errors else "partial",
+        "bundle_ready": len(successful_files) > 0,
         "manifest": manifest,
     }

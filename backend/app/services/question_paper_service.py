@@ -353,6 +353,11 @@ CRITICAL DIVERSITY INSTRUCTION:
 Do NOT repeat, mirror, or paraphrase the sentence structures, opening phrases, or scenarios of the following questions already set in this paper:
 - {avoid_text}
 
+CRITICAL GROUNDING AND DOMAIN CONSTRAINTS:
+1. Stay strictly within the domain of '{course_name}' and specifically the subtopic '{subtopic}'.
+2. Under NO circumstances include terms, algorithms, protocols, or concepts from other disciplines (e.g. do NOT introduce computer networks or sports into a Data Structures exam; do NOT introduce sorting or sports into a Networking exam; do NOT introduce software algorithms or networking protocols into a Physical Education exam).
+3. If specific reference text is missing, ground solely in the named subtopic.
+
 STYLE REQUIREMENTS (VIT STANDARD):
 1. Never produce generic 'Explain the core principles of...' questions.
 2. Directly integrate technical terminology and specific parameters from {subtopic}.
@@ -461,7 +466,7 @@ def generate_questions_for_paper(
                             {"role": "user", "content": prompt},
                         ],
                         json_mode=True,
-                        temperature=0.45 + (attempt * 0.1),
+                        temperature=0.2 + (attempt * 0.05),
                     )
                     data = _parse_json_object(response.choices[0].message.content)
                     cand_text = data.get("question_text", "").strip()

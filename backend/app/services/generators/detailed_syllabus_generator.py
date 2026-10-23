@@ -171,46 +171,47 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
                 val_str = f"{val}/45" if "/" not in str(val) and str(val) != "-" else str(val)
                 set_cell_text(t7.rows[r_idx].cells[pso_num], val_str)
 
-    # Textbooks & References in body paragraphs
-    textbooks = context.get("textbooks") or [
-        f"A. Silberschatz, P. B. Galvin, and G. Gagne, {course_name}: Concepts and Design, 10th ed. Hoboken, NJ: Wiley, 2021.",
-        f"A. S. Tanenbaum and H. Bos, Modern {course_name}, 4th ed. Boston, MA: Pearson, 2023.",
-        f"W. Stallings, {course_name}: Principles and Practice, 9th ed. London, UK: Pearson, 2022.",
-        f"B. Kernighan and D. Ritchie, Systems Programming and {course_name}, 2nd ed. Englewood Cliffs, NJ: Prentice Hall, 2020.",
-        f"M. J. Bach, The Design of the {course_name} Architecture, 1st ed. Englewood Cliffs, NJ: Prentice Hall, 2019.",
-        f"R. Love, {course_name} System Engineering and Implementation, 3rd ed. Sebastopol, CA: O'Reilly, 2021.",
-    ]
-    for idx, tb in enumerate(textbooks[:6]):
+    # Textbooks & References in body paragraphs (STRICT GROUNDING: only from uploaded syllabus)
+    textbooks = context.get("textbooks") or []
+    for idx in range(6):
         p_idx = 41 + idx
         if p_idx < len(doc.paragraphs):
-            tb_title = tb.get("title", str(tb)) if isinstance(tb, dict) else str(tb)
-            doc.paragraphs[p_idx].text = f"{idx+1}. {tb_title}"
+            if idx < len(textbooks):
+                tb = textbooks[idx]
+                tb_title = tb.get("title", str(tb)) if isinstance(tb, dict) else str(tb)
+                doc.paragraphs[p_idx].text = f"{idx+1}. {tb_title}"
+            elif idx == 0 and not textbooks:
+                doc.paragraphs[p_idx].text = "1. NA - Not specified in uploaded syllabus"
+            else:
+                doc.paragraphs[p_idx].text = ""
 
-    references = context.get("references") or [
-        f"J. Hennessy and D. Patterson, Computer Architecture and {course_name}, 6th ed. San Francisco, CA: Morgan Kaufmann, 2019.",
-        f"U. Vahalia, Advanced Concepts in {course_name}, 1st ed. Upper Saddle River, NJ: Prentice Hall, 2020.",
-        f"G. Coulouris, J. Dollimore, and T. Kindberg, Distributed Systems and {course_name}, 5th ed. Boston, MA: Addison-Wesley, 2021.",
-    ]
-    for idx, ref in enumerate(references[:3]):
+    references = context.get("references") or []
+    for idx in range(3):
         p_idx = 48 + idx
         if p_idx < len(doc.paragraphs):
-            ref_title = ref.get("title", str(ref)) if isinstance(ref, dict) else str(ref)
-            doc.paragraphs[p_idx].text = f"{idx+1}. {ref_title}"
+            if idx < len(references):
+                ref = references[idx]
+                ref_title = ref.get("title", str(ref)) if isinstance(ref, dict) else str(ref)
+                doc.paragraphs[p_idx].text = f"{idx+1}. {ref_title}"
+            elif idx == 0 and not references:
+                doc.paragraphs[p_idx].text = "1. NA - Not specified in uploaded syllabus"
+            else:
+                doc.paragraphs[p_idx].text = ""
 
-    online_refs = [
-        f"Coursera, '{course_name} Specialization.' Available: https://www.coursera.org",
-        f"MIT OpenCourseWare, 'Advanced {course_name}.' Available: https://ocw.mit.edu",
-        f"NPTEL, '{course_name} Core Engineering.' Available: https://nptel.ac.in",
-        f"edX, 'Introduction to {course_name}.' Available: https://www.edx.org",
-        f"GeeksforGeeks, '{course_name} Concepts and Implementation.' Available: https://www.geeksforgeeks.org",
-        f"IEEE Computer Society, '{course_name} Best Practices.' Available: https://www.computer.org",
-        f"ACM Digital Library, '{course_name} Research & Systems.' Available: https://dl.acm.org",
-        f"Stanford Online, '{course_name} System Principles.' Available: https://online.stanford.edu",
+    # Online references: only if present in uploaded references (e.g. RFC, geeksforgeeks) or context
+    online_candidates = [
+        str(r) for r in references
+        if any(kw in str(r).lower() for kw in ("http", "www", ".org", ".com", ".in", ".edu", "rfc", "ietf", "geeksforgeeks"))
     ]
-    for idx, oref in enumerate(online_refs):
+    for idx in range(8):
         p_idx = 52 + idx
         if p_idx < len(doc.paragraphs):
-            doc.paragraphs[p_idx].text = oref
+            if idx < len(online_candidates):
+                doc.paragraphs[p_idx].text = f"{idx+1}. {online_candidates[idx]}"
+            elif idx == 0 and not online_candidates:
+                doc.paragraphs[p_idx].text = "1. NA - Not specified in uploaded syllabus"
+            else:
+                doc.paragraphs[p_idx].text = ""
 
     # Table 8: Annexure Assessment Criteria
     t8 = doc.tables[8]

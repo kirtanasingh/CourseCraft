@@ -67,6 +67,9 @@ def _generate_module_narratives_llm(
 ) -> Optional[List[Dict[str, Any]]]:
     """Invokes Groq in a single structured batch request to generate curriculum-grounded narrative if available."""
     try:
+        import os
+        if os.getenv("TESTING", "0") == "1" or os.getenv("SKIP_LLM_HANDBOOK", "0") == "1":
+            return None
         from app.agents.base import request_groq_completion, _parse_json_object
         from app.core.config import settings
 
@@ -78,13 +81,16 @@ Generate detailed academic guidance for the course '{course_name}' ({course_code
 Modules:
 {json.dumps([{"module": i+1, "title": m.get("title", f"Module {i+1}"), "content": m.get("content", "")} for i, m in enumerate(modules[:6])], indent=2)}
 
+CRITICAL GROUNDING CONSTRAINT:
+Use ONLY the provided course and module titles and topics. Under NO circumstances introduce concepts, terms, protocols, or algorithms from other subjects or unrelated engineering fields. If information for a field is not present in the syllabus, output 'NA'. Keep all learning objectives, lecture plans, and guidance strictly grounded in the module content.
+
 Output a JSON object with this exact structure:
 {{
   "modules": [
     {{
       "module_number": 1,
       "learning_objectives": ["Explain...", "Apply...", "Analyze..."],
-      "pedagogic_approach": "The module will consist of 6 lectures combining...",
+      "pedagogic_approach": "The module will consist of lectures combining...",
       "guidance_on_lecture_plan": ["Guide point 1", "Guide point 2", "Guide point 3"],
       "task_guidance": "Students must ensure...",
       "private_study_activities": ["Activity 1", "Activity 2", "Activity 3"],
@@ -96,11 +102,11 @@ Output a JSON object with this exact structure:
         response = request_groq_completion(
             model=settings.GROQ_MODEL,
             messages=[
-                {"role": "system", "content": "You are a senior VIT academic curriculum expert. Return strictly valid JSON only."},
+                {"role": "system", "content": "You are a senior VIT academic curriculum expert. Return strictly valid JSON only. Ground every statement strictly in the provided course module content."},
                 {"role": "user", "content": prompt},
             ],
             json_mode=True,
-            temperature=0.3,
+            temperature=0.2,
         )
         data = _parse_json_object(response.choices[0].message.content)
         if data and "modules" in data and len(data["modules"]) >= len(modules[:6]):

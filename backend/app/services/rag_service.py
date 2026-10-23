@@ -38,6 +38,13 @@ def embed_and_store(
 ) -> int:
     """Chunks a document's full text, embeds each chunk, writes rows to
     document_chunks. Returns number of chunks created."""
+    # Purge existing chunks for this course and source_type to ensure isolation
+    db.query(DocumentChunk).filter(
+        DocumentChunk.course_id == course_id,
+        DocumentChunk.source_type == source_type,
+    ).delete(synchronize_session=False)
+    db.flush()
+
     chunks = sentence_chunks(full_text)
 
     rows = []

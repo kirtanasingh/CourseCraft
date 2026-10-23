@@ -11,7 +11,10 @@ from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.course import Course
 from app.models.aap_section import AAPSection
+from app.models.section_version import SectionVersion
 from app.models.generation_job import GenerationJob
+from app.models.document_chunk import DocumentChunk
+from app.models.question_paper import QuestionPaper
 from app.schemas.enums import ProgramName
 from app.services.analytics_service import log_activity_event
 
@@ -160,10 +163,40 @@ def delete_course(
     user: User = Depends(get_current_user),
 ):
     course = _get_owned_course(db, course_id, user)
-    # Delete dependent rows first -- the database's foreign keys correctly
-    # refuse to delete a course while its generation jobs or sections still
-    # reference it, so clean those up in the same transaction.
+    # Clean up all dependent records across all tables for complete isolation
     db.query(GenerationJob).filter(GenerationJob.course_id == course_id).delete()
+    db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).delete()
+    db.query(DocumentChunk).filter(DocumentChunk.course_id == course_id).delete()
+    
+    # Section versions
+    section_ids = [s.id for s in db.query(AAPSection.id).filter(AAPSection.course_id == course_id).all()]
+    if section_ids:
+        db.query(SectionVersion).filter(SectionVersion.section_id.in_(section_ids)).delete(synchronize_session=False)
+    
     db.query(AAPSection).filter(AAPSection.course_id == course_id).delete()
     db.delete(course)
     db.commit()
+
+
+@router.get("/{course_id}/grounding-report")
+def get_course_grounding_report(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _get_owned_course(db, course_id, user)
+    from app.services.grounding_verifier import generate_grounding_report
+    record = course.context_snapshot or {
+        "course": {
+            "course_code": course.course_code,
+            "course_name": course.course_name,
+            "semester": course.semester,
+            "program": course.program,
+        },
+        "modules": [],
+        "textbooks": [],
+        "references": [],
+        "course_outcomes": [],
+        "marking_scheme": {},
+    }
+    return generate_grounding_report(record)

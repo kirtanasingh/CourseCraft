@@ -1,4 +1,5 @@
 import copy
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
@@ -172,141 +173,425 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
     t24 = doc.tables[24]
-    if modules and len(modules) > 0:
-        # Find module rows dynamically by checking if cell 0 is a digit (1..N)
-        mod_row_indices = [idx for idx, r in enumerate(t24.rows) if r.cells[0].text.strip().isdigit()]
-        for m_idx, m in enumerate(modules):
-            if m_idx < len(mod_row_indices):
-                r_num = mod_row_indices[m_idx]
-                m_title = m.get("title") or m.get("module_name") or f"Module {m_idx+1}"
-                m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
-                set_cell_text(t24.rows[r_num].cells[1], f"Module {m_idx+1}: {m_title}")
-                set_cell_text(t24.rows[r_num].cells[2], m_hrs)
+    if len(t24.rows) > 2:
+        for r_i, r in enumerate(t24.rows):
+            if r_i < 2:
+                continue
+            first_cell_txt = r.cells[0].text.strip()
+            # Module header row (digit)
+            if first_cell_txt.isdigit():
+                m_num = int(first_cell_txt)
+                mod_idx = m_num - 1
+                if mod_idx < len(modules):
+                    mod = modules[mod_idx]
+                    m_title = mod.get("title") or f"Module {m_num}"
+                    m_hrs = str(mod.get("hours") or 6)
+                    m_content = mod.get("content") or f"Topics and coverage for {m_title}"
+                    set_cell_text(r.cells[1], f"Module {m_num}: {m_title} - {m_content}")
+                    set_cell_text(r.cells[2], m_hrs)
+                else:
+                    set_cell_text(r.cells[1], f"Module {m_num}: Advanced Study in {course_name}")
+                    set_cell_text(r.cells[2], "6")
+            # Learning Outcome sub-rows
+            elif "learning outcome" in first_cell_txt.lower():
+                m_match = re.search(r"(\d+)\.(\d+)", first_cell_txt)
+                if m_match:
+                    m_num = int(m_match.group(1))
+                    lo_num = int(m_match.group(2))
+                    mod_idx = m_num - 1
+                    mod = modules[mod_idx] if mod_idx < len(modules) else {}
+                    m_title = mod.get("title") or f"Module {m_num}"
+                    topics = mod.get("topics", []) or [m_title]
+                    top_str = topics[(lo_num - 1) % len(topics)] if topics else m_title
+                    lo_descs = [
+                        f"Explain the foundational concepts, definitions, and workflows of {top_str}.",
+                        f"Apply algorithmic principles and structured techniques to solve problems in {top_str}.",
+                        f"Analyze performance trade-offs, system constraints, and architectures for {top_str}.",
+                        f"Evaluate modern approaches and empirical methods related to {top_str} in {course_name}.",
+                    ]
+                    desc = lo_descs[(lo_num - 1) % len(lo_descs)]
+                    set_cell_text(r.cells[0], f"Learning Outcome-{m_num}.{lo_num}")
+                    for c_i in range(1, len(r.cells)):
+                        set_cell_text(r.cells[c_i], desc)
 
     # ==========================================
     # 2.b Prerequisites (Table 26) & 2.c Future courses (Table 28) & 2.d Real-life (Table 30)
     # ==========================================
     prereqs = context.get("prerequisites", []) or []
+    if isinstance(prereqs, str):
+        prereqs = [prereqs] if prereqs.lower() != "none" else []
     t26 = doc.tables[26]
-    for p_idx, p in enumerate(prereqs[:3]):
+    for p_idx in range(len(t26.rows) - 1):
         r = t26.rows[p_idx + 1]
-        if isinstance(p, dict):
-            set_cell_text(r.cells[1], _safe_str(p.get("semester"), "V"))
-            set_cell_text(r.cells[2], _safe_str(p.get("course_name"), "Programming Foundations"))
-            set_cell_text(r.cells[3], _safe_str(p.get("topics"), "Data Structures and Algorithms"))
+        if p_idx < len(prereqs):
+            p = prereqs[p_idx]
+            if isinstance(p, dict):
+                set_cell_text(r.cells[0], str(p_idx + 1))
+                set_cell_text(r.cells[1], _safe_str(p.get("semester"), "-"))
+                set_cell_text(r.cells[2], _safe_str(p.get("course_name"), "Prerequisite Course"))
+                set_cell_text(r.cells[3], _safe_str(p.get("topics"), "Fundamental Concepts"))
+            else:
+                set_cell_text(r.cells[0], str(p_idx + 1))
+                set_cell_text(r.cells[1], "-")
+                set_cell_text(r.cells[2], str(p))
+                set_cell_text(r.cells[3], "Foundational knowledge")
         else:
-            set_cell_text(r.cells[2], str(p))
+            set_cell_text(r.cells[0], str(p_idx + 1) if p_idx == 0 and not prereqs else "-")
+            set_cell_text(r.cells[1], "-")
+            set_cell_text(r.cells[2], "None" if (p_idx == 0 and not prereqs) else "NA")
+            set_cell_text(r.cells[3], "NA")
+
+    # Table 28: Future courses
+    t28 = doc.tables[28]
+    future_courses = context.get("future_courses", []) or []
+    for f_idx in range(len(t28.rows) - 1):
+        r = t28.rows[f_idx + 1]
+        if f_idx < len(future_courses):
+            fc = future_courses[f_idx]
+            set_cell_text(r.cells[0], str(f_idx + 1))
+            set_cell_text(r.cells[1], _safe_str(fc.get("semester") if isinstance(fc, dict) else "-", "-"))
+            set_cell_text(r.cells[2], _safe_str(fc.get("course_name") if isinstance(fc, dict) else str(fc), "NA"))
+        else:
+            set_cell_text(r.cells[0], str(f_idx + 1) if f_idx == 0 else "-")
+            set_cell_text(r.cells[1], "-")
+            set_cell_text(r.cells[2], "NA")
+
+    # Table 30: Real-life scenarios
+    t30 = doc.tables[30]
+    scenarios = context.get("real_life_scenarios", []) or []
+    for s_idx in range(len(t30.rows) - 1):
+        r = t30.rows[s_idx + 1]
+        if s_idx < len(scenarios):
+            sc = scenarios[s_idx]
+            set_cell_text(r.cells[0], _safe_str(sc.get("scenario") if isinstance(sc, dict) else str(sc), "NA"))
+            set_cell_text(r.cells[1], _safe_str(sc.get("concept") if isinstance(sc, dict) else "NA", "NA"))
+        else:
+            set_cell_text(r.cells[0], "NA")
+            set_cell_text(r.cells[1], "NA")
 
     # ==========================================
     # 4.a Textbooks (Table 36) & 4.b References (Table 38)
     # ==========================================
     textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
     t36 = doc.tables[36]
-    for b_idx, b in enumerate(textbooks[:4]):
+    for b_idx in range(len(t36.rows) - 1):
         r = t36.rows[b_idx + 1]
-        if isinstance(b, dict):
-            set_cell_text(r.cells[1], _safe_str(b.get("title"), "Textbook Title"))
-            set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "Author Name"))
-            set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "Academic Press"))
-            set_cell_text(r.cells[4], _safe_str(b.get("edition"), "Latest Edition"))
+        if b_idx < len(textbooks):
+            b = textbooks[b_idx]
+            if isinstance(b, dict):
+                set_cell_text(r.cells[0], f"T{b_idx+1}")
+                set_cell_text(r.cells[1], _safe_str(b.get("title"), "Textbook Title"))
+                set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "-"))
+                if len(r.cells) > 3:
+                    set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "-"))
+                if len(r.cells) > 4:
+                    set_cell_text(r.cells[4], _safe_str(b.get("edition"), "-"))
+            else:
+                set_cell_text(r.cells[0], f"T{b_idx+1}")
+                set_cell_text(r.cells[1], str(b))
+                for c_i in range(2, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "-")
+        elif b_idx == 0 and not textbooks:
+            set_cell_text(r.cells[0], "T1")
+            set_cell_text(r.cells[1], "NA - Not specified in uploaded syllabus")
+            for c_i in range(2, len(r.cells)):
+                set_cell_text(r.cells[c_i], "-")
         else:
-            set_cell_text(r.cells[1], str(b))
+            set_cell_text(r.cells[0], "-")
+            set_cell_text(r.cells[1], "NA")
+            for c_i in range(2, len(r.cells)):
+                set_cell_text(r.cells[c_i], "-")
 
     references = context.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
     t38 = doc.tables[38]
-    for b_idx, b in enumerate(references[:4]):
+    for b_idx in range(len(t38.rows) - 1):
         r = t38.rows[b_idx + 1]
-        if isinstance(b, dict):
-            set_cell_text(r.cells[1], _safe_str(b.get("title"), "Reference Book Title"))
-            set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "Author Name"))
-            set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "University Press"))
-            set_cell_text(r.cells[4], _safe_str(b.get("edition"), "2nd Edition"))
+        if b_idx < len(references):
+            b = references[b_idx]
+            if isinstance(b, dict):
+                set_cell_text(r.cells[0], f"R{b_idx+1}")
+                set_cell_text(r.cells[1], _safe_str(b.get("title"), "Reference Book Title"))
+                set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "-"))
+                if len(r.cells) > 3:
+                    set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "-"))
+                if len(r.cells) > 4:
+                    set_cell_text(r.cells[4], _safe_str(b.get("edition"), "-"))
+            else:
+                set_cell_text(r.cells[0], f"R{b_idx+1}")
+                set_cell_text(r.cells[1], str(b))
+                for c_i in range(2, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "-")
+        elif b_idx == 0 and not references:
+            set_cell_text(r.cells[0], "R1")
+            set_cell_text(r.cells[1], "NA - Not specified in uploaded syllabus")
+            for c_i in range(2, len(r.cells)):
+                set_cell_text(r.cells[c_i], "-")
         else:
-            set_cell_text(r.cells[1], str(b))
+            set_cell_text(r.cells[0], "-")
+            set_cell_text(r.cells[1], "NA")
+            for c_i in range(2, len(r.cells)):
+                set_cell_text(r.cells[c_i], "-")
+
+    # Table 40: E-books
+    t40 = doc.tables[40]
+    for r in t40.rows[1:]:
+        for cell in r.cells:
+            set_cell_text(cell, "NA")
 
     # ==========================================
-    # 4.d Research Papers (Table 42)
+    # 4.d Research Papers (Table 42) & Problem Statements (Table 44)
     # ==========================================
     papers = context.get("research_papers", []) or []
     t42 = doc.tables[42]
-    # Keep at least 5 papers
-    for p_idx, p in enumerate(papers[:10]):
-        if p_idx + 2 < len(t42.rows):
-            r = t42.rows[p_idx + 2]
+    for r_idx in range(2, len(t42.rows)):
+        p_idx = r_idx - 2
+        r = t42.rows[r_idx]
+        if p_idx < len(papers):
+            p = papers[p_idx]
             if isinstance(p, dict):
-                set_cell_text(r.cells[0], _safe_str(p.get("paper_name") or p.get("title"), "Research Paper Title"))
-                set_cell_text(r.cells[1], _safe_str(p.get("authors"), "Author et al."))
-                set_cell_text(r.cells[2], _safe_str(p.get("journal") or p.get("published_in"), "IEEE / ACM"))
-                set_cell_text(r.cells[3], _safe_str(p.get("problem_statement"), "Application in domain"))
+                set_cell_text(r.cells[0], _safe_str(p.get("paper_name") or p.get("title"), "NA"))
+                set_cell_text(r.cells[1], _safe_str(p.get("authors"), "NA"))
+                set_cell_text(r.cells[2], _safe_str(p.get("journal") or p.get("published_in"), "NA"))
+                if len(r.cells) > 3:
+                    set_cell_text(r.cells[3], _safe_str(p.get("problem_statement"), "NA"))
+            else:
+                set_cell_text(r.cells[0], str(p))
+                for c_i in range(1, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "NA")
+        else:
+            for cell in r.cells:
+                set_cell_text(cell, "NA")
+
+    t44 = doc.tables[44]
+    for r in t44.rows[1:]:
+        for cell in r.cells:
+            set_cell_text(cell, "NA")
 
     # ==========================================
-    # 4.f Companies / Industries (Table 46)
+    # 4.f Companies / Industries (Table 46) & 4.g Guest Speakers (Table 48)
     # ==========================================
     companies = context.get("companies") or context.get("industry_map") or []
     t46 = doc.tables[46]
-    for c_idx, c in enumerate(companies[:4]):
-        if c_idx + 2 < len(t46.rows):
-            r = t46.rows[c_idx + 2]
+    for r_idx in range(2, len(t46.rows)):
+        c_idx = r_idx - 2
+        r = t46.rows[r_idx]
+        if c_idx < len(companies):
+            c = companies[c_idx]
             if isinstance(c, dict):
-                set_cell_text(r.cells[0], _safe_str(c.get("name") or c.get("company"), "Leading Tech Firm"))
+                set_cell_text(r.cells[0], _safe_str(c.get("name") or c.get("company"), "NA"))
+                for c_i in range(1, len(r.cells)):
+                    set_cell_text(r.cells[c_i], _safe_str(c.get("role") or c.get("purpose"), "NA"))
             else:
                 set_cell_text(r.cells[0], str(c))
+                for c_i in range(1, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "NA")
+        else:
+            for cell in r.cells:
+                set_cell_text(cell, "NA")
+
+    speakers = context.get("guest_speakers") or []
+    t48 = doc.tables[48]
+    for r_idx in range(1, len(t48.rows)):
+        s_idx = r_idx - 1
+        r = t48.rows[r_idx]
+        if s_idx < len(speakers):
+            s = speakers[s_idx]
+            if isinstance(s, dict):
+                set_cell_text(r.cells[0], _safe_str(s.get("name"), "NA"))
+                set_cell_text(r.cells[1], _safe_str(s.get("designation"), "NA"))
+                set_cell_text(r.cells[2], _safe_str(s.get("company"), "NA"))
+            else:
+                set_cell_text(r.cells[0], str(s))
+                for c_i in range(1, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "NA")
+        else:
+            for cell in r.cells:
+                set_cell_text(cell, "NA")
+
+    # ==========================================
+    # 4.h Technical Competitions (Table 50) & Collaborations (Table 52)
+    # ==========================================
+    competitions = context.get("technical_competitions") or []
+    t50 = doc.tables[50]
+    for r_idx in range(1, len(t50.rows)):
+        c_idx = r_idx - 1
+        r = t50.rows[r_idx]
+        if c_idx < len(competitions):
+            comp = competitions[c_idx]
+            if isinstance(comp, dict):
+                set_cell_text(r.cells[0], _safe_str(comp.get("name"), "NA"))
+                set_cell_text(r.cells[1], _safe_str(comp.get("organized_by"), "NA"))
+                set_cell_text(r.cells[2], _safe_str(comp.get("date"), "NA"))
+            else:
+                set_cell_text(r.cells[0], str(comp))
+                for c_i in range(1, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "NA")
+        else:
+            for cell in r.cells:
+                set_cell_text(cell, "NA")
+
+    t52 = doc.tables[52]
+    for r in t52.rows[1:]:
+        for cell in r.cells:
+            set_cell_text(cell, "NA")
+
+    # Table 54: Module Best Resource Available
+    t54 = doc.tables[54]
+    for r_idx in range(1, len(t54.rows)):
+        m_idx = r_idx - 1
+        r = t54.rows[r_idx]
+        if m_idx < len(modules):
+            m_info = modules[m_idx]
+            m_title = m_info.get("title", f"Module {m_idx+1}")
+            tb_cite = str(textbooks[0])[:40] if textbooks else "Primary Textbook"
+            ref_cite = str(references[0])[:40] if references else "Primary Reference"
+            set_cell_text(r.cells[0], str(m_idx + 1))
+            set_cell_text(r.cells[1], m_title)
+            if len(r.cells) > 2:
+                set_cell_text(r.cells[2], tb_cite)
+            if len(r.cells) > 3:
+                set_cell_text(r.cells[3], ref_cite)
+        else:
+            set_cell_text(r.cells[0], str(m_idx + 1))
+            set_cell_text(r.cells[1], "NA")
+            for c_i in range(2, len(r.cells)):
+                set_cell_text(r.cells[c_i], "NA")
+
+    # Tables 56, 58, 60: Other universities, Certifications, Refresher courses
+    for tbl in [doc.tables[56], doc.tables[58], doc.tables[60]]:
+        for r in tbl.rows[1:]:
+            for cell in r.cells:
+                set_cell_text(cell, "NA")
+
+    # Table 62: Best Practices
+    t62 = doc.tables[62]
+    for r in t62.rows[2:]:
+        for cell in r.cells:
+            set_cell_text(cell, "NA")
+
+    # Table 64: Web Links
+    t64 = doc.tables[64]
+    online_refs = [
+        str(r) for r in references
+        if any(kw in str(r).lower() for kw in ("http", "www", ".org", ".com", ".in", ".edu", "rfc", "ietf", "geeksforgeeks"))
+    ]
+    for r_idx in range(1, len(t64.rows)):
+        l_idx = r_idx - 1
+        r = t64.rows[r_idx]
+        if l_idx < len(online_refs):
+            set_cell_text(r.cells[0], str(r_idx))
+            set_cell_text(r.cells[1], online_refs[l_idx])
+            set_cell_text(r.cells[2], "All Modules")
+        else:
+            set_cell_text(r.cells[0], str(r_idx) if r_idx == 1 else "-")
+            set_cell_text(r.cells[1], "NA" if r_idx == 1 else "-")
+            set_cell_text(r.cells[2], "NA" if r_idx == 1 else "-")
 
     # ==========================================
     # 4.p MOOC Courses (Table 66)
     # ==========================================
     moocs = context.get("mooc_courses") or context.get("mooc_recommendations") or []
     t66 = doc.tables[66]
-    for m_idx, m in enumerate(moocs[:2]):
-        if m_idx + 1 < len(t66.rows):
-            r = t66.rows[m_idx + 1]
+    for m_idx in range(len(t66.rows) - 1):
+        r = t66.rows[m_idx + 1]
+        if m_idx < len(moocs):
+            m = moocs[m_idx]
             if isinstance(m, dict):
-                set_cell_text(r.cells[1], _safe_str(m.get("link") or m.get("url"), "https://coursera.org/learn/data-analytics"))
-                set_cell_text(r.cells[2], _safe_str(m.get("conducted_by") or m.get("platform"), "Coursera / NPTEL"))
-                set_cell_text(r.cells[3], _safe_str(m.get("duration"), "12 Weeks"))
-                set_cell_text(r.cells[4], "Y")
+                set_cell_text(r.cells[0], str(m_idx + 1))
+                set_cell_text(r.cells[1], _safe_str(m.get("link") or m.get("url"), "NA"))
+                set_cell_text(r.cells[2], _safe_str(m.get("conducted_by") or m.get("platform"), "NA"))
+                set_cell_text(r.cells[3], _safe_str(m.get("duration"), "NA"))
+                set_cell_text(r.cells[4], "NA")
+            else:
+                set_cell_text(r.cells[0], str(m_idx + 1))
+                set_cell_text(r.cells[1], str(m))
+                for c_i in range(2, len(r.cells)):
+                    set_cell_text(r.cells[c_i], "NA")
+        else:
+            for cell in r.cells:
+                set_cell_text(cell, "NA")
 
     # ==========================================
-    # 5 Consolidated Lesson Plan (Table 69)
+    # 5 Consolidated Lesson Plan (Table 69) - Real Module Topics
     # ==========================================
-    lesson_plan = context.get("lesson_plan", []) or []
     t69 = doc.tables[69]
-    for l_idx, lp in enumerate(lesson_plan[:16]):
-        if l_idx + 2 < len(t69.rows):
-            r = t69.rows[l_idx + 2]
-            if isinstance(lp, dict):
-                set_cell_text(r.cells[0], _safe_str(lp.get("week"), str(l_idx + 1)))
-                set_cell_text(r.cells[1], _safe_str(lp.get("lecture_no"), str(l_idx + 1)))
-                set_cell_text(r.cells[2], _safe_str(lp.get("module_no"), f"M{(l_idx//3)+1}"))
-                set_cell_text(r.cells[3], _safe_str(lp.get("topic") or lp.get("lecture_topic"), "Core topic lecture"))
-                set_cell_text(r.cells[5], _safe_str(lp.get("co_mapped"), f"CO{(l_idx%6)+1}"))
-                set_cell_text(r.cells[6], _safe_str(lp.get("bloom_level"), "Understand/Apply"))
+    lesson_plan = context.get("lesson_plan", []) or []
+    total_lp_rows = len(t69.rows) - 2
+    for idx in range(total_lp_rows):
+        r = t69.rows[idx + 2]
+        if idx < len(lesson_plan):
+            lp = lesson_plan[idx]
+            set_cell_text(r.cells[0], _safe_str(lp.get("week"), str((idx // 2) + 1)))
+            set_cell_text(r.cells[1], _safe_str(lp.get("lecture_no"), str(idx + 1)))
+            set_cell_text(r.cells[2], _safe_str(lp.get("module_no"), f"M{(idx//3)+1}"))
+            set_cell_text(r.cells[3], _safe_str(lp.get("topic") or lp.get("lecture_topic"), "Core topic lecture"))
+            set_cell_text(r.cells[5], _safe_str(lp.get("co_mapped"), f"CO{(idx%max(len(cos), 1))+1}"))
+            set_cell_text(r.cells[6], _safe_str(lp.get("bloom_level"), "Understand/Apply"))
+        else:
+            mod_idx = min(idx * len(modules) // max(total_lp_rows, 1), len(modules) - 1) if modules else 0
+            mod = modules[mod_idx] if modules else {}
+            mod_title = mod.get("title", f"Module {mod_idx+1}")
+            topics = mod.get("topics") or [mod_title]
+            top_title = topics[idx % len(topics)] if topics else mod_title
+            week_no = (idx // 2) + 1
+            lec_no = idx + 1
+            co_num = min(mod_idx + 1, len(cos)) if cos else 1
+            set_cell_text(r.cells[0], str(week_no))
+            set_cell_text(r.cells[1], str(lec_no))
+            set_cell_text(r.cells[2], f"M{mod_idx+1}")
+            set_cell_text(r.cells[3], f"{mod_title}: {top_title}")
+            set_cell_text(r.cells[5], f"CO{co_num}")
+            set_cell_text(r.cells[6], "Understand/Apply")
 
     # ==========================================
-    # 7 Assignments / Tutorials (Table 75)
+    # 7 Assignments / Tutorials (Table 75) - Real Module Topics
     # ==========================================
     assignments = context.get("assignments", []) or []
     t75 = doc.tables[75]
-    for a_idx, a in enumerate(assignments[:10]):
-        if a_idx + 1 < len(t75.rows):
-            r = t75.rows[a_idx + 1]
+    for a_idx in range(len(t75.rows) - 1):
+        r = t75.rows[a_idx + 1]
+        if a_idx < len(assignments):
+            a = assignments[a_idx]
             if isinstance(a, dict):
                 set_cell_text(r.cells[0], _safe_str(a.get("no") or a.get("assignment_no"), str(a_idx + 1)))
                 set_cell_text(r.cells[1], _safe_str(a.get("title"), f"Assignment {a_idx+1}"))
-                set_cell_text(r.cells[2], _safe_str(a.get("co_mapped") or a.get("co"), f"CO{(a_idx%6)+1}"))
+                set_cell_text(r.cells[2], _safe_str(a.get("co_mapped") or a.get("co"), f"CO{(a_idx%max(len(cos), 1))+1}"))
                 set_cell_text(r.cells[3], _safe_str(a.get("bloom_level"), "Apply"))
+        else:
+            mod_idx = a_idx % max(len(modules), 1)
+            mod = modules[mod_idx] if modules else {}
+            mod_title = mod.get("title", f"Module {mod_idx+1}")
+            topics = mod.get("topics") or [mod_title]
+            top_title = topics[a_idx % len(topics)] if topics else mod_title
+            co_num = min(mod_idx + 1, len(cos)) if cos else 1
+            set_cell_text(r.cells[0], str(a_idx + 1))
+            set_cell_text(r.cells[1], f"Assignment {a_idx+1}: Applied problem on {top_title}")
+            set_cell_text(r.cells[2], f"CO{co_num}")
+            set_cell_text(r.cells[3], "Apply/Analyze")
 
     # ==========================================
-    # 9 Practical Activities (Table 80 - 14 experiments)
+    # 9 Practical Activities (Table 80) - Real Module Practicals
     # ==========================================
     practicals = context.get("lab_practicals") or context.get("practicals") or []
     t80 = doc.tables[80]
-    for p_idx, p in enumerate(practicals[:12]):
-        if p_idx + 2 < len(t80.rows):
-            r = t80.rows[p_idx + 2]
+    for p_idx in range(len(t80.rows) - 2):
+        r = t80.rows[p_idx + 2]
+        if p_idx < len(practicals):
+            p = practicals[p_idx]
             if isinstance(p, dict):
                 set_cell_text(r.cells[0], _safe_str(p.get("no") or p.get("sr_no"), str(p_idx + 1)))
                 set_cell_text(r.cells[2], _safe_str(p.get("title") or p.get("experiment_name"), f"Experiment {p_idx+1}"))
+            else:
+                set_cell_text(r.cells[0], str(p_idx + 1))
+                set_cell_text(r.cells[2], str(p))
+        else:
+            mod_idx = p_idx % max(len(modules), 1)
+            mod = modules[mod_idx] if modules else {}
+            mod_title = mod.get("title", f"Module {mod_idx+1}")
+            topics = mod.get("topics") or [mod_title]
+            top_title = topics[p_idx % len(topics)] if topics else mod_title
+            set_cell_text(r.cells[0], str(p_idx + 1))
+            set_cell_text(r.cells[2], f"Laboratory Activity {p_idx+1}: Implementation and evaluation of {top_title}")
 
     # ==========================================
     # 11 & 12 Upload Records (Tables 83, 85) & Signatures (Tables 86, 87)
@@ -325,33 +610,27 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     set_cell_text(t86.rows[0].cells[0], f"Faculty: {faculty_list}")
 
     # ==========================================
-    # 4.h Technical Competitions (Table 50)
-    # ==========================================
-    if len(doc.tables) > 50:
-        t50 = doc.tables[50]
-        competitions = context.get("technical_competitions") or [
-            {"name": f"{course_name} Design Challenge", "organized_by": "VIT", "date": "March 2027"},
-            {"name": f"National {course_name} Colloquium", "organized_by": "IEEE / CSI", "date": "April 2027"},
-        ]
-        for idx, comp in enumerate(competitions[:2]):
-            r_idx = idx + 1
-            if r_idx < len(t50.rows):
-                set_cell_text(t50.rows[r_idx].cells[0], comp.get("name", ""))
-                set_cell_text(t50.rows[r_idx].cells[1], comp.get("organized_by", "VIT"))
-                set_cell_text(t50.rows[r_idx].cells[2], comp.get("date", "April 2027"))
-
-    # ==========================================
-    # Annexure: Assessment Criteria (Table 88)
+    # Annexure: Assessment Criteria (Table 88) - Overwrite all rows
     # ==========================================
     annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
     t88 = doc.tables[88]
-    for a_idx, item in enumerate(annexure_data[:6]):
-        if a_idx + 1 < len(t88.rows):
-            r = t88.rows[a_idx + 1]
+    for a_idx in range(len(t88.rows) - 1):
+        r = t88.rows[a_idx + 1]
+        if a_idx < len(annexure_data):
+            item = annexure_data[a_idx]
             if isinstance(item, dict):
                 set_cell_text(r.cells[0], _safe_str(item.get("lo"), f"LO {a_idx+1}"))
                 set_cell_text(r.cells[1], _safe_str(item.get("criteria"), "Criteria details"))
                 set_cell_text(r.cells[2], _safe_str(item.get("evaluated_in"), "ISA, MSE, ESE"))
+        else:
+            co_stmt = cos[a_idx].get("statement") if a_idx < len(cos) else None
+            m_info = modules[a_idx] if a_idx < len(modules) else {}
+            m_title = m_info.get("title") or f"Module {a_idx+1}"
+            lo_label = f"LO {a_idx+1}: {co_stmt[:50]}..." if co_stmt else f"LO {a_idx+1}: Competence in {m_title}"
+            crit = f"Demonstrate clear understanding of {m_title} principles and solve course-specific engineering problems."
+            set_cell_text(r.cells[0], lo_label)
+            set_cell_text(r.cells[1], crit)
+            set_cell_text(r.cells[2], "ISA, MSE, ESE")
 
     # Final scrubber pass to guarantee zero residual template strings
     scrub_template_residuals(doc, course_name, course_code, faculty_list)
