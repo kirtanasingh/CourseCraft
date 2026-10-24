@@ -1,10 +1,14 @@
 import json
+import logging
+import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.base import request_groq_completion, _parse_json_object
 from app.core.config import settings
 from app.services.reference_material_service import search_chunks
+
+logger = logging.getLogger(__name__)
 
 
 def validate_paper_structure(
@@ -386,8 +390,13 @@ def extract_subtopics_from_context(course_context: Optional[Dict[str, Any]], cou
     for idx in range(6):
         k = idx + 1
         m_info = modules[idx] if idx < len(modules) else {}
-        content = m_info.get("content") or m_info.get("topics") or m_info.get("title") or ""
-        items = [t.strip() for t in re.split(r"[,;]\s*", content) if len(t.strip()) > 3]
+        raw_topics = m_info.get("topics")
+        if isinstance(raw_topics, list):
+            items = [str(t).strip() for t in raw_topics if len(str(t).strip()) > 3]
+        else:
+            content = m_info.get("content") or raw_topics or m_info.get("title") or ""
+            items = [t.strip() for t in re.split(r"[,;]\s*", str(content)) if len(t.strip()) > 3]
+
         if not items:
             items = [
                 f"Foundational Architecture of Module {k}",
@@ -457,9 +466,14 @@ def plan_paper_slots(
             # Bloom level
             bloom = sq.get("bloom_level") or bloom_row[s_i % len(bloom_row)]
             
-            # Archetype
+            # Archetype & question_type
             arch = sq.get("archetype") or arch_row[s_i % len(arch_row)]
-            
+            q_type = str(sq.get("question_type") or "").strip()
+            if q_type == "Custom":
+                q_type = str(sq.get("custom_question_type") or "Custom").strip()
+            if not q_type:
+                q_type = arch.replace("_", " ").title()
+
             cat = sq.get("category") or ("30% From Assignments" if s_i == 0 else ("40% Other than Assignments & Advanced" if s_i == 1 else "30% GATE / Thought Provoking"))
 
             # Subtopic: use faculty chosen topic if present, else distinct subtopic from module
@@ -473,13 +487,13 @@ def plan_paper_slots(
                 subtopic = avail_subtopics[sub_idx]
                 used_subtopics_per_module[lookup_key] = used_subtopics_per_module.get(lookup_key, 0) + 1
 
-                pair_key = (subtopic, arch)
+                pair_key = (subtopic, q_type)
                 retry_count = 0
                 while pair_key in used_pairs and retry_count < len(avail_subtopics):
                     sub_idx = used_subtopics_per_module.get(lookup_key, 0) % len(avail_subtopics)
                     subtopic = avail_subtopics[sub_idx]
                     used_subtopics_per_module[lookup_key] = used_subtopics_per_module.get(lookup_key, 0) + 1
-                    pair_key = (subtopic, arch)
+                    pair_key = (subtopic, q_type)
                     retry_count += 1
                 used_pairs.add(pair_key)
 
@@ -510,6 +524,7 @@ def plan_paper_slots(
                 "co_mapped": co_id,
                 "bloom_level": bloom,
                 "archetype": arch,
+                "question_type": q_type,
                 "category": cat,
                 "marks": int(sub_marks_val) if int(sub_marks_val) == sub_marks_val else sub_marks_val,
             })
@@ -529,25 +544,23 @@ def generate_single_question_prompt(
     marks: int,
     retrieved_chunks: List[Dict[str, Any]],
     existing_questions: List[str],
+    question_type: Optional[str] = None,
 ) -> str:
     """Builds prompt for generating one scenario-based question matching VIT standards."""
     context_text = "\n\n".join([
-        f"[Source: {c['filename']}, Page/Slide: {c.get('page_or_slide', 1)}]\n{c['text']}"
+        f"[Source: {c.get('filename', 'Reference')}, Page/Slide: {c.get('page_or_slide', 1)}]\n{c.get('text', '')}"
         for c in retrieved_chunks
     ]) if retrieved_chunks else f"Core curriculum coverage for {subtopic}."
 
     avoid_text = "\n- ".join([f'"{q[:120]}..."' for q in existing_questions[-6:]]) if existing_questions else "None"
+    target_style = question_type or archetype.replace("_", " ").title()
 
-    archetype_instructions = {
-        "applied_scenario": "Frame the question around a realistic industrial or enterprise operational scenario where an organization/system uses this subtopic to overcome real performance or scaling challenges.",
-        "design_problem": "Require the student to architect an end-to-end component, schema, or processing pipeline specifying interfaces, component interactions, and fault-tolerance.",
-        "differentiate_compare": "Require a deep technical comparison between this subtopic and alternative approaches, comparing computational complexity, memory overhead, and trade-offs in a structured matrix.",
-        "numerical_calculation": "Provide concrete numerical parameters or input distributions and require step-by-step mathematical calculations and state transitions.",
-        "derive_prove": "Require the student to derive mathematical bounds, formal invariants, or asymptotic complexity proofs.",
-        "case_study": "Present a concrete industrial case study with specific failure modes or bottlenecks requiring architectural audit and diagnosis.",
-    }
-
-    arch_guide = archetype_instructions.get(archetype, archetype_instructions["applied_scenario"])
+    depth_instruction = ""
+    if marks >= 10:
+        depth_instruction = f"""
+DEPTH AND MULTI-PART RIGOR:
+This question carries {marks} Marks (high-weightage). You MUST formulate a multi-part question with deep technical synthesis (e.g., part (i) system architecture, protocol schema, or formal formulation; part (ii) analytical calculation, state-transition trace, trade-off matrix, or operational bounds) demanding comprehensive university-level mastery.
+"""
 
     return f"""You are a senior VIT faculty and examination committee member setting a formal exam paper for:
 Course: {course_name}
@@ -555,13 +568,10 @@ Target Module: Module {module_no}
 Subtopic: {subtopic}
 Mapped Course Outcome: {co_mapped}
 Target Bloom's Taxonomy Level: {bloom_level}
-Target Archetype: {archetype}
+Target Question Type / Style: {target_style}
 Question Category: {category}
 Weightage: {marks} Marks
-
-ARCHETYPE GUIDANCE:
-{arch_guide}
-
+{depth_instruction}
 REFERENCE MATERIAL GROUNDING:
 {context_text}
 
@@ -572,11 +582,11 @@ Do NOT repeat, mirror, or paraphrase the sentence structures, opening phrases, o
 CRITICAL GROUNDING AND DOMAIN CONSTRAINTS:
 1. Stay strictly within the domain of '{course_name}' and specifically the subtopic '{subtopic}'.
 2. Under NO circumstances include terms, algorithms, protocols, or concepts from other disciplines (e.g. do NOT introduce computer networks or sports into a Data Structures exam; do NOT introduce sorting or sports into a Networking exam; do NOT introduce software algorithms or networking protocols into a Physical Education exam).
-3. If specific reference text is missing, ground solely in the named subtopic.
+3. Use ONLY the provided source text. If the source text is insufficient to form an authentic, technically sound university exam question for this subtopic, return EXACTLY: {{"question_text": "INSUFFICIENT_SOURCE", "reason": "Insufficient material in provided text."}}
 
 STYLE REQUIREMENTS (VIT STANDARD):
 1. Never produce generic 'Explain the core principles of...' questions.
-2. Directly integrate technical terminology and specific parameters from {subtopic}.
+2. Directly integrate technical terminology and specific parameters from {subtopic} and the provided excerpts.
 3. Provide a clear model answer outline (4-5 key evaluation points with mark allocations summing to {marks} marks).
 
 Return ONLY a JSON object with this exact shape:
@@ -590,16 +600,294 @@ Return ONLY a JSON object with this exact shape:
 """
 
 
-def generate_fallback_question_for_slot(course_name: str, slot: Dict[str, Any]) -> str:
-    """Generates guaranteed diverse, structural question using slot index from curated template pool."""
-    idx = slot.get("slot_index", 0) % len(FALLBACK_TEMPLATES_POOL)
-    bloom, arch, tmpl = FALLBACK_TEMPLATES_POOL[idx]
-    return tmpl.format(
-        course_name=course_name,
-        subtopic=slot.get("subtopic", f"Module {slot.get('module_no', 1)} concepts"),
-        module_no=slot.get("module_no", 1),
-        co=slot.get("co_mapped", "CO1"),
+def verify_question_candidate(
+    cand_text: str,
+    source_chunks: List[Dict[str, Any]],
+    existing_questions: List[str],
+    course_name: str = "",
+    subtopic: str = "",
+) -> Dict[str, Any]:
+    """
+    Verifier checks:
+    1. Rejects empty, too short, or 'INSUFFICIENT_SOURCE' responses.
+    2. Rejects near-duplicates (pairwise token Jaccard similarity > 0.8 with any existing question).
+    3. Rejects questions with terms/formulas/names not present in the retrieved source chunks.
+    4. Rejects cross-domain terminology leakage.
+    """
+    if not cand_text or len(cand_text.strip()) < 20:
+        return {"valid": False, "reason": "Generated question text is empty or too short."}
+
+    if "insufficient_source" in cand_text.lower():
+        return {"valid": False, "reason": "Model reported source text is insufficient for this subtopic."}
+
+    # 1. Similarity check against all previous questions
+    for prev_q in existing_questions:
+        if not prev_q:
+            continue
+        sim = compute_token_jaccard(cand_text, prev_q)
+        if sim > 0.8:
+            return {
+                "valid": False,
+                "reason": f"Near-duplicate question detected (Jaccard similarity {sim:.2f} > 0.80).",
+            }
+
+    # 2. Source text presence
+    source_blob = " ".join([c.get("text", "") for c in source_chunks]).lower()
+    if not source_blob.strip():
+        return {"valid": False, "reason": "No source text provided for verification."}
+
+    # 3. Cross-domain terminology leakage check
+    cs_networking_terms = ["tcp", "udp", "ip address", "bgp", "router", "subnet", "cidr", "packet", "ethernet", "vlan", "socket", "http", "dns"]
+    pe_sports_terms = ["vo2 max", "cardiorespiratory", "shuttle run", "pushup", "sit-ups", "aerobic endurance", "bmi", "athletic", "flexibility", "agility"]
+
+    c_name_lower = (course_name + " " + subtopic).lower()
+    is_pe_course = any(t in c_name_lower for t in ["physical education", "fitness", "sports", "wellness", "athletic"])
+    is_cs_course = any(t in c_name_lower for t in ["network", "computing", "software", "database", "data structures", "algorithms", "cyber"])
+
+    cand_lower = cand_text.lower()
+    if is_pe_course:
+        for t in cs_networking_terms:
+            if re.search(r"\b" + re.escape(t) + r"\b", cand_lower):
+                return {
+                    "valid": False,
+                    "reason": f"Cross-domain terminology leakage detected: '{t}' found in physical education exam question.",
+                }
+    if is_cs_course:
+        for t in pe_sports_terms:
+            if re.search(r"\b" + re.escape(t) + r"\b", cand_lower):
+                return {
+                    "valid": False,
+                    "reason": f"Cross-domain terminology leakage detected: '{t}' found in computer science exam question.",
+                }
+
+    # 4. Grounding check on technical acronyms and terms
+    common_acronyms = {"THE", "AND", "FOR", "NOT", "ANY", "ALL", "VIT", "MSE", "CAT", "FAT", "PART", "SEE", "QUESTION", "TOTAL", "MARKS", "OUTLINE"}
+    cand_acronyms = {
+        w for w in re.findall(r"\b[A-Z0-9]{2,6}\b", cand_text)
+        if w not in common_acronyms and not re.match(r"^Q\d+", w) and not re.match(r"^CO\d+", w)
+    }
+
+    for ac in cand_acronyms:
+        if ac.lower() not in source_blob and ac.lower() not in subtopic.lower():
+            return {
+                "valid": False,
+                "reason": f"Question introduces ungrounded technical acronym '{ac}' not found in source text.",
+            }
+
+    return {"valid": True, "reason": ""}
+
+
+def generate_and_verify_slot(
+    course_name: str,
+    slot: Dict[str, Any],
+    all_chunks: List[Dict[str, Any]],
+    session_id: Optional[str] = None,
+    existing_questions_text: Optional[List[str]] = None,
+    course_context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Generates one question using Planner-Retrieval-Generator-Verifier pipeline.
+    Enforces strict grounding, source checks, zero dummy questions, and flags ungrounded items.
+    """
+    mod_no = slot.get("module_no", 1)
+    subtopic = slot.get("subtopic", f"Module {mod_no} concepts")
+    co = slot.get("co_mapped", "CO1")
+    bloom = slot.get("bloom_level", "Understand")
+    arch = slot.get("archetype", "applied_scenario")
+    q_type = slot.get("question_type") or arch.replace("_", " ").title()
+    cat = slot.get("category", "General")
+    marks_each = slot.get("marks", 5)
+    q_num = slot.get("question_number", 1)
+    sub_letter = slot.get("sub_letter", "A")
+    choice_rule = slot.get("choice_rule", "")
+
+    # 1. Retrieval scoped to this course and this session
+    chunks = search_chunks(
+        all_chunks,
+        query_terms=[subtopic, f"Module {mod_no}"],
+        target_module=str(mod_no),
+        session_id=session_id,
+        top_k=4,
     )
+
+    source_text = " ".join([c.get("text", "") for c in chunks]).strip()
+    if not chunks or len(source_text) < 30:
+        # Source is insufficient: NEVER insert dummy fallback questions!
+        return {
+            "id": slot.get("id") or str(uuid.uuid4()),
+            "question_number": q_num,
+            "sub_letter": sub_letter,
+            "choice_rule": choice_rule,
+            "question_text": f"[Needs Faculty Input: Insufficient source content for Module {mod_no} ({subtopic})]",
+            "module_no": str(mod_no),
+            "subtopic": subtopic,
+            "co_mapped": co,
+            "bloom_level": bloom,
+            "archetype": arch,
+            "question_type": q_type,
+            "category": cat,
+            "marks": marks_each,
+            "model_answer_outline": "Requires faculty rubric.",
+            "source_file": "None",
+            "source_page": 0,
+            "status": "flagged",
+            "needs_faculty_edit": True,
+            "flag_reason": f"Insufficient source text: No source content found in uploaded materials for Module {mod_no} ({subtopic}). Upload reference materials or edit manually.",
+        }
+
+    # 2. Generator + Verifier (up to 3 retries)
+    last_reason = "Generation did not succeed"
+    cand_text = ""
+    cand_data: Dict[str, Any] = {}
+
+    if getattr(settings, "GROQ_API_KEY", None):
+        for attempt in range(3):
+            temp = min(0.3, 0.0 + (attempt * 0.1))
+            prompt = generate_single_question_prompt(
+                course_name=course_name,
+                module_no=int(mod_no) if str(mod_no).isdigit() else 1,
+                subtopic=subtopic,
+                co_mapped=co,
+                bloom_level=bloom,
+                archetype=arch,
+                category=cat,
+                marks=marks_each,
+                retrieved_chunks=chunks,
+                existing_questions=existing_questions_text or [],
+                question_type=q_type,
+            )
+
+            try:
+                response = request_groq_completion(
+                    model=settings.GROQ_MODEL,
+                    messages=[
+                        {"role": "system", "content": "You are a senior university examination committee member. You output only valid JSON."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    json_mode=True,
+                    temperature=temp,
+                )
+                cand_data = _parse_json_object(response.choices[0].message.content)
+                cand_text = str(cand_data.get("question_text", "")).strip()
+
+                # Verifier check
+                v_res = verify_question_candidate(
+                    cand_text=cand_text,
+                    source_chunks=chunks,
+                    existing_questions=existing_questions_text or [],
+                    course_name=course_name,
+                    subtopic=subtopic,
+                )
+
+                if v_res["valid"]:
+                    return {
+                        "id": slot.get("id") or str(uuid.uuid4()),
+                        "question_number": q_num,
+                        "sub_letter": sub_letter,
+                        "choice_rule": choice_rule,
+                        "question_text": cand_text,
+                        "module_no": str(mod_no),
+                        "subtopic": subtopic,
+                        "co_mapped": co,
+                        "bloom_level": bloom,
+                        "archetype": arch,
+                        "question_type": q_type,
+                        "category": cat,
+                        "marks": marks_each,
+                        "model_answer_outline": str(cand_data.get("model_answer_outline", "")).strip(),
+                        "source_file": cand_data.get("citation_filename") or chunks[0]["filename"],
+                        "source_page": cand_data.get("citation_page") or chunks[0].get("page_or_slide", 1),
+                        "status": "verified",
+                        "needs_faculty_edit": False,
+                        "flag_reason": "",
+                    }
+                else:
+                    last_reason = v_res["reason"]
+            except Exception as e:
+                last_reason = f"AI Generation error: {str(e)}"
+                continue
+
+    # If verification failed or Groq was unavailable: NEVER insert dummy/fallback question!
+    return {
+        "id": slot.get("id") or str(uuid.uuid4()),
+        "question_number": q_num,
+        "sub_letter": sub_letter,
+        "choice_rule": choice_rule,
+        "question_text": cand_text if (cand_text and "INSUFFICIENT" not in cand_text.upper()) else f"[Needs Faculty Edit: Question generation flagged for {subtopic}]",
+        "module_no": str(mod_no),
+        "subtopic": subtopic,
+        "co_mapped": co,
+        "bloom_level": bloom,
+        "archetype": arch,
+        "question_type": q_type,
+        "category": cat,
+        "marks": marks_each,
+        "model_answer_outline": cand_data.get("model_answer_outline", "Requires faculty rubric."),
+        "source_file": chunks[0]["filename"] if chunks else "None",
+        "source_page": chunks[0].get("page_or_slide", 1) if chunks else 0,
+        "status": "flagged",
+        "needs_faculty_edit": True,
+        "flag_reason": f"Needs faculty edit: {last_reason} (attempted 3 verification cycles)",
+    }
+
+
+def regenerate_single_question(
+    course_name: str,
+    target_question_id: str,
+    all_questions: List[Dict[str, Any]],
+    all_chunks: List[Dict[str, Any]],
+    session_id: Optional[str] = None,
+    course_context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Regenerates a single question in-place:
+    - Must differ from current and all other questions in the paper.
+    - Keeps marks, module, question_type, CO, Bloom, and slot position.
+    """
+    target_idx = None
+    target_q = None
+    for idx, q in enumerate(all_questions):
+        if q.get("id") == target_question_id:
+            target_idx = idx
+            target_q = q
+            break
+
+    if target_idx is None or target_q is None:
+        raise ValueError(f"Question with ID '{target_question_id}' not found.")
+
+    slot = {
+        "id": target_q.get("id"),
+        "question_number": target_q.get("question_number", 1),
+        "sub_letter": target_q.get("sub_letter", "A"),
+        "choice_rule": target_q.get("choice_rule", ""),
+        "module_no": target_q.get("module_no", 1),
+        "subtopic": target_q.get("subtopic", ""),
+        "co_mapped": target_q.get("co_mapped", "CO1"),
+        "bloom_level": target_q.get("bloom_level", "Understand"),
+        "archetype": target_q.get("archetype", "applied_scenario"),
+        "question_type": target_q.get("question_type") or target_q.get("archetype", "Theory / Conceptual"),
+        "category": target_q.get("category", "General"),
+        "marks": target_q.get("marks", 5),
+    }
+
+    # Avoid current question text AND all other questions in paper
+    avoid_texts = [
+        q.get("question_text", "")
+        for q in all_questions
+        if q.get("question_text")
+    ]
+    if target_q.get("question_text") and target_q.get("question_text") not in avoid_texts:
+        avoid_texts.append(target_q["question_text"])
+
+    new_q = generate_and_verify_slot(
+        course_name=course_name,
+        slot=slot,
+        all_chunks=all_chunks,
+        session_id=session_id,
+        existing_questions_text=avoid_texts,
+        course_context=course_context,
+    )
+
+    all_questions[target_idx] = new_q
+    return new_q
 
 
 def generate_questions_for_paper(
@@ -608,6 +896,7 @@ def generate_questions_for_paper(
     all_chunks: List[Dict[str, Any]],
     existing_questions: Optional[List[Dict[str, Any]]] = None,
     course_context: Optional[Dict[str, Any]] = None,
+    session_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Generates all sub-questions for a question paper using the Planner-Retrieval-Generator-Verifier pipeline."""
     questions_config = settings_dict.get("questions_config", [])
@@ -635,98 +924,17 @@ def generate_questions_for_paper(
     generated_texts: List[str] = [q.get("question_text", "") for q in (existing_questions or []) if q.get("question_text")]
 
     for slot in planned_slots:
-        mod_no = slot["module_no"]
-        subtopic = slot["subtopic"]
-        co = slot["co_mapped"]
-        bloom = slot["bloom_level"]
-        arch = slot["archetype"]
-        cat = slot["category"]
-        marks_each = slot["marks"]
-        q_num = slot["question_number"]
-        sub_letter = slot["sub_letter"]
-        choice_rule = slot["choice_rule"]
-
-        # 2. Subtopic Retrieval Phase: search for granular subtopic terms
-        chunks = search_chunks(
-            all_chunks,
-            query_terms=[subtopic, f"Module {mod_no}"],
-            target_module=str(mod_no),
-            top_k=3,
+        q_data = generate_and_verify_slot(
+            course_name=course_name,
+            slot=slot,
+            all_chunks=all_chunks,
+            session_id=session_id,
+            existing_questions_text=generated_texts,
+            course_context=course_context,
         )
-
-        q_text = ""
-        ans_outline = ""
-        cite_file = chunks[0]["filename"] if chunks else "Course Syllabus"
-        cite_page = chunks[0].get("page_or_slide", 1) if chunks else 1
-
-        # 3. Generator + Verifier Phase (up to 3 retries with Groq)
-        if getattr(settings, "GROQ_API_KEY", None):
-            for attempt in range(3):
-                prompt = generate_single_question_prompt(
-                    course_name=course_name,
-                    module_no=mod_no,
-                    subtopic=subtopic,
-                    co_mapped=co,
-                    bloom_level=bloom,
-                    archetype=arch,
-                    category=cat,
-                    marks=marks_each,
-                    retrieved_chunks=chunks,
-                    existing_questions=generated_texts,
-                )
-                try:
-                    response = request_groq_completion(
-                        model=settings.GROQ_MODEL,
-                        messages=[
-                            {"role": "system", "content": "You are a university examination expert. You output only valid JSON objects."},
-                            {"role": "user", "content": prompt},
-                        ],
-                        json_mode=True,
-                        temperature=0.2 + (attempt * 0.05),
-                    )
-                    data = _parse_json_object(response.choices[0].message.content)
-                    cand_text = data.get("question_text", "").strip()
-                    
-                    # Verifier: check pairwise similarity against all generated questions
-                    is_valid = True
-                    for prev_text in generated_texts:
-                        if compute_token_jaccard(cand_text, prev_text) >= 0.75:
-                            is_valid = False
-                            break
-
-                    if is_valid and len(cand_text) > 30:
-                        q_text = cand_text
-                        ans_outline = data.get("model_answer_outline", "").strip()
-                        cite_file = data.get("citation_filename", cite_file)
-                        cite_page = data.get("citation_page", cite_page)
-                        break
-                except Exception:
-                    continue
-
-        # If LLM generation failed or was bypassed or failed similarity check, use curated fallback
-        if not q_text:
-            q_text = generate_fallback_question_for_slot(course_name, slot)
-            ans_outline = f"1. Theoretical foundation of {subtopic} ({marks_each//2} marks)\n2. Applied implementation & trade-off analysis ({marks_each - marks_each//2} marks)"
-
-        generated_texts.append(q_text)
-
-        output_questions.append({
-            "id": str(uuid.uuid4()),
-            "question_number": q_num,
-            "sub_letter": sub_letter,
-            "choice_rule": choice_rule,
-            "question_text": q_text,
-            "module_no": str(mod_no),
-            "subtopic": subtopic,
-            "co_mapped": co,
-            "bloom_level": bloom,
-            "archetype": arch,
-            "category": cat,
-            "marks": marks_each,
-            "model_answer_outline": ans_outline,
-            "source_file": cite_file,
-            "source_page": cite_page,
-        })
+        output_questions.append(q_data)
+        if q_data.get("question_text"):
+            generated_texts.append(q_data["question_text"])
 
     return output_questions
 

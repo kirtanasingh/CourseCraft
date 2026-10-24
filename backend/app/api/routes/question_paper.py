@@ -20,8 +20,11 @@ from app.services.export_service import generate_question_paper_docx
 from app.services.question_paper_service import (
     generate_questions_for_paper,
     prepare_audit_feed_from_paper,
+    regenerate_single_question,
     validate_paper_structure,
 )
+from app.services.question_types_service import get_question_types_for_module
+from app.services.question_generation_job_service import start_question_generation_job, get_generation_job
 from app.services.reference_material_service import process_material_file
 from app.services.question_paper_job_service import start_material_analysis_job, get_question_paper_job
 from app.services.analytics_service import log_activity_event
@@ -142,6 +145,18 @@ def get_job_status(
     return job.to_dict()
 
 
+@router.get("/generation-jobs/{job_id}")
+def get_generation_job_status_route(
+    job_id: str,
+    user: User = Depends(get_current_user),
+):
+    """Polls real-time progress of a question generation background job."""
+    job = get_generation_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Generation job not found")
+    return job.to_dict()
+
+
 @router.get("/{course_id}/workflow-draft")
 def get_workflow_draft(
     course_id: uuid.UUID,
@@ -259,6 +274,119 @@ def delete_workflow_draft(
         db.commit()
     return {"status": "deleted"}
 
+
+@router.get("/{course_id}/modules/{module_id}/question-types")
+def get_module_question_types_endpoint(
+    course_id: uuid.UUID,
+    module_id: str,
+    module_name: Optional[str] = Query(None),
+    session_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Returns 4-8 tailored question types for a module, cached per module."""
+    course = _assert_course_owner(db, course_id, user)
+    draft = (
+        db.query(QuestionPaperWorkflowDraft)
+        .filter(
+            QuestionPaperWorkflowDraft.course_id == course_id,
+            QuestionPaperWorkflowDraft.user_id == user.id,
+        )
+        .first()
+    )
+
+    mod_name = module_name or f"Module {module_id}"
+    content_types: List[str] = []
+    topics: List[str] = []
+
+    if draft and draft.analysis_summary:
+        modules = draft.analysis_summary.get("modules", [])
+        for m in modules:
+            if (
+                str(m.get("id")) == str(module_id)
+                or str(m.get("module_number")) == str(module_id)
+                or m.get("name") == module_name
+            ):
+                mod_name = m.get("name") or mod_name
+                content_types = m.get("content_types", [])
+                topics = m.get("topics", [])
+                break
+
+    mat_query = db.query(ReferenceMaterial).filter(
+        ReferenceMaterial.course_id == course_id,
+        ReferenceMaterial.status.in_(["ready", "partial"]),
+    )
+    if session_id:
+        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
+    materials = mat_query.all()
+    sample_chunks: List[Dict[str, Any]] = []
+    for m in materials:
+        if m.chunks:
+            for c in m.chunks:
+                if str(c.get("module")) == str(module_id) or any(
+                    str(module_id) in str(mod) for mod in c.get("modules", [])
+                ):
+                    sample_chunks.append(c)
+
+    q_types = get_question_types_for_module(
+        module_id=module_id,
+        module_name=mod_name,
+        content_types=content_types,
+        topics=topics,
+        sample_chunks=sample_chunks,
+        course_name=course.course_name,
+    )
+    return {
+        "module_id": module_id,
+        "module_name": mod_name,
+        "question_types": q_types,
+    }
+
+
+@router.post("/{course_id}/modules/{module_id}/question-types")
+def post_module_question_types_endpoint(
+    course_id: uuid.UUID,
+    module_id: str,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Allows direct provision of module_name, content_types, and topics for generating question types."""
+    course = _assert_course_owner(db, course_id, user)
+    mod_name = payload.get("module_name") or f"Module {module_id}"
+    content_types = payload.get("content_types") or []
+    topics = payload.get("topics") or []
+    session_id = payload.get("session_id")
+
+    mat_query = db.query(ReferenceMaterial).filter(
+        ReferenceMaterial.course_id == course_id,
+        ReferenceMaterial.status.in_(["ready", "partial"]),
+    )
+    if session_id:
+        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
+    materials = mat_query.all()
+    sample_chunks: List[Dict[str, Any]] = []
+    for m in materials:
+        if m.chunks:
+            for c in m.chunks:
+                if str(c.get("module")) == str(module_id) or any(
+                    str(module_id) in str(mod) for mod in c.get("modules", [])
+                ):
+                    sample_chunks.append(c)
+
+    q_types = get_question_types_for_module(
+        module_id=module_id,
+        module_name=mod_name,
+        content_types=content_types,
+        topics=topics,
+        sample_chunks=sample_chunks,
+        course_name=course.course_name,
+    )
+    return {
+        "module_id": module_id,
+        "module_name": mod_name,
+        "question_types": q_types,
+    }
 
 
 @router.post("/{course_id}/materials")
@@ -571,6 +699,7 @@ def generate_questions(
         settings_dict=structure,
         all_chunks=all_chunks,
         course_context=context,
+        session_id=session_id,
     )
 
     paper = (
@@ -599,6 +728,17 @@ def generate_questions(
             paper.total_marks = paper_details.get("total_marks") or paper.total_marks
         paper.structure_settings = structure
 
+    # Also update workflow draft
+    draft = db.query(QuestionPaperWorkflowDraft).filter(
+        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.user_id == user.id,
+    ).first()
+    if draft:
+        draft.current_stage = "questions"
+        b_cfg = draft.blueprint_config or {}
+        b_cfg["generated_questions"] = generated
+        draft.blueprint_config = b_cfg
+
     db.commit()
     db.refresh(paper)
 
@@ -622,6 +762,94 @@ def generate_questions(
     }
 
 
+@router.post("/{course_id}/generate-job")
+def start_question_generation_job_endpoint(
+    course_id: uuid.UUID,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Enqueues asynchronous background question generation job using Groq with live progress."""
+    course = _assert_course_owner(db, course_id, user)
+    exam_type = payload.get("exam_type", "MSE-2")
+    structure = payload.get("structure_settings") or {}
+    modules_config = payload.get("modules_config") or structure.get("modules_config") or []
+    paper_details = payload.get("paper_details") or structure.get("paper_details") or {}
+    override_weightage_warning = bool(payload.get("override_weightage_warning", False))
+    session_id = payload.get("session_id") or str(uuid.uuid4())
+
+    if paper_details and "paper_details" not in structure:
+        structure["paper_details"] = paper_details
+    if modules_config and "modules_config" not in structure:
+        structure["modules_config"] = modules_config
+
+    validation = validate_paper_structure(
+        structure,
+        weightage_config=modules_config,
+        modules_config=modules_config,
+    )
+
+    if not validation["valid"]:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Question paper validation failed with blocking errors.",
+                "errors": validation["errors"],
+                "warnings": validation["warnings"],
+                "target_vs_actual": validation.get("target_vs_actual", []),
+            },
+        )
+
+    if validation.get("has_weightage_warning") and not override_weightage_warning:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Question paper module weightages deviate by >10% from target. Confirmation required.",
+                "errors": [],
+                "warnings": validation["warnings"],
+                "target_vs_actual": validation.get("target_vs_actual", []),
+                "requires_override_confirmation": True,
+            },
+        )
+
+    mat_query = db.query(ReferenceMaterial).filter(
+        ReferenceMaterial.course_id == course_id,
+        ReferenceMaterial.status.in_(["ready", "partial"]),
+    )
+    if session_id:
+        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
+
+    materials = mat_query.all()
+    all_chunks = []
+    for m in materials:
+        if m.chunks:
+            for ch in m.chunks:
+                ch_copy = dict(ch)
+                ch_copy["session_id"] = m.session_id
+                all_chunks.append(ch_copy)
+
+    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
+    context = build_context_from_db(course, sections)
+
+    job = start_question_generation_job(
+        course_id=course_id,
+        user_id=user.id,
+        session_id=session_id,
+        exam_type=exam_type,
+        course_name=paper_details.get("subject") or course.course_name,
+        structure_settings=structure,
+        all_chunks=all_chunks,
+        course_context=context,
+    )
+
+    return {
+        "job_id": job.job_id,
+        "status": job.status,
+        "progress": job.progress,
+        "message": job.current_message,
+    }
+
+
 @router.put("/{course_id}/questions/{question_id}")
 def update_single_question(
     course_id: uuid.UUID,
@@ -641,15 +869,191 @@ def update_single_question(
     for q in paper.questions:
         if q.get("id") == question_id:
             found = True
-            q.update(payload)
-        updated.append(q)
+            q_copy = dict(q)
+            q_copy.update(payload)
+            # Faculty manual edit resolves flag and approves question
+            q_copy["status"] = "approved"
+            q_copy["needs_faculty_edit"] = False
+            q_copy["flag_reason"] = ""
+            updated.append(q_copy)
+        else:
+            updated.append(q)
 
     if not found:
         raise HTTPException(status_code=404, detail="Question ID not found")
 
     paper.questions = updated
     db.commit()
+
+    draft = db.query(QuestionPaperWorkflowDraft).filter(
+        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.user_id == user.id,
+    ).first()
+    if draft and draft.blueprint_config:
+        b_cfg = dict(draft.blueprint_config)
+        b_cfg["generated_questions"] = updated
+        draft.blueprint_config = b_cfg
+        db.commit()
+
     return {"status": "updated", "question": payload}
+
+
+@router.post("/{course_id}/questions/{question_id}/regenerate")
+def regenerate_single_question_endpoint(
+    course_id: uuid.UUID,
+    question_id: str,
+    payload: Optional[Dict[str, Any]] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Regenerates a single question in-place: must differ from current and all other questions."""
+    course = _assert_course_owner(db, course_id, user)
+    paper = (
+        db.query(QuestionPaper)
+        .filter(QuestionPaper.course_id == course_id)
+        .order_by(QuestionPaper.updated_at.desc())
+        .first()
+    )
+    if not paper or not paper.questions:
+        raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    session_id = (payload or {}).get("session_id")
+    mat_query = db.query(ReferenceMaterial).filter(
+        ReferenceMaterial.course_id == course_id,
+        ReferenceMaterial.status.in_(["ready", "partial"]),
+    )
+    if session_id:
+        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
+    materials = mat_query.all()
+    all_chunks = []
+    for m in materials:
+        if m.chunks:
+            for ch in m.chunks:
+                ch_copy = dict(ch)
+                ch_copy["session_id"] = m.session_id
+                all_chunks.append(ch_copy)
+
+    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
+    context = build_context_from_db(course, sections)
+
+    updated_questions = list(paper.questions)
+    try:
+        new_q = regenerate_single_question(
+            course_name=course.course_name,
+            target_question_id=question_id,
+            all_questions=updated_questions,
+            all_chunks=all_chunks,
+            session_id=session_id,
+            course_context=context,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=404, detail=str(ve))
+
+    paper.questions = updated_questions
+    db.commit()
+
+    draft = db.query(QuestionPaperWorkflowDraft).filter(
+        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.user_id == user.id,
+    ).first()
+    if draft and draft.blueprint_config:
+        b_cfg = dict(draft.blueprint_config)
+        b_cfg["generated_questions"] = updated_questions
+        draft.blueprint_config = b_cfg
+        db.commit()
+
+    return {"status": "regenerated", "question": new_q}
+
+
+@router.put("/{course_id}/questions/{question_id}/approve")
+def approve_question_endpoint(
+    course_id: uuid.UUID,
+    question_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Approves a single question in the review stage."""
+    _assert_course_owner(db, course_id, user)
+    paper = (
+        db.query(QuestionPaper)
+        .filter(QuestionPaper.course_id == course_id)
+        .order_by(QuestionPaper.updated_at.desc())
+        .first()
+    )
+    if not paper or not paper.questions:
+        raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    updated = []
+    found = False
+    for q in paper.questions:
+        if q.get("id") == question_id:
+            found = True
+            q_copy = dict(q)
+            q_copy["status"] = "approved"
+            q_copy["needs_faculty_edit"] = False
+            q_copy["flag_reason"] = ""
+            updated.append(q_copy)
+        else:
+            updated.append(q)
+
+    if not found:
+        raise HTTPException(status_code=404, detail="Question ID not found")
+
+    paper.questions = updated
+    db.commit()
+
+    draft = db.query(QuestionPaperWorkflowDraft).filter(
+        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.user_id == user.id,
+    ).first()
+    if draft and draft.blueprint_config:
+        b_cfg = dict(draft.blueprint_config)
+        b_cfg["generated_questions"] = updated
+        draft.blueprint_config = b_cfg
+        db.commit()
+
+    return {"status": "approved", "question_id": question_id}
+
+
+@router.put("/{course_id}/approve-all")
+def approve_all_questions_endpoint(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Approves all questions in the paper."""
+    _assert_course_owner(db, course_id, user)
+    paper = (
+        db.query(QuestionPaper)
+        .filter(QuestionPaper.course_id == course_id)
+        .order_by(QuestionPaper.updated_at.desc())
+        .first()
+    )
+    if not paper or not paper.questions:
+        raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    updated = []
+    for q in paper.questions:
+        q_copy = dict(q)
+        q_copy["status"] = "approved"
+        q_copy["needs_faculty_edit"] = False
+        q_copy["flag_reason"] = ""
+        updated.append(q_copy)
+
+    paper.questions = updated
+    db.commit()
+
+    draft = db.query(QuestionPaperWorkflowDraft).filter(
+        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.user_id == user.id,
+    ).first()
+    if draft and draft.blueprint_config:
+        b_cfg = dict(draft.blueprint_config)
+        b_cfg["generated_questions"] = updated
+        draft.blueprint_config = b_cfg
+        db.commit()
+
+    return {"status": "all_approved", "count": len(updated)}
 
 
 @router.post("/{course_id}/finalize")

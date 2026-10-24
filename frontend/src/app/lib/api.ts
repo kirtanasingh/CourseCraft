@@ -507,6 +507,9 @@ export interface QuestionItem {
   choice_rule?: string;
   question_text: string;
   module_no: string;
+  subtopic?: string;
+  question_type?: string;
+  archetype?: string;
   co_mapped: string;
   bloom_level: string;
   category: string;
@@ -514,6 +517,9 @@ export interface QuestionItem {
   model_answer_outline?: string;
   source_file?: string;
   source_page?: number;
+  status?: string;
+  needs_faculty_edit?: boolean;
+  flag_reason?: string;
 }
 
 export interface AnalysisJobFile {
@@ -574,6 +580,27 @@ export interface QuestionPaperWorkflowDraftResponse {
   analysis_summary: AnalysisSummary;
   blueprint_config: any;
   updated_at?: string;
+}
+
+export interface ModuleQuestionTypesResponse {
+  module_id: string;
+  module_name: string;
+  question_types: string[];
+}
+
+export interface GenerationJobResponse {
+  job_id: string;
+  course_id: string;
+  session_id: string;
+  user_id: string;
+  exam_type: string;
+  status: "queued" | "generating" | "complete" | "failed";
+  progress: number;
+  current_message: string;
+  questions: any[];
+  error?: string;
+  created_at: string;
+  completed_at?: string;
 }
 
 export const questionPaperApi = {
@@ -654,6 +681,55 @@ export const questionPaperApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+
+  getModuleQuestionTypes: (courseId: string, moduleId: string, moduleName?: string, sessionId?: string) => {
+    const params = new URLSearchParams();
+    if (moduleName) params.append("module_name", moduleName);
+    if (sessionId) params.append("session_id", sessionId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return authorizedRequest<ModuleQuestionTypesResponse>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/modules/${encodeURIComponent(moduleId)}/question-types${qs}`,
+      { method: "GET" }
+    );
+  },
+
+  startGenerationJob: (courseId: string, payload: any) =>
+    authorizedRequest<{ job_id: string; status: string; progress: number; message: string }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/generate-job`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  getGenerationJobStatus: (jobId: string) =>
+    authorizedRequest<GenerationJobResponse>(
+      `/api/question-paper/generation-jobs/${encodeURIComponent(jobId)}`,
+      { method: "GET" }
+    ),
+
+  regenerateQuestion: (courseId: string, questionId: string, payload?: any) =>
+    authorizedRequest<{ status: string; question: any }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/questions/${encodeURIComponent(questionId)}/regenerate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload || {}),
+      }
+    ),
+
+  approveQuestion: (courseId: string, questionId: string) =>
+    authorizedRequest<{ status: string; question_id: string }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/questions/${encodeURIComponent(questionId)}/approve`,
+      { method: "PUT" }
+    ),
+
+  approveAllQuestions: (courseId: string) =>
+    authorizedRequest<{ status: string; count: number }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/approve-all`,
+      { method: "PUT" }
+    ),
 
   updateQuestion: (courseId: string, questionId: string, payload: any) =>
     authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/questions/${encodeURIComponent(questionId)}`, {

@@ -29,6 +29,7 @@ import {
   X,
   Sliders,
   Info,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -80,6 +81,8 @@ interface SubQuestionConfigItem {
   marks: number;
   module_id: string;
   topic?: string;
+  question_type?: string;
+  custom_question_type?: string;
   co_mapped?: string;
   bloom_level?: string;
   category?: string;
@@ -178,9 +181,17 @@ export function QuestionPaperScreen() {
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [paperStatus, setPaperStatus] = useState<string>("draft");
   const [generating, setGenerating] = useState(false);
+  const [generationJobId, setGenerationJobId] = useState<string | null>(null);
+  const [generationProgress, setGenerationProgress] = useState<number>(0);
+  const [generationMessage, setGenerationMessage] = useState<string>("");
+  const [moduleQuestionTypes, setModuleQuestionTypes] = useState<Record<string, string[]>>({});
+  const [regeneratingQuestionId, setRegeneratingQuestionId] = useState<string | null>(null);
+  const [approvingQuestionId, setApprovingQuestionId] = useState<string | null>(null);
+  const [approvingAll, setApprovingAll] = useState<boolean>(false);
   const [expandedAnswer, setExpandedAnswer] = useState<Record<string, boolean>>({});
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>("");
+  const generationPollingRef = useRef<any>(null);
 
   // Modals & Invalidation
   const [invalidationModal, setInvalidationModal] = useState<{
@@ -247,8 +258,39 @@ export function QuestionPaperScreen() {
   useEffect(() => {
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
+      if (generationPollingRef.current) clearInterval(generationPollingRef.current);
     };
   }, []);
+
+  const fetchQuestionTypesForModule = async (moduleId: string, moduleName?: string) => {
+    if (!selectedCourseId || !moduleId || moduleQuestionTypes[moduleId]) return;
+    try {
+      const res = await questionPaperApi.getModuleQuestionTypes(
+        selectedCourseId,
+        moduleId,
+        moduleName,
+        sessionId
+      );
+      if (res?.question_types) {
+        setModuleQuestionTypes((prev) => ({
+          ...prev,
+          [moduleId]: res.question_types,
+        }));
+      }
+    } catch (err) {
+      console.warn("Could not load question types for module", moduleId, err);
+    }
+  };
+
+  useEffect(() => {
+    if (currentStage === "skeleton" && selectedCourseId && modulesConfig.length > 0) {
+      modulesConfig.forEach((m) => {
+        if (m.id && !moduleQuestionTypes[m.id]) {
+          fetchQuestionTypesForModule(m.id, m.name);
+        }
+      });
+    }
+  }, [currentStage, selectedCourseId, modulesConfig]);
 
   // Load existing saved paper
   const loadCoursePaper = async () => {
@@ -948,6 +990,9 @@ export function QuestionPaperScreen() {
     }
 
     setGenerating(true);
+    setGenerationProgress(5);
+    setGenerationMessage("Initializing question paper generation job...");
+
     try {
       const payload = {
         exam_type: paperDetails.exam_type,
@@ -965,14 +1010,41 @@ export function QuestionPaperScreen() {
           questions_config: questionsConfig,
         },
       };
-      const res = await questionPaperApi.generate(selectedCourseId, payload);
-      setQuestions(res.questions || []);
-      setPaperStatus(res.status || "generated");
-      setCurrentStage("questions");
-      await persistDraft("questions");
-      setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }));
-      toast.success("Question paper generated successfully!");
+
+      const jobStart = await questionPaperApi.startGenerationJob(selectedCourseId, payload);
+      setGenerationJobId(jobStart.job_id);
+
+      if (generationPollingRef.current) clearInterval(generationPollingRef.current);
+      const jId = jobStart.job_id;
+
+      generationPollingRef.current = setInterval(async () => {
+        try {
+          const pollRes = await questionPaperApi.getGenerationJobStatus(jId);
+          setGenerationProgress(pollRes.progress || 0);
+          setGenerationMessage(pollRes.current_message || "Generating verified questions...");
+
+          if (pollRes.status === "complete") {
+            if (generationPollingRef.current) clearInterval(generationPollingRef.current);
+            setQuestions(pollRes.questions || []);
+            setPaperStatus("generated");
+            setGenerating(false);
+            setCurrentStage("questions");
+            await persistDraft("questions");
+            setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }));
+            toast.success("Question paper generated and verified!");
+          } else if (pollRes.status === "failed") {
+            if (generationPollingRef.current) clearInterval(generationPollingRef.current);
+            setGenerating(false);
+            toast.error("Generation failed", {
+              description: pollRes.error || pollRes.current_message || "Verification checks failed.",
+            });
+          }
+        } catch (pollErr: any) {
+          console.error("Polling generation error", pollErr);
+        }
+      }, 1000);
     } catch (err: any) {
+      setGenerating(false);
       const detail = err.response?.data?.detail || err.message;
       if (typeof detail === "object" && detail.requires_override_confirmation) {
         setWeightageWarningModal({
@@ -983,20 +1055,95 @@ export function QuestionPaperScreen() {
       } else {
         toast.error("Generation failed", { description: err.message });
       }
+    }
+  };
+
+  const handleRegenerateQuestion = async (qId: string) => {
+    if (!selectedCourseId || !qId) return;
+    setRegeneratingQuestionId(qId);
+    try {
+      const res = await questionPaperApi.regenerateQuestion(selectedCourseId, qId, {
+        session_id: sessionId,
+      });
+      if (res?.question) {
+        setQuestions((prev) =>
+          prev.map((q) => (q.id === qId ? res.question : q))
+        );
+        toast.success("Question regenerated with verified new formulation!");
+      }
+    } catch (err: any) {
+      toast.error("Regeneration failed", { description: err.message });
     } finally {
-      setGenerating(false);
+      setRegeneratingQuestionId(null);
+    }
+  };
+
+  const handleApproveQuestion = async (qId: string) => {
+    if (!selectedCourseId || !qId) return;
+    setApprovingQuestionId(qId);
+    try {
+      await questionPaperApi.approveQuestion(selectedCourseId, qId);
+      setQuestions((prev) =>
+        prev.map((q) =>
+          q.id === qId
+            ? { ...q, status: "approved", needs_faculty_edit: false, flag_reason: "" }
+            : q
+        )
+      );
+      toast.success("Question approved!");
+    } catch (err: any) {
+      toast.error("Failed to approve question", { description: err.message });
+    } finally {
+      setApprovingQuestionId(null);
+    }
+  };
+
+  const handleApproveAll = async () => {
+    if (!selectedCourseId) return;
+    setApprovingAll(true);
+    try {
+      await questionPaperApi.approveAllQuestions(selectedCourseId);
+      setQuestions((prev) =>
+        prev.map((q) => ({
+          ...q,
+          status: "approved",
+          needs_faculty_edit: false,
+          flag_reason: "",
+        }))
+      );
+      toast.success("All questions approved!");
+    } catch (err: any) {
+      toast.error("Failed to approve all questions", { description: err.message });
+    } finally {
+      setApprovingAll(false);
     }
   };
 
   const handleSaveEdit = async (qId: string) => {
-    if (!selectedCourseId) return;
+    if (!selectedCourseId || !editText.trim()) return;
     try {
-      await questionPaperApi.updateQuestion(selectedCourseId, qId, { question_text: editText });
+      await questionPaperApi.updateQuestion(selectedCourseId, qId, {
+        question_text: editText.trim(),
+        status: "approved",
+        needs_faculty_edit: false,
+        flag_reason: "",
+      });
       setQuestions((prev) =>
-        prev.map((q) => (q.id === qId ? { ...q, question_text: editText } : q))
+        prev.map((q) =>
+          q.id === qId
+            ? {
+                ...q,
+                question_text: editText.trim(),
+                status: "approved",
+                needs_faculty_edit: false,
+                flag_reason: "",
+              }
+            : q
+        )
       );
       setEditingQuestionId(null);
-      toast.success("Question updated");
+      setEditText("");
+      toast.success("Question updated and approved!");
     } catch (err: any) {
       toast.error("Update failed", { description: err.message });
     }
@@ -1800,8 +1947,9 @@ export function QuestionPaperScreen() {
                           <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 px-2">
                             <span className="col-span-1 text-center">Sub</span>
                             <span className="col-span-1 text-center">Marks</span>
-                            <span className="col-span-3">Module</span>
-                            <span className="col-span-3">Topic</span>
+                            <span className="col-span-2">Module</span>
+                            <span className="col-span-2">Topic</span>
+                            <span className="col-span-2">Question Type</span>
                             <span className="col-span-2">CO Mapped</span>
                             <span className="col-span-1">Bloom</span>
                             <span className="col-span-1 text-center">Action</span>
@@ -1810,6 +1958,15 @@ export function QuestionPaperScreen() {
                           {q.sub_questions.map((sq, sIdx) => {
                             const selectedMod = modulesConfig.find((m) => m.id === sq.module_id);
                             const availableTopics = selectedMod?.topics || [];
+                            const availableTypes = (sq.module_id && moduleQuestionTypes[sq.module_id]) || [
+                              "Theory / Conceptual",
+                              "Short Answer",
+                              "Numerical / Calculation",
+                              "Derivation / Proof",
+                              "Diagram / Architecture",
+                              "Case Study / Application",
+                              "Custom",
+                            ];
 
                             return (
                               <div key={sIdx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-500/5 text-xs border" style={{ borderColor: T.divider }}>
@@ -1829,7 +1986,7 @@ export function QuestionPaperScreen() {
                                   />
                                 </div>
 
-                                <div className="col-span-3">
+                                <div className="col-span-2">
                                   <select
                                     value={sq.module_id}
                                     onChange={(e) => {
@@ -1839,6 +1996,9 @@ export function QuestionPaperScreen() {
                                       const modObj = modulesConfig.find((m) => m.id === newModId);
                                       updated[qIdx].sub_questions[sIdx].topic = modObj?.topics[0] || "";
                                       setQuestionsConfig(updated);
+                                      if (newModId && !moduleQuestionTypes[newModId]) {
+                                        fetchQuestionTypesForModule(newModId, modObj?.name);
+                                      }
                                     }}
                                     className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
                                     style={{ borderColor: T.divider }}
@@ -1852,7 +2012,7 @@ export function QuestionPaperScreen() {
                                   </select>
                                 </div>
 
-                                <div className="col-span-3">
+                                <div className="col-span-2">
                                   {availableTopics.length > 0 ? (
                                     <select
                                       value={sq.topic || ""}
@@ -1882,6 +2042,40 @@ export function QuestionPaperScreen() {
                                       }}
                                       placeholder="Type subtopic"
                                       className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
+                                      style={{ borderColor: T.divider }}
+                                    />
+                                  )}
+                                </div>
+
+                                <div className="col-span-2 space-y-1">
+                                  <select
+                                    value={sq.question_type || ""}
+                                    onChange={(e) => {
+                                      const updated = [...questionsConfig];
+                                      updated[qIdx].sub_questions[sIdx].question_type = e.target.value;
+                                      setQuestionsConfig(updated);
+                                    }}
+                                    className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
+                                    style={{ borderColor: T.divider }}
+                                  >
+                                    <option value="">-- Select Type --</option>
+                                    {availableTypes.map((t, tIdx) => (
+                                      <option key={tIdx} value={t}>
+                                        {t}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {sq.question_type === "Custom" && (
+                                    <input
+                                      type="text"
+                                      placeholder="Custom style..."
+                                      value={sq.custom_question_type || ""}
+                                      onChange={(e) => {
+                                        const updated = [...questionsConfig];
+                                        updated[qIdx].sub_questions[sIdx].custom_question_type = e.target.value;
+                                        setQuestionsConfig(updated);
+                                      }}
+                                      className="w-full px-1.5 py-0.5 rounded border text-[11px] bg-transparent"
                                       style={{ borderColor: T.divider }}
                                     />
                                   )}
@@ -2003,6 +2197,27 @@ export function QuestionPaperScreen() {
                   )}
                 </div>
 
+                {generating && (
+                  <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-indigo-400 flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+                        {generationMessage || "Running Planner + Generator + Verifier pipeline..."}
+                      </span>
+                      <span className="font-bold font-mono text-indigo-400">{generationProgress}%</span>
+                    </div>
+                    <div className="w-full bg-slate-500/20 rounded-full h-2 overflow-hidden">
+                      <div
+                        className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
+                        style={{ width: `${Math.max(5, generationProgress)}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Generating questions scoped strictly to uploaded course materials with Jaccard uniqueness checks, term grounding, and zero cross-domain leakage.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
                   <button
                     onClick={() => setCurrentStage("weightage")}
@@ -2029,7 +2244,7 @@ export function QuestionPaperScreen() {
                       className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
                     >
                       {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                      {generating ? "Generating..." : "Generate Questions"}
+                      {generating ? `Generating (${generationProgress}%)...` : "Generate Questions"}
                     </button>
                   </div>
                 </div>
@@ -2047,23 +2262,34 @@ export function QuestionPaperScreen() {
                     Step 5: Review Questions & VIT Export
                   </h2>
                   <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
-                    Grounded scenario-based exam questions matching VIT standards with model answer rubrics.
+                    Review grounded questions mirroring your skeleton blueprint. Inline edit, regenerate individual slots, or approve.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center flex-wrap gap-2.5">
+                  <button
+                    onClick={handleApproveAll}
+                    disabled={approvingAll || questions.length === 0}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 flex items-center gap-1.5 transition-all"
+                  >
+                    {approvingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                    Approve All
+                  </button>
+
                   <button
                     onClick={handleDownload}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-2 shadow-sm"
+                    disabled={questions.length === 0}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-1.5 shadow-sm"
                   >
-                    <Download className="w-4 h-4" /> Download DOCX
+                    <Download className="w-3.5 h-3.5" /> Download DOCX
                   </button>
 
                   <button
                     onClick={handleFinalize}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-2 shadow-sm"
+                    disabled={questions.length === 0}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm"
                   >
-                    <CheckSquare className="w-4 h-4" /> Finalize to Audit
+                    <CheckSquare className="w-3.5 h-3.5" /> Finalize to Audit
                   </button>
                 </div>
               </div>
@@ -2081,91 +2307,219 @@ export function QuestionPaperScreen() {
                   </button>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {questions.map((q) => {
-                    const isExpanded = !!expandedAnswer[q.id];
-                    const isEditing = editingQuestionId === q.id;
+                <div className="space-y-6">
+                  {(() => {
+                    const grouped: Record<number, QuestionItem[]> = {};
+                    questions.forEach((q) => {
+                      const qNum = q.question_number || 1;
+                      if (!grouped[qNum]) grouped[qNum] = [];
+                      grouped[qNum].push(q);
+                    });
 
-                    return (
-                      <div key={q.id} className="p-6 rounded-2xl space-y-3" style={{ ...CARD }}>
-                        <div className="flex items-center justify-between text-xs border-b pb-2" style={{ borderColor: T.divider }}>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-indigo-500 text-sm">
-                              Q{q.question_number}.{q.sub_letter}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-slate-500/10 font-medium">Module {q.module_no}</span>
-                            <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-500 font-medium">{q.co_mapped}</span>
-                            <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 font-medium">{q.bloom_level}</span>
-                            <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-400">{q.category}</span>
-                          </div>
-                          <span className="font-bold text-sm">{q.marks} Marks</span>
-                        </div>
+                    return Object.entries(grouped).map(([qNumStr, subList]) => {
+                      const qNum = Number(qNumStr);
+                      const choiceCaption = subList[0]?.choice_rule || `Question ${qNum}`;
 
-                        {isEditing ? (
-                          <div className="space-y-2">
-                            <textarea
-                              value={editText}
-                              onChange={(e) => setEditText(e.target.value)}
-                              rows={3}
-                              className="w-full p-3 rounded-lg border text-sm"
-                              style={{ background: "transparent", borderColor: T.divider }}
-                            />
-                            <div className="flex justify-end gap-2">
-                              <button
-                                onClick={() => setEditingQuestionId(null)}
-                                className="px-3 py-1 rounded text-xs border"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                onClick={() => handleSaveEdit(q.id)}
-                                className="px-3 py-1 rounded text-xs bg-indigo-600 text-white font-medium"
-                              >
-                                Save Changes
-                              </button>
+                      return (
+                        <div
+                          key={qNum}
+                          className="p-6 rounded-2xl space-y-4 border"
+                          style={{ ...CARD, borderColor: T.divider }}
+                        >
+                          <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: T.divider }}>
+                            <div className="flex items-center gap-2.5">
+                              <span className="font-extrabold text-base text-indigo-400">
+                                Question {qNum}
+                              </span>
+                              <span className="text-xs px-2.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 font-medium">
+                                {choiceCaption}
+                              </span>
                             </div>
+                            <span className="text-xs text-slate-400 font-medium">
+                              {subList.length} sub-question option{subList.length > 1 ? "s" : ""}
+                            </span>
                           </div>
-                        ) : (
-                          <p className="text-sm leading-relaxed">{q.question_text}</p>
-                        )}
 
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 text-xs text-slate-400 border-t" style={{ borderColor: T.divider }}>
-                          <div>
-                            {q.source_file && (
-                              <span>Grounding: <strong>{q.source_file}</strong> (p. {q.source_page || 1})</span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <button
-                              onClick={() => {
-                                setEditingQuestionId(q.id);
-                                setEditText(q.question_text);
-                              }}
-                              className="hover:text-indigo-400 flex items-center gap-1"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" /> Edit
-                            </button>
-                            <button
-                              onClick={() => setExpandedAnswer((prev) => ({ ...prev, [q.id]: !isExpanded }))}
-                              className="hover:text-indigo-400 flex items-center gap-1"
-                            >
-                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                              Model Answer Outline
-                            </button>
+                          <div className="space-y-4">
+                            {subList.map((q) => {
+                              const isExpanded = !!expandedAnswer[q.id];
+                              const isEditing = editingQuestionId === q.id;
+                              const isRegenerating = regeneratingQuestionId === q.id;
+                              const isApproving = approvingQuestionId === q.id;
+                              const isFlagged = q.status === "flagged" || q.needs_faculty_edit;
+                              const isApproved = q.status === "approved";
+
+                              return (
+                                <div
+                                  key={q.id}
+                                  className="p-5 rounded-xl space-y-3.5 border transition-all"
+                                  style={{
+                                    borderColor: isFlagged ? "rgba(245, 158, 11, 0.4)" : T.divider,
+                                    background: isFlagged ? "rgba(245, 158, 11, 0.03)" : "rgba(255, 255, 255, 0.02)",
+                                  }}
+                                >
+                                  {/* Sub-question metadata row */}
+                                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs border-b pb-2.5" style={{ borderColor: T.divider }}>
+                                    <div className="flex items-center flex-wrap gap-2">
+                                      <span className="font-bold text-indigo-400 text-sm">
+                                        Q{q.question_number}.{q.sub_letter}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded bg-slate-500/10 font-medium">
+                                        Module {q.module_no}
+                                      </span>
+                                      {q.subtopic && (
+                                        <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-300 font-medium max-w-xs truncate">
+                                          {q.subtopic}
+                                        </span>
+                                      )}
+                                      <span className="px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 font-medium">
+                                        {q.question_type || q.archetype || "Conceptual"}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 font-medium">
+                                        {q.co_mapped}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-500 font-medium">
+                                        {q.bloom_level}
+                                      </span>
+                                      <span className="font-bold text-slate-200">
+                                        {q.marks} Marks
+                                      </span>
+                                    </div>
+
+                                    {/* Verification / Approval status badge */}
+                                    <div>
+                                      {isApproved ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Approved
+                                        </span>
+                                      ) : isFlagged ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
+                                          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Needs Faculty Edit
+                                        </span>
+                                      ) : (
+                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/30 flex items-center gap-1.5">
+                                          <FileCheck className="w-3.5 h-3.5 text-blue-400" /> Grounded & Verified
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Flag reason notice if ungrounded or failed verification */}
+                                  {isFlagged && (
+                                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-start gap-2">
+                                      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                                      <div>
+                                        <span className="font-bold">Verification Check Notice: </span>
+                                        {q.flag_reason || "Source content insufficient or verification check flagged for faculty review."}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Question content */}
+                                  {isEditing ? (
+                                    <div className="space-y-2">
+                                      <textarea
+                                        value={editText}
+                                        onChange={(e) => setEditText(e.target.value)}
+                                        rows={4}
+                                        className="w-full p-3 rounded-lg border text-sm leading-relaxed"
+                                        style={{ background: "transparent", borderColor: T.divider }}
+                                      />
+                                      <div className="flex justify-end gap-2">
+                                        <button
+                                          onClick={() => setEditingQuestionId(null)}
+                                          className="px-3 py-1 rounded text-xs border hover:bg-slate-500/10"
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          onClick={() => handleSaveEdit(q.id)}
+                                          className="px-3 py-1 rounded text-xs bg-indigo-600 text-white font-medium hover:bg-indigo-700"
+                                        >
+                                          Save & Approve
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{q.question_text}</p>
+                                  )}
+
+                                  {/* Bottom info & controls */}
+                                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 text-xs text-slate-400 border-t" style={{ borderColor: T.divider }}>
+                                    <div>
+                                      {q.source_file && (
+                                        <span>
+                                          Grounding: <strong>{q.source_file}</strong> (p. {q.source_page || 1})
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        onClick={() => {
+                                          setEditingQuestionId(q.id);
+                                          setEditText(q.question_text);
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg border hover:bg-slate-500/10 flex items-center gap-1 text-slate-300"
+                                        style={{ borderColor: T.divider }}
+                                        title="Inline edit text"
+                                      >
+                                        <Edit2 className="w-3 h-3" /> Edit
+                                      </button>
+
+                                      <button
+                                        onClick={() => handleRegenerateQuestion(q.id)}
+                                        disabled={isRegenerating}
+                                        className="px-2.5 py-1 rounded-lg border hover:bg-slate-500/10 flex items-center gap-1 text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                                        style={{ borderColor: T.divider }}
+                                        title="Regenerate question keeping slot properties"
+                                      >
+                                        {isRegenerating ? (
+                                          <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                                        ) : (
+                                          <RefreshCw className="w-3 h-3" />
+                                        )}
+                                        {isRegenerating ? "Regenerating..." : "Regenerate"}
+                                      </button>
+
+                                      {!isApproved && (
+                                        <button
+                                          onClick={() => handleApproveQuestion(q.id)}
+                                          disabled={isApproving}
+                                          className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1"
+                                          title="Approve this question"
+                                        >
+                                          {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                                          Approve
+                                        </button>
+                                      )}
+
+                                      <button
+                                        onClick={() => setExpandedAnswer((prev) => ({ ...prev, [q.id]: !isExpanded }))}
+                                        className="hover:text-indigo-400 flex items-center gap-1 ml-1"
+                                      >
+                                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                        Model Answer
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {isExpanded && q.model_answer_outline && (
+                                    <div className="p-4 rounded-xl bg-slate-500/5 text-xs space-y-1.5 border" style={{ borderColor: T.divider }}>
+                                      <p className="font-semibold text-slate-300">Model Answer & Evaluation Rubric:</p>
+                                      <pre className="font-sans whitespace-pre-wrap text-slate-400 leading-relaxed">
+                                        {q.model_answer_outline}
+                                      </pre>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
-
-                        {isExpanded && q.model_answer_outline && (
-                          <div className="p-4 rounded-xl bg-slate-500/5 text-xs space-y-1.5 border" style={{ borderColor: T.divider }}>
-                            <p className="font-semibold text-slate-300">Model Answer & Evaluation Rubric:</p>
-                            <pre className="font-sans whitespace-pre-wrap text-slate-400 leading-relaxed">
-                              {q.model_answer_outline}
-                            </pre>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </div>
               )}
 
