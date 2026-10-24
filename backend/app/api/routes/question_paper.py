@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.models.course import Course
-from app.models.question_paper import QuestionPaper, ReferenceMaterial
+from app.models.question_paper import QuestionPaper, ReferenceMaterial, QuestionPaperWorkflowDraft
 from app.models.aap_section import AAPSection
 from app.models.user import User
 from app.services.assembly_service import build_context_from_db
@@ -23,6 +23,7 @@ from app.services.question_paper_service import (
     validate_paper_structure,
 )
 from app.services.reference_material_service import process_material_file
+from app.services.question_paper_job_service import start_material_analysis_job, get_question_paper_job
 from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/question-paper", tags=["question-paper"])
@@ -30,12 +31,234 @@ router = APIRouter(prefix="/question-paper", tags=["question-paper"])
 UPLOAD_DIR = Path("storage") / "reference_materials"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_FILES_COUNT = 10
+ALLOWED_EXTENSIONS = {".pdf", ".pptx", ".ppt"}
+
 
 def _assert_course_owner(db: Session, course_id: uuid.UUID, user: User) -> Course:
     course = db.get(Course, course_id)
     if not course or course.user_id != user.id:
         raise HTTPException(status_code=404, detail="Course not found")
     return course
+
+
+@router.post("/{course_id}/analyze-materials")
+async def analyze_materials(
+    course_id: uuid.UUID,
+    files: List[UploadFile] = File(...),
+    session_id: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Accepts multiple PDF/PPTX reference materials (up to 10 files, max 50 MB each),
+    validates format/size, persists records, and enqueues background analysis.
+    """
+    course = _assert_course_owner(db, course_id, user)
+
+    # 1. Validate file count
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided for analysis.")
+    if len(files) > MAX_FILES_COUNT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Maximum {MAX_FILES_COUNT} files allowed per upload session. Received {len(files)} files.",
+        )
+
+    sid = session_id or str(uuid.uuid4())
+    file_records = []
+
+    # 2. Validate file types and sizes
+    for f in files:
+        fname = f.filename or "uploaded_file"
+        ext = Path(fname).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type '{ext}' for file '{fname}'. Only PDF and PPT/PPTX files are allowed.",
+            )
+
+        contents = await f.read()
+        file_size = len(contents)
+        if file_size > MAX_FILE_SIZE_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{fname}' exceeds the 50 MB size limit ({file_size / (1024 * 1024):.1f} MB).",
+            )
+
+        dest_filename = f"{uuid.uuid4()}_{fname}"
+        dest_path = UPLOAD_DIR / dest_filename
+        with open(dest_path, "wb") as buffer:
+            buffer.write(contents)
+
+        material = ReferenceMaterial(
+            course_id=course_id,
+            session_id=sid,
+            filename=fname,
+            file_path=str(dest_path),
+            file_type="slides" if ext in (".pptx", ".ppt") else "textbook",
+            status="queued",
+        )
+        db.add(material)
+        db.commit()
+        db.refresh(material)
+
+        file_records.append({
+            "material_id": material.id,
+            "filename": fname,
+            "file_path": str(dest_path),
+            "file_type": material.file_type,
+            "file_size": file_size,
+        })
+
+    # Start asynchronous background analysis job
+    job = start_material_analysis_job(
+        course_id=course_id,
+        user_id=user.id,
+        session_id=sid,
+        file_records=file_records,
+        course_name=course.course_name,
+    )
+
+    return {
+        "job_id": job.job_id,
+        "session_id": sid,
+        "status": job.status,
+        "files_count": len(file_records),
+        "message": f"Started background analysis of {len(file_records)} files.",
+    }
+
+
+@router.get("/jobs/{job_id}")
+def get_job_status(
+    job_id: str,
+    user: User = Depends(get_current_user),
+):
+    """Polls real-time progress of a material analysis background job."""
+    job = get_question_paper_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    return job.to_dict()
+
+
+@router.get("/{course_id}/workflow-draft")
+def get_workflow_draft(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Retrieves saved Question Paper workflow draft state for current user and course."""
+    _assert_course_owner(db, course_id, user)
+    draft = (
+        db.query(QuestionPaperWorkflowDraft)
+        .filter(
+            QuestionPaperWorkflowDraft.course_id == course_id,
+            QuestionPaperWorkflowDraft.user_id == user.id,
+        )
+        .first()
+    )
+    if not draft:
+        return {
+            "exists": False,
+            "course_id": str(course_id),
+            "current_stage": "upload",
+            "session_id": str(uuid.uuid4()),
+            "uploaded_files": [],
+            "analysis_summary": {},
+            "blueprint_config": {},
+        }
+
+    return {
+        "exists": True,
+        "id": str(draft.id),
+        "course_id": str(draft.course_id),
+        "session_id": draft.session_id,
+        "current_stage": draft.current_stage,
+        "uploaded_files": draft.uploaded_files or [],
+        "analysis_summary": draft.analysis_summary or {},
+        "blueprint_config": draft.blueprint_config or {},
+        "updated_at": draft.updated_at.isoformat() if draft.updated_at else None,
+    }
+
+
+@router.post("/{course_id}/workflow-draft")
+def save_workflow_draft(
+    course_id: uuid.UUID,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Persists current workflow draft state across reloads."""
+    _assert_course_owner(db, course_id, user)
+    draft = (
+        db.query(QuestionPaperWorkflowDraft)
+        .filter(
+            QuestionPaperWorkflowDraft.course_id == course_id,
+            QuestionPaperWorkflowDraft.user_id == user.id,
+        )
+        .first()
+    )
+
+    stage = payload.get("current_stage", "upload")
+    session_id = payload.get("session_id") or str(uuid.uuid4())
+    files = payload.get("uploaded_files", [])
+    summary = payload.get("analysis_summary", {})
+    blueprint = payload.get("blueprint_config", {})
+
+    if not draft:
+        draft = QuestionPaperWorkflowDraft(
+            user_id=user.id,
+            course_id=course_id,
+            session_id=session_id,
+            current_stage=stage,
+            uploaded_files=files,
+            analysis_summary=summary,
+            blueprint_config=blueprint,
+        )
+        db.add(draft)
+    else:
+        draft.current_stage = stage
+        if session_id:
+            draft.session_id = session_id
+        if files:
+            draft.uploaded_files = files
+        if summary:
+            draft.analysis_summary = summary
+        if blueprint:
+            draft.blueprint_config = blueprint
+
+    db.commit()
+    db.refresh(draft)
+
+    return {
+        "status": "saved",
+        "current_stage": draft.current_stage,
+        "session_id": draft.session_id,
+    }
+
+
+@router.delete("/{course_id}/workflow-draft")
+def delete_workflow_draft(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Resets Question Paper workflow draft for fresh upload session."""
+    _assert_course_owner(db, course_id, user)
+    draft = (
+        db.query(QuestionPaperWorkflowDraft)
+        .filter(
+            QuestionPaperWorkflowDraft.course_id == course_id,
+            QuestionPaperWorkflowDraft.user_id == user.id,
+        )
+        .first()
+    )
+    if draft:
+        db.delete(draft)
+        db.commit()
+    return {"status": "deleted"}
+
 
 
 @router.post("/{course_id}/materials")
@@ -272,12 +495,21 @@ def generate_questions(
     course = _assert_course_owner(db, course_id, user)
     exam_type = payload.get("exam_type", "MSE-2")
     structure = payload.get("structure_settings") or {}
+    session_id = payload.get("session_id")
 
-    materials = db.query(ReferenceMaterial).filter(ReferenceMaterial.course_id == course_id, ReferenceMaterial.status == "ready").all()
+    mat_query = db.query(ReferenceMaterial).filter(
+        ReferenceMaterial.course_id == course_id,
+        ReferenceMaterial.status.in_(["ready", "partial"]),
+    )
+    if session_id:
+        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
+
+    materials = mat_query.all()
     all_chunks = []
     for m in materials:
         if m.chunks:
             all_chunks.extend(m.chunks)
+
 
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
     context = build_context_from_db(course, sections)

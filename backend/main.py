@@ -17,6 +17,14 @@ with engine.connect() as conn:
         conn.commit()
     except Exception as e:
         print(f"Migration notice: {e}")
+    try:
+        conn.execute(text("ALTER TABLE reference_materials ADD COLUMN IF NOT EXISTS session_id VARCHAR;"))
+        conn.execute(text("ALTER TABLE reference_materials ADD COLUMN IF NOT EXISTS scanned_pages JSON DEFAULT '[]';"))
+        conn.execute(text("ALTER TABLE reference_materials ADD COLUMN IF NOT EXISTS analysis_metadata JSON DEFAULT '{}';"))
+        conn.commit()
+    except Exception as e:
+        pass
+
 
 print("===== RUNNING THIS MAIN.PY =====")
 app = FastAPI(title="Course Craft API", version="1.0.0")

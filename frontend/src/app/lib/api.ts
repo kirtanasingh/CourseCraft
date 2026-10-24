@@ -516,7 +516,105 @@ export interface QuestionItem {
   source_page?: number;
 }
 
+export interface AnalysisJobFile {
+  file_id: string;
+  filename: string;
+  file_type: string;
+  file_size: number;
+  status: "queued" | "extracting" | "analyzing" | "complete" | "partial" | "error";
+  progress: number;
+  total_items?: number;
+  processed_items?: number;
+  scanned_pages?: number[];
+  chunks_count?: number;
+  hierarchy?: any;
+  error_message?: string;
+}
+
+export interface AnalysisSummaryModule {
+  module_number: string;
+  title: string;
+  topics: string[];
+  content_types: string[];
+  confidence: number;
+  low_confidence: boolean;
+  review_note?: string;
+  sources?: string[];
+}
+
+export interface AnalysisSummary {
+  modules: AnalysisSummaryModule[];
+  total_modules: number;
+  has_low_confidence: boolean;
+  failed_pages: Array<{ filename: string; scanned_pages: number[]; message: string }>;
+  total_files: number;
+  analyzed_files: number;
+}
+
+export interface AnalysisJobResponse {
+  job_id: string;
+  course_id: string;
+  session_id: string;
+  user_id: string;
+  status: "queued" | "analyzing" | "complete" | "partial" | "failed";
+  progress: number;
+  current_message: string;
+  files: AnalysisJobFile[];
+  analysis_summary?: AnalysisSummary;
+  error?: string;
+}
+
+export interface QuestionPaperWorkflowDraftResponse {
+  exists: boolean;
+  id?: string;
+  course_id: string;
+  session_id: string;
+  current_stage: "upload" | "summary" | "blueprint" | "questions";
+  uploaded_files: Array<{ id: string; filename: string; file_type: string; file_size?: number }>;
+  analysis_summary: AnalysisSummary;
+  blueprint_config: any;
+  updated_at?: string;
+}
+
 export const questionPaperApi = {
+  analyzeMaterials: (courseId: string, files: File[], sessionId?: string) => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    if (sessionId) form.append("session_id", sessionId);
+    return authorizedRequest<{ job_id: string; session_id: string; status: string; files_count: number; message: string }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/analyze-materials`,
+      {
+        method: "POST",
+        body: form,
+      }
+    );
+  },
+
+  getJobStatus: (jobId: string) =>
+    authorizedRequest<AnalysisJobResponse>(`/api/question-paper/jobs/${encodeURIComponent(jobId)}`, {
+      method: "GET",
+    }),
+
+  getWorkflowDraft: (courseId: string) =>
+    authorizedRequest<QuestionPaperWorkflowDraftResponse>(`/api/question-paper/${encodeURIComponent(courseId)}/workflow-draft`, {
+      method: "GET",
+    }),
+
+  saveWorkflowDraft: (courseId: string, payload: any) =>
+    authorizedRequest<{ status: string; current_stage: string; session_id: string }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/workflow-draft`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteWorkflowDraft: (courseId: string) =>
+    authorizedRequest<{ status: string }>(`/api/question-paper/${encodeURIComponent(courseId)}/workflow-draft`, {
+      method: "DELETE",
+    }),
+
   uploadMaterial: (courseId: string, file: File, fileType: string, modulesCovered: string[]) => {
     const form = new FormData();
     form.append("file", file);
@@ -589,6 +687,7 @@ export const questionPaperApi = {
     URL.revokeObjectURL(url);
   },
 };
+
 
 export type KpiMetric = {
   label: string;
