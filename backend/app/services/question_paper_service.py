@@ -121,7 +121,11 @@ def validate_paper_structure(
                 # Resolve to primary key in mod_lookup if possible
                 matched_key = mod_ref
                 for k, info in mod_lookup.items():
-                    if mod_ref.lower() in [k.lower(), info["name"].lower(), f"module {k}".lower()]:
+                    if (
+                        mod_ref.lower() in [k.lower(), info["name"].lower(), f"module {k}".lower()]
+                        or str(mod_ref) == str(info.get("id"))
+                        or str(mod_ref) == str(k)
+                    ):
                         matched_key = k
                         break
                 module_subq_counts[matched_key] = module_subq_counts.get(matched_key, 0) + 1
@@ -196,7 +200,11 @@ def validate_paper_structure(
             ).strip()
             matched_key = mod_ref
             for k, info in mod_lookup.items():
-                if mod_ref.lower() in [k.lower(), info["name"].lower(), f"module {k}".lower()]:
+                if (
+                    mod_ref.lower() in [k.lower(), info["name"].lower(), f"module {k}".lower()]
+                    or str(mod_ref) == str(info.get("id"))
+                    or str(mod_ref) == str(k)
+                ):
                     matched_key = k
                     break
             

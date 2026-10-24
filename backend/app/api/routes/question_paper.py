@@ -655,10 +655,11 @@ def generate_questions(
 
     # 1. Blocking validation:
     if not validation["valid"]:
+        print(f"!!! SAVE SETTINGS VALIDATION BLOCKED for course {course_id}: {validation['errors']}")
         raise HTTPException(
             status_code=400,
             detail={
-                "message": "Question paper validation failed with blocking errors.",
+                "message": f"Question paper validation failed: {'; '.join(validation['errors'])}",
                 "errors": validation["errors"],
                 "warnings": validation["warnings"],
                 "target_vs_actual": validation.get("target_vs_actual", []),
@@ -790,10 +791,11 @@ def start_question_generation_job_endpoint(
     )
 
     if not validation["valid"]:
+        print(f"!!! GENERATE JOB VALIDATION BLOCKED for course {course_id}: {validation['errors']}")
         raise HTTPException(
             status_code=400,
             detail={
-                "message": "Question paper validation failed with blocking errors.",
+                "message": f"Question paper validation failed: {'; '.join(validation['errors'])}",
                 "errors": validation["errors"],
                 "warnings": validation["warnings"],
                 "target_vs_actual": validation.get("target_vs_actual", []),

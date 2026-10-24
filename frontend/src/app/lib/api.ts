@@ -143,6 +143,10 @@ function formatApiError(body: any): string {
   }
 
   if (detail && typeof detail === "object") {
+    if (Array.isArray(detail.errors) && detail.errors.length > 0) {
+      const pfx = detail.message ? `${detail.message}\n• ` : "• ";
+      return `${pfx}${detail.errors.join("\n• ")}`;
+    }
     if (detail.message) return detail.message;
     return JSON.stringify(detail);
   }
@@ -164,7 +168,13 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   const body = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(formatApiError(body));
+    const errorMsg = formatApiError(body);
+    const err: any = new Error(errorMsg);
+    err.status = response.status;
+    err.data = body;
+    err.detail = body?.detail;
+    err.response = { status: response.status, data: body };
+    throw err;
   }
 
   return body as T;
@@ -193,7 +203,13 @@ async function authorizedRequest<T>(
   const body = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(formatApiError(body));
+    const errorMsg = formatApiError(body);
+    const err: any = new Error(errorMsg);
+    err.status = response.status;
+    err.data = body;
+    err.detail = body?.detail;
+    err.response = { status: response.status, data: body };
+    throw err;
   }
 
   return body as T;

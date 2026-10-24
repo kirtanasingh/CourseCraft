@@ -312,7 +312,17 @@ export function QuestionPaperScreen() {
           setModulesConfig(p.structure_settings.modules_config);
         }
         if (p.structure_settings?.questions_config?.length > 0) {
-          setQuestionsConfig(p.structure_settings.questions_config);
+          const firstModId = p.structure_settings?.modules_config?.[0]?.id || "1";
+          const normalized = p.structure_settings.questions_config.map((q: any) => ({
+            ...q,
+            attempt_rule: q.attempt_rule || (q.choice_rule?.toLowerCase().includes("any") || q.choice_rule?.toLowerCase().includes("either") ? "solve_any" : "attempt_all"),
+            sub_questions: (q.sub_questions || []).map((sq: any) => ({
+              ...sq,
+              marks: Number(sq.marks) || 0,
+              module_id: String(sq.module_id || sq.module_no || sq.module || firstModId),
+            })),
+          }));
+          setQuestionsConfig(normalized);
         }
         if (p.questions?.length > 0) {
           setQuestions(p.questions);
@@ -362,7 +372,17 @@ export function QuestionPaperScreen() {
             setModulesConfig(bp.modules_config);
           }
           if (bp.questions_config?.length > 0) {
-            setQuestionsConfig(bp.questions_config);
+            const firstModId = bp.modules_config?.[0]?.id || "1";
+            const normalized = bp.questions_config.map((q: any) => ({
+              ...q,
+              attempt_rule: q.attempt_rule || (q.choice_rule?.toLowerCase().includes("any") || q.choice_rule?.toLowerCase().includes("either") ? "solve_any" : "attempt_all"),
+              sub_questions: (q.sub_questions || []).map((sq: any) => ({
+                ...sq,
+                marks: Number(sq.marks) || 0,
+                module_id: String(sq.module_id || sq.module_no || sq.module || firstModId),
+              })),
+            }));
+            setQuestionsConfig(normalized);
           }
         }
         if (draft.current_stage) {
@@ -939,6 +959,17 @@ export function QuestionPaperScreen() {
     if (!selectedCourseId) return;
     setSavingSettings(true);
     try {
+      const cleanQuestions = questionsConfig.map((q) => ({
+        ...q,
+        attempt_rule: q.attempt_rule || (q.choice_rule?.toLowerCase().includes("any") || q.choice_rule?.toLowerCase().includes("either") ? "solve_any" : "attempt_all"),
+        sub_questions: (q.sub_questions || []).map((sq) => ({
+          ...sq,
+          marks: Number(sq.marks) || 0,
+          module_id: String(sq.module_id || sq.module_no || sq.module || modulesConfig[0]?.id || "1"),
+          module_no: String(sq.module_id || sq.module_no || sq.module || modulesConfig[0]?.id || "1"),
+        })),
+      }));
+
       const payload = {
         exam_type: paperDetails.exam_type,
         exam_date: paperDetails.exam_date,
@@ -950,7 +981,7 @@ export function QuestionPaperScreen() {
           total_marks: paperDetails.total_marks,
           paper_details: paperDetails,
           modules_config: modulesConfig,
-          questions_config: questionsConfig,
+          questions_config: cleanQuestions,
         },
       };
       const res = await questionPaperApi.saveSettings(selectedCourseId, payload);
@@ -994,6 +1025,17 @@ export function QuestionPaperScreen() {
     setGenerationMessage("Initializing question paper generation job...");
 
     try {
+      const cleanQuestions = questionsConfig.map((q) => ({
+        ...q,
+        attempt_rule: q.attempt_rule || (q.choice_rule?.toLowerCase().includes("any") || q.choice_rule?.toLowerCase().includes("either") ? "solve_any" : "attempt_all"),
+        sub_questions: (q.sub_questions || []).map((sq) => ({
+          ...sq,
+          marks: Number(sq.marks) || 0,
+          module_id: String(sq.module_id || sq.module_no || sq.module || modulesConfig[0]?.id || "1"),
+          module_no: String(sq.module_id || sq.module_no || sq.module || modulesConfig[0]?.id || "1"),
+        })),
+      }));
+
       const payload = {
         exam_type: paperDetails.exam_type,
         exam_date: paperDetails.exam_date,
@@ -1007,7 +1049,7 @@ export function QuestionPaperScreen() {
           total_marks: paperDetails.total_marks,
           paper_details: paperDetails,
           modules_config: modulesConfig,
-          questions_config: questionsConfig,
+          questions_config: cleanQuestions,
         },
       };
 
@@ -1045,7 +1087,7 @@ export function QuestionPaperScreen() {
       }, 1000);
     } catch (err: any) {
       setGenerating(false);
-      const detail = err.response?.data?.detail || err.message;
+      const detail = err.response?.data?.detail || err.data?.detail || err.detail;
       if (typeof detail === "object" && detail.requires_override_confirmation) {
         setWeightageWarningModal({
           isOpen: true,
@@ -1053,7 +1095,11 @@ export function QuestionPaperScreen() {
           approvedOverride: false,
         });
       } else {
-        toast.error("Generation failed", { description: err.message });
+        const errorDescription =
+          typeof detail === "object" && Array.isArray(detail.errors) && detail.errors.length > 0
+            ? detail.errors.join("\n")
+            : err.message || "Question paper validation failed.";
+        toast.error("Generation failed", { description: errorDescription });
       }
     }
   };
