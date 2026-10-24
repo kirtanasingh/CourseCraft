@@ -26,6 +26,9 @@ import {
   FileUp,
   AlertCircle,
   HelpCircle,
+  X,
+  Sliders,
+  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -39,7 +42,7 @@ import {
   AnalysisSummaryModule,
 } from "../lib/api";
 
-type WorkflowStage = "upload" | "summary" | "blueprint" | "questions";
+type WorkflowStage = "upload" | "details" | "weightage" | "skeleton" | "questions";
 
 interface UploadedFileItem {
   id: string;
@@ -52,6 +55,43 @@ interface UploadedFileItem {
   scanned_pages?: number[];
   error_message?: string;
   total_items?: number;
+}
+
+interface PaperDetails {
+  exam_type: string;
+  subject: string;
+  course_code: string;
+  semester: string;
+  department: string;
+  exam_date: string;
+  duration: string;
+  total_marks: number;
+}
+
+interface ModuleConfigItem {
+  id: string;
+  name: string;
+  target_marks: number;
+  topics: string[];
+}
+
+interface SubQuestionConfigItem {
+  sub_letter: string;
+  marks: number;
+  module_id: string;
+  topic?: string;
+  co_mapped?: string;
+  bloom_level?: string;
+  category?: string;
+}
+
+interface QuestionConfigItem {
+  question_number: number;
+  attempt_rule: "attempt_all" | "solve_any";
+  num_attempt?: number;
+  choice_rule?: string;
+  marks_per_subquestion?: number;
+  sub_questions: SubQuestionConfigItem[];
 }
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -85,49 +125,96 @@ export function QuestionPaperScreen() {
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Stage 2: Summary state
+  // Stage 1 Analysis Results
   const [analysisSummary, setAnalysisSummary] = useState<AnalysisSummary | null>(null);
-  const [confirmedModules, setConfirmedModules] = useState<Record<string, boolean>>({});
-  const [editingModuleIdx, setEditingModuleIdx] = useState<number | null>(null);
-  const [editModuleTitle, setEditModuleTitle] = useState<string>("");
 
-  // Stage 3: Blueprint Settings
-  const [examType, setExamType] = useState<string>("MSE-2");
-  const [examDate, setExamDate] = useState<string>("05/10/2026");
-  const [duration, setDuration] = useState<string>("45 min");
-  const [totalMarks, setTotalMarks] = useState<number>(20);
-  const [questionsConfig, setQuestionsConfig] = useState<any[]>([
+  // Stage 2: Paper Details
+  const [paperDetails, setPaperDetails] = useState<PaperDetails>({
+    exam_type: "MSE-2",
+    subject: "Distributed Cloud Systems",
+    course_code: "CS701",
+    semester: "VII",
+    department: "INFT",
+    exam_date: "05/10/2026",
+    duration: "45 min",
+    total_marks: 20,
+  });
+
+  // Stage 3: Modules & Weightage
+  const [modulesConfig, setModulesConfig] = useState<ModuleConfigItem[]>([
+    { id: "1", name: "Module 1: Cloud Architecture Fundamentals", target_marks: 10, topics: ["Virtualization Models", "Hypervisors", "Containerization"] },
+    { id: "2", name: "Module 2: Distributed Consensus & Coordination", target_marks: 10, topics: ["Paxos", "Raft Consensus", "Vector Clocks"] },
+  ]);
+
+  // Stage 4: Skeleton Builder & Question Mapping
+  const [questionsConfig, setQuestionsConfig] = useState<QuestionConfigItem[]>([
     {
       question_number: 1,
+      attempt_rule: "solve_any",
+      num_attempt: 2,
       choice_rule: "Solve any two (5 marks each)",
       marks_per_subquestion: 5,
-      num_attempt: 2,
       sub_questions: [
-        { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
-        { sub_letter: "B", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
-        { sub_letter: "C", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "30% GATE / Thought Provoking" },
+        { sub_letter: "A", marks: 5, module_id: "1", topic: "Virtualization Models", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+        { sub_letter: "B", marks: 5, module_id: "1", topic: "Hypervisors", co_mapped: "CO1", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+        { sub_letter: "C", marks: 5, module_id: "2", topic: "Paxos", co_mapped: "CO2", bloom_level: "Apply", category: "30% GATE / Thought Provoking" },
       ],
     },
     {
       question_number: 2,
+      attempt_rule: "solve_any",
+      num_attempt: 1,
       choice_rule: "Solve any one (10 marks each)",
       marks_per_subquestion: 10,
-      num_attempt: 1,
       sub_questions: [
-        { sub_letter: "A", module_no: "3", co_mapped: "CO3", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-        { sub_letter: "B", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+        { sub_letter: "A", marks: 10, module_id: "2", topic: "Raft Consensus", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+        { sub_letter: "B", marks: 10, module_id: "2", topic: "Vector Clocks", co_mapped: "CO2", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
       ],
     },
   ]);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Stage 4: Generated Questions
+  // Stage 5: Generated Questions & Export
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [paperStatus, setPaperStatus] = useState<string>("draft");
   const [generating, setGenerating] = useState(false);
   const [expandedAnswer, setExpandedAnswer] = useState<Record<string, boolean>>({});
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>("");
+
+  // Modals & Invalidation
+  const [invalidationModal, setInvalidationModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    affectedItems: string[];
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    affectedItems: [],
+    onConfirm: () => {},
+  });
+
+  const [weightageWarningModal, setWeightageWarningModal] = useState<{
+    isOpen: boolean;
+    targetVsActual: Array<{
+      module_id: string;
+      module_name: string;
+      target_marks: number;
+      actual_marks: number;
+      deviation_pct: number;
+    }>;
+    approvedOverride: boolean;
+  }>({
+    isOpen: false,
+    targetVsActual: [],
+    approvedOverride: false,
+  });
+
+  // Course outcome choices from syllabus
+  const [courseOutcomes, setCourseOutcomes] = useState<string[]>(["CO1", "CO2", "CO3", "CO4", "CO5", "CO6"]);
 
   // Load courses on mount
   useEffect(() => {
@@ -143,7 +230,18 @@ export function QuestionPaperScreen() {
     setSearchParams({ course: selectedCourseId });
     loadCoursePaper();
     loadWorkflowDraft();
-  }, [selectedCourseId]);
+
+    const currentCourse = courses.find((c) => c.id === selectedCourseId);
+    if (currentCourse) {
+      setPaperDetails((prev) => ({
+        ...prev,
+        subject: currentCourse.course_name || prev.subject,
+        course_code: currentCourse.course_code || currentCourse.code || prev.course_code,
+        semester: currentCourse.semester || prev.semester,
+        department: currentCourse.program || prev.department,
+      }));
+    }
+  }, [selectedCourseId, courses]);
 
   // Clean up polling on unmount
   useEffect(() => {
@@ -155,12 +253,25 @@ export function QuestionPaperScreen() {
   // Load existing saved paper
   const loadCoursePaper = async () => {
     try {
-      const p = await questionPaperApi.getPaper(selectedCourseId, examType);
+      const p = await questionPaperApi.getPaper(selectedCourseId, paperDetails.exam_type);
       if (p) {
-        if (p.exam_date) setExamDate(p.exam_date);
-        if (p.duration) setDuration(p.duration);
-        if (p.total_marks) setTotalMarks(p.total_marks);
-        if (p.structure_settings?.questions_config) setQuestionsConfig(p.structure_settings.questions_config);
+        if (p.structure_settings?.paper_details) {
+          setPaperDetails((prev) => ({ ...prev, ...p.structure_settings.paper_details }));
+        } else {
+          setPaperDetails((prev) => ({
+            ...prev,
+            exam_type: p.exam_type || prev.exam_type,
+            exam_date: p.exam_date || prev.exam_date,
+            duration: p.duration || prev.duration,
+            total_marks: p.total_marks || prev.total_marks,
+          }));
+        }
+        if (p.structure_settings?.modules_config?.length > 0) {
+          setModulesConfig(p.structure_settings.modules_config);
+        }
+        if (p.structure_settings?.questions_config?.length > 0) {
+          setQuestionsConfig(p.structure_settings.questions_config);
+        }
         if (p.questions?.length > 0) {
           setQuestions(p.questions);
           setPaperStatus(p.status || "generated");
@@ -192,13 +303,32 @@ export function QuestionPaperScreen() {
         if (draft.analysis_summary?.modules?.length) {
           setAnalysisSummary(draft.analysis_summary);
         }
-        if (draft.blueprint_config?.questions_config) {
-          setQuestionsConfig(draft.blueprint_config.questions_config);
-          if (draft.blueprint_config.total_marks) setTotalMarks(draft.blueprint_config.total_marks);
-          if (draft.blueprint_config.exam_type) setExamType(draft.blueprint_config.exam_type);
+        if (draft.blueprint_config) {
+          const bp = draft.blueprint_config;
+          if (bp.paper_details) {
+            setPaperDetails((prev) => ({ ...prev, ...bp.paper_details }));
+          } else {
+            setPaperDetails((prev) => ({
+              ...prev,
+              exam_type: bp.exam_type || prev.exam_type,
+              exam_date: bp.exam_date || prev.exam_date,
+              duration: bp.duration || prev.duration,
+              total_marks: bp.total_marks || prev.total_marks,
+            }));
+          }
+          if (bp.modules_config?.length > 0) {
+            setModulesConfig(bp.modules_config);
+          }
+          if (bp.questions_config?.length > 0) {
+            setQuestionsConfig(bp.questions_config);
+          }
         }
         if (draft.current_stage) {
-          setCurrentStage(draft.current_stage as WorkflowStage);
+          // Map legacy stages if necessary
+          let st = draft.current_stage as WorkflowStage;
+          if ((st as any) === "summary") st = "weightage";
+          if ((st as any) === "blueprint") st = "skeleton";
+          setCurrentStage(st);
         }
       }
     } catch (e) {
@@ -221,11 +351,13 @@ export function QuestionPaperScreen() {
         })),
         analysis_summary: summaryOverride || analysisSummary,
         blueprint_config: {
-          exam_type: examType,
-          exam_date: examDate,
-          duration,
-          total_marks: totalMarks,
+          paper_details: paperDetails,
+          modules_config: modulesConfig,
           questions_config: questionsConfig,
+          exam_type: paperDetails.exam_type,
+          exam_date: paperDetails.exam_date,
+          duration: paperDetails.duration,
+          total_marks: paperDetails.total_marks,
         },
       });
     } catch (e) {
@@ -304,8 +436,6 @@ export function QuestionPaperScreen() {
       const res = await questionPaperApi.analyzeMaterials(selectedCourseId, filesToUpload, sessionId);
       setActiveJobId(res.job_id);
       toast.success("Analysis started in background");
-
-      // Begin polling
       startPollingJob(res.job_id);
     } catch (err: any) {
       setAnalyzing(false);
@@ -349,6 +479,23 @@ export function QuestionPaperScreen() {
 
           if (job.analysis_summary) {
             setAnalysisSummary(job.analysis_summary);
+            // Prepopulate module configuration if detected from analysis
+            if (job.analysis_summary.modules?.length > 0) {
+              const detectedMods: ModuleConfigItem[] = job.analysis_summary.modules.map((m, idx) => ({
+                id: String(m.module_number || idx + 1),
+                name: m.title || `Module ${m.module_number || idx + 1}`,
+                target_marks: 0,
+                topics: m.topics || [],
+              }));
+              // Distribute total marks
+              const count = detectedMods.length;
+              const base = Math.floor(paperDetails.total_marks / count);
+              const rem = paperDetails.total_marks % count;
+              detectedMods.forEach((dm, i) => {
+                dm.target_marks = base + (i < rem ? 1 : 0);
+              });
+              setModulesConfig(detectedMods);
+            }
             persistDraft("upload", job.analysis_summary);
           }
 
@@ -375,149 +522,203 @@ export function QuestionPaperScreen() {
     }, 1500);
   };
 
-  // Check if "Next" to summary should be enabled
   const allFilesAnalyzed =
     fileList.length > 0 &&
     fileList.every((f) => f.status === "complete" || f.status === "partial") &&
     !analyzing;
 
-  const handleProceedToSummary = () => {
-    if (!allFilesAnalyzed) {
-      toast.error("Please ensure all files have been analyzed before proceeding.");
-      return;
-    }
-    setCurrentStage("summary");
-    persistDraft("summary");
+  // AI Suggest Initial Split for Weightage
+  const handleSuggestSplit = () => {
+    if (modulesConfig.length === 0) return;
+    const count = modulesConfig.length;
+    const base = Math.floor(paperDetails.total_marks / count);
+    const rem = paperDetails.total_marks % count;
+    const updated = modulesConfig.map((m, i) => ({
+      ...m,
+      target_marks: base + (i < rem ? 1 : 0),
+    }));
+    setModulesConfig(updated);
+    toast.success(`Distributed ${paperDetails.total_marks} marks evenly across ${count} modules.`);
   };
 
-  const handleProceedToBlueprint = () => {
-    setCurrentStage("blueprint");
-    persistDraft("blueprint");
+  // Add a new module in Step 3
+  const handleAddModule = () => {
+    const nextNum = modulesConfig.length + 1;
+    const newMod: ModuleConfigItem = {
+      id: String(nextNum),
+      name: `Module ${nextNum}: New Unit`,
+      target_marks: 0,
+      topics: [`Foundations of Module ${nextNum}`],
+    };
+    setModulesConfig([...modulesConfig, newMod]);
+    toast.success(`Added Module ${nextNum}`);
+  };
+
+  // Delete module in Step 3 with invalidation check
+  const handleDeleteModule = (modId: string) => {
+    const targetMod = modulesConfig.find((m) => m.id === modId);
+    if (!targetMod) return;
+
+    // Check if any sub-questions in Step 4 are mapped to this module
+    const affected: string[] = [];
+    questionsConfig.forEach((q) => {
+      q.sub_questions.forEach((sq) => {
+        if (sq.module_id === modId || sq.module_id === targetMod.name) {
+          affected.push(`Q${q.question_number}(${sq.sub_letter})`);
+        }
+      });
+    });
+
+    if (affected.length > 0) {
+      setInvalidationModal({
+        isOpen: true,
+        title: "Module Deletion Invalidation Warning",
+        message: `Removing '${targetMod.name}' will affect the following ${affected.length} sub-question(s) currently mapped to it:`,
+        affectedItems: affected,
+        onConfirm: () => {
+          // Remove module and clear mapped sub-questions
+          setModulesConfig((prev) => prev.filter((m) => m.id !== modId));
+          setQuestionsConfig((prev) =>
+            prev.map((q) => ({
+              ...q,
+              sub_questions: q.sub_questions.map((sq) =>
+                sq.module_id === modId || sq.module_id === targetMod.name
+                  ? { ...sq, module_id: "", topic: "" }
+                  : sq
+              ),
+            }))
+          );
+          setInvalidationModal((prev) => ({ ...prev, isOpen: false }));
+          toast.warning(`Deleted '${targetMod.name}' and cleared ${affected.length} question mapping(s).`);
+        },
+      });
+    } else {
+      setModulesConfig((prev) => prev.filter((m) => m.id !== modId));
+      toast.info(`Removed '${targetMod.name}'`);
+    }
   };
 
   // Preset Blueprint applier
   const applyPresetBlueprint = (preset: "mse20" | "mse30" | "ese60") => {
     if (preset === "mse20") {
-      setExamType("MSE-2");
-      setTotalMarks(20);
-      setDuration("45 min");
+      setPaperDetails((prev) => ({ ...prev, exam_type: "MSE-2", total_marks: 20, duration: "45 min" }));
       setQuestionsConfig([
         {
           question_number: 1,
+          attempt_rule: "solve_any",
+          num_attempt: 2,
           choice_rule: "Solve any two (5 marks each)",
           marks_per_subquestion: 5,
-          num_attempt: 2,
           sub_questions: [
-            { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
-            { sub_letter: "B", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "C", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+            { sub_letter: "B", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "C", marks: 5, module_id: modulesConfig[1]?.id || "2", co_mapped: "CO2", bloom_level: "Apply", category: "30% GATE / Thought Provoking" },
           ],
         },
         {
           question_number: 2,
+          attempt_rule: "solve_any",
+          num_attempt: 1,
           choice_rule: "Solve any one (10 marks each)",
           marks_per_subquestion: 10,
-          num_attempt: 1,
           sub_questions: [
-            { sub_letter: "A", module_no: "3", co_mapped: "CO3", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "B", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 10, module_id: modulesConfig[1]?.id || "2", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", marks: 10, module_id: modulesConfig[1]?.id || "2", co_mapped: "CO2", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
           ],
         },
       ]);
       toast.info("Applied MSE-2 (20 Marks) blueprint");
     } else if (preset === "mse30") {
-      setExamType("MSE-1");
-      setTotalMarks(30);
-      setDuration("60 min");
+      setPaperDetails((prev) => ({ ...prev, exam_type: "MSE-1", total_marks: 30, duration: "60 min" }));
       setQuestionsConfig([
         {
           question_number: 1,
+          attempt_rule: "solve_any",
+          num_attempt: 2,
           choice_rule: "Solve any two (5 marks each)",
           marks_per_subquestion: 5,
-          num_attempt: 2,
           sub_questions: [
-            { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
-            { sub_letter: "B", module_no: "1", co_mapped: "CO1", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "C", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+            { sub_letter: "B", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "C", marks: 5, module_id: modulesConfig[1]?.id || "2", co_mapped: "CO2", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
           ],
         },
         {
           question_number: 2,
+          attempt_rule: "solve_any",
+          num_attempt: 2,
           choice_rule: "Solve any two (5 marks each)",
           marks_per_subquestion: 5,
-          num_attempt: 2,
           sub_questions: [
-            { sub_letter: "A", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "B", module_no: "3", co_mapped: "CO3", bloom_level: "Analyze", category: "30% From Assignments" },
-            { sub_letter: "C", module_no: "3", co_mapped: "CO3", bloom_level: "Evaluate", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 5, module_id: modulesConfig[1]?.id || "2", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", marks: 5, module_id: modulesConfig[2]?.id || "3", co_mapped: "CO3", bloom_level: "Analyze", category: "30% From Assignments" },
+            { sub_letter: "C", marks: 5, module_id: modulesConfig[2]?.id || "3", co_mapped: "CO3", bloom_level: "Evaluate", category: "30% GATE / Thought Provoking" },
           ],
         },
         {
           question_number: 3,
+          attempt_rule: "solve_any",
+          num_attempt: 1,
           choice_rule: "Solve any one (10 marks each)",
           marks_per_subquestion: 10,
-          num_attempt: 1,
           sub_questions: [
-            { sub_letter: "A", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "B", module_no: "4", co_mapped: "CO4", bloom_level: "Create", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 10, module_id: modulesConfig[2]?.id || "3", co_mapped: "CO3", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", marks: 10, module_id: modulesConfig[3]?.id || "4", co_mapped: "CO4", bloom_level: "Create", category: "30% GATE / Thought Provoking" },
           ],
         },
       ]);
       toast.info("Applied MSE (30 Marks) blueprint");
     } else {
-      setExamType("ESE");
-      setTotalMarks(60);
-      setDuration("120 min");
+      setPaperDetails((prev) => ({ ...prev, exam_type: "ESE", total_marks: 60, duration: "120 min" }));
       setQuestionsConfig([
         {
           question_number: 1,
-          choice_rule: "Solve any two (10 marks each)",
-          marks_per_subquestion: 10,
+          attempt_rule: "solve_any",
           num_attempt: 2,
+          choice_rule: "Solve any two of three (5 marks each)",
+          marks_per_subquestion: 5,
           sub_questions: [
-            { sub_letter: "A", module_no: "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
-            { sub_letter: "B", module_no: "1", co_mapped: "CO1", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "A", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Understand", category: "30% From Assignments" },
+            { sub_letter: "B", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "C", marks: 5, module_id: modulesConfig[0]?.id || "1", co_mapped: "CO1", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
           ],
         },
         {
           question_number: 2,
-          choice_rule: "Solve any one (10 marks each)",
+          attempt_rule: "attempt_all",
+          choice_rule: "Answer question (10 marks)",
           marks_per_subquestion: 10,
-          num_attempt: 1,
           sub_questions: [
-            { sub_letter: "A", module_no: "2", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "B", module_no: "2", co_mapped: "CO2", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 10, module_id: modulesConfig[1]?.id || "2", co_mapped: "CO2", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
           ],
         },
         {
           question_number: 3,
-          choice_rule: "Solve any one (10 marks each)",
-          marks_per_subquestion: 10,
-          num_attempt: 1,
+          attempt_rule: "attempt_all",
+          choice_rule: "Answer both questions (5 marks each)",
+          marks_per_subquestion: 5,
           sub_questions: [
-            { sub_letter: "A", module_no: "3", co_mapped: "CO3", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "B", module_no: "3", co_mapped: "CO3", bloom_level: "Evaluate", category: "30% From Assignments" },
+            { sub_letter: "A", marks: 5, module_id: modulesConfig[2]?.id || "3", co_mapped: "CO3", bloom_level: "Analyze", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", marks: 5, module_id: modulesConfig[2]?.id || "3", co_mapped: "CO3", bloom_level: "Evaluate", category: "30% From Assignments" },
           ],
         },
         {
           question_number: 4,
-          choice_rule: "Solve any one (10 marks each)",
+          attempt_rule: "attempt_all",
+          choice_rule: "Answer both questions (10 marks each)",
           marks_per_subquestion: 10,
-          num_attempt: 1,
           sub_questions: [
-            { sub_letter: "A", module_no: "4", co_mapped: "CO4", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "B", module_no: "4", co_mapped: "CO4", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 10, module_id: modulesConfig[3]?.id || "4", co_mapped: "CO4", bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
+            { sub_letter: "B", marks: 10, module_id: modulesConfig[3]?.id || "4", co_mapped: "CO4", bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
           ],
         },
         {
           question_number: 5,
-          choice_rule: "Solve any two (10 marks each)",
+          attempt_rule: "attempt_all",
+          choice_rule: "Answer question (10 marks)",
           marks_per_subquestion: 10,
-          num_attempt: 2,
           sub_questions: [
-            { sub_letter: "A", module_no: "5", co_mapped: "CO5", bloom_level: "Evaluate", category: "30% From Assignments" },
-            { sub_letter: "B", module_no: "6", co_mapped: "CO6", bloom_level: "Create", category: "40% Other than Assignments & Advanced" },
-            { sub_letter: "C", module_no: "6", co_mapped: "CO6", bloom_level: "Create", category: "30% GATE / Thought Provoking" },
+            { sub_letter: "A", marks: 10, module_id: modulesConfig[4]?.id || "5", co_mapped: "CO5", bloom_level: "Create", category: "30% GATE / Thought Provoking" },
           ],
         },
       ]);
@@ -527,14 +728,21 @@ export function QuestionPaperScreen() {
 
   const addMajorQuestion = () => {
     const nextQNum = questionsConfig.length + 1;
-    const newQ = {
+    const newQ: QuestionConfigItem = {
       question_number: nextQNum,
-      choice_rule: "Solve any one (10 marks each)",
+      attempt_rule: "attempt_all",
+      choice_rule: "Answer all sub-questions (10 marks total)",
       marks_per_subquestion: 10,
-      num_attempt: 1,
       sub_questions: [
-        { sub_letter: "A", module_no: String(Math.min(nextQNum, 6)), co_mapped: `CO${Math.min(nextQNum, 6)}`, bloom_level: "Apply", category: "40% Other than Assignments & Advanced" },
-        { sub_letter: "B", module_no: String(Math.min(nextQNum, 6)), co_mapped: `CO${Math.min(nextQNum, 6)}`, bloom_level: "Analyze", category: "30% GATE / Thought Provoking" },
+        {
+          sub_letter: "A",
+          marks: 10,
+          module_id: modulesConfig[0]?.id || "1",
+          topic: modulesConfig[0]?.topics[0] || "",
+          co_mapped: `CO${Math.min(nextQNum, 6)}`,
+          bloom_level: "Apply",
+          category: "40% Other than Assignments & Advanced",
+        },
       ],
     };
     setQuestionsConfig([...questionsConfig, newQ]);
@@ -556,9 +764,14 @@ export function QuestionPaperScreen() {
   const addSubQuestion = (qIndex: number) => {
     const q = questionsConfig[qIndex];
     const nextLetter = String.fromCharCode(65 + q.sub_questions.length);
-    const newSq = {
+    const parentMod = q.sub_questions[0]?.module_id || modulesConfig[0]?.id || "1";
+    const modObj = modulesConfig.find((m) => m.id === parentMod);
+
+    const newSq: SubQuestionConfigItem = {
       sub_letter: nextLetter,
-      module_no: q.sub_questions[0]?.module_no || "1",
+      marks: q.sub_questions[0]?.marks || 5,
+      module_id: parentMod,
+      topic: modObj?.topics[0] || "",
       co_mapped: q.sub_questions[0]?.co_mapped || `CO${q.question_number}`,
       bloom_level: "Apply",
       category: "40% Other than Assignments & Advanced",
@@ -576,34 +789,134 @@ export function QuestionPaperScreen() {
     }
     const updated = [...questionsConfig];
     updated[qIndex].sub_questions = q.sub_questions
-      .filter((_: any, idx: number) => idx !== sIndex)
-      .map((sq: any, idx: number) => ({ ...sq, sub_letter: String.fromCharCode(65 + idx) }));
-    if (updated[qIndex].num_attempt > updated[qIndex].sub_questions.length) {
+      .filter((_, idx) => idx !== sIndex)
+      .map((sq, idx) => ({ ...sq, sub_letter: String.fromCharCode(65 + idx) }));
+
+    if (updated[qIndex].num_attempt && updated[qIndex].num_attempt! > updated[qIndex].sub_questions.length) {
       updated[qIndex].num_attempt = updated[qIndex].sub_questions.length;
     }
     setQuestionsConfig(updated);
   };
+
+  // Computations
+  const totalMarks = Number(paperDetails.total_marks) || 20;
+
+  const runningWeightageTotal = modulesConfig.reduce((acc, m) => acc + (Number(m.target_marks) || 0), 0);
+  const isWeightageBalanced = runningWeightageTotal === totalMarks;
+
+  const computedAttemptedMarks = questionsConfig.reduce((total, q) => {
+    const marksArr = q.sub_questions.map((sq) => Number(sq.marks) || 0);
+    if (q.attempt_rule === "solve_any") {
+      const sorted = [...marksArr].sort((a, b) => b - a);
+      const n = Math.min(q.num_attempt || 1, sorted.length);
+      return total + sorted.slice(0, n).reduce((acc, m) => acc + m, 0);
+    }
+    return total + marksArr.reduce((acc, m) => acc + m, 0);
+  }, 0);
+
+  const isMarksBalanced = computedAttemptedMarks === totalMarks;
+
+  // Module actual marks calculation
+  const computeModuleActualMarks = () => {
+    const actualMap: Record<string, number> = {};
+    questionsConfig.forEach((q) => {
+      const subMarks = q.sub_questions.map((sq) => Number(sq.marks) || 0);
+      const qOffered = subMarks.reduce((a, b) => a + b, 0);
+      let qAttempted = qOffered;
+      if (q.attempt_rule === "solve_any") {
+        const sorted = [...subMarks].sort((a, b) => b - a);
+        const n = Math.min(q.num_attempt || 1, sorted.length);
+        qAttempted = sorted.slice(0, n).reduce((a, b) => a + b, 0);
+      }
+      q.sub_questions.forEach((sq) => {
+        const modId = sq.module_id || "unknown";
+        const sqM = Number(sq.marks) || 0;
+        const share = qOffered > 0 ? qAttempted * (sqM / qOffered) : 0;
+        actualMap[modId] = (actualMap[modId] || 0) + share;
+      });
+    });
+    return actualMap;
+  };
+
+  const actualMap = computeModuleActualMarks();
+  const targetVsActual = modulesConfig.map((m) => {
+    const actual = Math.round((actualMap[m.id] || 0) * 10) / 10;
+    const target = Number(m.target_marks) || 0;
+    const diff = Math.abs(actual - target);
+    const devPct = target > 0 ? Math.round((diff / target) * 1000) / 10 : (actual > 0 ? 100 : 0);
+    return {
+      module_id: m.id,
+      module_name: m.name,
+      target_marks: target,
+      actual_marks: actual,
+      deviation_pct: devPct,
+    };
+  });
+
+  const hasWeightageWarning = targetVsActual.some((r) => r.deviation_pct > 10.0);
+
+  // Validate blocking rules
+  const getBlockingErrors = (): string[] => {
+    const errs: string[] = [];
+    if (computedAttemptedMarks !== totalMarks) {
+      errs.push(`Paper attempted marks (${computedAttemptedMarks}) do not match total marks of the paper (${totalMarks}).`);
+    }
+    if (!questionsConfig || questionsConfig.length === 0) {
+      errs.push("Question paper skeleton cannot be empty. Please add at least one question.");
+    }
+    questionsConfig.forEach((q, qIdx) => {
+      const qNum = q.question_number || qIdx + 1;
+      if (!q.sub_questions || q.sub_questions.length === 0) {
+        errs.push(`Question ${qNum} has no sub-questions.`);
+      } else {
+        q.sub_questions.forEach((sq, sIdx) => {
+          const subLetter = sq.sub_letter || String.fromCharCode(65 + sIdx);
+          if (!sq.marks || Number(sq.marks) <= 0) {
+            errs.push(`Sub-question Q${qNum}(${subLetter}) must have valid marks (> 0).`);
+          }
+          if (!sq.module_id || String(sq.module_id).trim() === "") {
+            errs.push(`Sub-question Q${qNum}(${subLetter}) has no assigned module.`);
+          }
+        });
+      }
+    });
+    modulesConfig.forEach((m) => {
+      const mapped = questionsConfig.some((q) =>
+        q.sub_questions?.some((sq) => String(sq.module_id) === String(m.id))
+      );
+      if (!mapped) {
+        errs.push(`Module '${m.name}' has no questions mapped to it in the skeleton. Every confirmed module must be covered.`);
+      }
+    });
+    return errs;
+  };
+
+  const blockingErrors = getBlockingErrors();
 
   const handleSaveSettings = async () => {
     if (!selectedCourseId) return;
     setSavingSettings(true);
     try {
       const payload = {
-        exam_type: examType,
-        exam_date: examDate,
-        duration,
-        total_marks: totalMarks,
+        exam_type: paperDetails.exam_type,
+        exam_date: paperDetails.exam_date,
+        duration: paperDetails.duration,
+        total_marks: paperDetails.total_marks,
+        paper_details: paperDetails,
+        modules_config: modulesConfig,
         structure_settings: {
-          total_marks: totalMarks,
+          total_marks: paperDetails.total_marks,
+          paper_details: paperDetails,
+          modules_config: modulesConfig,
           questions_config: questionsConfig,
         },
       };
       const res = await questionPaperApi.saveSettings(selectedCourseId, payload);
-      await persistDraft("blueprint");
+      await persistDraft("skeleton");
       if (res.validation?.warnings?.length > 0) {
-        toast.warning("Settings saved with note", { description: res.validation.warnings[0] });
+        toast.warning("Settings saved with notice", { description: res.validation.warnings[0] });
       } else {
-        toast.success("Exam settings saved successfully");
+        toast.success("Exam structure & mappings saved successfully");
       }
     } catch (err: any) {
       toast.error("Save failed", { description: err.message });
@@ -612,18 +925,43 @@ export function QuestionPaperScreen() {
     }
   };
 
-  const handleGenerate = async () => {
+  const handleGenerate = async (overrideWarning = false) => {
     if (!selectedCourseId) return;
+
+    // Check blocking errors
+    const errs = getBlockingErrors();
+    if (errs.length > 0) {
+      toast.error("Cannot generate paper with blocking errors", {
+        description: errs[0],
+      });
+      return;
+    }
+
+    // Check warning rule
+    if (hasWeightageWarning && !overrideWarning) {
+      setWeightageWarningModal({
+        isOpen: true,
+        targetVsActual,
+        approvedOverride: false,
+      });
+      return;
+    }
+
     setGenerating(true);
     try {
       const payload = {
-        exam_type: examType,
-        exam_date: examDate,
-        duration,
-        total_marks: totalMarks,
+        exam_type: paperDetails.exam_type,
+        exam_date: paperDetails.exam_date,
+        duration: paperDetails.duration,
+        total_marks: paperDetails.total_marks,
         session_id: sessionId,
+        paper_details: paperDetails,
+        modules_config: modulesConfig,
+        override_weightage_warning: overrideWarning,
         structure_settings: {
-          total_marks: totalMarks,
+          total_marks: paperDetails.total_marks,
+          paper_details: paperDetails,
+          modules_config: modulesConfig,
           questions_config: questionsConfig,
         },
       };
@@ -632,9 +970,19 @@ export function QuestionPaperScreen() {
       setPaperStatus(res.status || "generated");
       setCurrentStage("questions");
       await persistDraft("questions");
+      setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }));
       toast.success("Question paper generated successfully!");
     } catch (err: any) {
-      toast.error("Generation failed", { description: err.message });
+      const detail = err.response?.data?.detail || err.message;
+      if (typeof detail === "object" && detail.requires_override_confirmation) {
+        setWeightageWarningModal({
+          isOpen: true,
+          targetVsActual: detail.target_vs_actual || targetVsActual,
+          approvedOverride: false,
+        });
+      } else {
+        toast.error("Generation failed", { description: err.message });
+      }
     } finally {
       setGenerating(false);
     }
@@ -677,29 +1025,133 @@ export function QuestionPaperScreen() {
     }
   };
 
-  // Computations
-  const computedAttemptedMarks = questionsConfig.reduce((acc, q) => {
-    return acc + (Number(q.marks_per_subquestion) || 0) * (Number(q.num_attempt) || 0);
-  }, 0);
-
-  const totalMaxMarks = questionsConfig.reduce((acc, q) => {
-    return acc + (Number(q.marks_per_subquestion) || 0) * (q.sub_questions?.length || 0);
-  }, 0);
-
-  const categorySplit = questionsConfig.reduce((acc, q) => {
-    const marks = Number(q.marks_per_subquestion) || 0;
-    (q.sub_questions || []).forEach((sq: any) => {
-      const c = sq.category || "40% Other than Assignments & Advanced";
-      acc[c] = (acc[c] || 0) + marks;
-    });
-    return acc;
-  }, {} as Record<string, number>);
-
-  const isMarksBalanced = computedAttemptedMarks === Number(totalMarks);
-
   return (
     <>
       <Toaster />
+
+      {/* Invalidation Confirmation Modal */}
+      {invalidationModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="max-w-md w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ ...CARD, borderColor: T.divider }}>
+            <div className="flex items-start gap-3 text-amber-400">
+              <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-bold text-base text-white">{invalidationModal.title}</h3>
+                <p className="text-xs text-slate-300 mt-1">{invalidationModal.message}</p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-500/10 border text-xs max-h-32 overflow-y-auto space-y-1" style={{ borderColor: T.divider }}>
+              <span className="font-semibold text-slate-400 uppercase tracking-wider block">Affected Items:</span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {invalidationModal.affectedItems.map((item, idx) => (
+                  <span key={idx} className="px-2 py-0.5 rounded bg-red-500/20 text-red-300 font-mono font-medium">
+                    {item}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-400">
+              Discarding this module will require you to re-assign these sub-questions in the Skeleton step.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setInvalidationModal((prev) => ({ ...prev, isOpen: false }))}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border hover:bg-slate-500/10"
+                style={{ borderColor: T.divider }}
+              >
+                Cancel / Keep Module
+              </button>
+              <button
+                onClick={invalidationModal.onConfirm}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white"
+              >
+                Confirm & Remove
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Weightage Warning & Target vs Actual Modal */}
+      {weightageWarningModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="max-w-xl w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ ...CARD, borderColor: T.divider }}>
+            <div className="flex items-start gap-3 text-amber-400">
+              <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-bold text-base text-white">Module Weightage Deviation Notice</h3>
+                <p className="text-xs text-slate-300 mt-1">
+                  The actual question marks in your skeleton deviate by more than 10% from the module weightage targets set in Step 3.
+                </p>
+              </div>
+            </div>
+
+            <div className="border rounded-xl overflow-hidden text-xs" style={{ borderColor: T.divider }}>
+              <table className="w-full text-left">
+                <thead className="bg-slate-500/10 uppercase tracking-wider font-semibold text-slate-400 border-b" style={{ borderColor: T.divider }}>
+                  <tr>
+                    <th className="p-2.5">Module</th>
+                    <th className="p-2.5 text-center">Target Marks</th>
+                    <th className="p-2.5 text-center">Actual Marks</th>
+                    <th className="p-2.5 text-right">Deviation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y" style={{ borderColor: T.divider }}>
+                  {weightageWarningModal.targetVsActual.map((r, i) => (
+                    <tr key={i} className={r.deviation_pct > 10.0 ? "bg-amber-500/5" : ""}>
+                      <td className="p-2.5 font-medium truncate max-w-[180px]">{r.module_name}</td>
+                      <td className="p-2.5 text-center font-mono">{r.target_marks}M</td>
+                      <td className="p-2.5 text-center font-mono font-bold">{r.actual_marks}M</td>
+                      <td className="p-2.5 text-right font-mono font-semibold">
+                        <span className={r.deviation_pct > 10.0 ? "text-amber-400" : "text-emerald-400"}>
+                          {r.deviation_pct > 10.0 ? `⚠️ ${r.deviation_pct}%` : `${r.deviation_pct}%`}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-slate-500/5 border" style={{ borderColor: T.divider }}>
+              <input
+                type="checkbox"
+                id="approve-deviation"
+                checked={weightageWarningModal.approvedOverride}
+                onChange={(e) =>
+                  setWeightageWarningModal((prev) => ({ ...prev, approvedOverride: e.target.checked }))
+                }
+                className="rounded border text-indigo-600 focus:ring-indigo-500"
+              />
+              <label htmlFor="approve-deviation" className="text-xs text-slate-300 font-medium cursor-pointer">
+                I understand and confirm that I want to proceed with this module weightage deviation.
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }))}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border hover:bg-slate-500/10"
+                style={{ borderColor: T.divider }}
+              >
+                Back to Adjust Skeleton
+              </button>
+              <button
+                disabled={!weightageWarningModal.approvedOverride || generating}
+                onClick={() => handleGenerate(true)}
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white flex items-center gap-2"
+              >
+                {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                Confirm & Generate Questions
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="h-full flex flex-col overflow-auto p-8" style={{ background: T.pageBg, color: T.textPrimary }}>
         <div className="max-w-6xl mx-auto w-full space-y-6">
 
@@ -732,29 +1184,30 @@ export function QuestionPaperScreen() {
             </div>
           </div>
 
-          {/* Stepper Navigation Indicator */}
-          <div className="grid grid-cols-4 gap-2 p-2 rounded-2xl border text-xs font-medium" style={{ ...CARD, borderColor: T.divider }}>
+          {/* 5-Step Stepper Navigation */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-2 rounded-2xl border text-xs font-medium" style={{ ...CARD, borderColor: T.divider }}>
             {[
               { key: "upload", step: "1", title: "Upload & Analyze", icon: FileUp },
-              { key: "summary", step: "2", title: "Content Hierarchy", icon: Layers },
-              { key: "blueprint", step: "3", title: "Blueprint Builder", icon: CheckSquare },
-              { key: "questions", step: "4", title: "Questions & Export", icon: FileText },
+              { key: "details", step: "2", title: "Paper Details", icon: Sliders },
+              { key: "weightage", step: "3", title: "Module Weightage", icon: Layers },
+              { key: "skeleton", step: "4", title: "Skeleton & Mapping", icon: CheckSquare },
+              { key: "questions", step: "5", title: "Review & Export", icon: FileText },
             ].map((st) => {
               const Icon = st.icon;
               const isActive = currentStage === st.key;
-              const isPast =
-                (st.key === "upload") ||
-                (st.key === "summary" && (currentStage === "summary" || currentStage === "blueprint" || currentStage === "questions")) ||
-                (st.key === "blueprint" && (currentStage === "blueprint" || currentStage === "questions")) ||
-                (st.key === "questions" && currentStage === "questions");
+              const stageOrder = ["upload", "details", "weightage", "skeleton", "questions"];
+              const currentIndex = stageOrder.indexOf(currentStage);
+              const stepIndex = stageOrder.indexOf(st.key);
+              const isPast = stepIndex <= currentIndex;
 
               return (
                 <button
                   key={st.key}
                   onClick={() => {
                     if (st.key === "upload") setCurrentStage("upload");
-                    else if (st.key === "summary" && allFilesAnalyzed) setCurrentStage("summary");
-                    else if (st.key === "blueprint" && analysisSummary) setCurrentStage("blueprint");
+                    else if (st.key === "details" && allFilesAnalyzed) setCurrentStage("details");
+                    else if (st.key === "weightage" && allFilesAnalyzed) setCurrentStage("weightage");
+                    else if (st.key === "skeleton") setCurrentStage("skeleton");
                     else if (st.key === "questions" && questions.length > 0) setCurrentStage("questions");
                   }}
                   className={`flex items-center gap-2 p-3 rounded-xl transition-all ${
@@ -775,7 +1228,7 @@ export function QuestionPaperScreen() {
             })}
           </div>
 
-          {/* ================= STAGE 1: DOCUMENT UPLOAD ONLY ================= */}
+          {/* ================= STEP 1: DOCUMENT UPLOAD & ANALYSIS ================= */}
           {currentStage === "upload" && (
             <div className="space-y-6">
               <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
@@ -789,7 +1242,6 @@ export function QuestionPaperScreen() {
                   </p>
                 </div>
 
-                {/* Validation Error Alert */}
                 {uploadError && (
                   <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm flex items-start gap-3">
                     <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -800,7 +1252,6 @@ export function QuestionPaperScreen() {
                   </div>
                 )}
 
-                {/* Drag and Drop Dropzone */}
                 <div
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
@@ -826,7 +1277,6 @@ export function QuestionPaperScreen() {
                   </p>
                 </div>
 
-                {/* Uploaded Files Table */}
                 {fileList.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -849,7 +1299,6 @@ export function QuestionPaperScreen() {
                           </div>
 
                           <div className="flex items-center gap-3 shrink-0">
-                            {/* Status Badges */}
                             {item.status === "queued" && (
                               <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-500/10 text-slate-400">
                                 Ready to analyze
@@ -876,7 +1325,6 @@ export function QuestionPaperScreen() {
                               </span>
                             )}
 
-                            {/* Remove button */}
                             <button
                               onClick={() => handleRemoveFile(item.id)}
                               disabled={analyzing}
@@ -892,7 +1340,6 @@ export function QuestionPaperScreen() {
                   </div>
                 )}
 
-                {/* Progress bar during background analysis */}
                 {analyzing && (
                   <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 space-y-2">
                     <div className="flex items-center justify-between text-xs font-medium">
@@ -900,9 +1347,9 @@ export function QuestionPaperScreen() {
                         <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
                         {analysisMessage}
                       </span>
-                      <span className="font-bold text-indigo-500">{analysisProgress}%</span>
+                      <span className="font-mono text-indigo-400">{analysisProgress}%</span>
                     </div>
-                    <div className="w-full bg-slate-700/30 h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-slate-700/30 rounded-full h-2 overflow-hidden">
                       <div
                         className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
                         style={{ width: `${analysisProgress}%` }}
@@ -911,218 +1358,156 @@ export function QuestionPaperScreen() {
                   </div>
                 )}
 
-                {/* Action Bar */}
                 <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
-                  <div>
-                    {analysisSummary && (
-                      <button
-                        onClick={() => setCurrentStage("summary")}
-                        className="text-xs font-medium text-indigo-400 hover:underline flex items-center gap-1"
-                      >
-                        <Layers className="w-3.5 h-3.5" /> Resume existing analysis summary
-                      </button>
-                    )}
-                  </div>
+                  <button
+                    onClick={handleStartAnalysis}
+                    disabled={analyzing || fileList.length === 0}
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
+                  >
+                    {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    {analyzing ? "Analyzing Documents..." : "Start Material Analysis"}
+                  </button>
 
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={handleStartAnalysis}
-                      disabled={analyzing || fileList.length === 0}
-                      className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                      {analyzing ? "Analyzing in Background..." : "Analyze Materials"}
-                    </button>
-
-                    <button
-                      onClick={handleProceedToSummary}
-                      disabled={!allFilesAnalyzed}
-                      className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      Next: Review Hierarchy <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <button
+                    onClick={() => {
+                      setCurrentStage("details");
+                      persistDraft("details");
+                    }}
+                    disabled={!allFilesAnalyzed}
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
+                  >
+                    Next: Paper Details <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ================= STAGE 2: ANALYSIS SUMMARY SCREEN ================= */}
-          {currentStage === "summary" && (
+          {/* ================= STEP 2: PAPER DETAILS ================= */}
+          {currentStage === "details" && (
             <div className="space-y-6">
               <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
-                <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-bold flex items-center gap-2">
+                    <Sliders className="w-6 h-6 text-indigo-500" />
+                    Step 2: Examination Paper Details
+                  </h2>
+                  <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
+                    These parameters populate the formal header of the VIT Question Paper document and establish the total marks used for all blueprint validations.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
-                      <Layers className="w-6 h-6 text-indigo-500" />
-                      Curriculum Hierarchy & Grounding Summary
-                    </h2>
-                    <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
-                      Extracted modules, topics, and pedagogical content types strictly derived from your uploaded reference documents.
-                    </p>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Subject / Course Name</label>
+                    <input
+                      type="text"
+                      value={paperDetails.subject}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, subject: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
+                      style={{ borderColor: T.divider }}
+                      placeholder="e.g. Distributed Cloud Systems"
+                    />
                   </div>
 
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                    {analysisSummary?.total_modules || 0} Modules Detected
-                  </span>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Course Code</label>
+                    <input
+                      type="text"
+                      value={paperDetails.course_code}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, course_code: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium font-mono"
+                      style={{ borderColor: T.divider }}
+                      placeholder="e.g. CS701"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Exam Type</label>
+                    <select
+                      value={paperDetails.exam_type}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_type: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
+                      style={{ borderColor: T.divider }}
+                    >
+                      <option value="MSE-1">MSE-1 (Mid Semester Assessment 1)</option>
+                      <option value="MSE-2">MSE-2 (Mid Semester Assessment 2)</option>
+                      <option value="ESE">ESE (End Semester Examination)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Semester</label>
+                    <input
+                      type="text"
+                      value={paperDetails.semester}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, semester: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
+                      style={{ borderColor: T.divider }}
+                      placeholder="e.g. VII"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Department</label>
+                    <input
+                      type="text"
+                      value={paperDetails.department}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, department: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
+                      style={{ borderColor: T.divider }}
+                      placeholder="e.g. INFT"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Examination Date</label>
+                    <input
+                      type="text"
+                      value={paperDetails.exam_date}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_date: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
+                      style={{ borderColor: T.divider }}
+                      placeholder="e.g. 05/10/2026"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Duration</label>
+                    <input
+                      type="text"
+                      value={paperDetails.duration}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, duration: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
+                      style={{ borderColor: T.divider }}
+                      placeholder="e.g. 45 min or 2 hours"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                      Total Marks <span className="text-indigo-400">(Governs all paper validation)</span>
+                    </label>
+                    <input
+                      type="number"
+                      value={paperDetails.total_marks}
+                      onChange={(e) => {
+                        const newTotal = Number(e.target.value);
+                        setPaperDetails((prev) => ({ ...prev, total_marks: newTotal }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-bold text-indigo-400"
+                      style={{ borderColor: T.divider }}
+                    />
+                  </div>
                 </div>
 
-                {/* Scanned / Failed Pages Warning */}
-                {analysisSummary?.failed_pages && analysisSummary.failed_pages.length > 0 && (
-                  <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm space-y-1">
-                    <div className="flex items-center gap-2 font-semibold">
-                      <AlertTriangle className="w-4 h-4" /> Scanned Image Warning
-                    </div>
-                    {analysisSummary.failed_pages.map((fp, i) => (
-                      <p key={i} className="text-xs text-amber-200">
-                        • <strong>{fp.filename}</strong>: Pages {fp.scanned_pages?.join(", ")} are scanned images without selectable text. Question generation will rely on other pages.
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {/* Low Confidence Warning */}
-                {analysisSummary?.has_low_confidence && (
-                  <div className="p-4 rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300 text-sm flex items-start gap-3">
-                    <HelpCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-semibold">Review Recommended</p>
-                      <p className="text-xs mt-0.5">
-                        Some module titles were auto-clustered from slide/section headings. Please confirm or edit module titles below to ensure exact exam syllabus alignment.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Modules Hierarchy Cards */}
-                <div className="space-y-4">
-                  {analysisSummary?.modules?.map((mod, idx) => {
-                    const isConfirmed = confirmedModules[mod.module_number] || !mod.low_confidence;
-                    const isEditing = editingModuleIdx === idx;
-
-                    return (
-                      <div
-                        key={idx}
-                        className={`p-5 rounded-xl border transition-all ${
-                          mod.low_confidence && !confirmedModules[mod.module_number]
-                            ? "border-amber-500/40 bg-amber-500/5"
-                            : "border-slate-700/50"
-                        }`}
-                        style={{ background: T.inputBg || "transparent" }}
-                      >
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: T.divider }}>
-                          <div className="flex items-center gap-3">
-                            <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-600 text-white">
-                              Module {mod.module_number}
-                            </span>
-
-                            {isEditing ? (
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={editModuleTitle}
-                                  onChange={(e) => setEditModuleTitle(e.target.value)}
-                                  className="px-2 py-1 text-sm rounded border bg-transparent"
-                                />
-                                <button
-                                  onClick={() => {
-                                    if (analysisSummary) {
-                                      const updated = { ...analysisSummary };
-                                      updated.modules[idx].title = editModuleTitle;
-                                      setAnalysisSummary(updated);
-                                      setConfirmedModules((prev) => ({ ...prev, [mod.module_number]: true }));
-                                    }
-                                    setEditingModuleIdx(null);
-                                  }}
-                                  className="px-2.5 py-1 text-xs bg-indigo-600 text-white rounded font-medium"
-                                >
-                                  Save
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                <h3 className="text-base font-bold">{mod.title}</h3>
-                                <button
-                                  onClick={() => {
-                                    setEditingModuleIdx(idx);
-                                    setEditModuleTitle(mod.title);
-                                  }}
-                                  className="text-slate-400 hover:text-indigo-400"
-                                  title="Edit module title"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3 text-xs">
-                            {mod.low_confidence && (
-                              <span className="px-2 py-0.5 rounded text-amber-400 bg-amber-500/10 font-medium">
-                                ⚠️ Low Confidence Detection
-                              </span>
-                            )}
-
-                            {mod.low_confidence && !confirmedModules[mod.module_number] && (
-                              <button
-                                onClick={() => setConfirmedModules((prev) => ({ ...prev, [mod.module_number]: true }))}
-                                className="px-2.5 py-1 rounded bg-indigo-600 text-white font-medium hover:bg-indigo-700"
-                              >
-                                Please Confirm Scope
-                              </button>
-                            )}
-
-                            {isConfirmed && mod.low_confidence && (
-                              <span className="px-2 py-0.5 rounded text-emerald-400 bg-emerald-500/10 font-medium flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Confirmed
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Topics and Content Types */}
-                        <div className="pt-3 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                          <div>
-                            <span className="font-semibold text-slate-400 uppercase tracking-wider">Grounded Topics:</span>
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {mod.topics?.map((top, tIdx) => (
-                                <span key={tIdx} className="px-2.5 py-1 rounded-md bg-slate-500/10 text-slate-300 font-medium">
-                                  {top}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div>
-                            <span className="font-semibold text-slate-400 uppercase tracking-wider">Identified Content Types:</span>
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {mod.content_types?.map((ct, ctIdx) => (
-                                <span
-                                  key={ctIdx}
-                                  className={`px-2.5 py-1 rounded-md capitalize font-medium ${
-                                    ct === "formulas"
-                                      ? "bg-purple-500/10 text-purple-400 border border-purple-500/20"
-                                      : ct === "numerical_problems"
-                                      ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20"
-                                      : ct === "diagrams"
-                                      ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                                      : ct === "case_studies"
-                                      ? "bg-pink-500/10 text-pink-400 border border-pink-500/20"
-                                      : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
-                                  }`}
-                                >
-                                  {ct.replace("_", " ")}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="p-4 rounded-xl border flex items-center gap-3 text-xs bg-indigo-500/5" style={{ borderColor: T.divider }}>
+                  <Info className="w-5 h-5 text-indigo-400 shrink-0" />
+                  <p className="text-slate-300">
+                    Header text preview in DOCX: <span className="font-semibold text-white">Semester {paperDetails.semester} – {paperDetails.department} - {paperDetails.exam_type}</span> | Date: <span className="font-semibold text-white">{paperDetails.exam_date}</span> | <span className="font-semibold text-white">{paperDetails.total_marks} Marks/ {paperDetails.duration}</span>
+                  </p>
                 </div>
 
-                {/* Footer Navigation */}
                 <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
                   <button
                     onClick={() => setCurrentStage("upload")}
@@ -1133,28 +1518,173 @@ export function QuestionPaperScreen() {
                   </button>
 
                   <button
-                    onClick={handleProceedToBlueprint}
+                    onClick={() => {
+                      setCurrentStage("weightage");
+                      persistDraft("weightage");
+                    }}
                     className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-2 shadow-sm"
                   >
-                    Proceed to Blueprint Builder <ArrowRight className="w-4 h-4" />
+                    Next: Module Weightage <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ================= STAGE 3: SKELETON BUILDER & BLUEPRINT ================= */}
-          {currentStage === "blueprint" && (
+          {/* ================= STEP 3: MODULE WEIGHTAGE ================= */}
+          {currentStage === "weightage" && (
+            <div className="space-y-6">
+              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold flex items-center gap-2">
+                      <Layers className="w-6 h-6 text-indigo-500" />
+                      Step 3: Module Weightage Distribution
+                    </h2>
+                    <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
+                      Manage curriculum modules detected from your materials or add units manually. Allocate target marks per module.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleSuggestSplit}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> AI Suggest Split
+                    </button>
+                    <button
+                      onClick={handleAddModule}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border hover:bg-slate-500/10 flex items-center gap-1.5"
+                      style={{ borderColor: T.divider }}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Module
+                    </button>
+                  </div>
+                </div>
+
+                {/* Modules Table */}
+                <div className="space-y-3">
+                  {modulesConfig.map((mod, idx) => (
+                    <div key={mod.id} className="p-4 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
+                      <div className="flex-1 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded text-xs font-bold bg-indigo-500/10 text-indigo-400">
+                            Unit {idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={mod.name}
+                            onChange={(e) => {
+                              const updated = [...modulesConfig];
+                              updated[idx].name = e.target.value;
+                              setModulesConfig(updated);
+                            }}
+                            className="text-sm font-semibold bg-transparent border-b border-transparent hover:border-slate-500 focus:border-indigo-500 px-1 py-0.5 outline-none w-full max-w-lg"
+                          />
+                        </div>
+
+                        {mod.topics?.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1 text-xs text-slate-400">
+                            {mod.topics.slice(0, 5).map((t, tIdx) => (
+                              <span key={tIdx} className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-300">
+                                {t}
+                              </span>
+                            ))}
+                            {mod.topics.length > 5 && (
+                              <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-400">
+                                +{mod.topics.length - 5} more
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-4 shrink-0">
+                        <div className="flex items-center gap-2">
+                          <label className="text-xs font-semibold text-slate-400">Target Marks:</label>
+                          <input
+                            type="number"
+                            value={mod.target_marks}
+                            onChange={(e) => {
+                              const updated = [...modulesConfig];
+                              updated[idx].target_marks = Number(e.target.value);
+                              setModulesConfig(updated);
+                            }}
+                            className="w-16 px-2 py-1 text-xs rounded-lg border bg-transparent text-center font-bold font-mono"
+                            style={{ borderColor: T.divider }}
+                          />
+                        </div>
+
+                        <button
+                          onClick={() => handleDeleteModule(mod.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-400 transition-colors rounded-lg"
+                          title="Delete module"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Running Total Counter */}
+                <div className="p-4 rounded-xl border flex items-center justify-between" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Weightage Allocation Total:</span>
+                    <span className={`text-sm font-bold font-mono ${isWeightageBalanced ? "text-emerald-400" : "text-amber-400"}`}>
+                      {runningWeightageTotal} / {totalMarks} Marks
+                    </span>
+                  </div>
+
+                  <div>
+                    {isWeightageBalanced ? (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Balanced
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5" /> Difference: {totalMarks - runningWeightageTotal} Marks
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
+                  <button
+                    onClick={() => setCurrentStage("details")}
+                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
+                    style={{ borderColor: T.divider }}
+                  >
+                    <ArrowLeft className="w-4 h-4" /> Back to Paper Details
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setCurrentStage("skeleton");
+                      persistDraft("skeleton");
+                    }}
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-2 shadow-sm"
+                  >
+                    Next: Skeleton Builder <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= STEP 4: SKELETON BUILDER & SUB-QUESTION MAPPING ================= */}
+          {currentStage === "skeleton" && (
             <div className="space-y-6">
               <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <h2 className="text-xl font-bold flex items-center gap-2">
                       <CheckSquare className="w-6 h-6 text-indigo-500" />
-                      Examination Blueprint & Skeleton Builder
+                      Step 4: Skeleton Builder & Mapping
                     </h2>
                     <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
-                      Configure exam metadata, question allocations, module distributions, and VIT compliance category splits.
+                      Construct question structure, configure choice rules, and map each sub-question independently to modules, topics, COs, and Bloom levels.
                     </p>
                   </div>
 
@@ -1180,260 +1710,306 @@ export function QuestionPaperScreen() {
                   </div>
                 </div>
 
-                {/* Exam Settings Fields */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-xl border" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Exam Type</label>
-                    <select
-                      value={examType}
-                      onChange={(e) => setExamType(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg text-sm border bg-transparent"
-                      style={{ borderColor: T.divider }}
-                    >
-                      <option value="MSE-1">MSE-1</option>
-                      <option value="MSE-2">MSE-2</option>
-                      <option value="ESE">ESE (Semester End)</option>
-                    </select>
-                  </div>
+                {/* Major Questions and Sub-questions */}
+                <div className="space-y-5">
+                  {questionsConfig.map((q, qIdx) => {
+                    const qAttemptedMarks = (() => {
+                      const marksArr = q.sub_questions.map((sq) => Number(sq.marks) || 0);
+                      if (q.attempt_rule === "solve_any") {
+                        const sorted = [...marksArr].sort((a, b) => b - a);
+                        const n = Math.min(q.num_attempt || 1, sorted.length);
+                        return sorted.slice(0, n).reduce((a, b) => a + b, 0);
+                      }
+                      return marksArr.reduce((a, b) => a + b, 0);
+                    })();
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Exam Date</label>
-                    <input
-                      type="text"
-                      value={examDate}
-                      onChange={(e) => setExamDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg text-sm border bg-transparent"
-                      style={{ borderColor: T.divider }}
-                    />
-                  </div>
+                    return (
+                      <div key={qIdx} className="p-5 rounded-2xl border space-y-4" style={{ borderColor: T.divider }}>
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: T.divider }}>
+                          <div className="flex items-center gap-3">
+                            <span className="font-bold text-sm text-indigo-400">Question {q.question_number}</span>
+                            <span className="text-xs font-mono font-semibold text-slate-400">
+                              (Attempted: {qAttemptedMarks} Marks)
+                            </span>
+                          </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Duration</label>
-                    <input
-                      type="text"
-                      value={duration}
-                      onChange={(e) => setDuration(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg text-sm border bg-transparent"
-                      style={{ borderColor: T.divider }}
-                    />
-                  </div>
+                          <div className="flex items-center gap-3 text-xs">
+                            <label className="text-slate-400">Attempt Rule:</label>
+                            <select
+                              value={q.attempt_rule}
+                              onChange={(e) => {
+                                const updated = [...questionsConfig];
+                                updated[qIdx].attempt_rule = e.target.value as "attempt_all" | "solve_any";
+                                if (e.target.value === "solve_any" && !updated[qIdx].num_attempt) {
+                                  updated[qIdx].num_attempt = Math.max(1, updated[qIdx].sub_questions.length - 1);
+                                }
+                                setQuestionsConfig(updated);
+                              }}
+                              className="px-2 py-1 text-xs rounded-lg border bg-transparent font-medium"
+                              style={{ borderColor: T.divider }}
+                            >
+                              <option value="attempt_all">Attempt all</option>
+                              <option value="solve_any">Solve any N of M</option>
+                            </select>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Target Marks</label>
-                    <input
-                      type="number"
-                      value={totalMarks}
-                      onChange={(e) => setTotalMarks(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg text-sm border bg-transparent font-bold"
-                      style={{ borderColor: T.divider }}
-                    />
-                  </div>
-                </div>
+                            {q.attempt_rule === "solve_any" && (
+                              <div className="flex items-center gap-1.5">
+                                <label className="text-slate-400">Solve Any:</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={q.sub_questions.length}
+                                  value={q.num_attempt || 1}
+                                  onChange={(e) => {
+                                    const updated = [...questionsConfig];
+                                    updated[qIdx].num_attempt = Number(e.target.value);
+                                    setQuestionsConfig(updated);
+                                  }}
+                                  className="w-12 px-1.5 py-1 text-xs rounded border bg-transparent text-center font-bold"
+                                  style={{ borderColor: T.divider }}
+                                />
+                                <span className="text-slate-400">of {q.sub_questions.length}</span>
+                              </div>
+                            )}
 
-                {/* Question Configuration Table */}
-                <div className="space-y-4">
-                  {questionsConfig.map((q, qIdx) => (
-                    <div key={qIdx} className="p-5 rounded-xl border space-y-3" style={{ borderColor: T.divider }}>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="font-bold text-sm text-indigo-400">Question {q.question_number}</span>
-                          <input
-                            type="text"
-                            value={q.choice_rule}
-                            onChange={(e) => {
-                              const updated = [...questionsConfig];
-                              updated[qIdx].choice_rule = e.target.value;
-                              setQuestionsConfig(updated);
-                            }}
-                            className="px-2 py-1 text-xs rounded border bg-transparent w-64"
-                            style={{ borderColor: T.divider }}
-                            placeholder="Choice Rule, e.g. Solve any two"
-                          />
+                            <input
+                              type="text"
+                              value={q.choice_rule || ""}
+                              onChange={(e) => {
+                                const updated = [...questionsConfig];
+                                updated[qIdx].choice_rule = e.target.value;
+                                setQuestionsConfig(updated);
+                              }}
+                              className="px-2 py-1 text-xs rounded border bg-transparent w-48"
+                              style={{ borderColor: T.divider }}
+                              placeholder="Choice rule caption"
+                            />
+
+                            <button
+                              onClick={() => removeMajorQuestion(qIdx)}
+                              className="text-slate-400 hover:text-red-400 p-1"
+                              title="Remove Question"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-3 text-xs">
-                          <label className="text-slate-400">Marks each:</label>
-                          <input
-                            type="number"
-                            value={q.marks_per_subquestion}
-                            onChange={(e) => {
-                              const updated = [...questionsConfig];
-                              updated[qIdx].marks_per_subquestion = Number(e.target.value);
-                              setQuestionsConfig(updated);
-                            }}
-                            className="w-16 px-2 py-1 text-xs rounded border bg-transparent text-center font-bold"
-                            style={{ borderColor: T.divider }}
-                          />
+                        {/* Sub-questions rows */}
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 px-2">
+                            <span className="col-span-1 text-center">Sub</span>
+                            <span className="col-span-1 text-center">Marks</span>
+                            <span className="col-span-3">Module</span>
+                            <span className="col-span-3">Topic</span>
+                            <span className="col-span-2">CO Mapped</span>
+                            <span className="col-span-1">Bloom</span>
+                            <span className="col-span-1 text-center">Action</span>
+                          </div>
 
-                          <label className="text-slate-400">Attempt count:</label>
-                          <input
-                            type="number"
-                            value={q.num_attempt}
-                            onChange={(e) => {
-                              const updated = [...questionsConfig];
-                              updated[qIdx].num_attempt = Number(e.target.value);
-                              setQuestionsConfig(updated);
-                            }}
-                            className="w-16 px-2 py-1 text-xs rounded border bg-transparent text-center font-bold"
-                            style={{ borderColor: T.divider }}
-                          />
+                          {q.sub_questions.map((sq, sIdx) => {
+                            const selectedMod = modulesConfig.find((m) => m.id === sq.module_id);
+                            const availableTopics = selectedMod?.topics || [];
+
+                            return (
+                              <div key={sIdx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-500/5 text-xs border" style={{ borderColor: T.divider }}>
+                                <span className="col-span-1 font-bold text-center text-indigo-400">{sq.sub_letter}</span>
+
+                                <div className="col-span-1">
+                                  <input
+                                    type="number"
+                                    value={sq.marks}
+                                    onChange={(e) => {
+                                      const updated = [...questionsConfig];
+                                      updated[qIdx].sub_questions[sIdx].marks = Number(e.target.value);
+                                      setQuestionsConfig(updated);
+                                    }}
+                                    className="w-full px-1.5 py-1 text-xs rounded border bg-transparent text-center font-bold font-mono"
+                                    style={{ borderColor: T.divider }}
+                                  />
+                                </div>
+
+                                <div className="col-span-3">
+                                  <select
+                                    value={sq.module_id}
+                                    onChange={(e) => {
+                                      const updated = [...questionsConfig];
+                                      const newModId = e.target.value;
+                                      updated[qIdx].sub_questions[sIdx].module_id = newModId;
+                                      const modObj = modulesConfig.find((m) => m.id === newModId);
+                                      updated[qIdx].sub_questions[sIdx].topic = modObj?.topics[0] || "";
+                                      setQuestionsConfig(updated);
+                                    }}
+                                    className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
+                                    style={{ borderColor: T.divider }}
+                                  >
+                                    <option value="">-- Select Module --</option>
+                                    {modulesConfig.map((m) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="col-span-3">
+                                  {availableTopics.length > 0 ? (
+                                    <select
+                                      value={sq.topic || ""}
+                                      onChange={(e) => {
+                                        const updated = [...questionsConfig];
+                                        updated[qIdx].sub_questions[sIdx].topic = e.target.value;
+                                        setQuestionsConfig(updated);
+                                      }}
+                                      className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
+                                      style={{ borderColor: T.divider }}
+                                    >
+                                      <option value="">-- Choose Topic --</option>
+                                      {availableTopics.map((top, tIdx) => (
+                                        <option key={tIdx} value={top}>
+                                          {top}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      value={sq.topic || ""}
+                                      onChange={(e) => {
+                                        const updated = [...questionsConfig];
+                                        updated[qIdx].sub_questions[sIdx].topic = e.target.value;
+                                        setQuestionsConfig(updated);
+                                      }}
+                                      placeholder="Type subtopic"
+                                      className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
+                                      style={{ borderColor: T.divider }}
+                                    />
+                                  )}
+                                </div>
+
+                                <div className="col-span-2">
+                                  <input
+                                    type="text"
+                                    value={sq.co_mapped || ""}
+                                    onChange={(e) => {
+                                      const updated = [...questionsConfig];
+                                      updated[qIdx].sub_questions[sIdx].co_mapped = e.target.value;
+                                      setQuestionsConfig(updated);
+                                    }}
+                                    list="co-options"
+                                    placeholder="e.g. CO1"
+                                    className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs font-mono font-medium"
+                                    style={{ borderColor: T.divider }}
+                                  />
+                                  <datalist id="co-options">
+                                    {courseOutcomes.map((co) => (
+                                      <option key={co} value={co} />
+                                    ))}
+                                  </datalist>
+                                </div>
+
+                                <div className="col-span-1">
+                                  <select
+                                    value={sq.bloom_level || ""}
+                                    onChange={(e) => {
+                                      const updated = [...questionsConfig];
+                                      updated[qIdx].sub_questions[sIdx].bloom_level = e.target.value;
+                                      setQuestionsConfig(updated);
+                                    }}
+                                    className="w-full px-1 py-1 rounded-lg border bg-transparent text-xs"
+                                    style={{ borderColor: T.divider }}
+                                  >
+                                    <option value="">--</option>
+                                    <option value="Understand">Understand</option>
+                                    <option value="Apply">Apply</option>
+                                    <option value="Analyze">Analyze</option>
+                                    <option value="Evaluate">Evaluate</option>
+                                    <option value="Create">Create</option>
+                                  </select>
+                                </div>
+
+                                <div className="col-span-1 text-center">
+                                  <button
+                                    onClick={() => removeSubQuestion(qIdx, sIdx)}
+                                    className="text-slate-400 hover:text-red-400"
+                                    title="Delete sub-question"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
 
                           <button
-                            onClick={() => removeMajorQuestion(qIdx)}
-                            className="text-slate-400 hover:text-red-400 p-1"
-                            title="Remove Question"
+                            onClick={() => addSubQuestion(qIdx)}
+                            className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 mt-2"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5" /> Add Sub-question option
                           </button>
                         </div>
                       </div>
-
-                      {/* Sub-questions rows */}
-                      <div className="space-y-2 pt-2">
-                        {q.sub_questions.map((sq: any, sIdx: number) => (
-                          <div key={sIdx} className="grid grid-cols-12 gap-2 items-center p-2 rounded-lg bg-slate-500/5 text-xs">
-                            <span className="col-span-1 font-bold text-center text-indigo-400">{sq.sub_letter}</span>
-
-                            <div className="col-span-2">
-                              <select
-                                value={sq.module_no}
-                                onChange={(e) => {
-                                  const updated = [...questionsConfig];
-                                  updated[qIdx].sub_questions[sIdx].module_no = e.target.value;
-                                  setQuestionsConfig(updated);
-                                }}
-                                className="w-full px-2 py-1 rounded border bg-transparent text-xs"
-                                style={{ borderColor: T.divider }}
-                              >
-                                {analysisSummary?.modules?.length ? (
-                                  analysisSummary.modules.map((m) => (
-                                    <option key={m.module_number} value={m.module_number}>
-                                      Module {m.module_number}
-                                    </option>
-                                  ))
-                                ) : (
-                                  [1, 2, 3, 4, 5, 6].map((m) => (
-                                    <option key={m} value={String(m)}>Module {m}</option>
-                                  ))
-                                )}
-                              </select>
-                            </div>
-
-                            <div className="col-span-2">
-                              <select
-                                value={sq.co_mapped}
-                                onChange={(e) => {
-                                  const updated = [...questionsConfig];
-                                  updated[qIdx].sub_questions[sIdx].co_mapped = e.target.value;
-                                  setQuestionsConfig(updated);
-                                }}
-                                className="w-full px-2 py-1 rounded border bg-transparent text-xs font-medium"
-                                style={{ borderColor: T.divider }}
-                              >
-                                {["CO1", "CO2", "CO3", "CO4", "CO5", "CO6"].map((co) => (
-                                  <option key={co} value={co}>{co}</option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="col-span-3">
-                              <select
-                                value={sq.bloom_level}
-                                onChange={(e) => {
-                                  const updated = [...questionsConfig];
-                                  updated[qIdx].sub_questions[sIdx].bloom_level = e.target.value;
-                                  setQuestionsConfig(updated);
-                                }}
-                                className="w-full px-2 py-1 rounded border bg-transparent text-xs"
-                                style={{ borderColor: T.divider }}
-                              >
-                                {["Understand", "Apply", "Analyze", "Evaluate", "Create"].map((bl) => (
-                                  <option key={bl} value={bl}>{bl}</option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="col-span-3">
-                              <select
-                                value={sq.category}
-                                onChange={(e) => {
-                                  const updated = [...questionsConfig];
-                                  updated[qIdx].sub_questions[sIdx].category = e.target.value;
-                                  setQuestionsConfig(updated);
-                                }}
-                                className="w-full px-2 py-1 rounded border bg-transparent text-xs"
-                                style={{ borderColor: T.divider }}
-                              >
-                                <option value="30% From Assignments">30% Assignments</option>
-                                <option value="40% Other than Assignments & Advanced">40% Other & Advanced</option>
-                                <option value="30% GATE / Thought Provoking">30% GATE / Thought Provoking</option>
-                              </select>
-                            </div>
-
-                            <div className="col-span-1 text-center">
-                              <button
-                                onClick={() => removeSubQuestion(qIdx, sIdx)}
-                                className="text-slate-400 hover:text-red-400"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-
-                        <button
-                          onClick={() => addSubQuestion(qIdx)}
-                          className="text-xs text-indigo-400 hover:text-indigo-300 font-medium flex items-center gap-1 mt-1"
-                        >
-                          <Plus className="w-3 h-3" /> Add Sub-question option
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
 
                   <button
                     onClick={addMajorQuestion}
-                    className="w-full py-2.5 rounded-xl border border-dashed text-xs font-semibold text-indigo-400 hover:bg-indigo-500/5 flex items-center justify-center gap-1.5 transition-all"
+                    className="w-full py-3 rounded-2xl border border-dashed text-xs font-semibold text-indigo-400 hover:bg-indigo-500/5 flex items-center justify-center gap-2 transition-all"
                     style={{ borderColor: T.divider }}
                   >
                     <Plus className="w-4 h-4" /> Add Major Question
                   </button>
                 </div>
 
-                {/* Marks Balance & Category Split Validation */}
-                <div className="p-4 rounded-xl border grid grid-cols-1 md:grid-cols-2 gap-4 text-xs" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
-                  <div>
-                    <span className="font-semibold text-slate-400 uppercase tracking-wider">Marks Balance:</span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className={`font-bold text-sm ${isMarksBalanced ? "text-emerald-400" : "text-amber-400"}`}>
-                        {computedAttemptedMarks} / {totalMarks} Marks Attempted
+                {/* Validation and Balance Bar */}
+                <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Attempted Marks:</span>
+                      <span className={`text-base font-bold font-mono ${isMarksBalanced ? "text-emerald-400" : "text-amber-400"}`}>
+                        {computedAttemptedMarks} / {totalMarks} Marks
                       </span>
                       {isMarksBalanced ? (
-                        <span className="text-emerald-400 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Balanced</span>
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Balanced
+                        </span>
                       ) : (
-                        <span className="text-amber-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Mismatch</span>
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" /> Mismatch ({totalMarks - computedAttemptedMarks} Marks)
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      {hasWeightageWarning && (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5" /> Weightage deviation &gt;10% detected
+                        </span>
                       )}
                     </div>
                   </div>
 
-                  <div>
-                    <span className="font-semibold text-slate-400 uppercase tracking-wider">Category Split:</span>
-                    <div className="flex items-center gap-3 mt-1 text-slate-300 font-medium">
-                      <span>Assignments: {categorySplit["30% From Assignments"] || 0}M</span>
-                      <span>Other: {categorySplit["40% Other than Assignments & Advanced"] || 0}M</span>
-                      <span>GATE: {categorySplit["30% GATE / Thought Provoking"] || 0}M</span>
+                  {blockingErrors.length > 0 && (
+                    <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 space-y-1">
+                      <span className="font-semibold block flex items-center gap-1.5 text-red-400">
+                        <AlertCircle className="w-4 h-4" /> Blocking Validation Issues:
+                      </span>
+                      <ul className="list-disc list-inside space-y-0.5">
+                        {blockingErrors.map((err, i) => (
+                          <li key={i}>{err}</li>
+                        ))}
+                      </ul>
                     </div>
-                  </div>
+                  )}
                 </div>
 
-                {/* Navigation Bar */}
                 <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
                   <button
-                    onClick={() => setCurrentStage("summary")}
+                    onClick={() => setCurrentStage("weightage")}
                     className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
                     style={{ borderColor: T.divider }}
                   >
-                    <ArrowLeft className="w-4 h-4" /> Back to Hierarchy
+                    <ArrowLeft className="w-4 h-4" /> Back to Weightage
                   </button>
 
                   <div className="flex items-center gap-3">
@@ -1444,12 +2020,12 @@ export function QuestionPaperScreen() {
                       style={{ borderColor: T.divider }}
                     >
                       {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      Save Settings
+                      Save Draft
                     </button>
 
                     <button
-                      onClick={handleGenerate}
-                      disabled={generating || !isMarksBalanced}
+                      onClick={() => handleGenerate(false)}
+                      disabled={generating || blockingErrors.length > 0}
                       className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
                     >
                       {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
@@ -1461,17 +2037,17 @@ export function QuestionPaperScreen() {
             </div>
           )}
 
-          {/* ================= STAGE 4: GENERATED QUESTIONS & EXPORT ================= */}
+          {/* ================= STEP 5: REVIEW, QUESTIONS & EXPORT ================= */}
           {currentStage === "questions" && (
             <div className="space-y-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl" style={{ ...CARD }}>
                 <div>
                   <h2 className="text-xl font-bold flex items-center gap-2">
                     <FileText className="w-6 h-6 text-indigo-500" />
-                    Generated Questions & VIT Export
+                    Step 5: Review Questions & VIT Export
                   </h2>
                   <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
-                    Grounded scenario-based questions matching VIT standards with model answer rubrics.
+                    Grounded scenario-based exam questions matching VIT standards with model answer rubrics.
                   </p>
                 </div>
 
@@ -1496,12 +2072,12 @@ export function QuestionPaperScreen() {
                 <div className="p-12 text-center rounded-2xl" style={{ ...CARD }}>
                   <FileText className="w-10 h-10 text-slate-400 mx-auto mb-3" />
                   <p className="text-base font-semibold">No questions generated yet</p>
-                  <p className="text-sm text-slate-400 mt-1">Configure your paper blueprint in Step 3 and click 'Generate Questions'.</p>
+                  <p className="text-sm text-slate-400 mt-1">Configure your paper blueprint in Step 4 and click 'Generate Questions'.</p>
                   <button
-                    onClick={() => setCurrentStage("blueprint")}
+                    onClick={() => setCurrentStage("skeleton")}
                     className="mt-4 px-4 py-2 rounded-lg text-sm text-white font-medium bg-indigo-600"
                   >
-                    Go to Blueprint Builder
+                    Go to Skeleton Builder
                   </button>
                 </div>
               ) : (
@@ -1596,11 +2172,11 @@ export function QuestionPaperScreen() {
               {/* Navigation Back */}
               <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
                 <button
-                  onClick={() => setCurrentStage("blueprint")}
+                  onClick={() => setCurrentStage("skeleton")}
                   className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
                   style={{ borderColor: T.divider }}
                 >
-                  <ArrowLeft className="w-4 h-4" /> Back to Blueprint Builder
+                  <ArrowLeft className="w-4 h-4" /> Back to Skeleton Builder
                 </button>
 
                 <button

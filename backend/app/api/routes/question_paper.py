@@ -445,12 +445,24 @@ def save_paper_settings(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Saves paper structure settings with validation of totals and categories."""
+    """Saves paper structure settings with validation of totals, modules, and categories."""
     course = _assert_course_owner(db, course_id, user)
     exam_type = payload.get("exam_type", "MSE-2")
     structure = payload.get("structure_settings", {})
+    modules_config = payload.get("modules_config") or structure.get("modules_config") or []
+    paper_details = payload.get("paper_details") or structure.get("paper_details") or {}
     
-    validation = validate_paper_structure(structure)
+    # Keep paper_details inside structure
+    if paper_details and "paper_details" not in structure:
+        structure["paper_details"] = paper_details
+    if modules_config and "modules_config" not in structure:
+        structure["modules_config"] = modules_config
+
+    validation = validate_paper_structure(
+        structure,
+        weightage_config=modules_config,
+        modules_config=modules_config,
+    )
 
     paper = (
         db.query(QuestionPaper)
@@ -461,17 +473,17 @@ def save_paper_settings(
         paper = QuestionPaper(
             course_id=course_id,
             exam_type=exam_type,
-            exam_date=payload.get("exam_date", "05/10/2026"),
-            duration=payload.get("duration", "45 min"),
-            total_marks=payload.get("total_marks", 20),
+            exam_date=paper_details.get("exam_date") or payload.get("exam_date", "05/10/2026"),
+            duration=paper_details.get("duration") or payload.get("duration", "45 min"),
+            total_marks=paper_details.get("total_marks") or payload.get("total_marks", 20),
             structure_settings=structure,
             status="draft",
         )
         db.add(paper)
     else:
-        paper.exam_date = payload.get("exam_date", paper.exam_date)
-        paper.duration = payload.get("duration", paper.duration)
-        paper.total_marks = payload.get("total_marks", paper.total_marks)
+        paper.exam_date = paper_details.get("exam_date") or payload.get("exam_date", paper.exam_date)
+        paper.duration = paper_details.get("duration") or payload.get("duration", paper.duration)
+        paper.total_marks = paper_details.get("total_marks") or payload.get("total_marks", paper.total_marks)
         paper.structure_settings = structure
 
     db.commit()
@@ -495,7 +507,48 @@ def generate_questions(
     course = _assert_course_owner(db, course_id, user)
     exam_type = payload.get("exam_type", "MSE-2")
     structure = payload.get("structure_settings") or {}
+    modules_config = payload.get("modules_config") or structure.get("modules_config") or []
+    paper_details = payload.get("paper_details") or structure.get("paper_details") or {}
+    override_weightage_warning = bool(payload.get("override_weightage_warning", False))
     session_id = payload.get("session_id")
+
+    # Keep paper_details and modules_config inside structure
+    if paper_details and "paper_details" not in structure:
+        structure["paper_details"] = paper_details
+    if modules_config and "modules_config" not in structure:
+        structure["modules_config"] = modules_config
+
+    # Strict Backend Validation
+    validation = validate_paper_structure(
+        structure,
+        weightage_config=modules_config,
+        modules_config=modules_config,
+    )
+
+    # 1. Blocking validation:
+    if not validation["valid"]:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Question paper validation failed with blocking errors.",
+                "errors": validation["errors"],
+                "warnings": validation["warnings"],
+                "target_vs_actual": validation.get("target_vs_actual", []),
+            },
+        )
+
+    # 2. Warning validation: module weightage deviation > 10%
+    if validation.get("has_weightage_warning") and not override_weightage_warning:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Question paper module weightages deviate by >10% from target. Confirmation required.",
+                "errors": [],
+                "warnings": validation["warnings"],
+                "target_vs_actual": validation.get("target_vs_actual", []),
+                "requires_override_confirmation": True,
+            },
+        )
 
     mat_query = db.query(ReferenceMaterial).filter(
         ReferenceMaterial.course_id == course_id,
@@ -510,12 +563,11 @@ def generate_questions(
         if m.chunks:
             all_chunks.extend(m.chunks)
 
-
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
     context = build_context_from_db(course, sections)
 
     generated = generate_questions_for_paper(
-        course_name=course.course_name,
+        course_name=paper_details.get("subject") or course.course_name,
         settings_dict=structure,
         all_chunks=all_chunks,
         course_context=context,
@@ -530,9 +582,9 @@ def generate_questions(
         paper = QuestionPaper(
             course_id=course_id,
             exam_type=exam_type,
-            exam_date=payload.get("exam_date", "05/10/2026"),
-            duration=payload.get("duration", "45 min"),
-            total_marks=payload.get("total_marks", 20),
+            exam_date=paper_details.get("exam_date") or payload.get("exam_date", "05/10/2026"),
+            duration=paper_details.get("duration") or payload.get("duration", "45 min"),
+            total_marks=paper_details.get("total_marks") or payload.get("total_marks", 20),
             structure_settings=structure,
             questions=generated,
             status="generated",
@@ -541,6 +593,11 @@ def generate_questions(
     else:
         paper.questions = generated
         paper.status = "generated"
+        if paper_details:
+            paper.exam_date = paper_details.get("exam_date") or paper.exam_date
+            paper.duration = paper_details.get("duration") or paper.duration
+            paper.total_marks = paper_details.get("total_marks") or paper.total_marks
+        paper.structure_settings = structure
 
     db.commit()
     db.refresh(paper)
@@ -561,6 +618,7 @@ def generate_questions(
         "id": str(paper.id),
         "status": paper.status,
         "questions": paper.questions,
+        "validation": validation,
     }
 
 
@@ -641,16 +699,20 @@ def download_question_paper_docx(
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
     
     questions = paper.questions if paper else []
+    struct = (paper.structure_settings if paper else {}) or {}
+    p_details = struct.get("paper_details") or {}
+
     paper_dict = {
-        "course_name": course.course_name,
-        "course_code": course.course_code or "PE-6",
-        "department": course.department or "INFT",
-        "semester": course.semester or "VII",
-        "exam_type": paper.exam_type if paper else "MSE-2",
-        "exam_date": paper.exam_date if paper else "05/10/2026",
-        "duration": paper.duration if paper else "45 min",
-        "total_marks": paper.total_marks if paper else 20,
+        "course_name": p_details.get("subject") or course.course_name,
+        "course_code": p_details.get("course_code") or course.course_code or "PE-6",
+        "department": p_details.get("department") or course.department or "INFT",
+        "semester": p_details.get("semester") or course.semester or "VII",
+        "exam_type": p_details.get("exam_type") or (paper.exam_type if paper else "MSE-2"),
+        "exam_date": p_details.get("exam_date") or (paper.exam_date if paper else "05/10/2026"),
+        "duration": p_details.get("duration") or (paper.duration if paper else "45 min"),
+        "total_marks": p_details.get("total_marks") or (paper.total_marks if paper else 20),
         "questions": questions,
+        "structure_settings": struct,
         "course_outcomes": (course.context_snapshot or {}).get("course_outcomes", []),
     }
 

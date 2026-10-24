@@ -569,7 +569,7 @@ export interface QuestionPaperWorkflowDraftResponse {
   id?: string;
   course_id: string;
   session_id: string;
-  current_stage: "upload" | "summary" | "blueprint" | "questions";
+  current_stage: "upload" | "details" | "weightage" | "skeleton" | "summary" | "blueprint" | "questions";
   uploaded_files: Array<{ id: string; filename: string; file_type: string; file_size?: number }>;
   analysis_summary: AnalysisSummary;
   blueprint_config: any;

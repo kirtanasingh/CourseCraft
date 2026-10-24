@@ -7,47 +7,240 @@ from app.core.config import settings
 from app.services.reference_material_service import search_chunks
 
 
-def validate_paper_structure(settings_dict: Dict[str, Any], aap_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Validates question paper structure, marks computation, and category splits."""
-    total_marks_expected = int(settings_dict.get("total_marks", 20))
+def validate_paper_structure(
+    settings_dict: Dict[str, Any],
+    aap_context: Optional[Dict[str, Any]] = None,
+    weightage_config: Optional[List[Dict[str, Any]]] = None,
+    modules_config: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Validates question paper structure, marks computation, choice rules, module coverage, and weightage deviations.
+    Supports both blocking errors and overrideable warnings with a target-vs-actual comparison table.
+    """
+    total_marks_expected = float(settings_dict.get("total_marks", 20))
     questions_config = settings_dict.get("questions_config", [])
-    
-    computed_attempted_marks = 0
-    total_max_marks = 0
-    category_counts = {"30% From Assignments": 0, "40% Other than Assignments & Advanced": 0, "30% GATE / Thought Provoking": 0}
-    module_weights: Dict[str, int] = {}
+    mods = (
+        modules_config
+        or settings_dict.get("modules_config")
+        or weightage_config
+        or settings_dict.get("weightage_config")
+        or []
+    )
 
-    for q in questions_config:
-        q_num = q.get("question_number", 1)
+    errors: List[str] = []
+    warnings: List[str] = []
+    target_vs_actual: List[Dict[str, Any]] = []
+    category_counts = {
+        "30% From Assignments": 0.0,
+        "40% Other than Assignments & Advanced": 0.0,
+        "30% GATE / Thought Provoking": 0.0,
+    }
+
+    # 1. Blocking: Empty skeleton check
+    if not questions_config:
+        errors.append("Question paper skeleton cannot be empty. Please add at least one question.")
+        return {
+            "valid": False,
+            "has_blocking_errors": True,
+            "has_weightage_warning": False,
+            "computed_attempted_marks": 0.0,
+            "total_max_marks": 0.0,
+            "category_split": category_counts,
+            "module_weights": {},
+            "target_vs_actual": [],
+            "errors": errors,
+            "warnings": [],
+        }
+
+    has_subq = any(bool(q.get("sub_questions")) for q in questions_config)
+    if not has_subq:
+        errors.append("Question paper skeleton cannot be empty. Every question must have sub-questions.")
+
+    computed_attempted_marks = 0.0
+    total_max_marks = 0.0
+    module_offered_marks: Dict[str, float] = {}
+    module_subq_counts: Dict[str, int] = {}
+
+    # Build module normalized key map if modules are defined
+    # mod_norm_map maps normalized strings (e.g. "1", "module 1", "cloud") to primary module id/name
+    mod_lookup: Dict[str, Dict[str, Any]] = {}
+    for mod in mods:
+        m_id = str(mod.get("id") or mod.get("module_number") or mod.get("module_no") or "").strip()
+        m_name = str(mod.get("name") or mod.get("title") or (f"Module {m_id}" if m_id else "")).strip()
+        if not m_name:
+            errors.append(f"Module (ID: '{m_id or 'unknown'}') has an empty name. Module names cannot be empty.")
+        key = m_id if m_id else m_name
+        mod_lookup[key] = {
+            "id": m_id,
+            "name": m_name,
+            "target_marks": float(mod.get("target_marks") if mod.get("target_marks") is not None else (mod.get("marks") or 0)),
+        }
+
+    # 2. Inspect questions and sub-questions
+    question_attempted_breakdown: List[Dict[str, Any]] = []
+
+    for q_idx, q in enumerate(questions_config):
+        q_num = q.get("question_number", q_idx + 1)
         sub_qs = q.get("sub_questions", [])
-        marks_each = int(q.get("marks_per_subquestion", 5))
-        num_attempt = int(q.get("num_attempt", len(sub_qs)))
-        
-        computed_attempted_marks += marks_each * num_attempt
-        total_max_marks += marks_each * len(sub_qs)
+        if not sub_qs:
+            errors.append(f"Question {q_num} has no sub-questions.")
+            continue
 
-        for sq in sub_qs:
+        marks_per_sq_fallback = q.get("marks_per_subquestion")
+        sub_marks_list: List[float] = []
+
+        for s_idx, sq in enumerate(sub_qs):
+            sub_letter = sq.get("sub_letter") or chr(65 + s_idx)
+            # Check marks
+            raw_marks = sq.get("marks")
+            if raw_marks is None or raw_marks == "":
+                raw_marks = marks_per_sq_fallback
+            try:
+                sq_m = float(raw_marks) if raw_marks is not None else 0.0
+            except (ValueError, TypeError):
+                sq_m = 0.0
+
+            if sq_m <= 0:
+                errors.append(f"Sub-question Q{q_num}({sub_letter}) must have valid marks (> 0).")
+
+            # Check module assignment
+            mod_ref = str(
+                sq.get("module_id")
+                or sq.get("module_no")
+                or sq.get("module_name")
+                or sq.get("module")
+                or ""
+            ).strip()
+
+            if not mod_ref:
+                errors.append(f"Sub-question Q{q_num}({sub_letter}) has no assigned module.")
+            else:
+                # Resolve to primary key in mod_lookup if possible
+                matched_key = mod_ref
+                for k, info in mod_lookup.items():
+                    if mod_ref.lower() in [k.lower(), info["name"].lower(), f"module {k}".lower()]:
+                        matched_key = k
+                        break
+                module_subq_counts[matched_key] = module_subq_counts.get(matched_key, 0) + 1
+
+            sub_marks_list.append(sq_m)
+
+            # Category tracking
             cat = sq.get("category", "40% Other than Assignments & Advanced")
             if cat in category_counts:
-                category_counts[cat] += marks_each
+                category_counts[cat] += sq_m
             else:
-                category_counts["40% Other than Assignments & Advanced"] += marks_each
+                category_counts["40% Other than Assignments & Advanced"] += sq_m
+
+        # Attempt rule computation
+        attempt_rule = q.get("attempt_rule")
+        choice_rule_str = str(q.get("choice_rule", "")).lower()
+        num_attempt_val = q.get("num_attempt")
+        if not attempt_rule:
+            if (
+                "any" in choice_rule_str
+                or "either" in choice_rule_str
+                or (num_attempt_val is not None and int(num_attempt_val) < len(sub_marks_list))
+            ):
+                attempt_rule = "solve_any"
+            else:
+                attempt_rule = "attempt_all"
+
+        q_offered = sum(sub_marks_list)
+        total_max_marks += q_offered
+
+        if attempt_rule == "solve_any":
+            num_attempt = int(num_attempt_val or 1)
+            if num_attempt <= 0:
+                num_attempt = 1
+            if num_attempt > len(sub_marks_list):
+                num_attempt = len(sub_marks_list)
+            sorted_m = sorted(sub_marks_list, reverse=True)
+            q_attempted = sum(sorted_m[:num_attempt])
+        else:
+            q_attempted = q_offered
+
+        computed_attempted_marks += q_attempted
+
+        question_attempted_breakdown.append({
+            "q_num": q_num,
+            "q_attempted": q_attempted,
+            "q_offered": q_offered,
+            "sub_qs": sub_qs,
+            "sub_marks": sub_marks_list,
+        })
+
+    # 3. Blocking: Total attempted marks mismatch
+    if abs(computed_attempted_marks - total_marks_expected) > 0.01:
+        errors.insert(
+            0,
+            f"Structure marks ({computed_attempted_marks:g}) do not match total marks of the paper ({total_marks_expected:g}).",
+        )
+
+    # 4. Compute module actual attempted marks and check module coverage
+    module_actual_marks: Dict[str, float] = {}
+
+    for q_info in question_attempted_breakdown:
+        q_attempted = q_info["q_attempted"]
+        q_offered = q_info["q_offered"]
+        for sq, sq_m in zip(q_info["sub_qs"], q_info["sub_marks"]):
+            mod_ref = str(
+                sq.get("module_id")
+                or sq.get("module_no")
+                or sq.get("module_name")
+                or sq.get("module")
+                or ""
+            ).strip()
+            matched_key = mod_ref
+            for k, info in mod_lookup.items():
+                if mod_ref.lower() in [k.lower(), info["name"].lower(), f"module {k}".lower()]:
+                    matched_key = k
+                    break
             
-            mod = str(sq.get("module_no", "1"))
-            module_weights[mod] = module_weights.get(mod, 0) + marks_each
+            # Module share of attempted marks in this question
+            share = (q_attempted * (sq_m / q_offered)) if q_offered > 0 else 0.0
+            module_actual_marks[matched_key] = module_actual_marks.get(matched_key, 0.0) + share
 
-    warnings = []
-    errors = []
+    # 5. Check each confirmed module for coverage (Blocking) and weightage deviation (Warning)
+    has_weightage_warning = False
+    if mod_lookup:
+        for k, info in mod_lookup.items():
+            m_name = info["name"]
+            count = module_subq_counts.get(k, 0)
+            if count == 0 and info["id"]:
+                count = module_subq_counts.get(info["id"], 0)
+            if count == 0:
+                errors.append(f"Module '{m_name}' has no questions mapped to it in the skeleton. Every confirmed module must be covered.")
 
-    if computed_attempted_marks != total_marks_expected:
-        errors.append(f"Structure marks ({computed_attempted_marks}) do not match total marks of the paper ({total_marks_expected}).")
+            target_m = info["target_marks"]
+            actual_m = module_actual_marks.get(k, 0.0)
+            if actual_m == 0.0 and info["id"]:
+                actual_m = module_actual_marks.get(info["id"], 0.0)
 
-    # Category percentage split check
+            diff = abs(actual_m - target_m)
+            if target_m > 0:
+                dev_pct = round((diff / target_m) * 100.0, 1)
+            else:
+                dev_pct = 100.0 if actual_m > 0 else 0.0
+
+            target_vs_actual.append({
+                "module_id": info["id"] or k,
+                "module_name": m_name,
+                "target_marks": round(target_m, 2),
+                "actual_marks": round(actual_m, 2),
+                "deviation_pct": dev_pct,
+            })
+
+            if dev_pct > 10.0:
+                has_weightage_warning = True
+                warnings.append(
+                    f"Module '{m_name}' marks ({actual_m:g}) deviate by {dev_pct:g}% from target weightage ({target_m:g} marks)."
+                )
+
+    # 6. Category percentage split warning (informational)
     if total_max_marks > 0:
         c1_pct = round((category_counts["30% From Assignments"] / total_max_marks) * 100)
         c2_pct = round((category_counts["40% Other than Assignments & Advanced"] / total_max_marks) * 100)
         c3_pct = round((category_counts["30% GATE / Thought Provoking"] / total_max_marks) * 100)
-        
         if abs(c1_pct - 30) > 15 or abs(c2_pct - 40) > 15 or abs(c3_pct - 30) > 15:
             warnings.append(
                 f"Question category distribution is currently {c1_pct}% : {c2_pct}% : {c3_pct}%. "
@@ -56,10 +249,13 @@ def validate_paper_structure(settings_dict: Dict[str, Any], aap_context: Optiona
 
     return {
         "valid": len(errors) == 0,
-        "computed_attempted_marks": computed_attempted_marks,
-        "total_max_marks": total_max_marks,
+        "has_blocking_errors": len(errors) > 0,
+        "has_weightage_warning": has_weightage_warning,
+        "computed_attempted_marks": round(computed_attempted_marks, 2),
+        "total_max_marks": round(total_max_marks, 2),
         "category_split": category_counts,
-        "module_weights": module_weights,
+        "module_weights": {k: round(v, 2) for k, v in module_actual_marks.items()},
+        "target_vs_actual": target_vs_actual,
         "errors": errors,
         "warnings": warnings,
     }
@@ -253,10 +449,10 @@ def plan_paper_slots(
         bloom_row = bloom_patterns[q_i % len(bloom_patterns)]
 
         for s_i, sq in enumerate(sub_qs):
-            sub_letter = chr(65 + s_i)
+            sub_letter = sq.get("sub_letter") or chr(65 + s_i)
             # Use configured module if present and non-empty, else planner distribution
-            conf_mod = str(sq.get("module_no") or "").strip()
-            m_no = int(conf_mod) if conf_mod.isdigit() and 1 <= int(conf_mod) <= 6 else mod_row[s_i % len(mod_row)]
+            conf_mod = str(sq.get("module_id") or sq.get("module_no") or sq.get("module_name") or "").strip()
+            m_no = int(conf_mod) if conf_mod.isdigit() and 1 <= int(conf_mod) <= 6 else (conf_mod or mod_row[s_i % len(mod_row)])
             
             # Bloom level
             bloom = sq.get("bloom_level") or bloom_row[s_i % len(bloom_row)]
@@ -266,23 +462,43 @@ def plan_paper_slots(
             
             cat = sq.get("category") or ("30% From Assignments" if s_i == 0 else ("40% Other than Assignments & Advanced" if s_i == 1 else "30% GATE / Thought Provoking"))
 
-            # Pick distinct subtopic for this module
-            avail_subtopics = mod_subtopics.get(m_no, [f"Module {m_no} concepts"])
-            sub_idx = used_subtopics_per_module[m_no] % len(avail_subtopics)
-            subtopic = avail_subtopics[sub_idx]
-            used_subtopics_per_module[m_no] += 1
-
-            pair_key = (subtopic, arch)
-            retry_count = 0
-            while pair_key in used_pairs and retry_count < len(avail_subtopics):
-                sub_idx = used_subtopics_per_module[m_no] % len(avail_subtopics)
+            # Subtopic: use faculty chosen topic if present, else distinct subtopic from module
+            faculty_topic = str(sq.get("topic") or sq.get("subtopic") or "").strip()
+            if faculty_topic:
+                subtopic = faculty_topic
+            else:
+                lookup_key = m_no if isinstance(m_no, int) else 1
+                avail_subtopics = mod_subtopics.get(lookup_key, [f"Module {m_no} concepts"])
+                sub_idx = used_subtopics_per_module.get(lookup_key, 0) % len(avail_subtopics)
                 subtopic = avail_subtopics[sub_idx]
-                used_subtopics_per_module[m_no] += 1
-                pair_key = (subtopic, arch)
-                retry_count += 1
-            used_pairs.add(pair_key)
+                used_subtopics_per_module[lookup_key] = used_subtopics_per_module.get(lookup_key, 0) + 1
 
-            co_id = sq.get("co_mapped") or (f"CO{min(m_no, len(cos))}" if cos else f"CO{m_no}")
+                pair_key = (subtopic, arch)
+                retry_count = 0
+                while pair_key in used_pairs and retry_count < len(avail_subtopics):
+                    sub_idx = used_subtopics_per_module.get(lookup_key, 0) % len(avail_subtopics)
+                    subtopic = avail_subtopics[sub_idx]
+                    used_subtopics_per_module[lookup_key] = used_subtopics_per_module.get(lookup_key, 0) + 1
+                    pair_key = (subtopic, arch)
+                    retry_count += 1
+                used_pairs.add(pair_key)
+
+            # CO mapping: strictly honor faculty entered/chosen CO if present, never invent
+            faculty_co = str(sq.get("co_mapped") or sq.get("co") or "").strip()
+            if faculty_co:
+                co_id = faculty_co
+            elif cos:
+                co_idx = (m_no - 1) if isinstance(m_no, int) and 1 <= m_no <= len(cos) else 0
+                co_id = cos[co_idx].get("co_id") or cos[co_idx].get("no") or f"CO{co_idx + 1}"
+            else:
+                co_id = f"CO{m_no if isinstance(m_no, int) else 1}"
+
+            # Sub-question marks: use per-subquestion marks if specified
+            sq_m = sq.get("marks")
+            try:
+                sub_marks_val = float(sq_m) if sq_m is not None and sq_m != "" else marks_each
+            except (ValueError, TypeError):
+                sub_marks_val = marks_each
 
             slots.append({
                 "slot_index": slot_counter,
@@ -295,7 +511,7 @@ def plan_paper_slots(
                 "bloom_level": bloom,
                 "archetype": arch,
                 "category": cat,
-                "marks": marks_each,
+                "marks": int(sub_marks_val) if int(sub_marks_val) == sub_marks_val else sub_marks_val,
             })
             slot_counter += 1
 
