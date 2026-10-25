@@ -903,11 +903,13 @@ def search_chunks(
     target_module: Optional[str] = None,
     session_id: Optional[str] = None,
     target_content_type: Optional[str] = None,
+    preferred_pages: Optional[List[int]] = None,
     top_k: int = 4,
+    min_score_threshold: float = 1.0,
     allowed_material_ids: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Ranks chunks based on term matching, module tagging, session isolation, and content type.
-    Strictly enforces session and allowed_material_ids scoping. Never returns unrelated chunks with score <= 0.
+    """Ranks chunks based on term matching, module tagging, session isolation, preferred pages, and content type.
+    Strictly enforces session and allowed_material_ids scoping. Never returns unrelated chunks with score < min_score_threshold.
     """
     scored = []
     
@@ -926,29 +928,36 @@ def search_chunks(
             if len(w) > 2 and w not in STOPWORDS:
                 q_words.add(w)
 
+    pref_pages_set = set(preferred_pages or [])
+
     for c in chunks:
         # Enforce material_id isolation if specified
         if allowed_material_ids and c.get("material_id") and str(c.get("material_id")) not in allowed_material_ids:
             continue
 
-        # Enforce session isolation if specified (when allowed_material_ids not specified)
-        if not allowed_material_ids and session_id and c.get("session_id") and c.get("session_id") != session_id:
+        # Enforce session isolation ONLY when material_id is unassigned and session_id is provided
+        if not allowed_material_ids and session_id and not c.get("material_id") and c.get("session_id") and c.get("session_id") != session_id:
             continue
 
         score = 0
         c_text = c.get("text", "").lower()
         c_topic = str(c.get("topic", "")).lower()
         c_mod_no = str(c.get("module_no", "")).lower()
+        c_page = c.get("page_or_slide") or c.get("page")
         c_mods = [str(m).lower() for m in c.get("modules", [])]
         if c.get("module"):
             c_mods.append(str(c["module"]).lower())
 
+        # Preferred pages bonus: high priority for pages recorded during analysis for this topic
+        if pref_pages_set and c_page in pref_pages_set:
+            score += 40
+
         # Exact phrase match in topic or text
         for phr in phrases:
             if phr in c_topic:
-                score += 25
+                score += 30
             if phr in c_text:
-                score += 15
+                score += 20
 
         # Sub-word match
         term_matched = False
@@ -960,21 +969,22 @@ def search_chunks(
                 score += 3 + min(8, c_text.count(qw) * 2)
                 term_matched = True
 
-        # Module match bonus ONLY if there is at least some topical match or no query words
+        # Module match bonus ONLY if there is at least some topical match or preferred page or no query words
         if target_module:
             tm_str = str(target_module).lower()
             if tm_str == c_mod_no or any(tm_str in m for m in c_mods):
-                if term_matched or not q_words:
-                    score += 12
+                if term_matched or (pref_pages_set and c_page in pref_pages_set) or not q_words:
+                    score += 15
 
         # Content type match bonus
         if target_content_type and target_content_type.lower() in [ct.lower() for ct in c.get("content_types", [])]:
             score += 5
 
-        # Never return zero-score / non-matching chunks!
-        if score > 0:
+        # Only return chunks meeting or exceeding the minimum score threshold
+        if score >= min_score_threshold:
             scored.append((score, c))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     return [item[1] for item in scored[:top_k]]
+
 

@@ -563,6 +563,7 @@ def plan_paper_slots(
                 sub_marks_val = marks_each
 
             slots.append({
+                "id": str(sq.get("id") or uuid.uuid4()),
                 "slot_index": slot_counter,
                 "question_number": q_num,
                 "sub_letter": sub_letter,
@@ -760,35 +761,71 @@ def generate_and_verify_slot(
     sub_letter = slot.get("sub_letter", "A")
     choice_rule = slot.get("choice_rule", "")
 
-    # 1. Scoped Retrieval: Tier 1 (topic) -> Tier 2 (module)
-    # Strictly limited to the material ids / session chunks. Never falls back to unrelated files.
+    # 1. Scoped Retrieval: Hybrid topic + module + keywords + recorded pages bonus
+    # Strictly limited to the material ids / session chunks for this draft. Never falls back to unrelated files.
+    recorded_pages: set[int] = set()
+    sub_lower = subtopic.strip().lower()
+    for c in all_chunks:
+        # Check hierarchy detailed_topics recorded in analysis_metadata
+        meta = c.get("analysis_metadata") or {}
+        hier = meta.get("hierarchy", {})
+        for mod in hier.get("modules", []):
+            if str(mod.get("module_number")) == str(mod_no):
+                for dt in mod.get("detailed_topics", []):
+                    dt_name = str(dt.get("name", "")).strip().lower()
+                    if dt_name == sub_lower or sub_lower in dt_name or dt_name in sub_lower:
+                        for p in dt.get("pages", []):
+                            if isinstance(p, int):
+                                recorded_pages.add(p)
+        # Check chunk-level topic tags
+        c_topic = str(c.get("topic", "")).strip().lower()
+        if c_topic and (c_topic == sub_lower or sub_lower in c_topic or c_topic in sub_lower):
+            pg = c.get("page_or_slide") or c.get("page")
+            if isinstance(pg, int):
+                recorded_pages.add(pg)
+
+    # Chunks on the topic's recorded pages
+    page_chunks = [
+        c for c in all_chunks
+        if ((c.get("page_or_slide") in recorded_pages) or (c.get("page") in recorded_pages))
+    ]
+    page_text = " ".join([c.get("text", "") for c in page_chunks]).strip()
+
+    # Hybrid terms: subtopic + module name + topic keywords
+    topic_words = [w for w in re.findall(r"[a-zA-Z0-9_\-]+", subtopic) if len(w) > 2]
+    query_terms = [subtopic, f"Module {mod_no}"] + topic_words
+
     chunks = search_chunks(
         all_chunks,
-        query_terms=[subtopic],
+        query_terms=query_terms,
+        target_module=str(mod_no),
+        preferred_pages=list(recorded_pages) if recorded_pages else None,
         session_id=session_id,
         top_k=4,
+        min_score_threshold=1.0,
     )
     source_text = " ".join([c.get("text", "") for c in chunks]).strip()
 
-    # Tier 2: Fallback to module if topic search returned insufficient text
-    if not chunks or len(source_text) < 100:
-        chunks = search_chunks(
-            all_chunks,
-            query_terms=[subtopic, f"Module {mod_no}"],
-            target_module=str(mod_no),
-            session_id=session_id,
-            top_k=4,
-        )
+    # If ranking didn't yield enough text but recorded pages have text, use chunks from recorded pages
+    if (not chunks or len(source_text) < 30) and len(page_text) >= 30:
+        chunks = page_chunks[:4]
         source_text = " ".join([c.get("text", "") for c in chunks]).strip()
 
-    # If nothing relevant is found for this topic/module in the current materials:
+    # If topic's recorded pages have no text at all and retrieval returned nothing:
     if not chunks or len(source_text) < 30:
+        tried_pages = sorted(list(recorded_pages)) if recorded_pages else [c.get("page_or_slide") or c.get("page", 0) for c in all_chunks[:5]]
+        tried_files = sorted(list(set([c.get("filename", "unknown") for c in all_chunks if c.get("filename")])))
+        chunks_count = len(all_chunks)
+
+        pages_str = ", ".join(map(str, tried_pages)) if tried_pages else "none"
+        files_str = ", ".join(tried_files) if tried_files else "uploaded materials"
+
         return {
             "id": slot.get("id") or str(uuid.uuid4()),
             "question_number": q_num,
             "sub_letter": sub_letter,
             "choice_rule": choice_rule,
-            "question_text": f"[Needs Faculty Input: No source for this topic ({subtopic})]",
+            "question_text": f"[Needs Faculty Input: No source for this topic ({subtopic}). Pages tried: {pages_str}; {chunks_count} chunks evaluated from {files_str}]",
             "module_no": str(mod_no),
             "subtopic": subtopic,
             "co_mapped": co,
@@ -798,11 +835,15 @@ def generate_and_verify_slot(
             "category": cat,
             "marks": marks_each,
             "model_answer_outline": "Requires faculty rubric.",
-            "source_file": "No Source",
-            "source_page": 0,
+            "source_file": tried_files[0] if tried_files else "No Source",
+            "source_page": tried_pages[0] if tried_pages else 0,
             "status": "flagged",
             "needs_faculty_edit": True,
-            "flag_reason": f"No source for this topic: no relevant reference material content found for topic '{subtopic}' in Module {mod_no}. Upload relevant reference materials or edit manually.",
+            "flag_reason": (
+                f"No source for this topic: no relevant reference material content found for topic '{subtopic}' in Module {mod_no}. "
+                f"Pages tried: {pages_str}; {chunks_count} chunks evaluated from {files_str}. "
+                f"Upload relevant reference materials or edit manually."
+            ),
         }
 
     # 2. Generator + Verifier (up to 3 retries)
@@ -997,6 +1038,7 @@ def regenerate_single_question(
         course_context=course_context,
     )
 
+    new_q["id"] = target_question_id
     all_questions[target_idx] = new_q
     return new_q
 

@@ -545,6 +545,8 @@ export function QuestionPaperScreen() {
               if (matched) {
                   return {
                     ...pf,
+                    id: (matched as any).file_id || (matched as any).id || pf.id,
+                    material_id: (matched as any).file_id || (matched as any).id,
                     status: matched.status,
                     progress: matched.progress,
                     scanned_pages: matched.scanned_pages,

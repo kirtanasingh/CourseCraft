@@ -46,6 +46,7 @@ with engine.connect() as conn:
         print(f"Question papers migration notice: {e}")
 
 
+
 print("===== RUNNING THIS MAIN.PY =====")
 app = FastAPI(title="Course Craft API", version="1.0.0")
 

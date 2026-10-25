@@ -4,11 +4,11 @@ import json
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -61,6 +61,71 @@ def _assert_paper_owner(db: Session, paper_id: uuid.UUID, user: User) -> Questio
         if not course or course.user_id != user.id:
             raise HTTPException(status_code=403, detail="Access denied: You do not own this question paper")
     return paper
+
+
+def _resolve_paper(
+    db: Session,
+    course_or_paper_id: uuid.UUID,
+    user: User,
+    paper_id: Optional[uuid.UUID] = None,
+    exam_type: Optional[str] = None,
+) -> Tuple[QuestionPaper, Course]:
+    """Resolves a QuestionPaper and its associated Course robustly:
+    - If paper_id is provided, looks up that specific QuestionPaper.
+    - If course_or_paper_id matches a QuestionPaper row, looks up that paper and its course.
+    - If course_or_paper_id matches a Course row, looks up the active/current paper version for that course.
+    - Raises 404/403 with clear errors if not found or unauthorized.
+    """
+    # 1. Explicit paper_id query parameter
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+        course = db.get(Course, paper.course_id)
+        if not course:
+            raise HTTPException(status_code=404, detail="Associated course not found")
+        return paper, course
+
+    # 2. Check if course_or_paper_id is a QuestionPaper.id directly
+    paper = db.get(QuestionPaper, course_or_paper_id)
+    if paper:
+        if paper.user_id and paper.user_id != user.id:
+            raise HTTPException(status_code=403, detail="Access denied: You do not own this question paper")
+        course = db.get(Course, paper.course_id)
+        if course and course.user_id != user.id and not paper.user_id:
+            raise HTTPException(status_code=403, detail="Access denied: You do not own this question paper")
+        if not course:
+            raise HTTPException(status_code=404, detail="Associated course not found")
+        return paper, course
+
+    # 3. Check if course_or_paper_id is a Course.id
+    course = _assert_course_owner(db, course_or_paper_id, user)
+
+    # If exam_type not given, try to detect from workflow draft
+    if not exam_type:
+        draft = (
+            db.query(QuestionPaperWorkflowDraft)
+            .filter(
+                QuestionPaperWorkflowDraft.course_id == course.id,
+                QuestionPaperWorkflowDraft.user_id == user.id,
+            )
+            .first()
+        )
+        if draft and draft.blueprint_config:
+            exam_type = draft.blueprint_config.get("exam_type") or draft.blueprint_config.get("paper_details", {}).get("exam_type")
+
+    query = db.query(QuestionPaper).filter(QuestionPaper.course_id == course.id)
+    if exam_type:
+        paper = query.filter(QuestionPaper.exam_type == exam_type).order_by(QuestionPaper.version.desc(), QuestionPaper.updated_at.desc()).first()
+    else:
+        paper = query.order_by(QuestionPaper.version.desc(), QuestionPaper.updated_at.desc()).first()
+
+    if not paper:
+        # Fallback to any paper for this course if specific exam_type query was empty
+        paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course.id).order_by(QuestionPaper.version.desc(), QuestionPaper.updated_at.desc()).first()
+
+    if not paper:
+        raise HTTPException(status_code=404, detail="Question paper not found for this course")
+
+    return paper, course
 
 
 def _compute_paper_status(questions: List[Dict[str, Any]], current_status: str = "Draft") -> str:
@@ -344,6 +409,124 @@ def delete_workflow_draft(
     return {"status": "deleted"}
 
 
+def get_scoped_reference_materials(
+    db: Session,
+    course_id: uuid.UUID,
+    user_id: Optional[uuid.UUID] = None,
+    session_id: Optional[str] = None,
+) -> List[ReferenceMaterial]:
+    """Strictly loads reference materials for the current course and session/draft.
+    Only includes materials associated with the active draft's uploaded_files (or matching session_id),
+    with valid status in ['complete', 'ready', 'partial']. Old or unrelated materials are never included.
+    """
+    draft = None
+    if user_id:
+        draft = (
+            db.query(QuestionPaperWorkflowDraft)
+            .filter(
+                QuestionPaperWorkflowDraft.course_id == course_id,
+                QuestionPaperWorkflowDraft.user_id == user_id,
+            )
+            .first()
+        )
+    if not draft:
+        draft = (
+            db.query(QuestionPaperWorkflowDraft)
+            .filter(QuestionPaperWorkflowDraft.course_id == course_id)
+            .order_by(QuestionPaperWorkflowDraft.updated_at.desc())
+            .first()
+        )
+
+    allowed_ids = []
+    allowed_filenames = []
+    if draft and draft.uploaded_files:
+        for f in draft.uploaded_files:
+            if isinstance(f, dict):
+                fid = f.get("material_id") or f.get("id") or f.get("file_id")
+                if fid:
+                    try:
+                        allowed_ids.append(uuid.UUID(str(fid)))
+                    except (ValueError, TypeError):
+                        pass
+                fname = f.get("filename") or f.get("name")
+                if fname:
+                    allowed_filenames.append(fname)
+
+    query = db.query(ReferenceMaterial).filter(
+        ReferenceMaterial.course_id == course_id,
+        ReferenceMaterial.status.in_(["complete", "ready", "partial"]),
+    )
+
+    if allowed_ids or allowed_filenames:
+        clauses = []
+        if allowed_ids:
+            clauses.append(ReferenceMaterial.id.in_(allowed_ids))
+        if allowed_filenames:
+            clauses.append(ReferenceMaterial.filename.in_(allowed_filenames))
+        query = query.filter(or_(*clauses))
+    elif session_id:
+        query = query.filter(ReferenceMaterial.session_id == session_id)
+    elif draft and draft.session_id:
+        query = query.filter(ReferenceMaterial.session_id == draft.session_id)
+    else:
+        return []
+
+    materials = query.all()
+
+    # Deduplicate by filename taking the latest record that has chunks
+    deduped: Dict[str, ReferenceMaterial] = {}
+    for m in materials:
+        if m.filename not in deduped:
+            deduped[m.filename] = m
+        else:
+            cur = deduped[m.filename]
+            if (len(m.chunks or []) > len(cur.chunks or [])) or (m.created_at and cur.created_at and m.created_at > cur.created_at):
+                deduped[m.filename] = m
+
+    resolved_materials = list(deduped.values())
+
+    # Sync draft uploaded_files IDs if mismatched
+    if draft and draft.uploaded_files and resolved_materials:
+        updated_files = []
+        changed = False
+        for f in draft.uploaded_files:
+            if isinstance(f, dict):
+                f_copy = dict(f)
+                matched_mat = next((rm for rm in resolved_materials if rm.filename == (f.get("filename") or f.get("name"))), None)
+                if matched_mat and str(f.get("id")) != str(matched_mat.id):
+                    f_copy["id"] = str(matched_mat.id)
+                    f_copy["material_id"] = str(matched_mat.id)
+                    changed = True
+                updated_files.append(f_copy)
+            else:
+                updated_files.append(f)
+        if changed:
+            draft.uploaded_files = updated_files
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+
+    return resolved_materials
+
+
+def extract_chunks_from_materials(materials: List[ReferenceMaterial], session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    all_chunks = []
+    for m in materials:
+        if m.chunks:
+            meta = m.analysis_metadata or {}
+            for ch in m.chunks:
+                ch_copy = dict(ch)
+                ch_copy["material_id"] = str(m.id)
+                ch_copy["filename"] = m.filename
+                ch_copy["session_id"] = session_id or m.session_id or ""
+                ch_copy["course_id"] = str(m.course_id)
+                ch_copy["page"] = ch.get("page_or_slide") or ch.get("page", 1)
+                ch_copy["analysis_metadata"] = meta
+                all_chunks.append(ch_copy)
+    return all_chunks
+
+
 @router.get("/{course_id}/modules/{module_id}/question-types")
 def get_module_question_types_endpoint(
     course_id: uuid.UUID,
@@ -380,74 +563,6 @@ def get_module_question_types_endpoint(
                 content_types = m.get("content_types", [])
                 topics = m.get("topics", [])
                 break
-
-def get_scoped_reference_materials(
-    db: Session,
-    course_id: uuid.UUID,
-    user_id: Optional[uuid.UUID] = None,
-    session_id: Optional[str] = None,
-) -> List[ReferenceMaterial]:
-    """Strictly loads reference materials for the current course and session/draft.
-    Only includes materials associated with the active draft's uploaded_files (or matching session_id),
-    with valid status in ['complete', 'ready', 'partial']. Old or unrelated materials are never included.
-    """
-    draft = None
-    if user_id:
-        draft = (
-            db.query(QuestionPaperWorkflowDraft)
-            .filter(
-                QuestionPaperWorkflowDraft.course_id == course_id,
-                QuestionPaperWorkflowDraft.user_id == user_id,
-            )
-            .first()
-        )
-    if not draft:
-        draft = (
-            db.query(QuestionPaperWorkflowDraft)
-            .filter(QuestionPaperWorkflowDraft.course_id == course_id)
-            .order_by(QuestionPaperWorkflowDraft.updated_at.desc())
-            .first()
-        )
-
-    allowed_ids = []
-    if draft and draft.uploaded_files:
-        for f in draft.uploaded_files:
-            if isinstance(f, dict) and f.get("id"):
-                try:
-                    allowed_ids.append(uuid.UUID(str(f["id"])))
-                except (ValueError, TypeError):
-                    pass
-
-    query = db.query(ReferenceMaterial).filter(
-        ReferenceMaterial.course_id == course_id,
-        ReferenceMaterial.status.in_(["complete", "ready", "partial"]),
-    )
-
-    if allowed_ids:
-        query = query.filter(ReferenceMaterial.id.in_(allowed_ids))
-    elif session_id:
-        query = query.filter(ReferenceMaterial.session_id == session_id)
-    elif draft and draft.session_id:
-        query = query.filter(ReferenceMaterial.session_id == draft.session_id)
-    else:
-        return []
-
-    return query.all()
-
-
-def extract_chunks_from_materials(materials: List[ReferenceMaterial], session_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    all_chunks = []
-    for m in materials:
-        if m.chunks:
-            for ch in m.chunks:
-                ch_copy = dict(ch)
-                ch_copy["material_id"] = str(m.id)
-                ch_copy["filename"] = m.filename
-                ch_copy["session_id"] = session_id or m.session_id or ""
-                ch_copy["course_id"] = str(m.course_id)
-                all_chunks.append(ch_copy)
-    return all_chunks
-
 
     materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
     sample_chunks: List[Dict[str, Any]] = []
@@ -939,7 +1054,14 @@ def start_question_generation_job_endpoint(
     """Enqueues asynchronous background question generation job using Groq with live progress."""
     course = _assert_course_owner(db, course_id, user)
     exam_type = payload.get("exam_type", "MSE-2")
-    structure = payload.get("structure_settings") or {}
+    structure = dict(payload.get("structure_settings") or {})
+    if not structure:
+        structure = dict(payload)
+    if "questions_config" in payload and "questions_config" not in structure:
+        structure["questions_config"] = payload["questions_config"]
+    if "total_marks" in payload and "total_marks" not in structure:
+        structure["total_marks"] = payload["total_marks"]
+
     modules_config = payload.get("modules_config") or structure.get("modules_config") or []
     paper_details = payload.get("paper_details") or structure.get("paper_details") or {}
     override_weightage_warning = bool(payload.get("override_weightage_warning", False))
@@ -1015,11 +1137,7 @@ def update_single_question(
     user: User = Depends(get_current_user),
 ):
     """Edits text, Bloom level, CO, or marks of a specific question. Creates new version if exported."""
-    if paper_id:
-        paper = _assert_paper_owner(db, paper_id, user)
-    else:
-        _assert_course_owner(db, course_id, user)
-        paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
 
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
@@ -1036,6 +1154,7 @@ def update_single_question(
             found = True
             q_copy = dict(q)
             q_copy.update(payload)
+            q_copy["id"] = question_id
             # Faculty manual edit resolves flag and approves question
             q_copy["status"] = "approved"
             q_copy["needs_faculty_edit"] = False
@@ -1045,14 +1164,14 @@ def update_single_question(
             updated.append(q)
 
     if not found:
-        raise HTTPException(status_code=404, detail="Question ID not found")
+        raise HTTPException(status_code=404, detail=f"Question with ID '{question_id}' not found in paper")
 
     paper.questions = updated
     paper.status = _compute_paper_status(updated, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
-        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.course_id == course.id,
         QuestionPaperWorkflowDraft.user_id == user.id,
     ).first()
     if draft and draft.blueprint_config:
@@ -1080,16 +1199,8 @@ def regenerate_single_question_endpoint(
     user: User = Depends(get_current_user),
 ):
     """Regenerates a single question in-place: must differ from current and all other questions."""
-    course = _assert_course_owner(db, course_id, user)
-    if paper_id:
-        paper = _assert_paper_owner(db, paper_id, user)
-    else:
-        paper = (
-            db.query(QuestionPaper)
-            .filter(QuestionPaper.course_id == course_id)
-            .order_by(QuestionPaper.updated_at.desc())
-            .first()
-        )
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
+
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
 
@@ -1099,10 +1210,10 @@ def regenerate_single_question_endpoint(
         is_new_version = True
 
     session_id = payload.get("session_id") if payload else None
-    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
+    materials = get_scoped_reference_materials(db, course.id, user.id, session_id)
     all_chunks = extract_chunks_from_materials(materials)
 
-    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
+    sections = db.query(AAPSection).filter(AAPSection.course_id == course.id).all()
     context = build_context_from_db(course, sections)
 
     updated_questions = list(paper.questions)
@@ -1118,12 +1229,13 @@ def regenerate_single_question_endpoint(
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))
 
+    new_q["id"] = question_id
     paper.questions = updated_questions
     paper.status = _compute_paper_status(updated_questions, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
-        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.course_id == course.id,
         QuestionPaperWorkflowDraft.user_id == user.id,
     ).first()
     if draft and draft.blueprint_config:
@@ -1150,16 +1262,8 @@ def approve_question_endpoint(
     user: User = Depends(get_current_user),
 ):
     """Approves a single question in the review stage. Disallows approving flagged questions."""
-    _assert_course_owner(db, course_id, user)
-    if paper_id:
-        paper = _assert_paper_owner(db, paper_id, user)
-    else:
-        paper = (
-            db.query(QuestionPaper)
-            .filter(QuestionPaper.course_id == course_id)
-            .order_by(QuestionPaper.updated_at.desc())
-            .first()
-        )
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
+
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
 
@@ -1184,6 +1288,7 @@ def approve_question_endpoint(
                     detail="Cannot approve a flagged question with placeholder text. Please click 'Edit Question' to provide technical content before approving.",
                 )
             q_copy = dict(q)
+            q_copy["id"] = question_id
             q_copy["status"] = "approved"
             q_copy["needs_faculty_edit"] = False
             q_copy["flag_reason"] = ""
@@ -1192,14 +1297,14 @@ def approve_question_endpoint(
             updated.append(q)
 
     if not found:
-        raise HTTPException(status_code=404, detail="Question ID not found")
+        raise HTTPException(status_code=404, detail=f"Question with ID '{question_id}' not found in paper")
 
     paper.questions = updated
     paper.status = _compute_paper_status(updated, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
-        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.course_id == course.id,
         QuestionPaperWorkflowDraft.user_id == user.id,
     ).first()
     if draft and draft.blueprint_config:
@@ -1225,16 +1330,8 @@ def approve_all_questions_endpoint(
     user: User = Depends(get_current_user),
 ):
     """Approves all verified questions in the paper, skipping flagged placeholder questions."""
-    _assert_course_owner(db, course_id, user)
-    if paper_id:
-        paper = _assert_paper_owner(db, paper_id, user)
-    else:
-        paper = (
-            db.query(QuestionPaper)
-            .filter(QuestionPaper.course_id == course_id)
-            .order_by(QuestionPaper.updated_at.desc())
-            .first()
-        )
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
+
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
 
@@ -1269,7 +1366,7 @@ def approve_all_questions_endpoint(
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
-        QuestionPaperWorkflowDraft.course_id == course_id,
+        QuestionPaperWorkflowDraft.course_id == course.id,
         QuestionPaperWorkflowDraft.user_id == user.id,
     ).first()
     if draft and draft.blueprint_config:
@@ -1297,12 +1394,13 @@ def approve_all_questions_endpoint(
 @router.post("/{course_id}/finalize")
 def finalize_question_paper(
     course_id: uuid.UUID,
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Finalizes question paper and pre-populates the Audit document data."""
-    course = _assert_course_owner(db, course_id, user)
-    paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
+
     if not paper or not paper.questions:
         raise HTTPException(status_code=400, detail="Generate questions before finalizing paper")
 
@@ -1339,13 +1437,7 @@ def download_question_paper_docx(
     user: User = Depends(get_current_user),
 ):
     """Exports question paper in exact VIT format (.docx). Blocks download if flagged questions exist unless allow_blanks=True."""
-    if paper_id:
-        paper = _assert_paper_owner(db, paper_id, user)
-        course = db.get(Course, paper.course_id)
-    else:
-        course = _assert_course_owner(db, course_id, user)
-        paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
-    
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
     questions = paper.questions if paper else []
     struct = (paper.structure_settings if paper else {}) or {}
     p_details = struct.get("paper_details") or {}
@@ -1722,3 +1814,84 @@ def download_specific_model_answers_docx(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=filename,
     )
+
+
+@papers_router.post("/{paper_id}/questions/{question_id}/regenerate")
+def papers_regenerate_question(
+    paper_id: uuid.UUID,
+    question_id: str,
+    payload: Optional[Dict[str, Any]] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return regenerate_single_question_endpoint(
+        course_id=paper_id,
+        question_id=question_id,
+        payload=payload,
+        paper_id=paper_id,
+        db=db,
+        user=user,
+    )
+
+
+@papers_router.put("/{paper_id}/questions/{question_id}/approve")
+def papers_approve_question(
+    paper_id: uuid.UUID,
+    question_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return approve_question_endpoint(
+        course_id=paper_id,
+        question_id=question_id,
+        paper_id=paper_id,
+        db=db,
+        user=user,
+    )
+
+
+@papers_router.put("/{paper_id}/questions/{question_id}")
+def papers_update_question(
+    paper_id: uuid.UUID,
+    question_id: str,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return update_single_question(
+        course_id=paper_id,
+        question_id=question_id,
+        payload=payload,
+        paper_id=paper_id,
+        db=db,
+        user=user,
+    )
+
+
+@papers_router.put("/{paper_id}/approve-all")
+def papers_approve_all(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return approve_all_questions_endpoint(
+        course_id=paper_id,
+        paper_id=paper_id,
+        db=db,
+        user=user,
+    )
+
+
+@papers_router.post("/{paper_id}/finalize")
+def papers_finalize(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return finalize_question_paper(
+        course_id=paper_id,
+        paper_id=paper_id,
+        db=db,
+        user=user,
+    )
+
