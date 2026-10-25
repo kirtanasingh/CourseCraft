@@ -1,7 +1,9 @@
 import json
 import logging
 import re
+import threading
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.base import request_groq_completion, _parse_json_object
@@ -9,6 +11,44 @@ from app.core.config import settings
 from app.services.reference_material_service import search_chunks
 
 logger = logging.getLogger(__name__)
+
+_MODEL_CALL_LOGS: List[Dict[str, Any]] = []
+_MODEL_CALL_LOGS_LOCK = threading.Lock()
+
+
+def log_model_call(
+    purpose: str,
+    finish_reason: str,
+    content_length: int,
+    reasoning_length: int,
+    prompt_tokens: int,
+    completion_tokens: int,
+    limit: int,
+):
+    entry = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "purpose": purpose,
+        "finish_reason": finish_reason,
+        "content_length": content_length,
+        "reasoning_length": reasoning_length,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "limit": limit,
+    }
+    with _MODEL_CALL_LOGS_LOCK:
+        _MODEL_CALL_LOGS.append(entry)
+        if len(_MODEL_CALL_LOGS) > 200:
+            _MODEL_CALL_LOGS.pop(0)
+    logger.info(
+        f"[GROQ CALL] purpose='{purpose}', finish_reason='{finish_reason}', "
+        f"content_len={content_length}, reasoning_len={reasoning_length}, "
+        f"prompt_tokens={prompt_tokens}, completion_tokens={completion_tokens}, limit={limit}"
+    )
+
+
+def get_recent_model_call_logs() -> List[Dict[str, Any]]:
+    with _MODEL_CALL_LOGS_LOCK:
+        return list(_MODEL_CALL_LOGS)
 
 
 def validate_paper_structure(
@@ -622,11 +662,15 @@ def verify_question_candidate(
     3. Rejects questions with terms/formulas/names not present in the retrieved source chunks.
     4. Rejects cross-domain terminology leakage.
     """
-    if not cand_text or len(cand_text.strip()) < 20:
-        return {"valid": False, "reason": "Generated question text is empty or too short."}
+    if not cand_text or not cand_text.strip():
+        return {"valid": False, "reason": "Generated question text is empty."}
 
-    if "insufficient_source" in cand_text.lower():
+    # Check for insufficient indicators FIRST before string length checks!
+    if "insufficient" in cand_text.lower():
         return {"valid": False, "reason": "Model reported source text is insufficient for this subtopic."}
+
+    if len(cand_text.strip()) < 20:
+        return {"valid": False, "reason": f"Generated question text is too short ({len(cand_text.strip())} chars)."}
 
     # 1. Similarity check against all previous questions
     for prev_q in existing_questions:
@@ -650,7 +694,7 @@ def verify_question_candidate(
 
     c_name_lower = (course_name + " " + subtopic).lower()
     is_pe_course = any(t in c_name_lower for t in ["physical education", "fitness", "sports", "wellness", "athletic"])
-    is_cs_course = any(t in c_name_lower for t in ["network", "computing", "software", "database", "data structures", "algorithms", "cyber"])
+    is_cs_course = any(t in c_name_lower for t in ["network", "computing", "software", "database", "data structures", "algorithms", "cyber", "artificial intelligence", "machine learning", "ai", "operating systems"])
 
     cand_lower = cand_text.lower()
     if is_pe_course:
@@ -669,14 +713,22 @@ def verify_question_candidate(
                 }
 
     # 4. Grounding check on technical acronyms and terms
-    common_acronyms = {"THE", "AND", "FOR", "NOT", "ANY", "ALL", "VIT", "MSE", "CAT", "FAT", "PART", "SEE", "QUESTION", "TOTAL", "MARKS", "OUTLINE", "TRUE", "EACH", "BOTH"}
+    common_acronyms = {
+        "THE", "AND", "FOR", "NOT", "ANY", "ALL", "VIT", "MSE", "CAT", "FAT", "PART",
+        "SEE", "QUESTION", "TOTAL", "MARKS", "OUTLINE", "TRUE", "EACH", "BOTH", "AI",
+        "ML", "GUI", "API", "RAM", "CPU", "OS", "IO", "IF", "THEN", "ELSE", "GIVEN",
+        "FIND", "SHOW", "WITH", "FROM", "INTO", "OVER", "ALSO", "CASE", "WHEN", "WHAT",
+        "HOW", "WHY", "NAME", "DATA", "USING", "LIST", "STEP", "NOTE", "JUST", "SUCH",
+        "WHERE", "RULE", "SET", "NEW", "ONE", "TWO", "BASE", "BEST", "WORST", "AVG",
+        "NONE", "NULL", "SOME", "MANY", "VERY", "MORE", "LESS", "HIGH", "LOW"
+    }
     cand_acronyms = {
-        w for w in re.findall(r"\b[A-Z0-9]{2,6}\b", cand_text)
-        if not w.isdigit() and w not in common_acronyms and not re.match(r"^Q\d+", w) and not re.match(r"^CO\d+", w)
+        w for w in re.findall(r"\b[A-Z]{2,6}\b", cand_text)
+        if w not in common_acronyms and not re.match(r"^Q\d+", w) and not re.match(r"^CO\d+", w)
     }
 
     for ac in cand_acronyms:
-        if ac.lower() not in source_blob and ac.lower() not in subtopic.lower():
+        if ac.lower() not in source_blob and ac.lower() not in subtopic.lower() and ac.lower() not in course_name.lower():
             return {
                 "valid": False,
                 "reason": f"Question introduces ungrounded technical acronym '{ac}' not found in source text.",
@@ -708,9 +760,8 @@ def generate_and_verify_slot(
     sub_letter = slot.get("sub_letter", "A")
     choice_rule = slot.get("choice_rule", "")
 
-    # 1. Hierarchical Retrieval: topic -> module fallback -> whole upload fallback
-    retrieval_tier = "topic"
-    # Tier 1: Retrieve by topic across the session
+    # 1. Scoped Retrieval: Tier 1 (topic) -> Tier 2 (module)
+    # Strictly limited to the material ids / session chunks. Never falls back to unrelated files.
     chunks = search_chunks(
         all_chunks,
         query_terms=[subtopic],
@@ -721,7 +772,6 @@ def generate_and_verify_slot(
 
     # Tier 2: Fallback to module if topic search returned insufficient text
     if not chunks or len(source_text) < 100:
-        retrieval_tier = "module"
         chunks = search_chunks(
             all_chunks,
             query_terms=[subtopic, f"Module {mod_no}"],
@@ -731,26 +781,14 @@ def generate_and_verify_slot(
         )
         source_text = " ".join([c.get("text", "") for c in chunks]).strip()
 
-    # Tier 3: Fallback to whole upload session if module search returned insufficient text
-    if not chunks or len(source_text) < 100:
-        retrieval_tier = "whole_upload"
-        chunks = search_chunks(
-            all_chunks,
-            query_terms=[subtopic, course_name],
-            session_id=session_id,
-            top_k=4,
-        )
-        source_text = " ".join([c.get("text", "") for c in chunks]).strip()
-
+    # If nothing relevant is found for this topic/module in the current materials:
     if not chunks or len(source_text) < 30:
-        fallback_file = all_chunks[0].get("filename") if all_chunks else "None"
-        fallback_page = all_chunks[0].get("page_or_slide", 1) if all_chunks else 0
         return {
             "id": slot.get("id") or str(uuid.uuid4()),
             "question_number": q_num,
             "sub_letter": sub_letter,
             "choice_rule": choice_rule,
-            "question_text": f"[Needs Faculty Input: Insufficient source content for Module {mod_no} ({subtopic})]",
+            "question_text": f"[Needs Faculty Input: No source for this topic ({subtopic})]",
             "module_no": str(mod_no),
             "subtopic": subtopic,
             "co_mapped": co,
@@ -760,17 +798,18 @@ def generate_and_verify_slot(
             "category": cat,
             "marks": marks_each,
             "model_answer_outline": "Requires faculty rubric.",
-            "source_file": fallback_file,
-            "source_page": fallback_page,
+            "source_file": "No Source",
+            "source_page": 0,
             "status": "flagged",
             "needs_faculty_edit": True,
-            "flag_reason": f"Insufficient source text: No source content found in uploaded materials for Module {mod_no} ({subtopic}) across topic, module, and whole upload tiers. Upload reference materials or edit manually.",
+            "flag_reason": f"No source for this topic: no relevant reference material content found for topic '{subtopic}' in Module {mod_no}. Upload relevant reference materials or edit manually.",
         }
 
     # 2. Generator + Verifier (up to 3 retries)
     last_reason = "Generation did not succeed"
     cand_text = ""
     cand_data: Dict[str, Any] = {}
+    completion_limit = 4096
 
     if getattr(settings, "GROQ_API_KEY", None):
         for attempt in range(3):
@@ -798,9 +837,43 @@ def generate_and_verify_slot(
                     ],
                     json_mode=True,
                     temperature=temp,
+                    max_completion_tokens=completion_limit,
                 )
-                cand_data = _parse_json_object(response.choices[0].message.content)
+
+                finish_reason = getattr(response.choices[0], "finish_reason", "stop")
+                usage = getattr(response, "usage", None)
+                p_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
+                c_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
+                reasoning_tokens = getattr(getattr(usage, "completion_tokens_details", None), "reasoning_tokens", 0)
+                raw_content = response.choices[0].message.content or ""
+
+                log_model_call(
+                    purpose=f"generate_question Q{q_num}.{sub_letter} (attempt {attempt+1})",
+                    finish_reason=finish_reason,
+                    content_length=len(raw_content),
+                    reasoning_length=reasoning_tokens,
+                    prompt_tokens=p_tokens,
+                    completion_tokens=c_tokens,
+                    limit=completion_limit,
+                )
+
+                if finish_reason == "length":
+                    last_reason = f"model returned incomplete content, finish_reason=length ({c_tokens} tokens vs limit {completion_limit})"
+                    completion_limit += 2048
+                    continue
+
+                if not raw_content.strip():
+                    last_reason = f"model returned empty content, finish_reason={finish_reason}"
+                    continue
+
+                cand_data = _parse_json_object(raw_content)
                 cand_text = str(cand_data.get("question_text", "")).strip()
+
+                if "insufficient" in cand_text.lower():
+                    ins_reason = cand_data.get("reason", "Source text does not cover topic")
+                    last_reason = f"Model reported source text is insufficient: {ins_reason}"
+                    # Do not pointlessly retry if model determined source is insufficient
+                    break
 
                 # Verifier check
                 v_res = verify_question_candidate(
@@ -835,6 +908,10 @@ def generate_and_verify_slot(
                     }
                 else:
                     last_reason = v_res["reason"]
+
+            except json.JSONDecodeError as jde:
+                last_reason = f"JSON parse error: {str(jde)}"
+                continue
             except Exception as e:
                 last_reason = f"AI Generation error: {str(e)}"
                 continue
@@ -855,12 +932,13 @@ def generate_and_verify_slot(
         "category": cat,
         "marks": marks_each,
         "model_answer_outline": cand_data.get("model_answer_outline", "Requires faculty rubric."),
-        "source_file": chunks[0]["filename"] if chunks else "None",
+        "source_file": chunks[0]["filename"] if chunks else "No Source",
         "source_page": chunks[0].get("page_or_slide", 1) if chunks else 0,
         "status": "flagged",
         "needs_faculty_edit": True,
-        "flag_reason": f"Needs faculty edit: {last_reason} (attempted 3 verification cycles)",
+        "flag_reason": f"Needs faculty edit: {last_reason}",
     }
+
 
 
 def regenerate_single_question(

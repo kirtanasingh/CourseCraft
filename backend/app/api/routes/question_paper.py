@@ -312,18 +312,80 @@ def get_module_question_types_endpoint(
                 topics = m.get("topics", [])
                 break
 
-    mat_query = db.query(ReferenceMaterial).filter(
+def get_scoped_reference_materials(
+    db: Session,
+    course_id: uuid.UUID,
+    user_id: Optional[uuid.UUID] = None,
+    session_id: Optional[str] = None,
+) -> List[ReferenceMaterial]:
+    """Strictly loads reference materials for the current course and session/draft.
+    Only includes materials associated with the active draft's uploaded_files (or matching session_id),
+    with valid status in ['complete', 'ready', 'partial']. Old or unrelated materials are never included.
+    """
+    draft = None
+    if user_id:
+        draft = (
+            db.query(QuestionPaperWorkflowDraft)
+            .filter(
+                QuestionPaperWorkflowDraft.course_id == course_id,
+                QuestionPaperWorkflowDraft.user_id == user_id,
+            )
+            .first()
+        )
+    if not draft:
+        draft = (
+            db.query(QuestionPaperWorkflowDraft)
+            .filter(QuestionPaperWorkflowDraft.course_id == course_id)
+            .order_by(QuestionPaperWorkflowDraft.updated_at.desc())
+            .first()
+        )
+
+    allowed_ids = []
+    if draft and draft.uploaded_files:
+        for f in draft.uploaded_files:
+            if isinstance(f, dict) and f.get("id"):
+                try:
+                    allowed_ids.append(uuid.UUID(str(f["id"])))
+                except (ValueError, TypeError):
+                    pass
+
+    query = db.query(ReferenceMaterial).filter(
         ReferenceMaterial.course_id == course_id,
-        ReferenceMaterial.status.in_(["ready", "partial"]),
+        ReferenceMaterial.status.in_(["complete", "ready", "partial"]),
     )
-    if session_id:
-        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
-    materials = mat_query.all()
+
+    if allowed_ids:
+        query = query.filter(ReferenceMaterial.id.in_(allowed_ids))
+    elif session_id:
+        query = query.filter(ReferenceMaterial.session_id == session_id)
+    elif draft and draft.session_id:
+        query = query.filter(ReferenceMaterial.session_id == draft.session_id)
+    else:
+        return []
+
+    return query.all()
+
+
+def extract_chunks_from_materials(materials: List[ReferenceMaterial], session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    all_chunks = []
+    for m in materials:
+        if m.chunks:
+            for ch in m.chunks:
+                ch_copy = dict(ch)
+                ch_copy["material_id"] = str(m.id)
+                ch_copy["filename"] = m.filename
+                ch_copy["session_id"] = session_id or m.session_id or ""
+                ch_copy["course_id"] = str(m.course_id)
+                all_chunks.append(ch_copy)
+    return all_chunks
+
+
+    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
     sample_chunks: List[Dict[str, Any]] = []
     for m in materials:
         if m.chunks:
             for c in m.chunks:
-                if str(c.get("module")) == str(module_id) or any(
+                if str(c.get("module")) == str(module_id) or str(c.get("module_no")) == str(module_id) or any(
                     str(module_id) in str(mod) for mod in c.get("modules", [])
                 ):
                     sample_chunks.append(c)
@@ -358,18 +420,12 @@ def post_module_question_types_endpoint(
     topics = payload.get("topics") or []
     session_id = payload.get("session_id")
 
-    mat_query = db.query(ReferenceMaterial).filter(
-        ReferenceMaterial.course_id == course_id,
-        ReferenceMaterial.status.in_(["ready", "partial"]),
-    )
-    if session_id:
-        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
-    materials = mat_query.all()
+    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
     sample_chunks: List[Dict[str, Any]] = []
     for m in materials:
         if m.chunks:
             for c in m.chunks:
-                if str(c.get("module")) == str(module_id) or any(
+                if str(c.get("module")) == str(module_id) or str(c.get("module_no")) == str(module_id) or any(
                     str(module_id) in str(mod) for mod in c.get("modules", [])
                 ):
                     sample_chunks.append(c)
@@ -679,18 +735,8 @@ def generate_questions(
             },
         )
 
-    mat_query = db.query(ReferenceMaterial).filter(
-        ReferenceMaterial.course_id == course_id,
-        ReferenceMaterial.status.in_(["ready", "partial"]),
-    )
-    if session_id:
-        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
-
-    materials = mat_query.all()
-    all_chunks = []
-    for m in materials:
-        if m.chunks:
-            all_chunks.extend(m.chunks)
+    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
+    all_chunks = extract_chunks_from_materials(materials)
 
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
     context = build_context_from_db(course, sections)
@@ -814,21 +860,8 @@ def start_question_generation_job_endpoint(
             },
         )
 
-    mat_query = db.query(ReferenceMaterial).filter(
-        ReferenceMaterial.course_id == course_id,
-        ReferenceMaterial.status.in_(["ready", "partial"]),
-    )
-    if session_id:
-        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
-
-    materials = mat_query.all()
-    all_chunks = []
-    for m in materials:
-        if m.chunks:
-            for ch in m.chunks:
-                ch_copy = dict(ch)
-                ch_copy["session_id"] = m.session_id
-                all_chunks.append(ch_copy)
+    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
+    all_chunks = extract_chunks_from_materials(materials)
 
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
     context = build_context_from_db(course, sections)
@@ -919,21 +952,8 @@ def regenerate_single_question_endpoint(
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
 
-    session_id = (payload or {}).get("session_id")
-    mat_query = db.query(ReferenceMaterial).filter(
-        ReferenceMaterial.course_id == course_id,
-        ReferenceMaterial.status.in_(["ready", "partial"]),
-    )
-    if session_id:
-        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
-    materials = mat_query.all()
-    all_chunks = []
-    for m in materials:
-        if m.chunks:
-            for ch in m.chunks:
-                ch_copy = dict(ch)
-                ch_copy["session_id"] = m.session_id
-                all_chunks.append(ch_copy)
+    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
+    all_chunks = extract_chunks_from_materials(materials)
 
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
     context = build_context_from_db(course, sections)
@@ -1052,6 +1072,7 @@ def approve_all_questions_endpoint(
         q_text = str(q.get("question_text", ""))
         is_flagged = (
             q.get("needs_faculty_edit")
+            or q.get("status") == "flagged"
             or "[Needs Faculty" in q_text
             or "INSUFFICIENT" in q_text.upper()
         )
@@ -1141,24 +1162,24 @@ def download_question_paper_docx(
     struct = (paper.structure_settings if paper else {}) or {}
     p_details = struct.get("paper_details") or {}
 
-    # Block download if any question is flagged or unapproved unless explicitly permitted
-    if not allow_blanks:
-        unapproved_or_flagged = []
-        for q in questions:
-            q_label = f"Q{q.get('question_number', 1)}({q.get('sub_letter', 'A')})"
-            q_text = str(q.get("question_text", ""))
-            if (
-                q.get("needs_faculty_edit")
-                or "[Needs Faculty" in q_text
-                or "INSUFFICIENT" in q_text.upper()
-                or q.get("status") != "approved"
-            ):
-                unapproved_or_flagged.append(q_label)
-        if unapproved_or_flagged:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot export question paper: {len(unapproved_or_flagged)} question(s) are flagged or unapproved ({', '.join(unapproved_or_flagged)}). Resolve or approve all questions, or pass allow_blanks=true to download with placeholders.",
-            )
+    # DOCX export is blocked while any placeholder or flag remains
+    unapproved_or_flagged = []
+    for q in questions:
+        q_label = f"Q{q.get('question_number', 1)}({q.get('sub_letter', 'A')})"
+        q_text = str(q.get("question_text", ""))
+        if (
+            q.get("needs_faculty_edit")
+            or q.get("status") == "flagged"
+            or "[Needs Faculty" in q_text
+            or "INSUFFICIENT" in q_text.upper()
+            or q.get("status") != "approved"
+        ):
+            unapproved_or_flagged.append(q_label)
+    if unapproved_or_flagged:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot export question paper: {len(unapproved_or_flagged)} question(s) are flagged, contain placeholders, or are unapproved ({', '.join(unapproved_or_flagged)}). All questions must be verified and approved before DOCX export.",
+        )
 
     paper_dict = {
         "course_name": p_details.get("subject") or course.course_name,

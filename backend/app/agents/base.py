@@ -149,13 +149,14 @@ def request_groq_completion(
     json_mode: bool,
     temperature: float,
     max_retries: int | None = None,
+    max_completion_tokens: int | None = None,
 ):
     """The only gateway for Groq chat requests in this backend."""
     bounded_messages = [
         {**message, "content": _truncate_prompt(message["content"])}
         for message in messages
     ]
-    completion_tokens = settings.GROQ_MAX_COMPLETION_TOKENS
+    completion_tokens = max_completion_tokens or settings.GROQ_MAX_COMPLETION_TOKENS
     token_cost = _estimate_tokens(
         *(message["content"] for message in bounded_messages),
         completion_tokens=completion_tokens,

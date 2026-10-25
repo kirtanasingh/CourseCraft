@@ -904,14 +904,35 @@ def search_chunks(
     session_id: Optional[str] = None,
     target_content_type: Optional[str] = None,
     top_k: int = 4,
+    allowed_material_ids: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Ranks chunks based on term matching, module tagging, session isolation, and content type."""
+    """Ranks chunks based on term matching, module tagging, session isolation, and content type.
+    Strictly enforces session and allowed_material_ids scoping. Never returns unrelated chunks with score <= 0.
+    """
     scored = []
-    q_words = [w.lower() for w in query_terms if len(w) > 2]
+    
+    STOPWORDS = {
+        "the", "a", "an", "and", "or", "of", "in", "on", "at", "to", "for",
+        "with", "by", "from", "as", "is", "are", "was", "were", "be", "been",
+        "this", "that", "these", "those", "what", "which", "how", "why", "when"
+    }
+    phrases = [qt.strip().lower() for qt in query_terms if qt and len(qt.strip()) > 2]
+    q_words: set[str] = set()
+    for qt in query_terms:
+        if not qt:
+            continue
+        words = re.findall(r"[a-zA-Z0-9_\-\.]+", qt.lower())
+        for w in words:
+            if len(w) > 2 and w not in STOPWORDS:
+                q_words.add(w)
 
     for c in chunks:
-        # Enforce session isolation if specified
-        if session_id and c.get("session_id") and c.get("session_id") != session_id:
+        # Enforce material_id isolation if specified
+        if allowed_material_ids and c.get("material_id") and str(c.get("material_id")) not in allowed_material_ids:
+            continue
+
+        # Enforce session isolation if specified (when allowed_material_ids not specified)
+        if not allowed_material_ids and session_id and c.get("session_id") and c.get("session_id") != session_id:
             continue
 
         score = 0
@@ -922,25 +943,38 @@ def search_chunks(
         if c.get("module"):
             c_mods.append(str(c["module"]).lower())
 
-        # Module match bonus
+        # Exact phrase match in topic or text
+        for phr in phrases:
+            if phr in c_topic:
+                score += 25
+            if phr in c_text:
+                score += 15
+
+        # Sub-word match
+        term_matched = False
+        for qw in q_words:
+            if qw in c_topic:
+                score += 10
+                term_matched = True
+            if qw in c_text:
+                score += 3 + min(8, c_text.count(qw) * 2)
+                term_matched = True
+
+        # Module match bonus ONLY if there is at least some topical match or no query words
         if target_module:
             tm_str = str(target_module).lower()
             if tm_str == c_mod_no or any(tm_str in m for m in c_mods):
-                score += 12
-
-        # Topic match bonus
-        for qw in q_words:
-            if qw in c_topic:
-                score += 8
-            if qw in c_text:
-                score += 2 + min(5, c_text.count(qw))
+                if term_matched or not q_words:
+                    score += 12
 
         # Content type match bonus
         if target_content_type and target_content_type.lower() in [ct.lower() for ct in c.get("content_types", [])]:
             score += 5
 
-        if score > 0 or len(chunks) <= top_k:
+        # Never return zero-score / non-matching chunks!
+        if score > 0:
             scored.append((score, c))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     return [item[1] for item in scored[:top_k]]
+

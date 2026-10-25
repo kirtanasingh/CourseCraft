@@ -1202,6 +1202,7 @@ export function QuestionPaperScreen() {
         prev.map((q) => {
           const isFlagged =
             q.needs_faculty_edit ||
+            q.status === "flagged" ||
             q.question_text.includes("[Needs Faculty") ||
             q.question_text.toUpperCase().includes("INSUFFICIENT");
           return !isFlagged
@@ -1266,17 +1267,18 @@ export function QuestionPaperScreen() {
     }
   };
 
-  const handleDownload = async (allowBlanks: boolean = false) => {
+  const handleDownload = async () => {
     if (!selectedCourseId) return;
     const unapproved = questions.filter(
       (q) =>
         q.needs_faculty_edit ||
+        q.status === "flagged" ||
         q.question_text.includes("[Needs Faculty") ||
         q.question_text.toUpperCase().includes("INSUFFICIENT") ||
         q.status !== "approved"
     );
 
-    if (unapproved.length > 0 && !allowBlanks) {
+    if (unapproved.length > 0) {
       setDownloadModal({
         isOpen: true,
         unapprovedSlots: unapproved.map((q) => `Q${q.question_number}(${q.sub_letter})`),
@@ -1285,7 +1287,7 @@ export function QuestionPaperScreen() {
     }
 
     try {
-      await questionPaperApi.downloadDocx(selectedCourseId, allowBlanks);
+      await questionPaperApi.downloadDocx(selectedCourseId, false);
       toast.success("Question Paper DOCX downloaded successfully");
       setDownloadModal({ isOpen: false, unapprovedSlots: [] });
     } catch (err: any) {
@@ -1447,15 +1449,9 @@ export function QuestionPaperScreen() {
             <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: T.divider }}>
               <button
                 onClick={() => setDownloadModal({ isOpen: false, unapprovedSlots: [] })}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors"
               >
-                Cancel & Edit Questions
-              </button>
-              <button
-                onClick={() => handleDownload(true)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 transition-colors"
-              >
-                Download Anyway
+                Resolve Flagged Questions
               </button>
             </div>
           </div>
