@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import pymupdf  # PyMuPDF
@@ -13,6 +14,29 @@ from app.core.config import settings
 from app.agents.base import request_groq_completion, _parse_json_object
 
 logger = logging.getLogger(__name__)
+
+
+def format_timing_breakdown(timing: Dict[str, Any]) -> str:
+    """Formats seconds spent in extraction, rendering, OCR, cleaning, LLM calls, merging, and saving."""
+    lines = [
+        "================ TIMING BREAKDOWN ================",
+        f"File: {timing.get('filename', 'Unknown')} ({timing.get('total_pages', 0)} pages)",
+        f"- Text extraction:        {timing.get('text_extraction_seconds', 0.0):.2f}s",
+        f"- Page rendering:         {timing.get('page_rendering_seconds', 0.0):.2f}s",
+        f"- OCR total:              {timing.get('ocr_total_seconds', 0.0):.2f}s (avg {timing.get('ocr_avg_per_page_seconds', 0.0):.2f}s/page across {timing.get('ocr_pages_count', 0)} pages)",
+        f"- Cleaning:               {timing.get('cleaning_seconds', 0.0):.2f}s",
+        f"- LLM calls total:        {timing.get('llm_calls_total_seconds', 0.0):.2f}s ({len(timing.get('llm_calls_detail', []))} calls)",
+    ]
+    for c in timing.get("llm_calls_detail", []):
+        lines.append(f"    * Call {c.get('slice')}: {c.get('seconds', 0.0):.2f}s ({c.get('chars', 0)} chars, pages {c.get('pages', '?')})")
+    lines.extend([
+        f"- Merging:                {timing.get('merging_seconds', 0.0):.2f}s",
+        f"- Saving:                 {timing.get('saving_seconds', 0.0):.2f}s",
+        f"- Total time:             {timing.get('total_elapsed_seconds', 0.0):.2f}s",
+        "==================================================",
+    ])
+    return "\n".join(lines)
+
 
 # Content type classification heuristics
 CONTENT_TYPE_REGEXES = {
@@ -83,6 +107,83 @@ def clean_extracted_text(text: str) -> str:
     return "\n".join(cleaned_lines).strip()
 
 
+_worker_ocr = None
+
+
+def _ocr_worker_init():
+    """Initializes RapidOCR once per worker process with bounded thread count."""
+    global _worker_ocr
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+    os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+    os.environ["NUMEXPR_NUM_THREADS"] = "1"
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+        _worker_ocr = RapidOCR()
+    except Exception as e:
+        logger.error(f"RapidOCR initialization failed in worker: {e}")
+
+
+def _ocr_page_worker_task(task_args: Tuple[str, int, int]) -> Tuple[int, str, float, float]:
+    """
+    Renders page at specified DPI (150) grayscale, crops whitespace margins,
+    and runs RapidOCR. Returns (page_num, raw_ocr_text, render_time, ocr_time).
+    """
+    file_path_str, page_num, dpi = task_args
+    global _worker_ocr
+    if _worker_ocr is None:
+        _ocr_worker_init()
+
+    t_render = 0.0
+    t_ocr = 0.0
+    ocr_text = ""
+    try:
+        doc = pymupdf.open(file_path_str)
+        page = doc[page_num - 1]
+
+        # Skip blank pages with no text, drawings, or images
+        raw_t = page.get_text("text").strip()
+        if not raw_t and not page.get_images() and not page.get_drawings():
+            doc.close()
+            return page_num, "", 0.0, 0.0
+
+        t_r_start = time.time()
+        pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+        doc.close()
+
+        png_bytes = pix.tobytes("png")
+        try:
+            from PIL import Image, ImageChops
+            im = Image.open(io.BytesIO(png_bytes))
+            inv = ImageChops.invert(im)
+            bbox = inv.getbbox()
+            if not bbox:
+                # Fully blank image with no visible markings
+                return page_num, "", time.time() - t_r_start, 0.0
+            if bbox != (0, 0, im.width, im.height):
+                im = im.crop(bbox)
+                buf = io.BytesIO()
+                im.save(buf, format="PNG")
+                png_bytes = buf.getvalue()
+        except Exception:
+            pass
+
+        t_render = time.time() - t_r_start
+
+        if _worker_ocr is not None:
+            t_o_start = time.time()
+            ocr_res, _ = _worker_ocr(png_bytes)
+            t_ocr = time.time() - t_o_start
+            if ocr_res:
+                lines = [line[1] for line in ocr_res if line and len(line) > 1]
+                ocr_text = "\n".join(lines)
+    except Exception as e:
+        logger.error(f"Worker OCR error on page {page_num}: {e}")
+
+    return page_num, ocr_text, t_render, t_ocr
+
+
 def extract_text_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
     """Extracts text page by page from PDF using PyMuPDF (backwards compatible)."""
     detailed = extract_pdf_detailed(file_path)
@@ -95,8 +196,11 @@ def extract_pdf_detailed(
 ) -> Dict[str, Any]:
     """
     Extracts text page by page from PDF.
-    Detects scanned / empty text layers and applies local RapidOCR at 200 DPI.
-    Caches OCR results by SHA-256 hash in storage/ocr_cache/{file_hash}.json.
+    - Fast text-layer check: pages with >= 30 chars use native text layer directly.
+    - OCR Cache: instantaneous load for already-analyzed pages (file hash + page num).
+    - Blank skipping: pure-image or blank pages with no text content skipped.
+    - Parallel OCR: runs across CPU cores minus 1 at 150 DPI grayscale with single model loading per worker.
+    - Live progress callback with real completion counts and time estimate.
     """
     file_path = Path(file_path)
     file_bytes = file_path.read_bytes()
@@ -116,57 +220,92 @@ def extract_pdf_detailed(
             logger.warning(f"Failed to read OCR cache {cache_file}: {e}")
 
     doc = pymupdf.open(str(file_path))
-    pages_data = []
-    scanned_pages: List[int] = []
-    ocr_engine = None
-    newly_ocrd = False
     total_pages = len(doc)
+    pages_raw = []
+    pages_needing_ocr = []
 
+    timing_stats = {
+        "text_extraction_seconds": 0.0,
+        "page_rendering_seconds": 0.0,
+        "ocr_total_seconds": 0.0,
+        "ocr_pages_count": 0,
+        "cleaning_seconds": 0.0,
+    }
+
+    t_ext_start = time.time()
     for page_idx in range(total_pages):
         page = doc[page_idx]
         page_num = page_idx + 1
         raw_text = page.get_text("text").strip()
-        is_ocr = False
+
+        # Check if text layer is sufficient (>= 30 chars)
+        if len(raw_text) >= 30:
+            pages_raw.append((page_num, raw_text, False, False))  # (num, text, is_ocr, is_blank)
+        elif page_num in cached_ocr_pages:
+            pages_raw.append((page_num, cached_ocr_pages[page_num], True, False))
+        else:
+            # Check if pure blank page
+            is_blank = (not raw_text and not page.get_images() and not page.get_drawings())
+            if is_blank:
+                pages_raw.append((page_num, "", False, True))
+            else:
+                pages_needing_ocr.append(page_num)
+                pages_raw.append((page_num, None, True, False))
+
+    doc.close()
+    timing_stats["text_extraction_seconds"] += time.time() - t_ext_start
+
+    # If some pages need OCR, run them in parallel
+    newly_ocrd = False
+    if pages_needing_ocr:
+        max_workers = max(1, min((os.cpu_count() or 4) - 1, 8))
+        logger.info(f"Running parallel OCR for {len(pages_needing_ocr)} pages with {max_workers} workers at 150 DPI grayscale...")
+
+        tasks = [(str(file_path), p_num, 150) for p_num in pages_needing_ocr]
+        completed_ocr = 0
+        total_ocr = len(pages_needing_ocr)
+        t_ocr_batch_start = time.time()
+
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        with ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init) as executor:
+            future_to_page = {executor.submit(_ocr_page_worker_task, t): t[1] for t in tasks}
+            for future in as_completed(future_to_page):
+                p_num = future_to_page[future]
+                completed_ocr += 1
+                try:
+                    _, ocr_text, t_render, t_ocr = future.result()
+                    cached_ocr_pages[p_num] = ocr_text
+                    timing_stats["page_rendering_seconds"] += t_render
+                    timing_stats["ocr_total_seconds"] += t_ocr
+                    timing_stats["ocr_pages_count"] += 1
+                    newly_ocrd = True
+                except Exception as exc:
+                    logger.error(f"OCR page {p_num} generated exception: {exc}")
+                    cached_ocr_pages[p_num] = ""
+
+                # Estimate remaining time
+                elapsed_batch = time.time() - t_ocr_batch_start
+                avg_time = elapsed_batch / completed_ocr
+                rem_sec = int((total_ocr - completed_ocr) * avg_time)
+                if on_progress:
+                    est_str = f"est. {rem_sec}s left" if rem_sec > 0 else "finishing"
+                    on_progress(completed_ocr, total_ocr, f"OCR {completed_ocr}/{total_ocr} pages ({est_str})")
+
+    # Assemble all pages_data in sequential order and clean text
+    pages_data = []
+    scanned_pages: List[int] = []
+
+    for page_num, raw_val, is_ocr, is_blank in pages_raw:
+        if raw_val is None:
+            raw_val = cached_ocr_pages.get(page_num, "")
+
+        t_cl = time.time()
+        text = clean_extracted_text(raw_val) if not is_blank else ""
+        timing_stats["cleaning_seconds"] += time.time() - t_cl
+
         is_scanned = False
         is_unreadable = False
-
-        if len(raw_text) >= 40:
-            text = clean_extracted_text(raw_text)
-            if on_progress:
-                on_progress(page_num, total_pages, "text_layer")
-        else:
-            # Empty / vector-drawn / scanned text page: use OCR
-            if page_num in cached_ocr_pages:
-                text = clean_extracted_text(cached_ocr_pages[page_num])
-                is_ocr = True
-                if on_progress:
-                    on_progress(page_num, total_pages, "ocr_cache")
-            else:
-                if on_progress:
-                    on_progress(page_num, total_pages, "ocr")
-                if ocr_engine is None:
-                    try:
-                        from rapidocr_onnxruntime import RapidOCR
-                        ocr_engine = RapidOCR()
-                    except Exception as e:
-                        logger.error(f"RapidOCR initialization failed: {e}")
-
-                ocr_text = ""
-                if ocr_engine is not None:
-                    try:
-                        pix = page.get_pixmap(dpi=200)
-                        ocr_res, _ = ocr_engine(pix.tobytes("png"))
-                        if ocr_res:
-                            ocr_text = "\n".join([line[1] for line in ocr_res])
-                    except Exception as ocr_err:
-                        logger.error(f"OCR failed on page {page_num}: {ocr_err}")
-
-                text = clean_extracted_text(ocr_text)
-                is_ocr = True
-                cached_ocr_pages[page_num] = text
-                newly_ocrd = True
-
-        if len(text) < 30:
+        if len(text) < 30 and not is_blank:
             is_scanned = True
             is_unreadable = True
             scanned_pages.append(page_num)
@@ -180,8 +319,6 @@ def extract_pdf_detailed(
             "is_unreadable": is_unreadable,
         })
 
-    doc.close()
-
     # Save cache if we newly OCR'd pages
     if newly_ocrd:
         try:
@@ -192,7 +329,7 @@ def extract_pdf_detailed(
                 "pages": [
                     {
                         "page_num": p["page_num"],
-                        "ocr_text": p["text"],
+                        "ocr_text": cached_ocr_pages.get(p["page_num"], p["text"]),
                         "char_count": p["char_count"],
                         "is_ocr": p["is_ocr"],
                         "is_scanned": p["is_scanned"],
@@ -220,6 +357,7 @@ def extract_pdf_detailed(
         "ocr_pages": ocr_pages,
         "unreadable_pages": unreadable_pages,
         "chars_extracted": chars_extracted,
+        "timing_stats": timing_stats,
     }
 
 
@@ -350,6 +488,7 @@ def analyze_document_with_groq(
     pages_or_slides: List[Dict[str, Any]],
     file_type: str,
     course_name: str = "",
+    on_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> Dict[str, Any]:
     """
     Analyzes whole document text using Groq to extract authentic modules,
@@ -379,6 +518,9 @@ def analyze_document_with_groq(
         slices.append(cur_slice)
 
     slice_results: List[Tuple[int, int, Dict[str, Any]]] = []
+    llm_call_timings: List[Dict[str, Any]] = []
+    t_llm_start_all = time.time()
+
     system_prompt = (
         "You are an expert university curriculum analyst. Analyze the following academic document excerpt "
         "and extract its high-level thematic module title, key topics (with source page numbers), and detected pedagogical content types. "
@@ -393,7 +535,11 @@ def analyze_document_with_groq(
     )
 
     if getattr(settings, "GROQ_API_KEY", None):
-        for idx, s in enumerate(slices):
+        max_llm_workers = max(1, min(len(slices), 6))
+        slice_tasks = [(i, s) for i, s in enumerate(slices)]
+
+        def _analyze_single_slice(task):
+            idx, s = task
             pnums = [p.get("page_num") or p.get("slide_num", 1) for p in s]
             doc_part = "\n\n".join([
                 f"--- Page {p.get('page_num') or p.get('slide_num', 1)} ---\n{p['text']}"
@@ -402,13 +548,9 @@ def analyze_document_with_groq(
             user_prompt = f"Document Excerpt (Pages {min(pnums)}-{max(pnums)}):\n\n{doc_part}"
             purpose = f"Extract modules, topics, and content types for pages {min(pnums)} to {max(pnums)}"
             input_chars = len(system_prompt) + len(user_prompt)
-            preview = doc_part[:200].replace("\n", " ")
 
-            print(f"\n[{idx+1}/{len(slices)}] [Groq Analysis Call]")
-            print(f"Purpose: {purpose}")
-            print(f"Input characters: {input_chars}")
-            print(f"Document-text preview (200 chars): {preview}")
-
+            t_call_start = time.time()
+            parsed_json = None
             try:
                 response = request_groq_completion(
                     model=settings.GROQ_MODEL,
@@ -419,29 +561,60 @@ def analyze_document_with_groq(
                     json_mode=True,
                     temperature=0.1,
                 )
-                p_tokens = getattr(response.usage, "prompt_tokens", 0)
-                c_tokens = getattr(response.usage, "completion_tokens", 0)
-                f_reason = response.choices[0].finish_reason
-                json_parsed_ok = False
-                parsed_json = None
+                call_sec = time.time() - t_call_start
                 try:
                     parsed_json = _parse_json_object(response.choices[0].message.content)
-                    json_parsed_ok = True
                 except Exception:
-                    json_parsed_ok = False
-
-                print(f"Tokens: input={p_tokens}, output={c_tokens}")
-                print(f"Finish reason: {f_reason}")
-                print(f"JSON parsed: {json_parsed_ok}")
-
-                if json_parsed_ok and parsed_json:
-                    slice_results.append((min(pnums), max(pnums), parsed_json))
+                    parsed_json = None
             except Exception as e:
                 logger.error(f"Groq analysis call failed for slice {idx+1}: {e}")
+                call_sec = time.time() - t_call_start
+
+            call_timing = {
+                "slice": idx + 1,
+                "pages": f"{min(pnums)}-{max(pnums)}",
+                "chars": input_chars,
+                "seconds": round(call_sec, 3),
+            }
+            return (idx, min(pnums), max(pnums), parsed_json, call_timing)
+
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        completed_slices = 0
+        total_slices = len(slice_tasks)
+        t_slices_start = time.time()
+        raw_results = []
+
+        with ThreadPoolExecutor(max_workers=max_llm_workers) as executor:
+            future_to_task = {executor.submit(_analyze_single_slice, t): t for t in slice_tasks}
+            for future in as_completed(future_to_task):
+                completed_slices += 1
+                try:
+                    res = future.result()
+                    raw_results.append(res)
+                except Exception as exc:
+                    logger.error(f"Slice LLM error: {exc}")
+                if on_progress:
+                    elapsed = time.time() - t_slices_start
+                    avg_c = elapsed / completed_slices
+                    rem = int((total_slices - completed_slices) * avg_c)
+                    rem_str = f"est. {rem}s left" if rem > 0 else "finishing"
+                    on_progress(completed_slices, total_slices, f"Analysis {completed_slices}/{total_slices} chunks ({rem_str})")
+
+        raw_results.sort(key=lambda r: r[0])
+        for idx, min_p, max_p, p_json, c_timing in raw_results:
+            llm_call_timings.append(c_timing)
+            if p_json:
+                slice_results.append((min_p, max_p, p_json))
+
+    llm_total_seconds = time.time() - t_llm_start_all
 
     # Fallback to heading extraction ONLY if Groq was unavailable or produced no slices
     if not slice_results:
         hierarchy = extract_hierarchy_from_text(readable_pages, file_type, course_name=course_name)
+        hierarchy["llm_timing"] = {
+            "llm_calls_total_seconds": round(llm_total_seconds, 3),
+            "llm_calls_detail": llm_call_timings,
+        }
         return hierarchy
 
     modules = consolidate_modules(slice_results, target_modules_count=5)
@@ -452,6 +625,10 @@ def analyze_document_with_groq(
         "modules": modules,
         "total_modules": len(modules),
         "has_low_confidence": False,
+        "llm_timing": {
+            "llm_calls_total_seconds": round(llm_total_seconds, 3),
+            "llm_calls_detail": llm_call_timings,
+        },
     }
 
 
@@ -577,11 +754,13 @@ def process_material_file(
     and returns session-isolated chunks with full analysis details.
     """
     file_path = Path(file_path)
+    t_process_start = time.time()
     suffix = file_path.suffix.lower()
     chunks = []
     scanned_pages: List[int] = []
     is_partial = False
     pages_or_slides: List[Dict[str, Any]] = []
+    timing_stats: Dict[str, Any] = {}
 
     if suffix == ".pdf":
         detailed_pdf = extract_pdf_detailed(file_path, on_progress=on_progress)
@@ -593,6 +772,7 @@ def process_material_file(
         ocr_pages = detailed_pdf["ocr_pages"]
         unreadable_pages = detailed_pdf["unreadable_pages"]
         chars_extracted = detailed_pdf["chars_extracted"]
+        timing_stats = detailed_pdf.get("timing_stats", {})
     elif suffix in (".pptx", ".ppt"):
         detailed_pptx = extract_pptx_detailed(file_path)
         pages_or_slides = detailed_pptx["slides"]
@@ -603,12 +783,15 @@ def process_material_file(
         ocr_pages = detailed_pptx["ocr_pages"]
         unreadable_pages = detailed_pptx["unreadable_pages"]
         chars_extracted = detailed_pptx["chars_extracted"]
+        timing_stats = detailed_pptx.get("timing_stats", {})
     else:
         raise ValueError(f"Unsupported file extension: {suffix}. Supported formats: PDF, PPTX, PPT.")
 
     # Grounded hierarchy analysis using whole document Groq call
-    hierarchy = analyze_document_with_groq(pages_or_slides, file_type, course_name=course_name)
+    hierarchy = analyze_document_with_groq(pages_or_slides, file_type, course_name=course_name, on_progress=on_progress)
+    llm_timing = hierarchy.get("llm_timing", {})
 
+    t_merge_start = time.time()
     chunk_id = 1
     modules_list = hierarchy["modules"]
 
@@ -669,8 +852,26 @@ def process_material_file(
         })
         chunk_id += 1
 
+    merging_seconds = round(time.time() - t_merge_start, 3)
     text_summary = "\n\n".join([c["text"] for c in chunks[:10]])
-    status = "partial" if is_partial else ("ready" if chunks else "error")
+    status = "partial" if is_partial else ("complete" if chunks else "error")
+
+    timing_breakdown = {
+        "filename": file_path.name,
+        "total_pages": len(pages_or_slides),
+        "text_extraction_seconds": round(timing_stats.get("text_extraction_seconds", 0.0), 3),
+        "page_rendering_seconds": round(timing_stats.get("page_rendering_seconds", 0.0), 3),
+        "ocr_total_seconds": round(timing_stats.get("ocr_total_seconds", 0.0), 3),
+        "ocr_avg_per_page_seconds": round(timing_stats.get("ocr_total_seconds", 0.0) / max(1, timing_stats.get("ocr_pages_count", 0)), 3) if timing_stats.get("ocr_pages_count", 0) else 0.0,
+        "ocr_pages_count": timing_stats.get("ocr_pages_count", 0),
+        "cleaning_seconds": round(timing_stats.get("cleaning_seconds", 0.0), 3),
+        "llm_calls_total_seconds": round(llm_timing.get("llm_calls_total_seconds", 0.0), 3),
+        "llm_calls_detail": llm_timing.get("llm_calls_detail", []),
+        "merging_seconds": merging_seconds,
+        "saving_seconds": 0.0,
+        "total_elapsed_seconds": round(time.time() - t_process_start, 3),
+    }
+    print(format_timing_breakdown(timing_breakdown), flush=True)
 
     analysis_details = {
         "pages_read": pages_read,
@@ -680,6 +881,7 @@ def process_material_file(
         "chars_extracted": chars_extracted,
         "chunks_count": len(chunks),
         "detected_modules": modules_list,
+        "timing_breakdown": timing_breakdown,
     }
 
     return {
@@ -691,6 +893,7 @@ def process_material_file(
         "is_partial": is_partial,
         "extracted_text": text_summary,
         "total_items": len(pages_or_slides),
+        "timing_breakdown": timing_breakdown,
     }
 
 

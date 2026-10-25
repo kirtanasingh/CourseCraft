@@ -51,7 +51,7 @@ interface UploadedFileItem {
   name: string;
   size: number;
   type: string;
-  status: "queued" | "extracting" | "analyzing" | "complete" | "partial" | "error";
+  status: "queued" | "extracting" | "analyzing" | "complete" | "ready" | "partial" | "error";
   progress: number;
   scanned_pages?: number[];
   error_message?: string;
@@ -139,6 +139,7 @@ export function QuestionPaperScreen() {
 
   // Stage 1 Analysis Results
   const [analysisSummary, setAnalysisSummary] = useState<AnalysisSummary | null>(null);
+  const [modulesConfirmed, setModulesConfirmed] = useState<boolean>(false);
 
   // Stage 2: Paper Details
   const [paperDetails, setPaperDetails] = useState<PaperDetails>({
@@ -371,6 +372,9 @@ export function QuestionPaperScreen() {
         }
         if (draft.analysis_summary?.modules?.length) {
           setAnalysisSummary(draft.analysis_summary);
+          setModulesConfirmed(true);
+        } else if (draft.uploaded_files && draft.uploaded_files.length > 0) {
+          setModulesConfirmed(true);
         }
         if (draft.blueprint_config) {
           const bp = draft.blueprint_config;
@@ -501,11 +505,12 @@ export function QuestionPaperScreen() {
     if (!selectedCourseId || fileList.length === 0) return;
 
     const filesToUpload = fileList.filter((f) => f.file).map((f) => f.file as File);
-    if (filesToUpload.length === 0 && fileList.every((f) => f.status === "complete" || f.status === "partial")) {
+    if (filesToUpload.length === 0 && fileList.every((f) => f.status === "complete" || f.status === "ready" || f.status === "partial")) {
       toast.info("All files are already analyzed.");
       return;
     }
 
+    setModulesConfirmed(false);
     setAnalyzing(true);
     setAnalysisProgress(5);
     setAnalysisMessage("Uploading reference materials to analysis queue...");
@@ -604,8 +609,23 @@ export function QuestionPaperScreen() {
 
   const allFilesAnalyzed =
     fileList.length > 0 &&
-    fileList.every((f) => f.status === "complete" || f.status === "partial") &&
+    fileList.every((f) => f.status === "complete" || f.status === "ready" || f.status === "partial") &&
     !analyzing;
+
+  const detectedModulesList =
+    analysisSummary?.modules ||
+    fileList.flatMap((f) => f.analysis_details?.detected_modules || []);
+  const hasDetectedModules = detectedModulesList.length > 0;
+  const canProceedToDetails = allFilesAnalyzed && (!hasDetectedModules || modulesConfirmed);
+
+  const getDisabledReason = () => {
+    if (fileList.length === 0) return "upload at least one question paper or syllabus file";
+    if (analyzing) return `material analysis to complete (${analysisProgress}%)`;
+    if (fileList.some((f) => f.status === "error")) return "resolve document extraction errors";
+    if (fileList.some((f) => f.status !== "complete" && f.status !== "ready" && f.status !== "partial")) return "all files to finish extraction";
+    if (hasDetectedModules && !modulesConfirmed) return "confirm detected modules";
+    return "complete material analysis before proceeding";
+  };
 
   // AI Suggest Initial Split for Weightage
   const handleSuggestSplit = () => {
@@ -1600,7 +1620,7 @@ export function QuestionPaperScreen() {
                                   <Loader2 className="w-3 h-3 animate-spin" /> Extracting...
                                 </span>
                               )}
-                              {item.status === "complete" && (
+                              {(item.status === "complete" || item.status === "ready") && (
                                 <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
                                   <CheckCircle2 className="w-3.5 h-3.5" /> Analyzed
                                 </span>
@@ -1628,7 +1648,7 @@ export function QuestionPaperScreen() {
                           </div>
 
                           {/* Analysis details panel */}
-                          {(item.status === "complete" || item.status === "partial" || item.analysis_details) && (
+                          {(item.status === "complete" || item.status === "ready" || item.status === "partial" || item.analysis_details) && (
                             <div className="pt-3 border-t border-slate-700/30 text-xs space-y-3">
                               <div className="flex items-center justify-between font-semibold text-slate-300">
                                 <span className="flex items-center gap-1.5 text-indigo-400">
@@ -1666,7 +1686,25 @@ export function QuestionPaperScreen() {
                               {/* Detected modules & grounded topics with page numbers */}
                               {((item.analysis_details?.detected_modules || analysisSummary?.modules)?.length ?? 0) > 0 && (
                                 <div className="space-y-2 pt-1">
-                                  <div className="text-[11px] font-semibold text-slate-300">Detected Modules & Topics with Source Pages:</div>
+                                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+                                    <span>Detected Modules & Topics with Source Pages:</span>
+                                    {!modulesConfirmed ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setModulesConfirmed(true);
+                                          toast.success("Detected modules confirmed!");
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 transition-all cursor-pointer"
+                                      >
+                                        <Check className="w-3.5 h-3.5 text-emerald-400" /> Confirm Modules
+                                      </button>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                                        <CheckCircle2 className="w-3.5 h-3.5" /> Confirmed
+                                      </span>
+                                    )}
+                                  </div>
                                   <div className="space-y-2">
                                     {(item.analysis_details?.detected_modules || analysisSummary?.modules || []).map((m: any, mIdx: number) => (
                                       <div key={mIdx} className="p-2.5 rounded-lg bg-slate-900/50 border border-slate-700/30 space-y-1.5">
@@ -1725,26 +1763,58 @@ export function QuestionPaperScreen() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
-                  <button
-                    onClick={handleStartAnalysis}
-                    disabled={analyzing || fileList.length === 0}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
-                  >
-                    {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    {analyzing ? "Analyzing Documents..." : "Start Material Analysis"}
-                  </button>
+                <div className="flex flex-col gap-2 pt-4 border-t" style={{ borderColor: T.divider }}>
+                  <div className="flex items-center justify-between">
+                    <button
+                      onClick={handleStartAnalysis}
+                      disabled={analyzing || fileList.length === 0}
+                      className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm transition-all"
+                    >
+                      {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      {analyzing ? "Analyzing Documents..." : "Start Material Analysis"}
+                    </button>
 
-                  <button
-                    onClick={() => {
-                      setCurrentStage("details");
-                      persistDraft("details");
-                    }}
-                    disabled={!allFilesAnalyzed}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
-                  >
-                    Next: Paper Details <ArrowRight className="w-4 h-4" />
-                  </button>
+                    <div className="flex items-center gap-3">
+                      {allFilesAnalyzed && hasDetectedModules && !modulesConfirmed && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModulesConfirmed(true);
+                            toast.success(`Confirmed ${detectedModulesList.length} detected modules! You can now proceed.`);
+                          }}
+                          className="px-4 py-2.5 rounded-xl text-sm font-semibold text-emerald-300 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 flex items-center gap-2 shadow-sm transition-all animate-pulse cursor-pointer"
+                        >
+                          <Check className="w-4 h-4 text-emerald-400" />
+                          Confirm Modules ({detectedModulesList.length})
+                        </button>
+                      )}
+
+                      {allFilesAnalyzed && hasDetectedModules && modulesConfirmed && (
+                        <span className="text-xs text-emerald-400 font-medium flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          Modules Confirmed ({detectedModulesList.length})
+                        </span>
+                      )}
+
+                      <button
+                        onClick={() => {
+                          setCurrentStage("details");
+                          persistDraft("details");
+                        }}
+                        disabled={!canProceedToDetails}
+                        className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        Next: Paper Details <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {!canProceedToDetails && (
+                    <div className="flex items-center justify-end gap-1.5 text-xs text-amber-400 font-medium pt-1">
+                      <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>Waiting for: {getDisabledReason()}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

@@ -161,12 +161,16 @@ def _run_material_analysis_worker(
                 continue
 
             try:
-                def progress_cb(cur: int, total: int, mode: str):
+                def progress_cb(cur: int, total: int, mode_or_msg: str):
                     with _QP_JOBS_LOCK:
                         if job_id in _QP_JOBS:
-                            if mode == "ocr":
-                                _QP_JOBS[job_id].current_message = f"OCR page {cur}/{total} for {fname}..."
-                            elif mode == "ocr_cache":
+                            if "OCR" in mode_or_msg or "Analysis" in mode_or_msg:
+                                _QP_JOBS[job_id].current_message = f"{fname}: {mode_or_msg}"
+                                if "OCR" in mode_or_msg and total > 0:
+                                    _QP_JOBS[job_id].progress = min(60, int(10 + (cur / total) * 50))
+                                elif "Analysis" in mode_or_msg and total > 0:
+                                    _QP_JOBS[job_id].progress = min(90, int(60 + (cur / total) * 30))
+                            elif mode_or_msg == "ocr_cache":
                                 _QP_JOBS[job_id].current_message = f"Loaded OCR cache page {cur}/{total} for {fname}..."
                             else:
                                 _QP_JOBS[job_id].current_message = f"Reading page {cur}/{total} for {fname}..."
@@ -185,7 +189,7 @@ def _run_material_analysis_worker(
                 hierarchy = res["hierarchy"]
                 scanned_pages = res["scanned_pages"]
                 analysis_details = res.get("analysis_details", {})
-                status = res["status"]
+                status = "complete" if res["status"] in ("complete", "ready") else res["status"]
 
                 if scanned_pages:
                     any_partial = True
@@ -237,7 +241,7 @@ def _run_material_analysis_worker(
                     if job_id in _QP_JOBS:
                         for f in _QP_JOBS[job_id].files:
                             if f["file_id"] == str(mat_id):
-                                f["status"] = status
+                                f["status"] = "complete" if status in ("complete", "ready") else status
                                 f["progress"] = 100
                                 f["total_items"] = res["total_items"]
                                 f["processed_items"] = res["total_items"]
@@ -298,6 +302,7 @@ def _run_material_analysis_worker(
             "analysis_details": all_details,
         }
 
+        t_save_start = time.time()
         # Persist or update draft state in database
         draft = (
             db.query(QuestionPaperWorkflowDraft)
@@ -340,6 +345,11 @@ def _run_material_analysis_worker(
             draft.analysis_summary = summary
 
         db.commit()
+        saving_seconds = round(time.time() - t_save_start, 3)
+        summary["saving_seconds"] = saving_seconds
+        for d in all_details:
+            if isinstance(d, dict) and "timing_breakdown" in d:
+                d["timing_breakdown"]["saving_seconds"] = saving_seconds
 
         with _QP_JOBS_LOCK:
             if job_id in _QP_JOBS:
