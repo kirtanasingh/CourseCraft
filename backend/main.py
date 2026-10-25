@@ -24,6 +24,20 @@ with engine.connect() as conn:
         conn.commit()
     except Exception as e:
         pass
+    try:
+        conn.execute(text("ALTER TABLE question_papers ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id);"))
+        conn.execute(text("ALTER TABLE question_papers ADD COLUMN IF NOT EXISTS title VARCHAR;"))
+        conn.execute(text("ALTER TABLE question_papers ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;"))
+        conn.execute(text("ALTER TABLE question_papers ADD COLUMN IF NOT EXISTS source_files JSON DEFAULT '[]';"))
+        conn.execute(text("""
+            UPDATE question_papers qp
+            SET user_id = c.user_id
+            FROM courses c
+            WHERE qp.course_id = c.id AND qp.user_id IS NULL;
+        """))
+        conn.commit()
+    except Exception as e:
+        print(f"Question papers migration notice: {e}")
 
 
 print("===== RUNNING THIS MAIN.PY =====")
@@ -54,6 +68,7 @@ app.include_router(upload.router, prefix="/api")
 app.include_router(generate.router, prefix="/api")
 app.include_router(sections.router, prefix="/api")
 app.include_router(question_paper.router, prefix="/api")
+app.include_router(question_paper.papers_router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
 
 @app.get("/")

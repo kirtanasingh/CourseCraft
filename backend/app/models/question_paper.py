@@ -27,14 +27,18 @@ class QuestionPaper(Base):
     __tablename__ = "question_papers"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     course_id = Column(UUID(as_uuid=True), ForeignKey("courses.id"), nullable=False)
+    title = Column(String, nullable=True)  # Subject + Exam Type + Date
     exam_type = Column(String, default="MSE-2")  # MSE-1, MSE-2, ESE
     exam_date = Column(String, nullable=True)
     duration = Column(String, default="45 min")
     total_marks = Column(Integer, default=20)
-    status = Column(String, default="draft")  # draft, generated, finalized
+    version = Column(Integer, default=1)
+    status = Column(String, default="Draft")  # Draft, Needs edits, Approved, Exported
     structure_settings = Column(JSON, default=dict)
     questions = Column(JSON, default=list)  # list of question objects
+    source_files = Column(JSON, default=list)  # list of source filenames
     audit_data = Column(JSON, default=dict)  # associated audit configuration & results
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

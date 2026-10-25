@@ -231,3 +231,141 @@ def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Option
         "bundle_ready": len(successful_files) > 0,
         "manifest": manifest,
     }
+
+
+def generate_model_answers_docx(paper_data: Dict[str, Any]) -> str:
+    """Generates official Faculty Model Answers & Marking Scheme docx."""
+    import docx
+    from docx.shared import Inches, Pt, RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+
+    code = _safe_code(paper_data)
+    exam_type = str(paper_data.get("exam_type", "MSE-2")).upper()
+    out_path = EXPORTS_DIR / f"{code}_{exam_type}_Model_Answers.docx"
+
+    doc = docx.Document()
+    for s in doc.sections:
+        s.top_margin = Inches(0.8)
+        s.bottom_margin = Inches(0.8)
+        s.left_margin = Inches(0.8)
+        s.right_margin = Inches(0.8)
+
+    course_name = paper_data.get("course_name") or "Course Name"
+    course_code = paper_data.get("course_code") or code
+    department = paper_data.get("department", "Information Technology")
+    exam_date = paper_data.get("exam_date", "05/10/2026")
+    duration = paper_data.get("duration", "45 min")
+    total_marks = paper_data.get("total_marks", 20)
+
+    # Header Title
+    title_p = doc.add_paragraph()
+    title_p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_p.paragraph_format.space_after = Pt(2)
+    r_inst = title_p.add_run("VISHWAKARMA INSTITUTE OF TECHNOLOGY, PUNE")
+    r_inst.bold = True
+    r_inst.font.size = Pt(13)
+    r_inst.font.color.rgb = RGBColor(15, 23, 42)
+
+    dept_p = doc.add_paragraph()
+    dept_p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    dept_p.paragraph_format.space_after = Pt(4)
+    r_dept = dept_p.add_run(f"DEPARTMENT OF {str(department).upper()}")
+    r_dept.bold = True
+    r_dept.font.size = Pt(10.5)
+
+    badge_p = doc.add_paragraph()
+    badge_p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    badge_p.paragraph_format.space_after = Pt(14)
+    r_badge = badge_p.add_run(f"FACULTY MODEL ANSWERS & MARKING SCHEME ({exam_type})")
+    r_badge.bold = True
+    r_badge.font.size = Pt(11.5)
+    r_badge.font.color.rgb = RGBColor(67, 56, 202)
+
+    # Metadata Grid
+    table = doc.add_table(rows=2, cols=4)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    meta = [
+        [("Course Name:", course_name), ("Course Code:", course_code)],
+        [("Exam Date & Duration:", f"{exam_date} ({duration})"), ("Total Marks:", f"{total_marks} Marks")]
+    ]
+    for row_idx, row_data in enumerate(meta):
+        for col_pair_idx, (label, val) in enumerate(row_data):
+            cell_lbl = table.rows[row_idx].cells[col_pair_idx * 2]
+            cell_val = table.rows[row_idx].cells[col_pair_idx * 2 + 1]
+            p_lbl = cell_lbl.paragraphs[0]
+            p_lbl.add_run(label).bold = True
+            p_lbl.runs[0].font.size = Pt(9.5)
+            p_val = cell_val.paragraphs[0]
+            p_val.add_run(str(val))
+            p_val.runs[0].font.size = Pt(9.5)
+
+    doc.add_paragraph().paragraph_format.space_after = Pt(8)
+
+    # Confidentiality notice
+    notice_p = doc.add_paragraph()
+    notice_p.paragraph_format.space_after = Pt(12)
+    r_not = notice_p.add_run("NOTICE: This document contains evaluation criteria, answer keys, and point distributions for faculty use only.")
+    r_not.italic = True
+    r_not.font.size = Pt(9)
+    r_not.font.color.rgb = RGBColor(180, 83, 9)
+
+    # Group questions by question number
+    questions = paper_data.get("questions", [])
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    for q in questions:
+        q_num = q.get("question_number", 1)
+        if q_num not in grouped:
+            grouped[q_num] = []
+        grouped[q_num].append(q)
+
+    for q_num in sorted(grouped.keys()):
+        sub_list = grouped[q_num]
+        q_head = doc.add_paragraph()
+        q_head.paragraph_format.space_before = Pt(12)
+        q_head.paragraph_format.space_after = Pt(6)
+        r_qh = q_head.add_run(f"QUESTION {q_num}")
+        r_qh.bold = True
+        r_qh.font.size = Pt(12)
+        r_qh.font.color.rgb = RGBColor(30, 41, 59)
+
+        for sq in sub_list:
+            sub_letter = sq.get("sub_letter", "A")
+            marks = sq.get("marks", 5)
+            co = sq.get("co_mapped") or sq.get("co") or "CO1"
+            bloom = sq.get("bloom_level") or "Understand"
+            q_text = sq.get("question_text") or sq.get("text") or "Question Text"
+            model_ans = sq.get("model_answer") or sq.get("answer") or "Model answer / evaluation points to be provided by instructor."
+
+            # Sub-heading
+            sq_head = doc.add_paragraph()
+            sq_head.paragraph_format.space_before = Pt(6)
+            sq_head.paragraph_format.space_after = Pt(2)
+            r_sq = sq_head.add_run(f"Q{q_num}({sub_letter}) [{marks} Marks | {co} | Bloom: {bloom}]")
+            r_sq.bold = True
+            r_sq.font.size = Pt(10.5)
+            r_sq.font.color.rgb = RGBColor(79, 70, 229)
+
+            # Statement
+            stmt_p = doc.add_paragraph()
+            stmt_p.paragraph_format.left_indent = Inches(0.2)
+            stmt_p.paragraph_format.space_after = Pt(4)
+            r_lbl_stmt = stmt_p.add_run("Question Statement: ")
+            r_lbl_stmt.bold = True
+            r_lbl_stmt.font.size = Pt(10)
+            r_stmt = stmt_p.add_run(q_text)
+            r_stmt.font.size = Pt(10)
+
+            # Model Answer
+            ans_p = doc.add_paragraph()
+            ans_p.paragraph_format.left_indent = Inches(0.2)
+            ans_p.paragraph_format.space_after = Pt(8)
+            r_lbl_ans = ans_p.add_run("Solution & Model Answer: ")
+            r_lbl_ans.bold = True
+            r_lbl_ans.font.size = Pt(10)
+            r_lbl_ans.font.color.rgb = RGBColor(16, 185, 129)
+            r_ans = ans_p.add_run(model_ans)
+            r_ans.font.size = Pt(10)
+
+    doc.save(str(out_path))
+    return str(out_path)

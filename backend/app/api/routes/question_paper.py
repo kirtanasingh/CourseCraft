@@ -1,3 +1,4 @@
+import copy
 import io
 import json
 import shutil
@@ -7,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +18,7 @@ from app.models.question_paper import QuestionPaper, ReferenceMaterial, Question
 from app.models.aap_section import AAPSection
 from app.models.user import User
 from app.services.assembly_service import build_context_from_db
-from app.services.export_service import generate_question_paper_docx
+from app.services.export_service import generate_question_paper_docx, generate_model_answers_docx
 from app.services.question_paper_service import (
     generate_questions_for_paper,
     prepare_audit_feed_from_paper,
@@ -30,6 +32,7 @@ from app.services.question_paper_job_service import start_material_analysis_job,
 from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/question-paper", tags=["question-paper"])
+papers_router = APIRouter(prefix="/question-papers", tags=["question-papers"])
 
 UPLOAD_DIR = Path("storage") / "reference_materials"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,6 +47,72 @@ def _assert_course_owner(db: Session, course_id: uuid.UUID, user: User) -> Cours
     if not course or course.user_id != user.id:
         raise HTTPException(status_code=404, detail="Course not found")
     return course
+
+
+def _assert_paper_owner(db: Session, paper_id: uuid.UUID, user: User) -> QuestionPaper:
+    paper = db.get(QuestionPaper, paper_id)
+    if not paper:
+        raise HTTPException(status_code=404, detail="Question paper not found")
+    if paper.user_id:
+        if paper.user_id != user.id:
+            raise HTTPException(status_code=403, detail="Access denied: You do not own this question paper")
+    else:
+        course = db.get(Course, paper.course_id)
+        if not course or course.user_id != user.id:
+            raise HTTPException(status_code=403, detail="Access denied: You do not own this question paper")
+    return paper
+
+
+def _compute_paper_status(questions: List[Dict[str, Any]], current_status: str = "Draft") -> str:
+    if current_status == "Exported":
+        return "Exported"
+    if not questions:
+        return "Draft"
+    has_flagged = any(
+        q.get("needs_faculty_edit")
+        or q.get("status") == "flagged"
+        or "[Needs Faculty" in str(q.get("question_text", ""))
+        or "INSUFFICIENT" in str(q.get("question_text", "")).upper()
+        for q in questions
+    )
+    if has_flagged:
+        return "Needs edits"
+    all_approved = all(q.get("status") == "approved" for q in questions)
+    if all_approved:
+        return "Approved"
+    return "Draft"
+
+
+def _create_new_paper_version(db: Session, paper: QuestionPaper, user: User) -> QuestionPaper:
+    course = db.get(Course, paper.course_id)
+    course_name = course.course_name if course else "Course"
+
+    max_v = (
+        db.query(func.max(QuestionPaper.version))
+        .filter(QuestionPaper.course_id == paper.course_id, QuestionPaper.exam_type == paper.exam_type)
+        .scalar()
+    ) or paper.version or 1
+    new_version = max_v + 1
+
+    new_paper = QuestionPaper(
+        user_id=user.id,
+        course_id=paper.course_id,
+        title=f"{course_name} - {paper.exam_type} - {paper.exam_date or 'Draft'} (v{new_version})",
+        exam_type=paper.exam_type,
+        exam_date=paper.exam_date,
+        duration=paper.duration,
+        total_marks=paper.total_marks,
+        version=new_version,
+        status="Draft",
+        structure_settings=copy.deepcopy(paper.structure_settings or {}),
+        questions=copy.deepcopy(paper.questions or []),
+        source_files=copy.deepcopy(paper.source_files or []),
+        audit_data=copy.deepcopy(paper.audit_data or {}),
+    )
+    db.add(new_paper)
+    db.commit()
+    db.refresh(new_paper)
+    return new_paper
 
 
 @router.post("/{course_id}/analyze-materials")
@@ -554,30 +623,43 @@ def delete_reference_material(
 def get_or_create_paper(
     course_id: uuid.UUID,
     exam_type: str = Query("MSE-2"),
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Retrieves current question paper or returns default structure for the exam type."""
+    """Retrieves current question paper (or specified paper_id) or returns default structure for the exam type."""
     course = _assert_course_owner(db, course_id, user)
-    paper = (
-        db.query(QuestionPaper)
-        .filter(QuestionPaper.course_id == course_id, QuestionPaper.exam_type == exam_type)
-        .order_by(QuestionPaper.created_at.desc())
-        .first()
-    )
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+    else:
+        paper = (
+            db.query(QuestionPaper)
+            .filter(QuestionPaper.course_id == course_id, QuestionPaper.exam_type == exam_type)
+            .order_by(QuestionPaper.updated_at.desc())
+            .first()
+        )
 
     if paper:
+        title = paper.title or f"{course.course_name} - {paper.exam_type} - {paper.exam_date or 'Draft'}"
         return {
             "id": str(paper.id),
+            "user_id": str(paper.user_id) if paper.user_id else str(user.id),
+            "title": title,
+            "version": paper.version or 1,
             "course_id": str(paper.course_id),
+            "course_name": course.course_name,
+            "course_code": course.course_code,
             "exam_type": paper.exam_type,
             "exam_date": paper.exam_date,
             "duration": paper.duration,
             "total_marks": paper.total_marks,
-            "status": paper.status,
+            "status": paper.status or "Draft",
+            "source_files": paper.source_files or [],
             "structure_settings": paper.structure_settings or {},
             "questions": paper.questions or [],
             "audit_data": paper.audit_data or {},
+            "created_at": paper.created_at.isoformat() if paper.created_at else None,
+            "updated_at": paper.updated_at.isoformat() if paper.updated_at else None,
         }
 
     # Default VIT structure: Q1 (Solve any 2 of 3, 5 marks each = 10), Q2 (Solve any 1 of 2, 10 marks each = 10)
@@ -626,6 +708,7 @@ def get_or_create_paper(
 def save_paper_settings(
     course_id: uuid.UUID,
     payload: Dict[str, Any],
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -648,26 +731,44 @@ def save_paper_settings(
         modules_config=modules_config,
     )
 
-    paper = (
-        db.query(QuestionPaper)
-        .filter(QuestionPaper.course_id == course_id, QuestionPaper.exam_type == exam_type)
-        .first()
-    )
-    if not paper:
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+        if paper.status == "Exported":
+            paper = _create_new_paper_version(db, paper, user)
+    else:
+        paper = (
+            db.query(QuestionPaper)
+            .filter(QuestionPaper.course_id == course_id, QuestionPaper.exam_type == exam_type)
+            .order_by(QuestionPaper.updated_at.desc())
+            .first()
+        )
+
+    exam_date = paper_details.get("exam_date") or payload.get("exam_date", paper.exam_date if paper else "05/10/2026")
+    duration = paper_details.get("duration") or payload.get("duration", paper.duration if paper else "45 min")
+    total_marks = paper_details.get("total_marks") or payload.get("total_marks", paper.total_marks if paper else 20)
+    title = f"{course.course_name} - {exam_type} - {exam_date}"
+
+    if not paper or (not paper_id and paper.status == "Exported"):
+        next_version = (paper.version + 1) if paper and paper.status == "Exported" else 1
         paper = QuestionPaper(
+            user_id=user.id,
             course_id=course_id,
+            title=f"{title} (v{next_version})" if next_version > 1 else title,
             exam_type=exam_type,
-            exam_date=paper_details.get("exam_date") or payload.get("exam_date", "05/10/2026"),
-            duration=paper_details.get("duration") or payload.get("duration", "45 min"),
-            total_marks=paper_details.get("total_marks") or payload.get("total_marks", 20),
+            exam_date=exam_date,
+            duration=duration,
+            total_marks=total_marks,
+            version=next_version,
             structure_settings=structure,
-            status="draft",
+            status="Draft",
         )
         db.add(paper)
     else:
-        paper.exam_date = paper_details.get("exam_date") or payload.get("exam_date", paper.exam_date)
-        paper.duration = paper_details.get("duration") or payload.get("duration", paper.duration)
-        paper.total_marks = paper_details.get("total_marks") or payload.get("total_marks", paper.total_marks)
+        paper.user_id = user.id
+        paper.title = title
+        paper.exam_date = exam_date
+        paper.duration = duration
+        paper.total_marks = total_marks
         paper.structure_settings = structure
 
     db.commit()
@@ -675,6 +776,8 @@ def save_paper_settings(
 
     return {
         "id": str(paper.id),
+        "version": paper.version,
+        "title": paper.title,
         "status": "saved",
         "validation": validation,
     }
@@ -749,30 +852,47 @@ def generate_questions(
         session_id=session_id,
     )
 
+    exam_date = paper_details.get("exam_date") or payload.get("exam_date", "05/10/2026")
+    duration = paper_details.get("duration") or payload.get("duration", "45 min")
+    total_marks = paper_details.get("total_marks") or payload.get("total_marks", 20)
+    paper_title = f"{course.course_name} - {exam_type} - {exam_date}"
+    source_file_names = list(set([m.filename for m in materials if m.filename]))
+    if not source_file_names:
+        source_file_names = list(set([c.get("filename") for c in all_chunks if c.get("filename")]))
+    calc_status = _compute_paper_status(generated, "Draft")
+
     paper = (
         db.query(QuestionPaper)
         .filter(QuestionPaper.course_id == course_id, QuestionPaper.exam_type == exam_type)
+        .order_by(QuestionPaper.created_at.desc())
         .first()
     )
-    if not paper:
+    if not paper or paper.status == "Exported":
+        next_version = (paper.version + 1) if paper and paper.status == "Exported" else 1
         paper = QuestionPaper(
+            user_id=user.id,
             course_id=course_id,
+            title=f"{paper_title} (v{next_version})" if next_version > 1 else paper_title,
             exam_type=exam_type,
-            exam_date=paper_details.get("exam_date") or payload.get("exam_date", "05/10/2026"),
-            duration=paper_details.get("duration") or payload.get("duration", "45 min"),
-            total_marks=paper_details.get("total_marks") or payload.get("total_marks", 20),
+            exam_date=exam_date,
+            duration=duration,
+            total_marks=total_marks,
+            version=next_version,
             structure_settings=structure,
             questions=generated,
-            status="generated",
+            source_files=source_file_names,
+            status=calc_status,
         )
         db.add(paper)
     else:
+        paper.user_id = user.id
+        paper.title = paper_title
+        paper.exam_date = exam_date
+        paper.duration = duration
+        paper.total_marks = total_marks
         paper.questions = generated
-        paper.status = "generated"
-        if paper_details:
-            paper.exam_date = paper_details.get("exam_date") or paper.exam_date
-            paper.duration = paper_details.get("duration") or paper.duration
-            paper.total_marks = paper_details.get("total_marks") or paper.total_marks
+        paper.source_files = source_file_names
+        paper.status = calc_status
         paper.structure_settings = structure
 
     # Also update workflow draft
@@ -890,14 +1010,24 @@ def update_single_question(
     course_id: uuid.UUID,
     question_id: str,
     payload: Dict[str, Any],
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Edits text, Bloom level, CO, or marks of a specific question."""
-    _assert_course_owner(db, course_id, user)
-    paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
+    """Edits text, Bloom level, CO, or marks of a specific question. Creates new version if exported."""
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+    else:
+        _assert_course_owner(db, course_id, user)
+        paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
+
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    is_new_version = False
+    if paper.status == "Exported":
+        paper = _create_new_paper_version(db, paper, user)
+        is_new_version = True
 
     updated = []
     found = False
@@ -918,6 +1048,7 @@ def update_single_question(
         raise HTTPException(status_code=404, detail="Question ID not found")
 
     paper.questions = updated
+    paper.status = _compute_paper_status(updated, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
@@ -930,7 +1061,13 @@ def update_single_question(
         draft.blueprint_config = b_cfg
         db.commit()
 
-    return {"status": "updated", "question": payload}
+    return {
+        "status": "updated",
+        "question": payload,
+        "paper_id": str(paper.id),
+        "version": paper.version,
+        "is_new_version": is_new_version,
+    }
 
 
 @router.post("/{course_id}/questions/{question_id}/regenerate")
@@ -938,20 +1075,30 @@ def regenerate_single_question_endpoint(
     course_id: uuid.UUID,
     question_id: str,
     payload: Optional[Dict[str, Any]] = None,
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Regenerates a single question in-place: must differ from current and all other questions."""
     course = _assert_course_owner(db, course_id, user)
-    paper = (
-        db.query(QuestionPaper)
-        .filter(QuestionPaper.course_id == course_id)
-        .order_by(QuestionPaper.updated_at.desc())
-        .first()
-    )
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+    else:
+        paper = (
+            db.query(QuestionPaper)
+            .filter(QuestionPaper.course_id == course_id)
+            .order_by(QuestionPaper.updated_at.desc())
+            .first()
+        )
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
 
+    is_new_version = False
+    if paper.status == "Exported":
+        paper = _create_new_paper_version(db, paper, user)
+        is_new_version = True
+
+    session_id = payload.get("session_id") if payload else None
     materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
     all_chunks = extract_chunks_from_materials(materials)
 
@@ -972,6 +1119,7 @@ def regenerate_single_question_endpoint(
         raise HTTPException(status_code=404, detail=str(ve))
 
     paper.questions = updated_questions
+    paper.status = _compute_paper_status(updated_questions, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
@@ -984,26 +1132,41 @@ def regenerate_single_question_endpoint(
         draft.blueprint_config = b_cfg
         db.commit()
 
-    return {"status": "regenerated", "question": new_q}
+    return {
+        "status": "regenerated",
+        "question": new_q,
+        "paper_id": str(paper.id),
+        "version": paper.version,
+        "is_new_version": is_new_version,
+    }
 
 
 @router.put("/{course_id}/questions/{question_id}/approve")
 def approve_question_endpoint(
     course_id: uuid.UUID,
     question_id: str,
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Approves a single question in the review stage. Disallows approving flagged questions."""
     _assert_course_owner(db, course_id, user)
-    paper = (
-        db.query(QuestionPaper)
-        .filter(QuestionPaper.course_id == course_id)
-        .order_by(QuestionPaper.updated_at.desc())
-        .first()
-    )
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+    else:
+        paper = (
+            db.query(QuestionPaper)
+            .filter(QuestionPaper.course_id == course_id)
+            .order_by(QuestionPaper.updated_at.desc())
+            .first()
+        )
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    is_new_version = False
+    if paper.status == "Exported":
+        paper = _create_new_paper_version(db, paper, user)
+        is_new_version = True
 
     updated = []
     found = False
@@ -1032,6 +1195,7 @@ def approve_question_endpoint(
         raise HTTPException(status_code=404, detail="Question ID not found")
 
     paper.questions = updated
+    paper.status = _compute_paper_status(updated, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
@@ -1044,25 +1208,40 @@ def approve_question_endpoint(
         draft.blueprint_config = b_cfg
         db.commit()
 
-    return {"status": "approved", "question_id": question_id}
+    return {
+        "status": "approved",
+        "question_id": question_id,
+        "paper_id": str(paper.id),
+        "version": paper.version,
+        "is_new_version": is_new_version,
+    }
 
 
 @router.put("/{course_id}/approve-all")
 def approve_all_questions_endpoint(
     course_id: uuid.UUID,
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Approves all verified questions in the paper, skipping flagged placeholder questions."""
     _assert_course_owner(db, course_id, user)
-    paper = (
-        db.query(QuestionPaper)
-        .filter(QuestionPaper.course_id == course_id)
-        .order_by(QuestionPaper.updated_at.desc())
-        .first()
-    )
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+    else:
+        paper = (
+            db.query(QuestionPaper)
+            .filter(QuestionPaper.course_id == course_id)
+            .order_by(QuestionPaper.updated_at.desc())
+            .first()
+        )
     if not paper or not paper.questions:
         raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    is_new_version = False
+    if paper.status == "Exported":
+        paper = _create_new_paper_version(db, paper, user)
+        is_new_version = True
 
     updated = []
     approved_count = 0
@@ -1086,6 +1265,7 @@ def approve_all_questions_endpoint(
         updated.append(q_copy)
 
     paper.questions = updated
+    paper.status = _compute_paper_status(updated, "Draft")
     db.commit()
 
     draft = db.query(QuestionPaperWorkflowDraft).filter(
@@ -1103,6 +1283,9 @@ def approve_all_questions_endpoint(
         "count": approved_count,
         "approved_count": approved_count,
         "skipped_flagged_count": skipped_flagged_count,
+        "paper_id": str(paper.id),
+        "version": paper.version,
+        "is_new_version": is_new_version,
         "message": (
             f"Approved {approved_count} verified question(s). Skipped {skipped_flagged_count} flagged question(s) requiring faculty edit."
             if skipped_flagged_count
@@ -1151,12 +1334,17 @@ def finalize_question_paper(
 def download_question_paper_docx(
     course_id: uuid.UUID,
     allow_blanks: bool = False,
+    paper_id: Optional[uuid.UUID] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Exports question paper in exact VIT format (.docx). Blocks download if flagged questions exist unless allow_blanks=True."""
-    course = _assert_course_owner(db, course_id, user)
-    paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
+    if paper_id:
+        paper = _assert_paper_owner(db, paper_id, user)
+        course = db.get(Course, paper.course_id)
+    else:
+        course = _assert_course_owner(db, course_id, user)
+        paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
     
     questions = paper.questions if paper else []
     struct = (paper.structure_settings if paper else {}) or {}
@@ -1175,38 +1363,362 @@ def download_question_paper_docx(
             or q.get("status") != "approved"
         ):
             unapproved_or_flagged.append(q_label)
-    if unapproved_or_flagged:
+    if unapproved_or_flagged and not allow_blanks:
         raise HTTPException(
             status_code=400,
             detail=f"Cannot export question paper: {len(unapproved_or_flagged)} question(s) are flagged, contain placeholders, or are unapproved ({', '.join(unapproved_or_flagged)}). All questions must be verified and approved before DOCX export.",
         )
 
     paper_dict = {
-        "course_name": p_details.get("subject") or course.course_name,
-        "course_code": p_details.get("course_code") or course.course_code or "PE-6",
-        "department": p_details.get("department") or course.department or "INFT",
-        "semester": p_details.get("semester") or course.semester or "VII",
+        "course_name": p_details.get("subject") or (course.course_name if course else "Course Name"),
+        "course_code": p_details.get("course_code") or (course.course_code if course else "PE-6"),
+        "department": p_details.get("department") or (course.department if course else "INFT"),
+        "semester": p_details.get("semester") or (course.semester if course else "VII"),
         "exam_type": p_details.get("exam_type") or (paper.exam_type if paper else "MSE-2"),
         "exam_date": p_details.get("exam_date") or (paper.exam_date if paper else "05/10/2026"),
         "duration": p_details.get("duration") or (paper.duration if paper else "45 min"),
         "total_marks": p_details.get("total_marks") or (paper.total_marks if paper else 20),
         "questions": questions,
         "structure_settings": struct,
-        "course_outcomes": (course.context_snapshot or {}).get("course_outcomes", []),
+        "course_outcomes": (course.context_snapshot or {}).get("course_outcomes", []) if course else [],
     }
 
     path = generate_question_paper_docx(paper_dict)
 
+    if paper:
+        paper.status = "Exported"
+        db.commit()
+
+    code_prefix = course.course_code if course and course.course_code else "course"
     log_activity_event(
         db=db,
         user_id=user.id,
         event_type="download",
         course_id=course_id,
-        metadata={"description": f"Downloaded Question Paper for {course.course_code or 'course'}"},
+        metadata={"description": f"Downloaded Question Paper for {code_prefix}"},
     )
 
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=f"{course.course_code or 'course'}_Question_Paper.docx",
+        filename=f"{code_prefix}_Question_Paper.docx",
+    )
+
+
+# ===========================================================================
+# QUESTION PAPERS LIBRARY ENDPOINTS (/api/question-papers)
+# ===========================================================================
+
+@papers_router.get("")
+@router.get("/library/list")
+def list_question_papers(
+    course_id: Optional[uuid.UUID] = None,
+    status: Optional[str] = None,
+    search: Optional[str] = None,
+    sort_by: str = "date_desc",  # date_desc, date_asc, title_asc, marks_desc
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Lists question papers owned by the faculty with filtering and search."""
+    query = (
+        db.query(QuestionPaper, Course)
+        .join(Course, QuestionPaper.course_id == Course.id)
+        .filter(Course.user_id == user.id)
+    )
+    if course_id:
+        query = query.filter(QuestionPaper.course_id == course_id)
+    if status and status.lower() != "all":
+        query = query.filter(func.lower(QuestionPaper.status) == status.lower())
+    if search and search.strip():
+        term = f"%{search.strip().lower()}%"
+        query = query.filter(
+            func.lower(QuestionPaper.title).like(term)
+            | func.lower(Course.course_name).like(term)
+            | func.lower(Course.course_code).like(term)
+            | func.lower(QuestionPaper.exam_type).like(term)
+        )
+
+    if sort_by == "date_asc":
+        query = query.order_by(QuestionPaper.updated_at.asc())
+    elif sort_by == "title_asc":
+        query = query.order_by(QuestionPaper.title.asc())
+    elif sort_by == "marks_desc":
+        query = query.order_by(QuestionPaper.total_marks.desc())
+    else:
+        query = query.order_by(QuestionPaper.updated_at.desc())
+
+    records = query.all()
+    out = []
+    for paper, course in records:
+        qs = paper.questions or []
+        approved_count = sum(1 for q in qs if q.get("status") == "approved")
+        flagged_count = sum(
+            1 for q in qs
+            if q.get("needs_faculty_edit")
+            or q.get("status") == "flagged"
+            or "[Needs Faculty" in str(q.get("question_text", ""))
+            or "INSUFFICIENT" in str(q.get("question_text", "")).upper()
+        )
+        title = paper.title or f"{course.course_name} - {paper.exam_type} - {paper.exam_date or 'Draft'}"
+        out.append({
+            "id": str(paper.id),
+            "title": title,
+            "course_id": str(paper.course_id),
+            "course_name": course.course_name,
+            "course_code": course.course_code,
+            "department": course.department or "INFT",
+            "semester": course.semester or "VII",
+            "exam_type": paper.exam_type,
+            "exam_date": paper.exam_date or "05/10/2026",
+            "duration": paper.duration or "45 min",
+            "total_marks": paper.total_marks or 20,
+            "status": paper.status or "Draft",
+            "version": paper.version or 1,
+            "source_files": paper.source_files or [],
+            "questions_count": len(qs),
+            "approved_count": approved_count,
+            "flagged_count": flagged_count,
+            "created_at": paper.created_at.isoformat() if paper.created_at else None,
+            "updated_at": paper.updated_at.isoformat() if paper.updated_at else None,
+        })
+    return out
+
+
+@papers_router.get("/{paper_id}")
+@router.get("/library/{paper_id}")
+def get_question_paper_by_id(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Retrieves full details of a specific question paper version."""
+    paper = _assert_paper_owner(db, paper_id, user)
+    course = db.get(Course, paper.course_id)
+    return {
+        "id": str(paper.id),
+        "title": paper.title or f"{course.course_name if course else 'Course'} - {paper.exam_type} - {paper.exam_date or 'Draft'}",
+        "course_id": str(paper.course_id),
+        "course_name": course.course_name if course else "Course Name",
+        "course_code": course.course_code if course else "",
+        "department": course.department if course else "INFT",
+        "semester": course.semester if course else "VII",
+        "exam_type": paper.exam_type,
+        "exam_date": paper.exam_date or "05/10/2026",
+        "duration": paper.duration or "45 min",
+        "total_marks": paper.total_marks or 20,
+        "status": paper.status or "Draft",
+        "version": paper.version or 1,
+        "structure_settings": paper.structure_settings or {},
+        "questions": paper.questions or [],
+        "source_files": paper.source_files or [],
+        "audit_data": paper.audit_data or {},
+        "created_at": paper.created_at.isoformat() if paper.created_at else None,
+        "updated_at": paper.updated_at.isoformat() if paper.updated_at else None,
+    }
+
+
+@papers_router.put("/{paper_id}")
+@router.put("/library/{paper_id}")
+def update_question_paper_by_id(
+    paper_id: uuid.UUID,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Updates a question paper. If already exported, creates a new version instead."""
+    paper = _assert_paper_owner(db, paper_id, user)
+    course = db.get(Course, paper.course_id)
+
+    is_new_version = False
+    if paper.status == "Exported":
+        paper = _create_new_paper_version(db, paper, user)
+        is_new_version = True
+
+    if "title" in payload:
+        paper.title = payload["title"]
+    if "exam_date" in payload:
+        paper.exam_date = payload["exam_date"]
+    if "duration" in payload:
+        paper.duration = payload["duration"]
+    if "total_marks" in payload:
+        paper.total_marks = payload["total_marks"]
+    if "structure_settings" in payload:
+        paper.structure_settings = payload["structure_settings"]
+    if "questions" in payload:
+        paper.questions = payload["questions"]
+        paper.status = _compute_paper_status(payload["questions"], "Draft")
+
+    db.commit()
+    db.refresh(paper)
+
+    return {
+        "status": "updated",
+        "id": str(paper.id),
+        "version": paper.version,
+        "title": paper.title,
+        "is_new_version": is_new_version,
+    }
+
+
+@papers_router.post("/{paper_id}/duplicate")
+@router.post("/library/{paper_id}/duplicate")
+def duplicate_question_paper_endpoint(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Duplicates a paper as a new version."""
+    paper = _assert_paper_owner(db, paper_id, user)
+    course = db.get(Course, paper.course_id)
+    course_name = course.course_name if course else "Course"
+
+    max_v = (
+        db.query(func.max(QuestionPaper.version))
+        .filter(QuestionPaper.course_id == paper.course_id, QuestionPaper.exam_type == paper.exam_type)
+        .scalar()
+    ) or paper.version or 1
+    new_version = max_v + 1
+
+    new_paper = QuestionPaper(
+        user_id=user.id,
+        course_id=paper.course_id,
+        title=f"{course_name} - {paper.exam_type} - {paper.exam_date or 'Draft'} (v{new_version})",
+        exam_type=paper.exam_type,
+        exam_date=paper.exam_date,
+        duration=paper.duration,
+        total_marks=paper.total_marks,
+        version=new_version,
+        status="Draft",
+        structure_settings=copy.deepcopy(paper.structure_settings or {}),
+        questions=copy.deepcopy(paper.questions or []),
+        source_files=copy.deepcopy(paper.source_files or []),
+        audit_data=copy.deepcopy(paper.audit_data or {}),
+    )
+    db.add(new_paper)
+    db.commit()
+    db.refresh(new_paper)
+
+    return {
+        "status": "duplicated",
+        "id": str(new_paper.id),
+        "version": new_paper.version,
+        "title": new_paper.title,
+    }
+
+
+@papers_router.delete("/{paper_id}")
+@router.delete("/library/{paper_id}")
+def delete_question_paper_endpoint(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Deletes a question paper version."""
+    paper = _assert_paper_owner(db, paper_id, user)
+    db.delete(paper)
+    db.commit()
+    return {"status": "deleted", "id": str(paper_id)}
+
+
+@papers_router.get("/{paper_id}/download-docx")
+@router.get("/library/{paper_id}/download-docx")
+def download_specific_paper_docx(
+    paper_id: uuid.UUID,
+    allow_blanks: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Exports specific question paper in exact VIT format (.docx). Blocks if unapproved/flagged."""
+    paper = _assert_paper_owner(db, paper_id, user)
+    course = db.get(Course, paper.course_id)
+
+    questions = paper.questions or []
+    struct = paper.structure_settings or {}
+    p_details = struct.get("paper_details") or {}
+
+    unapproved_or_flagged = []
+    for q in questions:
+        q_label = f"Q{q.get('question_number', 1)}({q.get('sub_letter', 'A')})"
+        q_text = str(q.get("question_text", ""))
+        if (
+            q.get("needs_faculty_edit")
+            or q.get("status") == "flagged"
+            or "[Needs Faculty" in q_text
+            or "INSUFFICIENT" in q_text.upper()
+            or q.get("status") != "approved"
+        ):
+            unapproved_or_flagged.append(q_label)
+
+    if unapproved_or_flagged and not allow_blanks:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot export question paper: {len(unapproved_or_flagged)} question(s) are flagged, contain placeholders, or are unapproved ({', '.join(unapproved_or_flagged)}). All questions must be verified and approved before DOCX export.",
+        )
+
+    paper_dict = {
+        "course_name": p_details.get("subject") or (course.course_name if course else "Course Name"),
+        "course_code": p_details.get("course_code") or (course.course_code if course else "PE-6"),
+        "department": p_details.get("department") or (course.department if course else "INFT"),
+        "semester": p_details.get("semester") or (course.semester if course else "VII"),
+        "exam_type": p_details.get("exam_type") or paper.exam_type or "MSE-2",
+        "exam_date": p_details.get("exam_date") or paper.exam_date or "05/10/2026",
+        "duration": p_details.get("duration") or paper.duration or "45 min",
+        "total_marks": p_details.get("total_marks") or paper.total_marks or 20,
+        "questions": questions,
+        "structure_settings": struct,
+        "course_outcomes": (course.context_snapshot or {}).get("course_outcomes", []) if course else [],
+    }
+
+    path = generate_question_paper_docx(paper_dict)
+
+    # Mark as exported
+    paper.status = "Exported"
+    db.commit()
+
+    code_prefix = course.course_code if course and course.course_code else "course"
+    filename = f"{code_prefix}_{paper.exam_type}_v{paper.version}_Question_Paper.docx"
+
+    return FileResponse(
+        path,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=filename,
+    )
+
+
+@papers_router.get("/{paper_id}/download-model-answers")
+@router.get("/library/{paper_id}/download-model-answers")
+def download_specific_model_answers_docx(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Exports official Faculty Model Answers & Marking Scheme (separate file, faculty only)."""
+    paper = _assert_paper_owner(db, paper_id, user)
+    course = db.get(Course, paper.course_id)
+
+    questions = paper.questions or []
+    struct = paper.structure_settings or {}
+    p_details = struct.get("paper_details") or {}
+
+    paper_dict = {
+        "course_name": p_details.get("subject") or (course.course_name if course else "Course Name"),
+        "course_code": p_details.get("course_code") or (course.course_code if course else "PE-6"),
+        "department": p_details.get("department") or (course.department if course else "INFT"),
+        "semester": p_details.get("semester") or (course.semester if course else "VII"),
+        "exam_type": p_details.get("exam_type") or paper.exam_type or "MSE-2",
+        "exam_date": p_details.get("exam_date") or paper.exam_date or "05/10/2026",
+        "duration": p_details.get("duration") or paper.duration or "45 min",
+        "total_marks": p_details.get("total_marks") or paper.total_marks or 20,
+        "questions": questions,
+    }
+
+    path = generate_model_answers_docx(paper_dict)
+
+    code_prefix = course.course_code if course and course.course_code else "course"
+    filename = f"{code_prefix}_{paper.exam_type}_v{paper.version}_Model_Answers.docx"
+
+    return FileResponse(
+        path,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=filename,
     )

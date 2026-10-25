@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
-from app.models.question_paper import QuestionPaper, QuestionPaperWorkflowDraft
+from app.models.question_paper import QuestionPaper, QuestionPaperWorkflowDraft, ReferenceMaterial
 from app.services.analytics_service import log_activity_event
 
 logger = logging.getLogger(__name__)
@@ -154,28 +154,64 @@ def _run_generation_worker(
         # Persist generated questions to database
         db: Session = SessionLocal()
         try:
+            # Query source files from materials or chunks
+            materials = db.query(ReferenceMaterial).filter(
+                ReferenceMaterial.course_id == course_id,
+                ReferenceMaterial.session_id == session_id,
+            ).all()
+            source_file_names = list(set([m.filename for m in materials if m.filename]))
+            if not source_file_names:
+                source_file_names = list(set([c.get("filename") for c in all_chunks if c.get("filename")]))
+
+            paper_details = structure_settings.get("paper_details") or {}
+            exam_date = paper_details.get("exam_date", "05/10/2026")
+            duration = paper_details.get("duration", "45 min")
+            total_marks = paper_details.get("total_marks", 20)
+            paper_title = f"{course_name} - {exam_type} - {exam_date}"
+
+            has_flagged = any(
+                q.get("needs_faculty_edit")
+                or q.get("status") == "flagged"
+                or "[Needs Faculty" in str(q.get("question_text", ""))
+                or "INSUFFICIENT" in str(q.get("question_text", "")).upper()
+                for q in generated_questions
+            )
+            calc_status = "Needs edits" if has_flagged else "Draft"
+
             paper = (
                 db.query(QuestionPaper)
                 .filter(QuestionPaper.course_id == course_id, QuestionPaper.exam_type == exam_type)
+                .order_by(QuestionPaper.created_at.desc())
                 .first()
             )
-            paper_details = structure_settings.get("paper_details") or {}
-            if not paper:
+            if not paper or paper.status == "Exported":
+                next_version = (paper.version + 1) if paper and paper.status == "Exported" else 1
                 paper = QuestionPaper(
+                    user_id=user_id,
                     course_id=course_id,
+                    title=f"{paper_title} (v{next_version})" if next_version > 1 else paper_title,
                     exam_type=exam_type,
-                    exam_date=paper_details.get("exam_date", "05/10/2026"),
-                    duration=paper_details.get("duration", "45 min"),
-                    total_marks=paper_details.get("total_marks", 20),
+                    exam_date=exam_date,
+                    duration=duration,
+                    total_marks=total_marks,
+                    version=next_version,
                     structure_settings=structure_settings,
                     questions=generated_questions,
-                    status="generated",
+                    source_files=source_file_names,
+                    status=calc_status,
                 )
                 db.add(paper)
             else:
-                paper.questions = generated_questions
-                paper.status = "generated"
+                paper.user_id = user_id
+                paper.title = paper_title
+                paper.exam_date = exam_date
+                paper.duration = duration
+                paper.total_marks = total_marks
                 paper.structure_settings = structure_settings
+                paper.questions = generated_questions
+                paper.source_files = source_file_names
+                paper.status = calc_status
+            db.commit()
 
             # Update workflow draft
             draft = (
