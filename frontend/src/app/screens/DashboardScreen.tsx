@@ -77,10 +77,10 @@ export function DashboardScreen() {
   const completionRate = totalCount === 0 ? 0 : Math.round((completedCount / totalCount) * 100);
 
   const analytics = [
-    { label: "Total Courses", value: String(totalCount), icon: BookOpen, color: "#818CF8", bg: "rgba(79,70,229,0.12)" },
-    { label: "Completed AAPs", value: String(completedCount), icon: CheckCircle2, color: "#10B981", bg: "rgba(16,185,129,0.12)" },
-    { label: "In Generation", value: String(inProgressCount), icon: Clock, color: "#60A5FA", bg: "rgba(96,165,250,0.12)" },
-    { label: "Completion Rate", value: `${completionRate}%`, icon: Award, color: "#10B981", bg: "rgba(16,185,129,0.12)" },
+    { label: "Total Courses", value: String(totalCount), icon: BookOpen, color: T.isDark ? "#818CF8" : "#4338CA", bg: T.isDark ? "rgba(79,70,229,0.12)" : "#EEF2FF" },
+    { label: "Completed AAPs", value: String(completedCount), icon: CheckCircle2, color: T.status.success.text, bg: T.status.success.bg },
+    { label: "In Generation", value: String(inProgressCount), icon: Clock, color: T.status.info.text, bg: T.status.info.bg },
+    { label: "Completion Rate", value: `${completionRate}%`, icon: Award, color: T.status.success.text, bg: T.status.success.bg },
   ];
 
   const handleDownload = async (course: CompletedCourse) => {
@@ -122,16 +122,8 @@ export function DashboardScreen() {
         </div>
         <button
           onClick={() => navigate("/upload")}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-medium transition-all"
-          style={{ background: "#4F46E5", boxShadow: "none" }}
-          onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = "#6366F1";
-            (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 0 20px rgba(79,70,229,0.4)";
-          }}
-          onMouseLeave={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = "#4F46E5";
-            (e.currentTarget as HTMLButtonElement).style.boxShadow = "none";
-          }}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-sm"
+          style={{ background: T.accent, color: T.textOnAccent }}
         >
           <Plus className="w-4 h-4" />
           Generate AAP
@@ -148,7 +140,7 @@ export function DashboardScreen() {
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: s.bg }}>
                   <Icon className="w-5 h-5" style={{ color: s.color }} />
                 </div>
-                <TrendingUp className="w-4 h-4" style={{ color: "#10B981" }} />
+                <TrendingUp className="w-4 h-4" style={{ color: T.status.success.text }} />
               </div>
               <p className="text-3xl font-bold mb-1" style={{ color: T.textPrimary }}>{s.value}</p>
               <p className="text-xs" style={{ color: T.textSecondary }}>{s.label}</p>
@@ -166,8 +158,12 @@ export function DashboardScreen() {
           </p>
         </div>
         <span
-          className="text-xs px-3 py-1 rounded-full"
-          style={{ background: "#1E1B4B", color: "#818CF8", border: "1px solid #3730A3" }}
+          className="text-xs px-3 py-1 rounded-full font-medium"
+          style={{
+            background: T.status.info.bg,
+            color: T.status.info.text,
+            border: `1px solid ${T.status.info.border}`,
+          }}
         >
           {loading ? "Loading..." : `${completed.length} completed`}
         </span>
@@ -201,13 +197,13 @@ export function DashboardScreen() {
           <button
             onClick={() => navigate("/upload")}
             className="rounded-2xl border-2 border-dashed p-5 flex flex-col items-center justify-center gap-3 transition-all min-h-[200px]"
-            style={{ borderColor: T.inputBorder, background: "rgba(79,70,229,0.04)", borderRadius: 14 }}
+            style={{ borderColor: T.inputBorder, background: T.isDark ? "rgba(79,70,229,0.04)" : "#F8FAFC", borderRadius: 14 }}
           >
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "#4F46E5" }}>
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.accent }}>
               <Plus className="w-5 h-5 text-white" />
             </div>
             <div className="text-center">
-              <p className="text-sm font-medium" style={{ color: "#818CF8" }}>Add New Course</p>
+              <p className="text-sm font-semibold" style={{ color: T.textAccent }}>Add New Course</p>
               <p className="text-xs mt-1" style={{ color: T.textMuted }}>Upload syllabus to begin</p>
             </div>
           </button>
@@ -230,9 +226,9 @@ export function DashboardScreen() {
                     <span
                       className="text-xs font-mono px-2 py-0.5 rounded-md"
                       style={{
-                        background: T.isDark ? T.inputBg : "#F1F5F9",
-                        color: T.isDark ? T.textSecondary : "#475569",
-                        border: `1px solid ${T.isDark ? T.inputBorder : "#E2E8F0"}`,
+                        background: T.surfaceSunken,
+                        color: T.textSecondary,
+                        border: `1px solid ${T.border}`,
                       }}
                     >
                       {course.code}
@@ -246,18 +242,18 @@ export function DashboardScreen() {
                     style={{ background: "transparent" }}
                     onClick={() => setOpenMenuId((id) => (id === course.id ? null : course.id))}
                   >
-                    <MoreVertical className="w-4 h-4" style={{ color: T.isDark ? "#475569" : "#94A3B8" }} />
+                    <MoreVertical className="w-4 h-4" style={{ color: T.textSecondary }} />
                   </button>
                   {openMenuId === course.id && (
                     <div
-                      className="absolute right-0 top-8 z-10 rounded-lg overflow-hidden"
-                      style={{ ...T.cardStyle, minWidth: 140 }}
+                      className="absolute right-0 top-8 z-10 rounded-lg overflow-hidden border shadow-lg"
+                      style={{ ...T.cardStyle, minWidth: 140, borderColor: T.border }}
                     >
                       <button
                         onClick={() => handleDelete(course)}
                         disabled={deletingId === course.id}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left"
-                        style={{ color: "#F87171" }}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors hover:bg-red-500/10"
+                        style={{ color: T.status.danger.text }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         {deletingId === course.id ? "Deleting..." : "Delete"}
@@ -267,22 +263,26 @@ export function DashboardScreen() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 text-xs" style={{ color: T.isDark ? T.textSecondary : "#94A3B8" }}>
+              <div className="flex items-center gap-3 text-xs" style={{ color: T.textSecondary }}>
                 <span>{course.semester}</span>
               </div>
 
-              <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: T.divider }}>
+              <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: T.border }}>
                 <span
-                  className="text-xs font-medium px-2.5 py-1 rounded-full"
-                  style={{ background: "rgba(16,185,129,0.12)", color: "#34D399", border: "1px solid rgba(16,185,129,0.3)" }}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-full border"
+                  style={{
+                    background: T.status.success.bg,
+                    color: T.status.success.text,
+                    borderColor: T.status.success.border,
+                  }}
                 >
                   Complete
                 </span>
                 <button
                   onClick={() => handleDownload(course)}
                   disabled={downloadingId === course.id}
-                  className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg transition-all"
-                  style={{ background: "#4F46E5", color: "#fff", border: "none" }}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all shadow-sm"
+                  style={{ background: T.accent, color: T.textOnAccent, border: "none" }}
                 >
                   <Download className="w-3.5 h-3.5" />
                   {downloadingId === course.id ? "Downloading..." : "Download"}
@@ -294,13 +294,13 @@ export function DashboardScreen() {
           <button
             onClick={() => navigate("/upload")}
             className="rounded-2xl border-2 border-dashed p-5 flex flex-col items-center justify-center gap-3 transition-all min-h-[200px]"
-            style={{ borderColor: T.inputBorder, background: "rgba(79,70,229,0.04)", borderRadius: 14 }}
+            style={{ borderColor: T.border, background: T.isDark ? "rgba(79,70,229,0.04)" : "#F8FAFC", borderRadius: 14 }}
           >
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "#4F46E5" }}>
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.accent }}>
               <Plus className="w-5 h-5 text-white" />
             </div>
             <div className="text-center">
-              <p className="text-sm font-medium" style={{ color: "#818CF8" }}>Add New Course</p>
+              <p className="text-sm font-semibold" style={{ color: T.textAccent }}>Add New Course</p>
               <p className="text-xs mt-1" style={{ color: T.textMuted }}>Upload syllabus to begin</p>
             </div>
           </button>

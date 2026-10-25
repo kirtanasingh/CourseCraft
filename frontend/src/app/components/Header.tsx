@@ -184,14 +184,14 @@ export function Header() {
           ref={bellButtonRef}
           onClick={() => setShowNotifications((value) => !value)}
           className="relative p-2 rounded-lg transition-colors"
-          style={{ color: T.isDark ? (unreadCount > 0 ? "#F8FAFC" : "#475569") : "#475569" }}
+          style={{ color: T.textSecondary }}
           onMouseEnter={(e) => {
             e.currentTarget.style.background = "rgba(79,70,229,0.08)";
-            e.currentTarget.style.color = T.isDark ? (unreadCount > 0 ? "#F8FAFC" : "#475569") : "#475569";
+            e.currentTarget.style.color = T.textPrimary;
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = "transparent";
-            e.currentTarget.style.color = T.isDark ? (unreadCount > 0 ? "#F8FAFC" : "#475569") : "#475569";
+            e.currentTarget.style.color = T.textSecondary;
           }}
         >
           <Bell className="w-4 h-4" />
@@ -199,12 +199,12 @@ export function Header() {
             unreadCount === 1 ? (
               <span
                 className="absolute top-1 right-1 w-2 h-2 rounded-full"
-                style={{ background: "#EF4444" }}
+                style={{ background: "#DC2626" }}
               />
             ) : (
               <span
-                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-semibold text-white"
-                style={{ background: "#EF4444" }}
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
+                style={{ background: "#DC2626" }}
               >
                 {unreadCount}
               </span>
@@ -302,7 +302,7 @@ export function Header() {
                         >
                           {notification.description}
                         </p>
-                        <p className="mt-1 text-[11px]" style={{ color: T.isDark ? "#475569" : "#94A3B8" }}>
+                        <p className="mt-1 text-[11px]" style={{ color: T.textMuted }}>
                           {notification.timestamp}
                         </p>
                       </div>
@@ -323,10 +323,10 @@ export function Header() {
                 >
                   <Bell className="h-6 w-6" style={{ color: "#64748B" }} />
                 </div>
-                <p className="text-sm" style={{ color: "#475569" }}>
+                <p className="text-sm font-medium" style={{ color: T.textPrimary }}>
                   You are all caught up
                 </p>
-                <p className="mt-1 text-xs" style={{ color: "#475569" }}>
+                <p className="mt-1 text-xs" style={{ color: T.textSecondary }}>
                   No new notifications
                 </p>
               </div>

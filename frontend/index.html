@@ -2,14 +2,27 @@
   <!DOCTYPE html>
   <html lang="en">
     <head>
-      
+      <script>
+        (function() {
+          try {
+            var saved = localStorage.getItem("ppn_theme") || "dark";
+            var root = document.documentElement;
+            root.setAttribute("data-theme", saved);
+            root.style.colorScheme = saved;
+            if (saved === "dark") {
+              root.classList.add("dark");
+            } else {
+              root.classList.remove("dark");
+            }
+          } catch (e) {}
+        })();
+      </script>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <title>CourseCraft</title>
-      <meta name="description" content="Generates concise, SEO-friendly descriptions for web applications to enhance online visibility and attract targeted users effectively." />
+      <meta name="description" content="CourseCraft - AI-Powered Academic Course Planning, Generation and Evaluation System" />
       <meta name="robots" content="noindex, nofollow" />
       <style>html, body { height: 100%; margin: 0; } #root { height: 100%; }</style>
-      
     </head>
 
     <body>

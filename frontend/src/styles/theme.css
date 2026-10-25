@@ -4,103 +4,219 @@
   --font-size: 14px;
   --font-family: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  color-scheme: light;
 
-  /* PPN Design System — Dark Navy */
-  --ppn-bg:           #080920;
-  --ppn-sidebar:      #0C0D24;
-  --ppn-card:         #10122A;
-  --ppn-border:       #1E2050;
-  --ppn-primary:      #4F46E5;
-  --ppn-primary-hover:#6366F1;
-  --ppn-primary-glow: rgba(79,70,229,0.15);
-  --ppn-lavender:     #818CF8;
-  --ppn-success:      #10B981;
-  --ppn-warning:      #F59E0B;
-  --ppn-error:        #EF4444;
-  --ppn-text:         #F8FAFC;
-  --ppn-text-secondary:#94A3B8;
-  --ppn-text-muted:   #475569;
-  --ppn-input-bg:     #0D0F28;
-  --ppn-input-border: #2D3167;
+  /* Semantic surfaces */
+  --surface:           #FFFFFF;
+  --surface-raised:    #FFFFFF;
+  --surface-sunken:    #F1F5F9;
+  --border:            #CBD5E1;
 
-  /* Tailwind token contract */
-  --background: #080920;
-  --foreground: #F8FAFC;
-  --card: #10122A;
-  --card-foreground: #F8FAFC;
-  --popover: #10122A;
-  --popover-foreground: #F8FAFC;
-  --primary: #4F46E5;
-  --primary-foreground: #ffffff;
-  --secondary: #1E2050;
-  --secondary-foreground: #F8FAFC;
-  --muted: #1E2050;
-  --muted-foreground: #94A3B8;
-  --accent: #1E2050;
-  --accent-foreground: #818CF8;
-  --destructive: #EF4444;
-  --destructive-foreground: #ffffff;
-  --border: #1E2050;
-  --input: #0D0F28;
-  --input-background: #0D0F28;
-  --switch-background: #2D3167;
+  /* Semantic text */
+  --text:              #0F172A;
+  --text-secondary:    #334155;
+  --text-muted:        #475569;
+  --text-on-accent:    #FFFFFF;
+
+  /* Semantic accent */
+  --accent-color:      #4F46E5;
+  --accent-hover:      #4338CA;
+  --accent-border:     #6366F1;
+
+  /* Status pairs */
+  --status-warning-bg:     #FEF3C7;
+  --status-warning-text:   #92400E;
+  --status-warning-border: #FCD34D;
+
+  --status-success-bg:     #DCFCE7;
+  --status-success-text:   #166534;
+  --status-success-border: #86EFAC;
+
+  --status-danger-bg:      #FEE2E2;
+  --status-danger-text:    #991B1B;
+  --status-danger-border:  #FCA5A5;
+
+  --status-info-bg:        #E0E7FF;
+  --status-info-text:      #3730A3;
+  --status-info-border:    #A5B4FC;
+
+  /* PPN Design System — Light */
+  --ppn-bg:            #F8FAFC;
+  --ppn-sidebar:       #FFFFFF;
+  --ppn-card:          #FFFFFF;
+  --ppn-border:        #E2E8F0;
+  --ppn-primary:       #4F46E5;
+  --ppn-primary-hover: #4338CA;
+  --ppn-primary-glow:  rgba(79,70,229,0.12);
+  --ppn-lavender:      #6366F1;
+  --ppn-success:       #16A34A;
+  --ppn-warning:       #D97706;
+  --ppn-error:         #DC2626;
+  --ppn-text:          #0F172A;
+  --ppn-text-secondary:#334155;
+  --ppn-text-muted:    #475569;
+  --ppn-input-bg:      #FFFFFF;
+  --ppn-input-border:  #CBD5E1;
+
+  /* Tailwind token contract (Light) */
+  --background:        #F8FAFC;
+  --foreground:        #0F172A;
+  --card:              #FFFFFF;
+  --card-foreground:   #0F172A;
+  --popover:           #FFFFFF;
+  --popover-foreground:#0F172A;
+  --primary:           #4F46E5;
+  --primary-foreground:#ffffff;
+  --secondary:         #F1F5F9;
+  --secondary-foreground:#0F172A;
+  --muted:             #F1F5F9;
+  --muted-foreground:  #475569;
+  --accent:            #F1F5F9;
+  --accent-foreground: #4338CA;
+  --destructive:       #DC2626;
+  --destructive-foreground:#ffffff;
+  --input:             #E2E8F0;
+  --input-background:  #FFFFFF;
+  --switch-background: #CBD5E1;
   --font-weight-medium: 500;
   --font-weight-normal: 400;
-  --ring: #4F46E5;
-  --chart-1: #4F46E5;
-  --chart-2: #10B981;
-  --chart-3: #818CF8;
-  --chart-4: #F59E0B;
-  --chart-5: #60A5FA;
-  --radius: 0.875rem;
-  --sidebar: #0C0D24;
-  --sidebar-foreground: #F8FAFC;
-  --sidebar-primary: #4F46E5;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(79,70,229,0.12);
-  --sidebar-accent-foreground: #818CF8;
-  --sidebar-border: #1E2050;
-  --sidebar-ring: #4F46E5;
+  --ring:              #4F46E5;
+  --chart-1:           #4F46E5;
+  --chart-2:           #16A34A;
+  --chart-3:           #6366F1;
+  --chart-4:           #D97706;
+  --chart-5:           #2563EB;
+  --radius:            0.875rem;
+  --sidebar:           #FFFFFF;
+  --sidebar-foreground:#0F172A;
+  --sidebar-primary:   #4F46E5;
+  --sidebar-primary-foreground:#ffffff;
+  --sidebar-accent:    rgba(79,70,229,0.08);
+  --sidebar-accent-foreground:#4F46E5;
+  --sidebar-border:    #E2E8F0;
+  --sidebar-ring:      #4F46E5;
 }
 
-.dark {
-  --background: #080920;
-  --foreground: #F8FAFC;
-  --card: #10122A;
-  --card-foreground: #F8FAFC;
-  --popover: #10122A;
-  --popover-foreground: #F8FAFC;
-  --primary: #4F46E5;
-  --primary-foreground: #ffffff;
-  --secondary: #1E2050;
-  --secondary-foreground: #F8FAFC;
-  --muted: #1E2050;
-  --muted-foreground: #94A3B8;
-  --accent: #1E2050;
+.dark, [data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Semantic surfaces */
+  --surface:           #10122A;
+  --surface-raised:    #161938;
+  --surface-sunken:    #0C0D24;
+  --border:            #1E2050;
+
+  /* Semantic text */
+  --text:              #F8FAFC;
+  --text-secondary:    #CBD5E1;
+  --text-muted:        #94A3B8;
+  --text-on-accent:    #FFFFFF;
+
+  /* Semantic accent */
+  --accent-color:      #6366F1;
+  --accent-hover:      #4F46E5;
+  --accent-border:     #818CF8;
+
+  /* Status pairs */
+  --status-warning-bg:     rgba(245, 158, 11, 0.16);
+  --status-warning-text:   #FDE68A;
+  --status-warning-border: rgba(245, 158, 11, 0.45);
+
+  --status-success-bg:     rgba(16, 185, 129, 0.16);
+  --status-success-text:   #A7F3D0;
+  --status-success-border: rgba(16, 185, 129, 0.45);
+
+  --status-danger-bg:      rgba(239, 68, 68, 0.16);
+  --status-danger-text:    #FECACA;
+  --status-danger-border:  rgba(239, 68, 68, 0.45);
+
+  --status-info-bg:        rgba(99, 102, 241, 0.16);
+  --status-info-text:      #C7D2FE;
+  --status-info-border:    rgba(99, 102, 241, 0.45);
+
+  /* PPN Design System — Dark Navy */
+  --ppn-bg:            #080920;
+  --ppn-sidebar:       #0C0D24;
+  --ppn-card:          #10122A;
+  --ppn-border:        #1E2050;
+  --ppn-primary:       #4F46E5;
+  --ppn-primary-hover: #6366F1;
+  --ppn-primary-glow:  rgba(79,70,229,0.15);
+  --ppn-lavender:      #818CF8;
+  --ppn-success:       #10B981;
+  --ppn-warning:       #F59E0B;
+  --ppn-error:         #EF4444;
+  --ppn-text:          #F8FAFC;
+  --ppn-text-secondary:#CBD5E1;
+  --ppn-text-muted:    #94A3B8;
+  --ppn-input-bg:      #0D0F28;
+  --ppn-input-border:  #2D3167;
+
+  /* Tailwind token contract (Dark) */
+  --background:        #080920;
+  --foreground:        #F8FAFC;
+  --card:              #10122A;
+  --card-foreground:   #F8FAFC;
+  --popover:           #161938;
+  --popover-foreground:#F8FAFC;
+  --primary:           #4F46E5;
+  --primary-foreground:#ffffff;
+  --secondary:         #1E2050;
+  --secondary-foreground:#F8FAFC;
+  --muted:             #1E2050;
+  --muted-foreground:  #94A3B8;
+  --accent:            #1E2050;
   --accent-foreground: #818CF8;
-  --destructive: #EF4444;
-  --destructive-foreground: #ffffff;
-  --border: #1E2050;
-  --input: #0D0F28;
-  --ring: #4F46E5;
-  --font-weight-medium: 500;
-  --font-weight-normal: 400;
-  --chart-1: #4F46E5;
-  --chart-2: #10B981;
-  --chart-3: #818CF8;
-  --chart-4: #F59E0B;
-  --chart-5: #60A5FA;
-  --sidebar: #0C0D24;
-  --sidebar-foreground: #F8FAFC;
-  --sidebar-primary: #4F46E5;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(79,70,229,0.12);
-  --sidebar-accent-foreground: #818CF8;
-  --sidebar-border: #1E2050;
-  --sidebar-ring: #4F46E5;
+  --destructive:       #EF4444;
+  --destructive-foreground:#ffffff;
+  --border:            #1E2050;
+  --input:             #0D0F28;
+  --input-background:  #0D0F28;
+  --switch-background: #2D3167;
+  --ring:              #4F46E5;
+  --chart-1:           #4F46E5;
+  --chart-2:           #10B981;
+  --chart-3:           #818CF8;
+  --chart-4:           #F59E0B;
+  --chart-5:           #60A5FA;
+  --sidebar:           #0C0D24;
+  --sidebar-foreground:#F8FAFC;
+  --sidebar-primary:   #4F46E5;
+  --sidebar-primary-foreground:#ffffff;
+  --sidebar-accent:    rgba(79,70,229,0.12);
+  --sidebar-accent-foreground:#818CF8;
+  --sidebar-border:    #1E2050;
+  --sidebar-ring:      #4F46E5;
 }
 
 @theme inline {
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-on-accent: var(--text-on-accent);
+  --color-accent-main: var(--accent-color);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-border: var(--accent-border);
+
+  --color-status-warning-bg: var(--status-warning-bg);
+  --color-status-warning-text: var(--status-warning-text);
+  --color-status-warning-border: var(--status-warning-border);
+
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-success-text: var(--status-success-text);
+  --color-status-success-border: var(--status-success-border);
+
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-text: var(--status-danger-text);
+  --color-status-danger-border: var(--status-danger-border);
+
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-text: var(--status-info-text);
+  --color-status-info-border: var(--status-info-border);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -151,10 +267,14 @@
     font-family: var(--font-family);
   }
 
-  /**
-  * Default typography styles for HTML elements (h1-h4, p, label, button, input).
-  * These are in @layer base, so Tailwind utility classes (like text-sm, text-lg) automatically override them.
-  */
+  select {
+    color-scheme: inherit;
+  }
+
+  option, optgroup {
+    background-color: var(--card);
+    color: var(--card-foreground);
+  }
 
   html {
     font-size: var(--font-size);

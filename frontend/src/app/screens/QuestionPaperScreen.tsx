@@ -1302,41 +1302,42 @@ export function QuestionPaperScreen() {
       {/* Invalidation Confirmation Modal */}
       {invalidationModal.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="max-w-md w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ ...CARD, borderColor: T.divider }}>
-            <div className="flex items-start gap-3 text-amber-400">
+          <div className="max-w-md w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text }}>
+            <div className="flex items-start gap-3" style={{ color: T.status.warning.text }}>
               <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
               <div>
-                <h3 className="font-bold text-base text-white">{invalidationModal.title}</h3>
-                <p className="text-xs text-slate-300 mt-1">{invalidationModal.message}</p>
+                <h3 className="font-bold text-base" style={{ color: T.text }}>{invalidationModal.title}</h3>
+                <p className="text-xs mt-1" style={{ color: T.textSecondary }}>{invalidationModal.message}</p>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-500/10 border text-xs max-h-32 overflow-y-auto space-y-1" style={{ borderColor: T.divider }}>
-              <span className="font-semibold text-slate-400 uppercase tracking-wider block">Affected Items:</span>
+            <div className="p-3 rounded-xl border text-xs max-h-32 overflow-y-auto space-y-1" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+              <span className="font-semibold uppercase tracking-wider block" style={{ color: T.textMuted }}>Affected Items:</span>
               <div className="flex flex-wrap gap-1.5 mt-1">
                 {invalidationModal.affectedItems.map((item, idx) => (
-                  <span key={idx} className="px-2 py-0.5 rounded bg-red-500/20 text-red-300 font-mono font-medium">
+                  <span key={idx} className="px-2 py-0.5 rounded font-mono font-medium" style={{ background: T.status.danger.bg, color: T.status.danger.text, border: `1px solid ${T.status.danger.border}` }}>
                     {item}
                   </span>
                 ))}
               </div>
             </div>
 
-            <p className="text-xs text-slate-400">
+            <p className="text-xs" style={{ color: T.textMuted }}>
               Discarding this module will require you to re-assign these sub-questions in the Skeleton step.
             </p>
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 onClick={() => setInvalidationModal((prev) => ({ ...prev, isOpen: false }))}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border hover:bg-slate-500/10"
-                style={{ borderColor: T.divider }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border transition-colors"
+                style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
               >
                 Cancel / Keep Module
               </button>
               <button
                 onClick={invalidationModal.onConfirm}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-sm"
+                style={{ background: "#DC2626" }}
               >
                 Confirm & Remove
               </button>
@@ -1348,20 +1349,20 @@ export function QuestionPaperScreen() {
       {/* Weightage Warning & Target vs Actual Modal */}
       {weightageWarningModal.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="max-w-xl w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ ...CARD, borderColor: T.divider }}>
-            <div className="flex items-start gap-3 text-amber-400">
+          <div className="max-w-xl w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text }}>
+            <div className="flex items-start gap-3" style={{ color: T.status.warning.text }}>
               <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
               <div>
-                <h3 className="font-bold text-base text-white">Module Weightage Deviation Notice</h3>
-                <p className="text-xs text-slate-300 mt-1">
+                <h3 className="font-bold text-base" style={{ color: T.text }}>Module Weightage Deviation Notice</h3>
+                <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
                   The actual question marks in your skeleton deviate by more than 10% from the module weightage targets set in Step 3.
                 </p>
               </div>
             </div>
 
-            <div className="border rounded-xl overflow-hidden text-xs" style={{ borderColor: T.divider }}>
+            <div className="border rounded-xl overflow-hidden text-xs" style={{ borderColor: T.border }}>
               <table className="w-full text-left">
-                <thead className="bg-slate-500/10 uppercase tracking-wider font-semibold text-slate-400 border-b" style={{ borderColor: T.divider }}>
+                <thead className="uppercase tracking-wider font-semibold border-b" style={{ background: T.surfaceSunken, color: T.textMuted, borderColor: T.border }}>
                   <tr>
                     <th className="p-2.5">Module</th>
                     <th className="p-2.5 text-center">Target Marks</th>
@@ -1369,14 +1370,21 @@ export function QuestionPaperScreen() {
                     <th className="p-2.5 text-right">Deviation</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y" style={{ borderColor: T.divider }}>
+                <tbody className="divide-y" style={{ borderColor: T.border }}>
                   {weightageWarningModal.targetVsActual.map((r, i) => (
-                    <tr key={i} className={r.deviation_pct > 10.0 ? "bg-amber-500/5" : ""}>
-                      <td className="p-2.5 font-medium truncate max-w-[180px]">{r.module_name}</td>
-                      <td className="p-2.5 text-center font-mono">{r.target_marks}M</td>
-                      <td className="p-2.5 text-center font-mono font-bold">{r.actual_marks}M</td>
+                    <tr key={i} style={{ background: r.deviation_pct > 10.0 ? (T.isDark ? "rgba(245, 158, 11, 0.08)" : "#FFFBEB") : "transparent" }}>
+                      <td className="p-2.5 font-medium truncate max-w-[180px]" style={{ color: T.text }}>{r.module_name}</td>
+                      <td className="p-2.5 text-center font-mono" style={{ color: T.textSecondary }}>{r.target_marks}M</td>
+                      <td className="p-2.5 text-center font-mono font-bold" style={{ color: T.text }}>{r.actual_marks}M</td>
                       <td className="p-2.5 text-right font-mono font-semibold">
-                        <span className={r.deviation_pct > 10.0 ? "text-amber-400" : "text-emerald-400"}>
+                        <span
+                          className="px-2 py-0.5 rounded text-xs"
+                          style={{
+                            color: r.deviation_pct > 10.0 ? T.status.warning.text : T.status.success.text,
+                            background: r.deviation_pct > 10.0 ? T.status.warning.bg : T.status.success.bg,
+                            border: `1px solid ${r.deviation_pct > 10.0 ? T.status.warning.border : T.status.success.border}`,
+                          }}
+                        >
                           {r.deviation_pct > 10.0 ? `⚠️ ${r.deviation_pct}%` : `${r.deviation_pct}%`}
                         </span>
                       </td>
@@ -1386,7 +1394,7 @@ export function QuestionPaperScreen() {
               </table>
             </div>
 
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-slate-500/5 border" style={{ borderColor: T.divider }}>
+            <div className="flex items-center gap-2.5 p-3 rounded-xl border" style={{ background: T.surfaceSunken, borderColor: T.border }}>
               <input
                 type="checkbox"
                 id="approve-deviation"
@@ -1394,9 +1402,9 @@ export function QuestionPaperScreen() {
                 onChange={(e) =>
                   setWeightageWarningModal((prev) => ({ ...prev, approvedOverride: e.target.checked }))
                 }
-                className="rounded border text-indigo-600 focus:ring-indigo-500"
+                className="rounded border text-indigo-600 focus:ring-indigo-500 w-4 h-4"
               />
-              <label htmlFor="approve-deviation" className="text-xs text-slate-300 font-medium cursor-pointer">
+              <label htmlFor="approve-deviation" className="text-xs font-semibold cursor-pointer" style={{ color: T.text }}>
                 I understand and confirm that I want to proceed with this module weightage deviation.
               </label>
             </div>
@@ -1404,15 +1412,20 @@ export function QuestionPaperScreen() {
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 onClick={() => setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }))}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border hover:bg-slate-500/10"
-                style={{ borderColor: T.divider }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border transition-colors"
+                style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
               >
                 Back to Adjust Skeleton
               </button>
               <button
                 disabled={!weightageWarningModal.approvedOverride || generating}
                 onClick={() => handleGenerate(true)}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white flex items-center gap-2"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm transition-opacity"
+                style={{
+                  background: (!weightageWarningModal.approvedOverride || generating) ? (T.isDark ? "#2D3167" : "#CBD5E1") : T.accent,
+                  color: (!weightageWarningModal.approvedOverride || generating) ? T.textMuted : T.textOnAccent,
+                  cursor: (!weightageWarningModal.approvedOverride || generating) ? "not-allowed" : "pointer",
+                }}
               >
                 {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                 Confirm & Generate Questions
@@ -1425,31 +1438,32 @@ export function QuestionPaperScreen() {
       {/* Download Confirmation / Block Modal */}
       {downloadModal.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="max-w-md w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ ...CARD, borderColor: T.divider }}>
-            <div className="flex items-start gap-3 text-amber-400">
+          <div className="max-w-md w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text }}>
+            <div className="flex items-start gap-3" style={{ color: T.status.warning.text }}>
               <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
               <div>
-                <h3 className="font-semibold text-white text-base">Unapproved / Flagged Questions</h3>
-                <p className="text-xs text-slate-300 mt-1">
-                  Your question paper contains <span className="font-bold text-amber-400">{downloadModal.unapprovedSlots.length}</span> question(s) that are flagged or unapproved:
+                <h3 className="font-semibold text-base" style={{ color: T.text }}>Unapproved / Flagged Questions</h3>
+                <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
+                  Your question paper contains <span className="font-bold" style={{ color: T.status.warning.text }}>{downloadModal.unapprovedSlots.length}</span> question(s) that are flagged or unapproved:
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {downloadModal.unapprovedSlots.map((slot) => (
-                    <span key={slot} className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-xs font-semibold">
+                    <span key={slot} className="px-2 py-0.5 rounded font-mono text-xs font-semibold" style={{ background: T.status.warning.bg, color: T.status.warning.text, border: `1px solid ${T.status.warning.border}` }}>
                       {slot}
                     </span>
                   ))}
                 </div>
-                <p className="text-xs text-slate-400 mt-2">
+                <p className="text-xs mt-2" style={{ color: T.textMuted }}>
                   Standard university guidelines require all exam questions to be reviewed and approved before DOCX export.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: T.divider }}>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: T.border }}>
               <button
                 onClick={() => setDownloadModal({ isOpen: false, unapprovedSlots: [] })}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-semibold transition-colors shadow-sm"
+                style={{ background: T.accent, color: T.textOnAccent }}
               >
                 Resolve Flagged Questions
               </button>
@@ -1462,11 +1476,11 @@ export function QuestionPaperScreen() {
         <div className="max-w-6xl mx-auto w-full space-y-6">
 
           {/* Header Bar */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl" style={{ ...CARD }}>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl" style={{ ...CARD, borderColor: T.border }}>
             <div>
               <div className="flex items-center gap-2">
                 <FileQuestion className="w-7 h-7 text-indigo-500" />
-                <h1 className="text-2xl font-bold tracking-tight">Question Paper Studio</h1>
+                <h1 className="text-2xl font-bold tracking-tight" style={{ color: T.text }}>Question Paper Studio</h1>
               </div>
               <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
                 Grounded VIT-format examination question paper generator with reference material indexing and audit alignment.
@@ -1474,15 +1488,20 @@ export function QuestionPaperScreen() {
             </div>
 
             <div className="flex items-center gap-3">
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Course:</label>
+              <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>Course:</label>
               <select
                 value={selectedCourseId}
                 onChange={(e) => setSelectedCourseId(e.target.value)}
                 className="px-3 py-2 rounded-lg text-sm font-medium border"
-                style={{ background: T.inputBg || "transparent", borderColor: T.divider, color: T.textPrimary }}
+                style={{
+                  colorScheme: T.isDark ? "dark" : "light",
+                  backgroundColor: T.inputBg,
+                  borderColor: T.border,
+                  color: T.text,
+                }}
               >
                 {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <option key={c.id} value={c.id} style={{ backgroundColor: T.surface, color: T.text }}>
                     {c.course_name} ({c.code || "IT"})
                   </option>
                 ))}
@@ -1491,7 +1510,7 @@ export function QuestionPaperScreen() {
           </div>
 
           {/* 5-Step Stepper Navigation */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-2 rounded-2xl border text-xs font-medium" style={{ ...CARD, borderColor: T.divider }}>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-2 rounded-2xl border text-xs font-medium" style={{ ...CARD, borderColor: T.border }}>
             {[
               { key: "upload", step: "1", title: "Upload & Analyze", icon: FileUp },
               { key: "details", step: "2", title: "Paper Details", icon: Sliders },
@@ -1516,18 +1535,25 @@ export function QuestionPaperScreen() {
                     else if (st.key === "skeleton") setCurrentStage("skeleton");
                     else if (st.key === "questions" && questions.length > 0) setCurrentStage("questions");
                   }}
-                  className={`flex items-center gap-2 p-3 rounded-xl transition-all ${
-                    isActive
-                      ? "bg-indigo-600 text-white shadow-md font-semibold"
-                      : isPast
-                      ? "hover:bg-slate-500/10 text-slate-300"
-                      : "opacity-40 cursor-not-allowed text-slate-500"
-                  }`}
+                  className="flex items-center gap-2 p-3 rounded-xl transition-all"
+                  style={{
+                    background: isActive ? T.accent : (isPast ? (T.isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)") : "transparent"),
+                    color: isActive ? T.textOnAccent : (isPast ? T.text : T.textMuted),
+                    fontWeight: isActive ? 600 : 500,
+                    cursor: (isPast || (st.key === "skeleton" && allFilesAnalyzed)) ? "pointer" : "default",
+                  }}
                 >
-                  <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${isActive ? "bg-white text-indigo-600" : "bg-slate-600 text-white"}`}>
+                  <span
+                    className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                    style={{
+                      background: isActive ? "#FFFFFF" : T.surfaceSunken,
+                      color: isActive ? T.accent : T.textSecondary,
+                      border: isActive ? "none" : `1px solid ${T.border}`,
+                    }}
+                  >
                     {st.step}
                   </span>
-                  <Icon className="w-4 h-4 hidden sm:inline" />
+                  <Icon className="w-4 h-4 hidden sm:inline shrink-0" />
                   <span className="truncate">{st.title}</span>
                 </button>
               );
@@ -1537,9 +1563,9 @@ export function QuestionPaperScreen() {
           {/* ================= STEP 1: DOCUMENT UPLOAD & ANALYSIS ================= */}
           {currentStage === "upload" && (
             <div className="space-y-6">
-              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
+              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD, borderColor: T.border }}>
                 <div>
-                  <h2 className="text-xl font-bold flex items-center gap-2">
+                  <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: T.text }}>
                     <FileUp className="w-6 h-6 text-indigo-500" />
                     Reference Materials Upload
                   </h2>
@@ -1549,7 +1575,7 @@ export function QuestionPaperScreen() {
                 </div>
 
                 {uploadError && (
-                  <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm flex items-start gap-3">
+                  <div className="p-4 rounded-xl border text-sm flex items-start gap-3" style={{ background: T.status.danger.bg, borderColor: T.status.danger.border, color: T.status.danger.text }}>
                     <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
                     <div>
                       <p className="font-semibold">Upload Validation Notice</p>
@@ -1565,7 +1591,7 @@ export function QuestionPaperScreen() {
                     handleFilesSelected(e.dataTransfer.files);
                   }}
                   className="border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer hover:border-indigo-500"
-                  style={{ borderColor: T.divider }}
+                  style={{ borderColor: T.border }}
                   onClick={() => document.getElementById("file-upload-input")?.click()}
                 >
                   <input
@@ -1577,28 +1603,28 @@ export function QuestionPaperScreen() {
                     onChange={(e) => handleFilesSelected(e.target.files)}
                   />
                   <Upload className="w-10 h-10 text-indigo-500 mx-auto mb-3" />
-                  <p className="text-base font-semibold">Drop PDF or PPT/PPTX files here, or browse</p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="text-base font-semibold" style={{ color: T.text }}>Drop PDF or PPT/PPTX files here, or browse</p>
+                  <p className="text-xs mt-1" style={{ color: T.textMuted }}>
                     Supports multiple files up to 10 files, maximum 50 MB each.
                   </p>
                 </div>
 
                 {fileList.length > 0 && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>
                       <span>Selected Files ({fileList.length}/10)</span>
                       <span>Status</span>
                     </div>
 
-                    <div className="divide-y rounded-xl border overflow-hidden" style={{ borderColor: T.divider }}>
+                    <div className="divide-y rounded-xl border overflow-hidden" style={{ borderColor: T.border }}>
                       {fileList.map((item) => (
-                        <div key={item.id} className="p-4 space-y-3" style={{ background: T.inputBg || "transparent" }}>
+                        <div key={item.id} className="p-4 space-y-3" style={{ background: T.surfaceSunken }}>
                           <div className="flex items-center justify-between gap-4">
                             <div className="flex items-center gap-3 min-w-0">
                               <BookOpen className="w-5 h-5 text-indigo-500 shrink-0" />
                               <div className="min-w-0">
-                                <p className="text-sm font-medium truncate">{item.name}</p>
-                                <p className="text-xs text-slate-400">
+                                <p className="text-sm font-medium truncate" style={{ color: T.text }}>{item.name}</p>
+                                <p className="text-xs" style={{ color: T.textMuted }}>
                                   {formatFileSize(item.size)} • {item.type === "slides" ? "Lecture Slides" : "Textbook"}
                                   {item.total_items ? ` • ${item.total_items} pages/slides` : ""}
                                 </p>
@@ -1607,27 +1633,27 @@ export function QuestionPaperScreen() {
 
                             <div className="flex items-center gap-3 shrink-0">
                               {item.status === "queued" && (
-                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-500/10 text-slate-400">
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border" style={{ background: T.surface, color: T.textMuted, borderColor: T.border }}>
                                   Ready to analyze
                                 </span>
                               )}
                               {item.status === "extracting" && (
-                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-500/10 text-indigo-400 flex items-center gap-1.5">
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5" style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}>
                                   <Loader2 className="w-3 h-3 animate-spin" /> Extracting...
                                 </span>
                               )}
                               {(item.status === "complete" || item.status === "ready") && (
-                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}>
                                   <CheckCircle2 className="w-3.5 h-3.5" /> Analyzed
                                 </span>
                               )}
                               {item.status === "partial" && (
-                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1">
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                                   <AlertTriangle className="w-3.5 h-3.5" /> Partial ({item.scanned_pages?.length} scanned pgs)
                                 </span>
                               )}
                               {item.status === "error" && (
-                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 flex items-center gap-1">
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.danger.bg, color: T.status.danger.text, borderColor: T.status.danger.border }}>
                                   <AlertCircle className="w-3.5 h-3.5" /> {item.error_message || "Error"}
                                 </span>
                               )}
@@ -1635,7 +1661,8 @@ export function QuestionPaperScreen() {
                               <button
                                 onClick={() => handleRemoveFile(item.id)}
                                 disabled={analyzing}
-                                className="p-1.5 hover:text-red-400 transition-colors rounded-lg text-slate-400"
+                                className="p-1.5 hover:text-red-400 transition-colors rounded-lg"
+                                style={{ color: T.textMuted }}
                                 title="Remove file"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1645,44 +1672,44 @@ export function QuestionPaperScreen() {
 
                           {/* Analysis details panel */}
                           {(item.status === "complete" || item.status === "ready" || item.status === "partial" || item.analysis_details) && (
-                            <div className="pt-3 border-t border-slate-700/30 text-xs space-y-3">
-                              <div className="flex items-center justify-between font-semibold text-slate-300">
-                                <span className="flex items-center gap-1.5 text-indigo-400">
+                            <div className="pt-3 border-t text-xs space-y-3" style={{ borderColor: T.border }}>
+                              <div className="flex items-center justify-between font-semibold" style={{ color: T.textSecondary }}>
+                                <span className="flex items-center gap-1.5 text-indigo-500 font-bold">
                                   <Sparkles className="w-3.5 h-3.5" /> Analysis Details
                                 </span>
-                                <span className="text-slate-400 font-mono">
+                                <span className="font-mono" style={{ color: T.textMuted }}>
                                   {(item.analysis_details?.chars_extracted ?? 0).toLocaleString()} characters extracted
                                 </span>
                               </div>
 
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
-                                  <div className="text-[10px] uppercase text-slate-400 font-medium">Pages Read</div>
-                                  <div className="text-sm font-bold text-white mt-0.5">{item.analysis_details?.pages_read ?? item.total_items ?? 0}</div>
+                                <div className="p-2 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
+                                  <div className="text-[10px] uppercase font-medium" style={{ color: T.textMuted }}>Pages Read</div>
+                                  <div className="text-sm font-bold mt-0.5" style={{ color: T.text }}>{item.analysis_details?.pages_read ?? item.total_items ?? 0}</div>
                                 </div>
-                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
-                                  <div className="text-[10px] uppercase text-emerald-400 font-medium">Text Layer</div>
-                                  <div className="text-sm font-bold text-emerald-300 mt-0.5">{item.analysis_details?.text_layer_pages ?? 0} pgs</div>
+                                <div className="p-2 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
+                                  <div className="text-[10px] uppercase font-medium" style={{ color: T.status.success.text }}>Text Layer</div>
+                                  <div className="text-sm font-bold mt-0.5" style={{ color: T.status.success.text }}>{item.analysis_details?.text_layer_pages ?? 0} pgs</div>
                                 </div>
-                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
-                                  <div className="text-[10px] uppercase text-indigo-400 font-medium">OCR'd</div>
-                                  <div className="text-sm font-bold text-indigo-300 mt-0.5">{item.analysis_details?.ocr_pages ?? 0} pgs</div>
+                                <div className="p-2 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
+                                  <div className="text-[10px] uppercase font-medium" style={{ color: T.status.info.text }}>OCR'd</div>
+                                  <div className="text-sm font-bold mt-0.5" style={{ color: T.status.info.text }}>{item.analysis_details?.ocr_pages ?? 0} pgs</div>
                                 </div>
-                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
-                                  <div className="text-[10px] uppercase text-amber-400 font-medium">Unreadable</div>
-                                  <div className="text-sm font-bold text-amber-300 mt-0.5">{item.analysis_details?.unreadable_pages ?? item.scanned_pages?.length ?? 0} pgs</div>
+                                <div className="p-2 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
+                                  <div className="text-[10px] uppercase font-medium" style={{ color: T.status.warning.text }}>Unreadable</div>
+                                  <div className="text-sm font-bold mt-0.5" style={{ color: T.status.warning.text }}>{item.analysis_details?.unreadable_pages ?? item.scanned_pages?.length ?? 0} pgs</div>
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-4 text-[11px] text-slate-400">
-                                <span><strong>Chunks Created:</strong> {item.analysis_details?.chunks_count ?? 0}</span>
-                                <span><strong>Format:</strong> {item.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Presentation'}</span>
+                              <div className="flex items-center gap-4 text-[11px]" style={{ color: T.textMuted }}>
+                                <span><strong style={{ color: T.textSecondary }}>Chunks Created:</strong> {item.analysis_details?.chunks_count ?? 0}</span>
+                                <span><strong style={{ color: T.textSecondary }}>Format:</strong> {item.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Presentation'}</span>
                               </div>
 
                               {/* Detected modules & grounded topics with page numbers */}
                               {((item.analysis_details?.detected_modules || analysisSummary?.modules)?.length ?? 0) > 0 && (
                                 <div className="space-y-2 pt-1">
-                                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+                                  <div className="flex items-center justify-between text-[11px] font-semibold" style={{ color: T.textSecondary }}>
                                     <span>Detected Modules & Topics with Source Pages:</span>
                                     {!modulesConfirmed ? (
                                       <button
@@ -1691,23 +1718,24 @@ export function QuestionPaperScreen() {
                                           setModulesConfirmed(true);
                                           toast.success("Detected modules confirmed!");
                                         }}
-                                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 transition-all cursor-pointer"
+                                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold border transition-all cursor-pointer"
+                                        style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
                                       >
-                                        <Check className="w-3.5 h-3.5 text-emerald-400" /> Confirm Modules
+                                        <Check className="w-3.5 h-3.5" /> Confirm Modules
                                       </button>
                                     ) : (
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{ color: T.status.success.text }}>
                                         <CheckCircle2 className="w-3.5 h-3.5" /> Confirmed
                                       </span>
                                     )}
                                   </div>
                                   <div className="space-y-2">
                                     {(item.analysis_details?.detected_modules || analysisSummary?.modules || []).map((m: any, mIdx: number) => (
-                                      <div key={mIdx} className="p-2.5 rounded-lg bg-slate-900/50 border border-slate-700/30 space-y-1.5">
-                                        <div className="flex items-center justify-between text-xs font-semibold text-indigo-300">
+                                      <div key={mIdx} className="p-2.5 rounded-lg border space-y-1.5" style={{ background: T.surface, borderColor: T.border }}>
+                                        <div className="flex items-center justify-between text-xs font-semibold" style={{ color: T.text }}>
                                           <span>{m.title || `Module ${m.module_number || mIdx + 1}`}</span>
                                           {m.content_types?.length > 0 && (
-                                            <span className="text-[10px] font-normal text-slate-400">
+                                            <span className="text-[10px] font-normal" style={{ color: T.textMuted }}>
                                               Types: {m.content_types.slice(0, 3).join(", ")}
                                             </span>
                                           )}
@@ -1717,10 +1745,10 @@ export function QuestionPaperScreen() {
                                             const tName = typeof top === "string" ? top : top.name;
                                             const tPages = typeof top === "object" && top.pages?.length ? `pp. ${top.pages.join(", ")}` : null;
                                             return (
-                                              <span key={tIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[11px]">
+                                              <span key={tIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] border" style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}>
                                                 <span>{tName}</span>
                                                 {tPages && (
-                                                  <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-500/20 text-indigo-200 font-mono">
+                                                  <span className="text-[10px] px-1 py-0.2 rounded font-mono" style={{ background: T.surfaceSunken, color: T.textSecondary }}>
                                                     {tPages}
                                                   </span>
                                                 )}
@@ -1819,9 +1847,9 @@ export function QuestionPaperScreen() {
           {/* ================= STEP 2: PAPER DETAILS ================= */}
           {currentStage === "details" && (
             <div className="space-y-6">
-              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
+              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD, borderColor: T.border }}>
                 <div>
-                  <h2 className="text-xl font-bold flex items-center gap-2">
+                  <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: T.text }}>
                     <Sliders className="w-6 h-6 text-indigo-500" />
                     Step 2: Examination Paper Details
                   </h2>
@@ -1832,94 +1860,99 @@ export function QuestionPaperScreen() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Subject / Course Name</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Subject / Course Name</label>
                     <input
                       type="text"
                       value={paperDetails.subject}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, subject: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. Distributed Cloud Systems"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Course Code</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Course Code</label>
                     <input
                       type="text"
                       value={paperDetails.course_code}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, course_code: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium font-mono"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium font-mono"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. CS701"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Exam Type</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Exam Type</label>
                     <select
                       value={paperDetails.exam_type}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_type: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                      style={{
+                        colorScheme: T.isDark ? "dark" : "light",
+                        backgroundColor: T.inputBg,
+                        borderColor: T.border,
+                        color: T.text,
+                      }}
                     >
-                      <option value="MSE-1">MSE-1 (Mid Semester Assessment 1)</option>
-                      <option value="MSE-2">MSE-2 (Mid Semester Assessment 2)</option>
-                      <option value="ESE">ESE (End Semester Examination)</option>
+                      <option value="MSE-1" style={{ backgroundColor: T.surface, color: T.text }}>MSE-1 (Mid Semester Assessment 1)</option>
+                      <option value="MSE-2" style={{ backgroundColor: T.surface, color: T.text }}>MSE-2 (Mid Semester Assessment 2)</option>
+                      <option value="ESE" style={{ backgroundColor: T.surface, color: T.text }}>ESE (End Semester Examination)</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Semester</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Semester</label>
                     <input
                       type="text"
                       value={paperDetails.semester}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, semester: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. VII"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Department</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Department</label>
                     <input
                       type="text"
                       value={paperDetails.department}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, department: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. INFT"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Examination Date</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Examination Date</label>
                     <input
                       type="text"
                       value={paperDetails.exam_date}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_date: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. 05/10/2026"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Duration</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Duration</label>
                     <input
                       type="text"
                       value={paperDetails.duration}
                       onChange={(e) => setPaperDetails((prev) => ({ ...prev, duration: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-medium"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. 45 min or 2 hours"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">
-                      Total Marks <span className="text-indigo-400">(Governs all paper validation)</span>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>
+                      Total Marks <span style={{ color: T.textAccent }}>(Governs all paper validation)</span>
                     </label>
                     <input
                       type="number"
@@ -1928,35 +1961,35 @@ export function QuestionPaperScreen() {
                         const newTotal = Number(e.target.value);
                         setPaperDetails((prev) => ({ ...prev, total_marks: newTotal }));
                       }}
-                      className="w-full px-3 py-2 rounded-xl text-sm border bg-transparent font-bold text-indigo-400"
-                      style={{ borderColor: T.divider }}
+                      className="w-full px-3 py-2 rounded-xl text-sm border font-bold"
+                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                     />
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border flex items-center gap-3 text-xs bg-indigo-500/5" style={{ borderColor: T.divider }}>
-                  <Info className="w-5 h-5 text-indigo-400 shrink-0" />
-                  <p className="text-slate-300">
-                    Header text preview in DOCX: <span className="font-semibold text-white">Semester {paperDetails.semester} – {paperDetails.department} - {paperDetails.exam_type}</span> | Date: <span className="font-semibold text-white">{paperDetails.exam_date}</span> | <span className="font-semibold text-white">{paperDetails.total_marks} Marks/ {paperDetails.duration}</span>
+                <div className="p-4 rounded-xl border flex items-center gap-3 text-xs" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                  <Info className="w-5 h-5 shrink-0" style={{ color: T.accent }} />
+                  <p style={{ color: T.textSecondary }}>
+                    Header text preview in DOCX: <span className="font-semibold" style={{ color: T.text }}>Semester {paperDetails.semester} – {paperDetails.department} - {paperDetails.exam_type}</span> | Date: <span className="font-semibold" style={{ color: T.text }}>{paperDetails.exam_date}</span> | <span className="font-semibold" style={{ color: T.text }}>{paperDetails.total_marks} Marks/ {paperDetails.duration}</span>
                   </p>
                 </div>
 
                 {analysisSummary && analysisSummary.modules?.length > 0 && (
-                  <div className="p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 space-y-2 text-xs">
-                    <div className="flex items-center justify-between font-semibold text-indigo-300">
-                      <span className="flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <div className="p-4 rounded-xl border space-y-2 text-xs" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <div className="flex items-center justify-between font-semibold" style={{ color: T.textSecondary }}>
+                      <span className="flex items-center gap-1.5" style={{ color: T.status.success.text }}>
+                        <CheckCircle2 className="w-4 h-4" />
                         Grounded Reference Content Detected ({analysisSummary.modules.length} Modules)
                       </span>
-                      <span className="text-slate-400">
+                      <span style={{ color: T.textMuted }}>
                         {analysisSummary.total_files} file(s) analyzed
                       </span>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
                       {analysisSummary.modules.map((m: any, idx: number) => (
-                        <div key={idx} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700/30">
-                          <div className="font-semibold text-slate-200">{m.title || `Module ${m.module_number}`}</div>
-                          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                        <div key={idx} className="p-2.5 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
+                          <div className="font-semibold" style={{ color: T.text }}>{m.title || `Module ${m.module_number}`}</div>
+                          <div className="text-[11px] mt-0.5 truncate" style={{ color: T.textMuted }}>
                             Topics: {(m.topics || []).slice(0, 4).join(", ")}
                           </div>
                         </div>
@@ -1965,11 +1998,11 @@ export function QuestionPaperScreen() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
+                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.border }}>
                   <button
                     onClick={() => setCurrentStage("upload")}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
-                    style={{ borderColor: T.divider }}
+                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors"
+                    style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
                   >
                     <ArrowLeft className="w-4 h-4" /> Back to Uploads
                   </button>
@@ -1979,7 +2012,8 @@ export function QuestionPaperScreen() {
                       setCurrentStage("weightage");
                       persistDraft("weightage");
                     }}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-2 shadow-sm"
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2"
+                    style={{ background: T.accent, color: T.textOnAccent }}
                   >
                     Next: Module Weightage <ArrowRight className="w-4 h-4" />
                   </button>
@@ -1991,10 +2025,10 @@ export function QuestionPaperScreen() {
           {/* ================= STEP 3: MODULE WEIGHTAGE ================= */}
           {currentStage === "weightage" && (
             <div className="space-y-6">
-              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
+              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD, borderColor: T.border }}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
+                    <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: T.text }}>
                       <Layers className="w-6 h-6 text-indigo-500" />
                       Step 3: Module Weightage Distribution
                     </h2>
@@ -2006,14 +2040,15 @@ export function QuestionPaperScreen() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={handleSuggestSplit}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 flex items-center gap-1.5 shadow-sm"
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-1.5"
+                      style={{ background: T.accent, color: T.textOnAccent }}
                     >
                       <Sparkles className="w-3.5 h-3.5" /> AI Suggest Split
                     </button>
                     <button
                       onClick={handleAddModule}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border hover:bg-slate-500/10 flex items-center gap-1.5"
-                      style={{ borderColor: T.divider }}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-colors"
+                      style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
                     >
                       <Plus className="w-3.5 h-3.5" /> Add Module
                     </button>
@@ -2023,10 +2058,10 @@ export function QuestionPaperScreen() {
                 {/* Modules Table */}
                 <div className="space-y-3">
                   {modulesConfig.map((mod, idx) => (
-                    <div key={mod.id} className="p-4 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
+                    <div key={mod.id} className="p-4 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4" style={{ borderColor: T.border, background: T.surfaceSunken }}>
                       <div className="flex-1 space-y-1">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-xs font-bold bg-indigo-500/10 text-indigo-400">
+                          <span className="px-2 py-0.5 rounded text-xs font-bold border" style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}>
                             Unit {idx + 1}
                           </span>
                           <input
@@ -2037,19 +2072,20 @@ export function QuestionPaperScreen() {
                               updated[idx].name = e.target.value;
                               setModulesConfig(updated);
                             }}
-                            className="text-sm font-semibold bg-transparent border-b border-transparent hover:border-slate-500 focus:border-indigo-500 px-1 py-0.5 outline-none w-full max-w-lg"
+                            className="text-sm font-semibold bg-transparent border-b border-transparent hover:border-slate-400 focus:border-indigo-500 px-1 py-0.5 outline-none w-full max-w-lg"
+                            style={{ color: T.text }}
                           />
                         </div>
 
                         {mod.topics?.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1 text-xs text-slate-400">
+                          <div className="flex flex-wrap gap-1 mt-1 text-xs">
                             {mod.topics.slice(0, 5).map((t, tIdx) => (
-                              <span key={tIdx} className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-300">
+                              <span key={tIdx} className="px-2 py-0.5 rounded border" style={{ background: T.surface, color: T.textSecondary, borderColor: T.border }}>
                                 {t}
                               </span>
                             ))}
                             {mod.topics.length > 5 && (
-                              <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-400">
+                              <span className="px-2 py-0.5 rounded border" style={{ background: T.surface, color: T.textMuted, borderColor: T.border }}>
                                 +{mod.topics.length - 5} more
                               </span>
                             )}
@@ -2059,7 +2095,7 @@ export function QuestionPaperScreen() {
 
                       <div className="flex items-center gap-4 shrink-0">
                         <div className="flex items-center gap-2">
-                          <label className="text-xs font-semibold text-slate-400">Target Marks:</label>
+                          <label className="text-xs font-semibold" style={{ color: T.textMuted }}>Target Marks:</label>
                           <input
                             type="number"
                             value={mod.target_marks}
@@ -2068,14 +2104,15 @@ export function QuestionPaperScreen() {
                               updated[idx].target_marks = Number(e.target.value);
                               setModulesConfig(updated);
                             }}
-                            className="w-16 px-2 py-1 text-xs rounded-lg border bg-transparent text-center font-bold font-mono"
-                            style={{ borderColor: T.divider }}
+                            className="w-16 px-2 py-1 text-xs rounded-lg border text-center font-bold font-mono"
+                            style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                           />
                         </div>
 
                         <button
                           onClick={() => handleDeleteModule(mod.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-400 transition-colors rounded-lg"
+                          className="p-1.5 hover:text-red-400 transition-colors rounded-lg"
+                          style={{ color: T.textMuted }}
                           title="Delete module"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -2086,32 +2123,32 @@ export function QuestionPaperScreen() {
                 </div>
 
                 {/* Running Total Counter */}
-                <div className="p-4 rounded-xl border flex items-center justify-between" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
+                <div className="p-4 rounded-xl border flex items-center justify-between" style={{ borderColor: T.border, background: T.surfaceSunken }}>
                   <div className="flex items-center gap-3">
-                    <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Weightage Allocation Total:</span>
-                    <span className={`text-sm font-bold font-mono ${isWeightageBalanced ? "text-emerald-400" : "text-amber-400"}`}>
+                    <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>Weightage Allocation Total:</span>
+                    <span className="text-sm font-bold font-mono" style={{ color: isWeightageBalanced ? T.status.success.text : T.status.warning.text }}>
                       {runningWeightageTotal} / {totalMarks} Marks
                     </span>
                   </div>
 
                   <div>
                     {isWeightageBalanced ? (
-                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5" style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}>
                         <CheckCircle2 className="w-3.5 h-3.5" /> Balanced
                       </span>
                     ) : (
-                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                         <AlertTriangle className="w-3.5 h-3.5" /> Difference: {totalMarks - runningWeightageTotal} Marks
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
+                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.border }}>
                   <button
                     onClick={() => setCurrentStage("details")}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
-                    style={{ borderColor: T.divider }}
+                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors"
+                    style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
                   >
                     <ArrowLeft className="w-4 h-4" /> Back to Paper Details
                   </button>
@@ -2121,7 +2158,8 @@ export function QuestionPaperScreen() {
                       setCurrentStage("skeleton");
                       persistDraft("skeleton");
                     }}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-2 shadow-sm"
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2"
+                    style={{ background: T.accent, color: T.textOnAccent }}
                   >
                     Next: Skeleton Builder <ArrowRight className="w-4 h-4" />
                   </button>
@@ -2133,10 +2171,10 @@ export function QuestionPaperScreen() {
           {/* ================= STEP 4: SKELETON BUILDER & SUB-QUESTION MAPPING ================= */}
           {currentStage === "skeleton" && (
             <div className="space-y-6">
-              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD }}>
+              <div className="p-8 rounded-2xl space-y-6" style={{ ...CARD, borderColor: T.border }}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
+                    <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: T.text }}>
                       <CheckSquare className="w-6 h-6 text-indigo-500" />
                       Step 4: Skeleton Builder & Mapping
                     </h2>
@@ -2148,19 +2186,22 @@ export function QuestionPaperScreen() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => applyPresetBlueprint("mse20")}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors"
+                      style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}
                     >
                       MSE 20M
                     </button>
                     <button
                       onClick={() => applyPresetBlueprint("mse30")}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors"
+                      style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}
                     >
                       MSE 30M
                     </button>
                     <button
                       onClick={() => applyPresetBlueprint("ese60")}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors"
+                      style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}
                     >
                       ESE 60M
                     </button>
@@ -2181,17 +2222,17 @@ export function QuestionPaperScreen() {
                     })();
 
                     return (
-                      <div key={qIdx} className="p-5 rounded-2xl border space-y-4" style={{ borderColor: T.divider }}>
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: T.divider }}>
+                      <div key={qIdx} className="p-5 rounded-2xl border space-y-4" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: T.border }}>
                           <div className="flex items-center gap-3">
-                            <span className="font-bold text-sm text-indigo-400">Question {q.question_number}</span>
-                            <span className="text-xs font-mono font-semibold text-slate-400">
+                            <span className="font-bold text-sm" style={{ color: T.textAccent }}>Question {q.question_number}</span>
+                            <span className="text-xs font-mono font-semibold" style={{ color: T.textMuted }}>
                               (Attempted: {qAttemptedMarks} Marks)
                             </span>
                           </div>
 
                           <div className="flex items-center gap-3 text-xs">
-                            <label className="text-slate-400">Attempt Rule:</label>
+                            <label style={{ color: T.textMuted }}>Attempt Rule:</label>
                             <select
                               value={q.attempt_rule}
                               onChange={(e) => {
@@ -2202,16 +2243,21 @@ export function QuestionPaperScreen() {
                                 }
                                 setQuestionsConfig(updated);
                               }}
-                              className="px-2 py-1 text-xs rounded-lg border bg-transparent font-medium"
-                              style={{ borderColor: T.divider }}
+                              className="px-2 py-1 text-xs rounded-lg border font-medium"
+                              style={{
+                                colorScheme: T.isDark ? "dark" : "light",
+                                backgroundColor: T.inputBg,
+                                borderColor: T.border,
+                                color: T.text,
+                              }}
                             >
-                              <option value="attempt_all">Attempt all</option>
-                              <option value="solve_any">Solve any N of M</option>
+                              <option value="attempt_all" style={{ backgroundColor: T.surface, color: T.text }}>Attempt all</option>
+                              <option value="solve_any" style={{ backgroundColor: T.surface, color: T.text }}>Solve any N of M</option>
                             </select>
 
                             {q.attempt_rule === "solve_any" && (
                               <div className="flex items-center gap-1.5">
-                                <label className="text-slate-400">Solve Any:</label>
+                                <label style={{ color: T.textMuted }}>Solve Any:</label>
                                 <input
                                   type="number"
                                   min={1}
@@ -2222,10 +2268,10 @@ export function QuestionPaperScreen() {
                                     updated[qIdx].num_attempt = Number(e.target.value);
                                     setQuestionsConfig(updated);
                                   }}
-                                  className="w-12 px-1.5 py-1 text-xs rounded border bg-transparent text-center font-bold"
-                                  style={{ borderColor: T.divider }}
+                                  className="w-12 px-1.5 py-1 text-xs rounded border text-center font-bold"
+                                  style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                                 />
-                                <span className="text-slate-400">of {q.sub_questions.length}</span>
+                                <span style={{ color: T.textMuted }}>of {q.sub_questions.length}</span>
                               </div>
                             )}
 
@@ -2237,14 +2283,15 @@ export function QuestionPaperScreen() {
                                 updated[qIdx].choice_rule = e.target.value;
                                 setQuestionsConfig(updated);
                               }}
-                              className="px-2 py-1 text-xs rounded border bg-transparent w-48"
-                              style={{ borderColor: T.divider }}
+                              className="px-2 py-1 text-xs rounded border w-48 font-medium"
+                              style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                               placeholder="Choice rule caption"
                             />
 
                             <button
                               onClick={() => removeMajorQuestion(qIdx)}
-                              className="text-slate-400 hover:text-red-400 p-1"
+                              className="p-1 hover:text-red-400 transition-colors"
+                              style={{ color: T.textMuted }}
                               title="Remove Question"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -2254,7 +2301,7 @@ export function QuestionPaperScreen() {
 
                         {/* Sub-questions rows */}
                         <div className="space-y-2">
-                          <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 px-2">
+                          <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wider px-2" style={{ color: T.textMuted }}>
                             <span className="col-span-1 text-center">Sub</span>
                             <span className="col-span-1 text-center">Marks</span>
                             <span className="col-span-2">Module</span>
@@ -2279,8 +2326,8 @@ export function QuestionPaperScreen() {
                             ];
 
                             return (
-                              <div key={sIdx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-500/5 text-xs border" style={{ borderColor: T.divider }}>
-                                <span className="col-span-1 font-bold text-center text-indigo-400">{sq.sub_letter}</span>
+                              <div key={sIdx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl text-xs border" style={{ borderColor: T.border, background: T.surface }}>
+                                <span className="col-span-1 font-bold text-center" style={{ color: T.textAccent }}>{sq.sub_letter}</span>
 
                                 <div className="col-span-1">
                                   <input
@@ -2291,8 +2338,8 @@ export function QuestionPaperScreen() {
                                       updated[qIdx].sub_questions[sIdx].marks = Number(e.target.value);
                                       setQuestionsConfig(updated);
                                     }}
-                                    className="w-full px-1.5 py-1 text-xs rounded border bg-transparent text-center font-bold font-mono"
-                                    style={{ borderColor: T.divider }}
+                                    className="w-full px-1.5 py-1 text-xs rounded border text-center font-bold font-mono"
+                                    style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                                   />
                                 </div>
 
@@ -2310,12 +2357,17 @@ export function QuestionPaperScreen() {
                                         fetchQuestionTypesForModule(newModId, modObj?.name);
                                       }
                                     }}
-                                    className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
-                                    style={{ borderColor: T.divider }}
+                                    className="w-full px-2 py-1 rounded-lg border text-xs font-medium"
+                                    style={{
+                                      colorScheme: T.isDark ? "dark" : "light",
+                                      backgroundColor: T.inputBg,
+                                      borderColor: T.border,
+                                      color: T.text,
+                                    }}
                                   >
-                                    <option value="">-- Select Module --</option>
+                                    <option value="" style={{ backgroundColor: T.surface, color: T.text }}>-- Select Module --</option>
                                     {modulesConfig.map((m) => (
-                                      <option key={m.id} value={m.id}>
+                                      <option key={m.id} value={m.id} style={{ backgroundColor: T.surface, color: T.text }}>
                                         {m.name}
                                       </option>
                                     ))}
@@ -2331,12 +2383,17 @@ export function QuestionPaperScreen() {
                                         updated[qIdx].sub_questions[sIdx].topic = e.target.value;
                                         setQuestionsConfig(updated);
                                       }}
-                                      className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
-                                      style={{ borderColor: T.divider }}
+                                      className="w-full px-2 py-1 rounded-lg border text-xs font-medium"
+                                      style={{
+                                        colorScheme: T.isDark ? "dark" : "light",
+                                        backgroundColor: T.inputBg,
+                                        borderColor: T.border,
+                                        color: T.text,
+                                      }}
                                     >
-                                      <option value="">-- Choose Topic --</option>
+                                      <option value="" style={{ backgroundColor: T.surface, color: T.text }}>-- Choose Topic --</option>
                                       {availableTopics.map((top, tIdx) => (
-                                        <option key={tIdx} value={top}>
+                                        <option key={tIdx} value={top} style={{ backgroundColor: T.surface, color: T.text }}>
                                           {top}
                                         </option>
                                       ))}
@@ -2351,8 +2408,8 @@ export function QuestionPaperScreen() {
                                         setQuestionsConfig(updated);
                                       }}
                                       placeholder="Type subtopic"
-                                      className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
-                                      style={{ borderColor: T.divider }}
+                                      className="w-full px-2 py-1 rounded-lg border text-xs"
+                                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                                     />
                                   )}
                                 </div>
@@ -2365,12 +2422,17 @@ export function QuestionPaperScreen() {
                                       updated[qIdx].sub_questions[sIdx].question_type = e.target.value;
                                       setQuestionsConfig(updated);
                                     }}
-                                    className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs"
-                                    style={{ borderColor: T.divider }}
+                                    className="w-full px-2 py-1 rounded-lg border text-xs font-medium"
+                                    style={{
+                                      colorScheme: T.isDark ? "dark" : "light",
+                                      backgroundColor: T.inputBg,
+                                      borderColor: T.border,
+                                      color: T.text,
+                                    }}
                                   >
-                                    <option value="">-- Select Type --</option>
+                                    <option value="" style={{ backgroundColor: T.surface, color: T.text }}>-- Select Type --</option>
                                     {availableTypes.map((t, tIdx) => (
-                                      <option key={tIdx} value={t}>
+                                      <option key={tIdx} value={t} style={{ backgroundColor: T.surface, color: T.text }}>
                                         {t}
                                       </option>
                                     ))}
@@ -2385,8 +2447,8 @@ export function QuestionPaperScreen() {
                                         updated[qIdx].sub_questions[sIdx].custom_question_type = e.target.value;
                                         setQuestionsConfig(updated);
                                       }}
-                                      className="w-full px-1.5 py-0.5 rounded border text-[11px] bg-transparent"
-                                      style={{ borderColor: T.divider }}
+                                      className="w-full px-1.5 py-0.5 rounded border text-[11px]"
+                                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                                     />
                                   )}
                                 </div>
@@ -2402,8 +2464,8 @@ export function QuestionPaperScreen() {
                                     }}
                                     list="co-options"
                                     placeholder="e.g. CO1"
-                                    className="w-full px-2 py-1 rounded-lg border bg-transparent text-xs font-mono font-medium"
-                                    style={{ borderColor: T.divider }}
+                                    className="w-full px-2 py-1 rounded-lg border text-xs font-mono font-medium"
+                                    style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                                   />
                                   <datalist id="co-options">
                                     {courseOutcomes.map((co) => (
@@ -2420,22 +2482,28 @@ export function QuestionPaperScreen() {
                                       updated[qIdx].sub_questions[sIdx].bloom_level = e.target.value;
                                       setQuestionsConfig(updated);
                                     }}
-                                    className="w-full px-1 py-1 rounded-lg border bg-transparent text-xs"
-                                    style={{ borderColor: T.divider }}
+                                    className="w-full px-1 py-1 rounded-lg border text-xs font-medium"
+                                    style={{
+                                      colorScheme: T.isDark ? "dark" : "light",
+                                      backgroundColor: T.inputBg,
+                                      borderColor: T.border,
+                                      color: T.text,
+                                    }}
                                   >
-                                    <option value="">--</option>
-                                    <option value="Understand">Understand</option>
-                                    <option value="Apply">Apply</option>
-                                    <option value="Analyze">Analyze</option>
-                                    <option value="Evaluate">Evaluate</option>
-                                    <option value="Create">Create</option>
+                                    <option value="" style={{ backgroundColor: T.surface, color: T.text }}>--</option>
+                                    <option value="Understand" style={{ backgroundColor: T.surface, color: T.text }}>Understand</option>
+                                    <option value="Apply" style={{ backgroundColor: T.surface, color: T.text }}>Apply</option>
+                                    <option value="Analyze" style={{ backgroundColor: T.surface, color: T.text }}>Analyze</option>
+                                    <option value="Evaluate" style={{ backgroundColor: T.surface, color: T.text }}>Evaluate</option>
+                                    <option value="Create" style={{ backgroundColor: T.surface, color: T.text }}>Create</option>
                                   </select>
                                 </div>
 
                                 <div className="col-span-1 text-center">
                                   <button
                                     onClick={() => removeSubQuestion(qIdx, sIdx)}
-                                    className="text-slate-400 hover:text-red-400"
+                                    className="p-1 hover:text-red-400 transition-colors"
+                                    style={{ color: T.textMuted }}
                                     title="Delete sub-question"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2447,7 +2515,8 @@ export function QuestionPaperScreen() {
 
                           <button
                             onClick={() => addSubQuestion(qIdx)}
-                            className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 mt-2"
+                            className="text-xs font-semibold flex items-center gap-1 mt-2"
+                            style={{ color: T.textAccent }}
                           >
                             <Plus className="w-3.5 h-3.5" /> Add Sub-question option
                           </button>
@@ -2458,27 +2527,27 @@ export function QuestionPaperScreen() {
 
                   <button
                     onClick={addMajorQuestion}
-                    className="w-full py-3 rounded-2xl border border-dashed text-xs font-semibold text-indigo-400 hover:bg-indigo-500/5 flex items-center justify-center gap-2 transition-all"
-                    style={{ borderColor: T.divider }}
+                    className="w-full py-3 rounded-2xl border border-dashed text-xs font-semibold flex items-center justify-center gap-2 transition-all hover:opacity-90"
+                    style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                   >
                     <Plus className="w-4 h-4" /> Add Major Question
                   </button>
                 </div>
 
                 {/* Validation and Balance Bar */}
-                <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: T.divider, background: T.inputBg || "transparent" }}>
+                <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Attempted Marks:</span>
-                      <span className={`text-base font-bold font-mono ${isMarksBalanced ? "text-emerald-400" : "text-amber-400"}`}>
+                      <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>Attempted Marks:</span>
+                      <span className="text-base font-bold font-mono" style={{ color: isMarksBalanced ? T.status.success.text : T.status.warning.text }}>
                         {computedAttemptedMarks} / {totalMarks} Marks
                       </span>
                       {isMarksBalanced ? (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}>
                           <CheckCircle2 className="w-3 h-3" /> Balanced
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                           <AlertTriangle className="w-3 h-3" /> Mismatch ({totalMarks - computedAttemptedMarks} Marks)
                         </span>
                       )}
@@ -2486,7 +2555,7 @@ export function QuestionPaperScreen() {
 
                     <div>
                       {hasWeightageWarning && (
-                        <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                           <AlertTriangle className="w-3.5 h-3.5" /> Weightage deviation &gt;10% detected
                         </span>
                       )}
@@ -2494,8 +2563,8 @@ export function QuestionPaperScreen() {
                   </div>
 
                   {blockingErrors.length > 0 && (
-                    <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 space-y-1">
-                      <span className="font-semibold block flex items-center gap-1.5 text-red-400">
+                    <div className="p-3 rounded-xl border text-xs space-y-1" style={{ background: T.status.danger.bg, borderColor: T.status.danger.border, color: T.status.danger.text }}>
+                      <span className="font-semibold flex items-center gap-1.5" style={{ color: T.status.danger.text }}>
                         <AlertCircle className="w-4 h-4" /> Blocking Validation Issues:
                       </span>
                       <ul className="list-disc list-inside space-y-0.5">
@@ -2508,31 +2577,31 @@ export function QuestionPaperScreen() {
                 </div>
 
                 {generating && (
-                  <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-2.5">
+                  <div className="p-4 rounded-2xl border space-y-2.5" style={{ background: T.status.info.bg, borderColor: T.status.info.border }}>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-indigo-400 flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+                      <span className="font-semibold flex items-center gap-2" style={{ color: T.status.info.text }}>
+                        <Loader2 className="w-4 h-4 animate-spin" />
                         {generationMessage || "Running Planner + Generator + Verifier pipeline..."}
                       </span>
-                      <span className="font-bold font-mono text-indigo-400">{generationProgress}%</span>
+                      <span className="font-bold font-mono" style={{ color: T.status.info.text }}>{generationProgress}%</span>
                     </div>
-                    <div className="w-full bg-slate-500/20 rounded-full h-2 overflow-hidden">
+                    <div className="w-full rounded-full h-2 overflow-hidden" style={{ background: T.surfaceSunken }}>
                       <div
                         className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
                         style={{ width: `${Math.max(5, generationProgress)}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px]" style={{ color: T.textMuted }}>
                       Generating questions scoped strictly to uploaded course materials with Jaccard uniqueness checks, term grounding, and zero cross-domain leakage.
                     </p>
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
+                <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.border }}>
                   <button
                     onClick={() => setCurrentStage("weightage")}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
-                    style={{ borderColor: T.divider }}
+                    className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors"
+                    style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
                   >
                     <ArrowLeft className="w-4 h-4" /> Back to Weightage
                   </button>
@@ -2541,8 +2610,8 @@ export function QuestionPaperScreen() {
                     <button
                       onClick={handleSaveSettings}
                       disabled={savingSettings}
-                      className="px-4 py-2.5 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
-                      style={{ borderColor: T.divider }}
+                      className="px-4 py-2.5 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors"
+                      style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
                     >
                       {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                       Save Draft
@@ -2551,7 +2620,12 @@ export function QuestionPaperScreen() {
                     <button
                       onClick={() => handleGenerate(false)}
                       disabled={generating || blockingErrors.length > 0}
-                      className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
+                      className="px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm transition-opacity"
+                      style={{
+                        background: (generating || blockingErrors.length > 0) ? (T.isDark ? "#2D3167" : "#CBD5E1") : T.accent,
+                        color: (generating || blockingErrors.length > 0) ? T.textMuted : T.textOnAccent,
+                        cursor: (generating || blockingErrors.length > 0) ? "not-allowed" : "pointer",
+                      }}
                     >
                       {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                       {generating ? `Generating (${generationProgress}%)...` : "Generate Questions"}
@@ -2567,8 +2641,8 @@ export function QuestionPaperScreen() {
             <div className="space-y-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl" style={{ ...CARD }}>
                 <div>
-                  <h2 className="text-xl font-bold flex items-center gap-2">
-                    <FileText className="w-6 h-6 text-indigo-500" />
+                  <h2 className="text-xl font-bold flex items-center gap-2" style={{ color: T.text }}>
+                    <FileText className="w-6 h-6" style={{ color: T.accent }} />
                     Step 5: Review Questions & VIT Export
                   </h2>
                   <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
@@ -2580,16 +2654,28 @@ export function QuestionPaperScreen() {
                   <button
                     onClick={handleApproveAll}
                     disabled={approvingAll || questions.length === 0}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 flex items-center gap-1.5 transition-all"
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all shadow-sm"
+                    style={{
+                      background: T.status.success.bg,
+                      color: T.status.success.text,
+                      borderColor: T.status.success.border,
+                      opacity: (approvingAll || questions.length === 0) ? 0.6 : 1,
+                      cursor: (approvingAll || questions.length === 0) ? "not-allowed" : "pointer",
+                    }}
                   >
-                    {approvingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                    {approvingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                     Approve All
                   </button>
 
                   <button
                     onClick={handleDownload}
                     disabled={questions.length === 0}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-1.5 shadow-sm"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-opacity"
+                    style={{
+                      background: questions.length === 0 ? T.surfaceSunken : T.accent,
+                      color: questions.length === 0 ? T.textMuted : T.textOnAccent,
+                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
+                    }}
                   >
                     <Download className="w-3.5 h-3.5" /> Download DOCX
                   </button>
@@ -2597,7 +2683,12 @@ export function QuestionPaperScreen() {
                   <button
                     onClick={handleFinalize}
                     disabled={questions.length === 0}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-opacity"
+                    style={{
+                      background: questions.length === 0 ? T.surfaceSunken : "#047857",
+                      color: questions.length === 0 ? T.textMuted : "#FFFFFF",
+                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
+                    }}
                   >
                     <CheckSquare className="w-3.5 h-3.5" /> Finalize to Audit
                   </button>
@@ -2606,12 +2697,13 @@ export function QuestionPaperScreen() {
 
               {questions.length === 0 ? (
                 <div className="p-12 text-center rounded-2xl" style={{ ...CARD }}>
-                  <FileText className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-                  <p className="text-base font-semibold">No questions generated yet</p>
-                  <p className="text-sm text-slate-400 mt-1">Configure your paper blueprint in Step 4 and click 'Generate Questions'.</p>
+                  <FileText className="w-10 h-10 mx-auto mb-3" style={{ color: T.textMuted }} />
+                  <p className="text-base font-semibold" style={{ color: T.text }}>No questions generated yet</p>
+                  <p className="text-sm mt-1" style={{ color: T.textSecondary }}>Configure your paper blueprint in Step 4 and click 'Generate Questions'.</p>
                   <button
                     onClick={() => setCurrentStage("skeleton")}
-                    className="mt-4 px-4 py-2 rounded-lg text-sm text-white font-medium bg-indigo-600"
+                    className="mt-4 px-4 py-2 rounded-lg text-sm font-medium shadow-sm"
+                    style={{ background: T.accent, color: T.textOnAccent }}
                   >
                     Go to Skeleton Builder
                   </button>
@@ -2634,18 +2726,25 @@ export function QuestionPaperScreen() {
                         <div
                           key={qNum}
                           className="p-6 rounded-2xl space-y-4 border"
-                          style={{ ...CARD, borderColor: T.divider }}
+                          style={{ ...CARD, borderColor: T.border }}
                         >
-                          <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: T.divider }}>
+                          <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: T.border }}>
                             <div className="flex items-center gap-2.5">
-                              <span className="font-extrabold text-base text-indigo-400">
+                              <span className="font-extrabold text-base" style={{ color: T.textAccent }}>
                                 Question {qNum}
                               </span>
-                              <span className="text-xs px-2.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 font-medium">
+                              <span
+                                className="text-xs px-2.5 py-0.5 rounded-md font-semibold border"
+                                style={{
+                                  background: T.status.info.bg,
+                                  color: T.status.info.text,
+                                  borderColor: T.status.info.border,
+                                }}
+                              >
                                 {choiceCaption}
                               </span>
                             </div>
-                            <span className="text-xs text-slate-400 font-medium">
+                            <span className="text-xs font-medium" style={{ color: T.textSecondary }}>
                               {subList.length} sub-question option{subList.length > 1 ? "s" : ""}
                             </span>
                           </div>
@@ -2664,34 +2763,65 @@ export function QuestionPaperScreen() {
                                   key={q.id}
                                   className="p-5 rounded-xl space-y-3.5 border transition-all"
                                   style={{
-                                    borderColor: isFlagged ? "rgba(245, 158, 11, 0.4)" : T.divider,
-                                    background: isFlagged ? "rgba(245, 158, 11, 0.03)" : "rgba(255, 255, 255, 0.02)",
+                                    borderColor: isFlagged ? T.status.warning.border : T.border,
+                                    background: isFlagged
+                                      ? (T.isDark ? "rgba(245, 158, 11, 0.08)" : "#FFFBEB")
+                                      : (T.isDark ? "rgba(255, 255, 255, 0.02)" : T.surface),
+                                    color: T.text,
                                   }}
                                 >
                                   {/* Sub-question metadata row */}
-                                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs border-b pb-2.5" style={{ borderColor: T.divider }}>
+                                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs border-b pb-2.5" style={{ borderColor: T.border }}>
                                     <div className="flex items-center flex-wrap gap-2">
-                                      <span className="font-bold text-indigo-400 text-sm">
+                                      <span className="font-bold text-sm" style={{ color: T.textAccent }}>
                                         Q{q.question_number}.{q.sub_letter}
                                       </span>
-                                      <span className="px-2 py-0.5 rounded bg-slate-500/10 font-medium">
+                                      <span
+                                        className="px-2 py-0.5 rounded font-medium border"
+                                        style={{ background: T.surfaceSunken, color: T.text, borderColor: T.border }}
+                                      >
                                         Module {q.module_no}
                                       </span>
                                       {q.subtopic && (
-                                        <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-300 font-medium max-w-xs truncate">
+                                        <span
+                                          className="px-2 py-0.5 rounded font-medium max-w-xs truncate border"
+                                          style={{ background: T.surfaceSunken, color: T.textSecondary, borderColor: T.border }}
+                                          title={q.subtopic}
+                                        >
                                           {q.subtopic}
                                         </span>
                                       )}
-                                      <span className="px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 font-medium">
+                                      <span
+                                        className="px-2 py-0.5 rounded font-medium border"
+                                        style={{
+                                          background: T.isDark ? "rgba(168, 85, 247, 0.15)" : "#F3E8FF",
+                                          color: T.isDark ? "#D8B4FE" : "#6B21A8",
+                                          borderColor: T.isDark ? "rgba(168, 85, 247, 0.3)" : "#E9D5FF",
+                                        }}
+                                      >
                                         {q.question_type || q.archetype || "Conceptual"}
                                       </span>
-                                      <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 font-medium">
+                                      <span
+                                        className="px-2 py-0.5 rounded font-medium border"
+                                        style={{
+                                          background: T.status.info.bg,
+                                          color: T.status.info.text,
+                                          borderColor: T.status.info.border,
+                                        }}
+                                      >
                                         {q.co_mapped}
                                       </span>
-                                      <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-500 font-medium">
+                                      <span
+                                        className="px-2 py-0.5 rounded font-medium border"
+                                        style={{
+                                          background: T.status.warning.bg,
+                                          color: T.status.warning.text,
+                                          borderColor: T.status.warning.border,
+                                        }}
+                                      >
                                         {q.bloom_level}
                                       </span>
-                                      <span className="font-bold text-slate-200">
+                                      <span className="font-bold px-2 py-0.5 rounded border" style={{ background: T.surfaceSunken, color: T.text, borderColor: T.border }}>
                                         {q.marks} Marks
                                       </span>
                                     </div>
@@ -2699,16 +2829,37 @@ export function QuestionPaperScreen() {
                                     {/* Verification / Approval status badge */}
                                     <div>
                                       {isApproved ? (
-                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Approved
+                                        <span
+                                          className="px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center gap-1.5"
+                                          style={{
+                                            background: T.status.success.bg,
+                                            color: T.status.success.text,
+                                            borderColor: T.status.success.border,
+                                          }}
+                                        >
+                                          <CheckCircle2 className="w-3.5 h-3.5" /> Approved
                                         </span>
                                       ) : isFlagged ? (
-                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
-                                          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Needs Faculty Edit
+                                        <span
+                                          className="px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center gap-1.5"
+                                          style={{
+                                            background: T.status.warning.bg,
+                                            color: T.status.warning.text,
+                                            borderColor: T.status.warning.border,
+                                          }}
+                                        >
+                                          <AlertTriangle className="w-3.5 h-3.5" /> Needs Faculty Edit
                                         </span>
                                       ) : (
-                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/30 flex items-center gap-1.5">
-                                          <FileCheck className="w-3.5 h-3.5 text-blue-400" /> Grounded & Verified
+                                        <span
+                                          className="px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center gap-1.5"
+                                          style={{
+                                            background: T.status.info.bg,
+                                            color: T.status.info.text,
+                                            borderColor: T.status.info.border,
+                                          }}
+                                        >
+                                          <FileCheck className="w-3.5 h-3.5" /> Grounded & Verified
                                         </span>
                                       )}
                                     </div>
@@ -2716,8 +2867,15 @@ export function QuestionPaperScreen() {
 
                                   {/* Flag reason notice if ungrounded or failed verification */}
                                   {isFlagged && (
-                                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-start gap-2">
-                                      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                                    <div
+                                      className="p-3 rounded-xl border text-xs flex items-start gap-2"
+                                      style={{
+                                        background: T.status.warning.bg,
+                                        borderColor: T.status.warning.border,
+                                        color: T.status.warning.text,
+                                      }}
+                                    >
+                                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                                       <div>
                                         <span className="font-bold">Verification Check Notice: </span>
                                         {q.flag_reason || "Source content insufficient or verification check flagged for faculty review."}
@@ -2733,33 +2891,48 @@ export function QuestionPaperScreen() {
                                         onChange={(e) => setEditText(e.target.value)}
                                         rows={4}
                                         className="w-full p-3 rounded-lg border text-sm leading-relaxed"
-                                        style={{ background: "transparent", borderColor: T.divider }}
+                                        style={{
+                                          background: T.inputBg,
+                                          borderColor: T.border,
+                                          color: T.text,
+                                        }}
                                       />
                                       <div className="flex justify-end gap-2">
                                         <button
                                           onClick={() => setEditingQuestionId(null)}
-                                          className="px-3 py-1 rounded text-xs border hover:bg-slate-500/10"
+                                          className="px-3 py-1 rounded text-xs border font-medium transition-colors"
+                                          style={{
+                                            borderColor: T.border,
+                                            background: T.surfaceSunken,
+                                            color: T.textSecondary,
+                                          }}
                                         >
                                           Cancel
                                         </button>
                                         <button
                                           onClick={() => handleSaveEdit(q.id)}
-                                          className="px-3 py-1 rounded text-xs bg-indigo-600 text-white font-medium hover:bg-indigo-700"
+                                          className="px-3 py-1 rounded text-xs font-semibold shadow-sm transition-opacity"
+                                          style={{
+                                            background: T.accent,
+                                            color: T.textOnAccent,
+                                          }}
                                         >
                                           Save & Approve
                                         </button>
                                       </div>
                                     </div>
                                   ) : (
-                                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{q.question_text}</p>
+                                    <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: T.text }}>
+                                      {q.question_text}
+                                    </p>
                                   )}
 
                                   {/* Bottom info & controls */}
-                                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 text-xs text-slate-400 border-t" style={{ borderColor: T.divider }}>
+                                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 text-xs border-t" style={{ borderColor: T.border, color: T.textSecondary }}>
                                     <div>
                                       {q.source_file && (
                                         <span>
-                                          Grounding: <strong>{q.source_file}</strong> (p. {q.source_page || 1})
+                                          Grounding: <strong style={{ color: T.text }}>{q.source_file}</strong> (p. {q.source_page || 1})
                                         </span>
                                       )}
                                     </div>
@@ -2770,8 +2943,12 @@ export function QuestionPaperScreen() {
                                           setEditingQuestionId(q.id);
                                           setEditText(q.question_text);
                                         }}
-                                        className="px-2.5 py-1 rounded-lg border hover:bg-slate-500/10 flex items-center gap-1 text-slate-300"
-                                        style={{ borderColor: T.divider }}
+                                        className="px-2.5 py-1 rounded-lg border flex items-center gap-1 font-medium transition-colors"
+                                        style={{
+                                          borderColor: T.border,
+                                          background: T.surfaceSunken,
+                                          color: T.text,
+                                        }}
                                         title="Inline edit text"
                                       >
                                         <Edit2 className="w-3 h-3" /> Edit
@@ -2780,12 +2957,18 @@ export function QuestionPaperScreen() {
                                       <button
                                         onClick={() => handleRegenerateQuestion(q.id)}
                                         disabled={isRegenerating}
-                                        className="px-2.5 py-1 rounded-lg border hover:bg-slate-500/10 flex items-center gap-1 text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
-                                        style={{ borderColor: T.divider }}
+                                        className="px-2.5 py-1 rounded-lg border flex items-center gap-1 font-medium transition-colors"
+                                        style={{
+                                          borderColor: T.border,
+                                          background: T.surfaceSunken,
+                                          color: T.textAccent,
+                                          opacity: isRegenerating ? 0.6 : 1,
+                                          cursor: isRegenerating ? "not-allowed" : "pointer",
+                                        }}
                                         title="Regenerate question keeping slot properties"
                                       >
                                         {isRegenerating ? (
-                                          <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                                          <Loader2 className="w-3 h-3 animate-spin" />
                                         ) : (
                                           <RefreshCw className="w-3 h-3" />
                                         )}
@@ -2796,7 +2979,14 @@ export function QuestionPaperScreen() {
                                         <button
                                           onClick={() => handleApproveQuestion(q.id)}
                                           disabled={isApproving}
-                                          className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1"
+                                          className="px-2.5 py-1 rounded-lg border flex items-center gap-1 font-medium transition-colors"
+                                          style={{
+                                            background: T.status.success.bg,
+                                            borderColor: T.status.success.border,
+                                            color: T.status.success.text,
+                                            opacity: isApproving ? 0.6 : 1,
+                                            cursor: isApproving ? "not-allowed" : "pointer",
+                                          }}
                                           title="Approve this question"
                                         >
                                           {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
@@ -2806,7 +2996,8 @@ export function QuestionPaperScreen() {
 
                                       <button
                                         onClick={() => setExpandedAnswer((prev) => ({ ...prev, [q.id]: !isExpanded }))}
-                                        className="hover:text-indigo-400 flex items-center gap-1 ml-1"
+                                        className="flex items-center gap-1 ml-1 font-medium transition-colors cursor-pointer"
+                                        style={{ color: T.textAccent }}
                                       >
                                         {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                         Model Answer
@@ -2815,9 +3006,9 @@ export function QuestionPaperScreen() {
                                   </div>
 
                                   {isExpanded && q.model_answer_outline && (
-                                    <div className="p-4 rounded-xl bg-slate-500/5 text-xs space-y-1.5 border" style={{ borderColor: T.divider }}>
-                                      <p className="font-semibold text-slate-300">Model Answer & Evaluation Rubric:</p>
-                                      <pre className="font-sans whitespace-pre-wrap text-slate-400 leading-relaxed">
+                                    <div className="p-4 rounded-xl text-xs space-y-1.5 border" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                                      <p className="font-semibold" style={{ color: T.text }}>Model Answer & Evaluation Rubric:</p>
+                                      <pre className="font-sans whitespace-pre-wrap leading-relaxed" style={{ color: T.textSecondary }}>
                                         {q.model_answer_outline}
                                       </pre>
                                     </div>
@@ -2834,11 +3025,11 @@ export function QuestionPaperScreen() {
               )}
 
               {/* Navigation Back */}
-              <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
+              <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.border }}>
                 <button
                   onClick={() => setCurrentStage("skeleton")}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 hover:bg-slate-500/10"
-                  style={{ borderColor: T.divider }}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors"
+                  style={{ borderColor: T.border, background: T.surfaceSunken, color: T.text }}
                 >
                   <ArrowLeft className="w-4 h-4" /> Back to Skeleton Builder
                 </button>
@@ -2848,7 +3039,8 @@ export function QuestionPaperScreen() {
                     setCurrentStage("upload");
                     persistDraft("upload");
                   }}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-400 hover:text-white flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-colors"
+                  style={{ color: T.textSecondary }}
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Start New Upload
                 </button>

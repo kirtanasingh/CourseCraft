@@ -180,13 +180,14 @@ export function SettingsScreen() {
     width: "100%", background: T.inputBg, border: `1px solid ${T.inputBorder}`,
     borderRadius: 10, color: T.inputColor, fontSize: 14, padding: "10px 14px",
     outline: "none", transition: "border-color 0.15s, box-shadow 0.15s",
+    colorScheme: T.isDark ? "dark" : "light",
   };
   const INPUT_RO: React.CSSProperties = {
-    ...INPUT, opacity: 0.5, cursor: "not-allowed",
+    ...INPUT, background: T.surfaceSunken, color: T.textSecondary, cursor: "not-allowed",
   };
   const onFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
-    e.target.style.borderColor = "#4F46E5";
-    e.target.style.boxShadow   = "0 0 0 3px rgba(79,70,229,0.12)";
+    e.target.style.borderColor = T.accent;
+    e.target.style.boxShadow   = `0 0 0 3px ${T.isDark ? "rgba(79,70,229,0.25)" : "rgba(79,70,229,0.12)"}`;
   };
   const onBlur = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
     e.target.style.borderColor = T.inputBorder;
@@ -357,7 +358,7 @@ export function SettingsScreen() {
                   <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
                 </div>
                 <p className="font-semibold" style={{ color: T.textPrimary, fontSize: 18 }}>{form.fullName}</p>
-                <button onClick={() => fileRef.current?.click()} className="mt-1 hover:underline" style={{ color: "#4F46E5", fontSize: 12 }}>
+                <button onClick={() => fileRef.current?.click()} className="mt-1 hover:underline font-medium" style={{ color: T.textAccent, fontSize: 12 }}>
                   Change Photo
                 </button>
               </div>
@@ -378,19 +379,19 @@ export function SettingsScreen() {
                   <div>
                     <FieldLabel color={T.textMuted}>Department</FieldLabel>
                     <select value={form.department} onChange={set("department")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
-                      {DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}
+                      {DEPARTMENTS.map((d) => <option key={d} style={{ backgroundColor: T.surface, color: T.text }}>{d}</option>)}
                     </select>
                   </div>
                   <div>
                     <FieldLabel color={T.textMuted}>Program</FieldLabel>
                     <select value={form.program} onChange={set("program")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
-                      {PROGRAMS.map((p) => <option key={p}>{p}</option>)}
+                      {PROGRAMS.map((p) => <option key={p} style={{ backgroundColor: T.surface, color: T.text }}>{p}</option>)}
                     </select>
                   </div>
                   <div>
                     <FieldLabel color={T.textMuted}>Division</FieldLabel>
                     <select value={form.division} onChange={set("division")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
-                      {DIVISIONS.map((d) => <option key={d}>{d}</option>)}
+                      {DIVISIONS.map((d) => <option key={d} style={{ backgroundColor: T.surface, color: T.text }}>{d}</option>)}
                     </select>
                   </div>
                 </div>
@@ -485,8 +486,8 @@ export function SettingsScreen() {
                       type="button"
                       disabled={pwSubmitting}
                       onClick={handleUpdatePassword}
-                      className="px-5 py-2.5 rounded-xl text-sm font-medium border transition-all hover:bg-indigo-900/10 w-fit flex items-center gap-2 disabled:opacity-50"
-                      style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+                      className="px-5 py-2.5 rounded-xl text-sm font-semibold border transition-all w-fit flex items-center gap-2 disabled:opacity-50"
+                      style={{ borderColor: T.textAccent, color: T.textAccent, background: T.surfaceSunken }}
                     >
                       {pwSubmitting ? (
                         <>

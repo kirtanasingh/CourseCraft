@@ -83,19 +83,20 @@ export function AnalyticsScreen() {
               onChange={(e) => setRange(e.target.value)}
               className="px-3 py-2 rounded-xl text-sm font-medium border transition-colors cursor-pointer outline-none"
               style={{
-                borderColor: T.divider,
+                borderColor: T.border,
                 color: T.textPrimary,
                 background: T.inputBg || T.pageBg,
+                colorScheme: T.isDark ? "dark" : "light",
               }}
             >
-              <option value="This Semester">This Semester</option>
-              <option value="Last 30 Days">Last 30 Days</option>
-              <option value="All Time">All Time</option>
+              <option value="This Semester" style={{ backgroundColor: T.surface, color: T.text }}>This Semester</option>
+              <option value="Last 30 Days" style={{ backgroundColor: T.surface, color: T.text }}>Last 30 Days</option>
+              <option value="All Time" style={{ backgroundColor: T.surface, color: T.text }}>All Time</option>
             </select>
             <button
               onClick={() => fetchDashboard(false)}
-              className="p-2 rounded-xl border transition-colors hover:bg-indigo-900/20"
-              style={{ borderColor: T.divider, color: T.textSecondary }}
+              className="p-2 rounded-xl border transition-colors"
+              style={{ borderColor: T.border, color: T.textSecondary, background: T.surfaceSunken }}
               title="Refresh now"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
@@ -160,15 +161,19 @@ export function AnalyticsScreen() {
                 return (
                   <div key={k.label} className="p-5 rounded-2xl" style={CARD}>
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "rgba(79,70,229,0.12)" }}>
-                        <IconComponent className="w-5 h-5 text-indigo-400" />
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.isDark ? "rgba(79,70,229,0.12)" : "#EEF2FF" }}>
+                        <IconComponent className="w-5 h-5" style={{ color: T.accent }} />
                       </div>
                       <p className="text-xs" style={{ color: T.textSecondary }}>{k.label}</p>
                     </div>
                     <p className="text-3xl font-bold" style={{ color: T.textPrimary }}>{k.value}</p>
                     <span
-                      className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full"
-                      style={{ background: "rgba(52,211,153,0.08)", color: k.sub_color || "#34D399" }}
+                      className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full border font-medium"
+                      style={{
+                        background: T.status.success.bg,
+                        color: T.status.success.text,
+                        borderColor: T.status.success.border,
+                      }}
                     >
                       {k.sub}
                     </span>
@@ -185,7 +190,7 @@ export function AnalyticsScreen() {
                 <p className="text-xs mb-5" style={{ color: T.textMuted }}>Attainment percentages across active courses</p>
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={data.co_data} barSize={36} style={{ background: "transparent" }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={T.divider} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
                     <XAxis dataKey="co" stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} />
                     <YAxis stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} domain={[0, 100]} unit="%" />
                     <Tooltip
@@ -195,7 +200,7 @@ export function AnalyticsScreen() {
                     />
                     <Bar dataKey="pct" radius={[6, 6, 0, 0]}>
                       {data.co_data.map((d, i) => (
-                        <Cell key={i} fill={d.pct < 75 ? "#F59E0B" : "#4F46E5"} />
+                        <Cell key={i} fill={d.pct < 75 ? (T.isDark ? "#F59E0B" : "#D97706") : T.accent} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -208,7 +213,7 @@ export function AnalyticsScreen() {
                 <p className="text-xs mb-5" style={{ color: T.textMuted }}>Outcome count per cognitive level</p>
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={data.bloom_data} barSize={36} style={{ background: "transparent" }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={T.divider} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
                     <XAxis dataKey="level" stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} />
                     <YAxis stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} allowDecimals={false} />
                     <Tooltip
@@ -246,12 +251,12 @@ export function AnalyticsScreen() {
                             </div>
                             <span style={{ color: T.textPrimary, fontSize: 12, fontWeight: 500 }}>{co.pct}%</span>
                           </div>
-                          <div className="h-2 rounded-full overflow-hidden" style={{ background: T.divider }}>
+                          <div className="h-2 rounded-full overflow-hidden" style={{ background: T.border }}>
                             <div
                               className="h-full rounded-full transition-all duration-700"
                               style={{
                                 width: `${Math.max(co.pct, 0)}%`,
-                                background: warn ? "#F59E0B" : "#4F46E5",
+                                background: warn ? (T.isDark ? "#F59E0B" : "#D97706") : T.accent,
                               }}
                             />
                           </div>
@@ -267,24 +272,24 @@ export function AnalyticsScreen() {
                 <h3 className="font-medium mb-5" style={{ color: T.textPrimary, fontSize: 14 }}>Quality & Compliance Report</h3>
                 <div className="flex flex-col gap-5">
                   {/* Strengths */}
-                  <div className="pl-3" style={{ borderLeft: "3px solid #065F46" }}>
-                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "#34D399" }}>Strengths</p>
+                  <div className="pl-3" style={{ borderLeft: `3px solid ${T.status.success.border}` }}>
+                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: T.status.success.text }}>Strengths</p>
                     {data.quality_report.strengths.map((s, idx) => (
                       <p key={idx} className="text-sm mb-1" style={{ color: T.textSecondary }}>• {s}</p>
                     ))}
                   </div>
 
                   {/* Improvements */}
-                  <div className="pl-3" style={{ borderLeft: "3px solid #92400E" }}>
-                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "#FCD34D" }}>Areas for Improvement</p>
+                  <div className="pl-3" style={{ borderLeft: `3px solid ${T.status.warning.border}` }}>
+                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: T.status.warning.text }}>Areas for Improvement</p>
                     {data.quality_report.improvements.map((s, idx) => (
                       <p key={idx} className="text-sm mb-1" style={{ color: T.textSecondary }}>• {s}</p>
                     ))}
                   </div>
 
                   {/* Recommendations */}
-                  <div className="pl-3" style={{ borderLeft: "3px solid #3730A3" }}>
-                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "#818CF8" }}>Recommendations</p>
+                  <div className="pl-3" style={{ borderLeft: `3px solid ${T.status.info.border}` }}>
+                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: T.status.info.text }}>Recommendations</p>
                     {data.quality_report.recommendations.map((s, idx) => (
                       <p key={idx} className="text-sm mb-1" style={{ color: T.textSecondary }}>• {s}</p>
                     ))}
@@ -300,7 +305,7 @@ export function AnalyticsScreen() {
                 {/* Traditional */}
                 <div className="flex-1 flex flex-col items-center text-center">
                   <p className="text-xs mb-2" style={{ color: T.textSecondary }}>Traditional Preparation</p>
-                  <p className="font-bold leading-none" style={{ color: "#F87171", fontSize: 44 }}>
+                  <p className="font-bold leading-none" style={{ color: T.status.danger.text, fontSize: 44 }}>
                     {data.traditional_hours}h
                   </p>
                   <p className="text-xs mt-2" style={{ color: T.textMuted }}>~40h per course manual</p>
@@ -308,26 +313,26 @@ export function AnalyticsScreen() {
 
                 {/* VS */}
                 <div className="flex items-center gap-4">
-                  <div className="hidden sm:block w-px h-16" style={{ background: T.divider }} />
-                  <span className="font-medium" style={{ color: "#475569", fontSize: 16 }}>VS</span>
-                  <div className="hidden sm:block w-px h-16" style={{ background: T.divider }} />
+                  <div className="hidden sm:block w-px h-16" style={{ background: T.border }} />
+                  <span className="font-medium" style={{ color: T.textMuted, fontSize: 16 }}>VS</span>
+                  <div className="hidden sm:block w-px h-16" style={{ background: T.border }} />
                 </div>
 
                 {/* CourseCraft */}
                 <div className="flex-1 flex flex-col items-center text-center">
                   <p className="text-xs mb-2" style={{ color: T.textSecondary }}>CourseCraft Preparation</p>
-                  <p className="font-bold leading-none text-indigo-400" style={{ fontSize: 44 }}>
+                  <p className="font-bold leading-none" style={{ color: T.textAccent, fontSize: 44 }}>
                     {data.coursecraft_hours}h
                   </p>
                   <p className="text-xs mt-2" style={{ color: T.textMuted }}>~8h review & validation</p>
                 </div>
 
                 {/* Divider */}
-                <div className="hidden sm:block w-px h-16" style={{ background: T.divider }} />
+                <div className="hidden sm:block w-px h-16" style={{ background: T.border }} />
 
                 {/* Saved */}
                 <div className="flex-1 flex flex-col items-center text-center">
-                  <p className="font-bold leading-none text-emerald-400" style={{ fontSize: 36 }}>
+                  <p className="font-bold leading-none" style={{ color: T.status.success.text, fontSize: 36 }}>
                     {data.hours_saved}h Saved
                   </p>
                   <p className="text-xs mt-2" style={{ color: T.textMuted }}>autonomous dossier generation</p>
@@ -346,11 +351,18 @@ export function AnalyticsScreen() {
                   No recent activity recorded yet.
                 </p>
               ) : (
-                <div className="divide-y divide-gray-800/40">
+                <div className="divide-y" style={{ borderColor: T.border }}>
                   {data.recent_activity.map((event) => (
                     <div key={event.id} className="py-3 flex items-start justify-between gap-4">
                       <div className="flex items-start gap-3">
-                        <div className="mt-0.5 w-6 h-6 rounded-full flex items-center justify-center bg-indigo-500/10 text-indigo-400">
+                        <div
+                          className="mt-0.5 w-6 h-6 rounded-full flex items-center justify-center border"
+                          style={{
+                            background: T.status.info.bg,
+                            color: T.status.info.text,
+                            borderColor: T.status.info.border,
+                          }}
+                        >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </div>
                         <div>
@@ -358,7 +370,14 @@ export function AnalyticsScreen() {
                             {event.description}
                           </p>
                           <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-xs capitalize px-1.5 py-0.2 rounded bg-gray-800 text-gray-300">
+                            <span
+                              className="text-xs capitalize px-1.5 py-0.5 rounded border font-mono"
+                              style={{
+                                background: T.surfaceSunken,
+                                color: T.textSecondary,
+                                borderColor: T.border,
+                              }}
+                            >
                               {event.event_type.replace('_', ' ')}
                             </span>
                             <span className="text-xs flex items-center gap-1" style={{ color: T.textMuted }}>
@@ -367,7 +386,7 @@ export function AnalyticsScreen() {
                           </div>
                         </div>
                       </div>
-                      <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
+                      <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.status.success.text }}>
                         {event.status}
                       </span>
                     </div>
