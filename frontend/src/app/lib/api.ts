@@ -367,6 +367,47 @@ export const generateApi = {
     }),
 };
 
+export interface DocumentSectionItem {
+  id: string;
+  course_id: string;
+  document_type: string;
+  section_key: string;
+  title: string;
+  description?: string | null;
+  content: unknown;
+  status: string;
+  approved: boolean;
+  version: number;
+  warnings: string[];
+  updated_at: string | null;
+}
+
+export interface DocumentSectionsResponse {
+  course_id: string;
+  document_type: string;
+  document_name: string;
+  all_approved: boolean;
+  approved_count: number;
+  total_count: number;
+  sections: DocumentSectionItem[];
+}
+
+export interface DocumentApprovalStatus {
+  document_type: string;
+  document_name: string;
+  all_approved: boolean;
+  approved_count: number;
+  total_count: number;
+  unapproved_keys: string[];
+}
+
+export interface AllDocumentsApprovalStatusResponse {
+  course_id: string;
+  all_5_approved: boolean;
+  total_approved_documents: number;
+  documents: Record<string, DocumentApprovalStatus>;
+}
+
 export const sectionsApi = {
   approve: (courseId: string, sectionKey: string) =>
     authorizedRequest<SectionResponse>(`/api/sections/${encodeURIComponent(courseId)}/${encodeURIComponent(sectionKey)}/approve`, {
@@ -384,7 +425,30 @@ export const sectionsApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ instruction: instruction ?? null }),
     }),
+  getDocumentSections: (courseId: string, docType: string) =>
+    authorizedRequest<DocumentSectionsResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docType)}`, {
+      method: "GET",
+    }),
+  updateDocumentSection: (courseId: string, docType: string, sectionKey: string, content: unknown) =>
+    authorizedRequest<DocumentSectionItem>(`/api/sections/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docType)}/${encodeURIComponent(sectionKey)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    }),
+  approveDocumentSection: (courseId: string, docType: string, sectionKey: string) =>
+    authorizedRequest<DocumentSectionItem>(`/api/sections/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docType)}/${encodeURIComponent(sectionKey)}/approve`, {
+      method: "POST",
+    }),
+  approveAllDocumentSections: (courseId: string, docType: string) =>
+    authorizedRequest<DocumentSectionsResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docType)}/approve-all`, {
+      method: "POST",
+    }),
+  getAllDocumentsApprovalStatus: (courseId: string) =>
+    authorizedRequest<AllDocumentsApprovalStatusResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/approval-status`, {
+      method: "GET",
+    }),
 };
+
 
 export const exportApi = {
   async downloadAap(courseId: string): Promise<void> {

@@ -1,52 +1,46 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "../context/ThemeContext";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { SectionEditor } from "../components/SectionEditor";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
-import { Loader2, AlertCircle, GitCompare, CheckCircle2 } from "lucide-react";
+import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { courseApi, sectionsApi } from "../lib/api";
+import { courseApi, sectionsApi, DocumentSectionItem, AllDocumentsApprovalStatusResponse } from "../lib/api";
 
-interface CourseSection {
-  key: string;
-  title: string;
-  content: unknown;
-  status: string;
-  needsReview: boolean;
-}
-
-interface CourseResponse {
-  id: string;
-  course_name: string;
-  course_code: string;
-  status?: string;
-  sections: Record<string, { content: unknown; status: string; version: number; needs_review: boolean }>;
-}
-
-function humanizeKey(key: string): string {
-  return key.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
+const DOC_TABS = [
+  { key: "aap", label: "AAP", icon: "📘" },
+  { key: "detailed_syllabus", label: "Detailed Syllabus", icon: "📖" },
+  { key: "handbook", label: "Handbook", icon: "📚" },
+  { key: "audit", label: "Audit", icon: "📝" },
+  { key: "question_paper", label: "Question Paper", icon: "📋" },
+];
 
 export function ReviewScreen() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const courseId = searchParams.get("course");
+  const docParam = searchParams.get("doc") || "aap";
+
+  const [activeDoc, setActiveDoc] = useState<string>(docParam);
   const T = useTheme();
   const cardStyle: React.CSSProperties = { ...T.cardStyle, boxShadow: "0 4px 32px rgba(8,9,32,0.6), 0 0 0 1px #1E2050" };
 
-  const [course, setCourse] = useState<CourseResponse | null>(null);
+  const [course, setCourse] = useState<{ id: string; course_name: string; course_code: string } | null>(null);
+  const [sections, setSections] = useState<DocumentSectionItem[]>([]);
+  const [gateStatus, setGateStatus] = useState<AllDocumentsApprovalStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [approvingAll, setApprovingAll] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const loadCourse = async () => {
+  const loadData = async (targetDoc: string = activeDoc) => {
     if (!courseId) {
       setError("Missing course id. Open Review from the agent summary screen (?course=<id>).");
       setLoading(false);
@@ -55,46 +49,58 @@ export function ReviewScreen() {
     setLoading(true);
     setError(null);
     try {
-      const data = await courseApi.get(courseId);
-      setCourse(data as unknown as CourseResponse);
+      const [cData, docData, gData] = await Promise.all([
+        courseApi.get(courseId),
+        sectionsApi.getDocumentSections(courseId, targetDoc),
+        sectionsApi.getAllDocumentsApprovalStatus(courseId),
+      ]);
+      setCourse({
+        id: cData.id,
+        course_name: cData.course_name,
+        course_code: cData.course_code,
+      });
+      setSections(docData.sections || []);
+      setGateStatus(gData);
+      if (docData.sections && docData.sections.length > 0) {
+        setSelectedKey((prev) => {
+          const match = docData.sections.find((s) => s.section_key === prev);
+          return match ? match.section_key : docData.sections[0].section_key;
+        });
+      } else {
+        setSelectedKey(null);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load the course.");
+      setError(err instanceof Error ? err.message : "Unable to load document sections.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadCourse();
+    void loadData(activeDoc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courseId]);
+  }, [courseId, activeDoc]);
 
-  const sections: CourseSection[] = useMemo(() => {
-    if (!course?.sections) return [];
-    return Object.entries(course.sections).map(([key, s]) => ({
-      key,
-      title: humanizeKey(key),
-      content: s.content,
-      status: s.status ?? "generated",
-      needsReview: Boolean(s.needs_review),
-    }));
-  }, [course]);
+  const handleTabChange = (newDoc: string) => {
+    setActiveDoc(newDoc);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("doc", newDoc);
+      return next;
+    });
+  };
 
-  useEffect(() => {
-    if (sections.length && !selectedKey) setSelectedKey(sections[0].key);
-  }, [sections, selectedKey]);
-
-  const current = sections.find((s) => s.key === selectedKey) ?? null;
-  const allApproved = sections.length > 0 && sections.every((s) => s.status === "approved");
-  const approvedCount = sections.filter((s) => s.status === "approved").length;
+  const current = sections.find((s) => s.section_key === selectedKey) ?? null;
+  const allDocApproved = sections.length > 0 && sections.every((s) => s.status === "approved" || s.approved);
+  const docApprovedCount = sections.filter((s) => s.status === "approved" || s.approved).length;
 
   const handleApprove = async () => {
     if (!courseId || !current) return;
     setApproving(true);
     try {
-      await sectionsApi.approve(courseId, current.key);
+      await sectionsApi.approveDocumentSection(courseId, activeDoc, current.section_key);
       toast.success(`${current.title} approved`);
-      await loadCourse();
+      await loadData(activeDoc);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to approve section");
     } finally {
@@ -102,17 +108,27 @@ export function ReviewScreen() {
     }
   };
 
+  const handleApproveAll = async () => {
+    if (!courseId) return;
+    setApprovingAll(true);
+    try {
+      const res = await sectionsApi.approveAllDocumentSections(courseId, activeDoc);
+      toast.success(`All ${res.total_count} sections in ${res.document_name} approved!`);
+      await loadData(activeDoc);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to approve all sections");
+    } finally {
+      setApprovingAll(false);
+    }
+  };
+
   const handleSaveSection = async (newContent: unknown) => {
     if (!courseId || !current) return;
     setSaving(true);
     try {
-      const result = await sectionsApi.update(courseId, current.key, newContent);
-      toast.success(`${current.title} saved`, {
-        description: result.flagged_sections.length
-          ? `Flagged for re-review: ${result.flagged_sections.map(humanizeKey).join(", ")}`
-          : undefined,
-      });
-      await loadCourse();
+      await sectionsApi.updateDocumentSection(courseId, activeDoc, current.section_key, newContent);
+      toast.success(`${current.title} saved`);
+      await loadData(activeDoc);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save section");
     } finally {
@@ -126,14 +142,58 @@ export function ReviewScreen() {
       <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
         <PipelineStepper currentStep={4} />
 
-        <div className="px-6 py-3 border-b flex items-center justify-between" style={{ background: T.inputBg, borderColor: T.divider }}>
+        {/* Top Header with Document Tabs */}
+        <div className="px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3" style={{ background: T.inputBg, borderColor: T.divider }}>
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4" style={{ color: "#818CF8" }} />
-            <p className="text-sm" style={{ color: T.textSecondary }}>Review and edit each section, then approve it.</p>
+            <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded" style={{ background: "rgba(79,70,229,0.12)", color: "#818CF8" }}>
+              Review & Approve Hub
+            </span>
+            <div className="flex items-center gap-1.5 ml-2">
+              {DOC_TABS.map((tab) => {
+                const isActive = tab.key === activeDoc;
+                const docInfo = gateStatus?.documents?.[tab.key];
+                const isDocApproved = docInfo?.all_approved;
+                return (
+                  <button
+                    key={tab.key}
+                    onClick={() => handleTabChange(tab.key)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
+                    style={{
+                      background: isActive ? "#4F46E5" : "transparent",
+                      color: isActive ? "#fff" : T.textSecondary,
+                      border: `1px solid ${isActive ? "#4F46E5" : T.inputBorder}`,
+                    }}
+                  >
+                    <span>{tab.icon}</span>
+                    <span>{tab.label}</span>
+                    {isDocApproved ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400 ml-0.5" />
+                    ) : (
+                      <span className="text-[10px] opacity-75 font-mono ml-0.5">
+                        {docInfo ? `${docInfo.approved_count}/${docInfo.total_count}` : ""}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <span className="text-sm" style={{ color: T.textSecondary }}>
-            <strong style={{ color: "#818CF8" }}>{approvedCount}/{sections.length}</strong> approved
-          </span>
+
+          {/* 5-Document Gate Badge */}
+          <div className="flex items-center gap-2">
+            {gateStatus?.all_5_approved ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: "rgba(16,185,129,0.15)", color: "#10B981" }}>
+                <ShieldCheck className="w-3.5 h-3.5" /> All 5 Documents Approved
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full" style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}>
+                <AlertTriangle className="w-3.5 h-3.5" /> Gate: {gateStatus?.total_approved_documents ?? 0}/5 Documents Complete
+              </span>
+            )}
+            <span className="text-xs" style={{ color: T.textSecondary }}>
+              <strong>{docApprovedCount}/{sections.length}</strong> approved in {DOC_TABS.find(t => t.key === activeDoc)?.label}
+            </span>
+          </div>
         </div>
 
         {loading && (
@@ -154,65 +214,121 @@ export function ReviewScreen() {
         {!loading && !error && (
           <div className="flex-1 overflow-hidden">
             <div className="h-full flex gap-0">
-              <div className="w-64 flex flex-col border-r overflow-y-auto" style={{ background: T.inputBg, borderColor: T.divider }}>
-                <div className="p-4 border-b" style={{ borderColor: T.divider }}>
-                  <h2 className="text-sm font-semibold" style={{ color: T.textPrimary }}>AAP Sections</h2>
-                  <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
-                    {course ? `${course.course_name} - ${course.course_code}` : ""}
-                  </p>
+              {/* Left Sidebar: Canonical Sections for Active Document */}
+              <div className="w-72 flex flex-col border-r overflow-y-auto" style={{ background: T.inputBg, borderColor: T.divider }}>
+                <div className="p-3.5 border-b flex items-center justify-between" style={{ borderColor: T.divider }}>
+                  <div>
+                    <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textPrimary }}>
+                      {DOC_TABS.find(t => t.key === activeDoc)?.label} Sections
+                    </h2>
+                    <p className="text-[11px] truncate mt-0.5" style={{ color: T.textSecondary }}>
+                      {course ? `${course.course_name} (${course.course_code})` : ""}
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleApproveAll}
+                    disabled={approvingAll || allDocApproved}
+                    className="text-[11px] font-medium flex items-center gap-1 px-2.5 py-1 rounded border transition-all"
+                    style={{
+                      borderColor: allDocApproved ? T.divider : "#10B981",
+                      background: allDocApproved ? "transparent" : "rgba(16,185,129,0.15)",
+                      color: allDocApproved ? T.textMuted : "#10B981",
+                      opacity: approvingAll ? 0.6 : 1,
+                    }}
+                    title="Approve all sections for this document"
+                  >
+                    {approvingAll ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCheck className="w-3 h-3" />}
+                    {allDocApproved ? "All Approved" : "Approve all"}
+                  </button>
                 </div>
-                <div className="flex-1 overflow-y-auto p-3 space-y-1">
-                  {sections.map((s) => {
-                    const isActive = s.key === selectedKey;
+
+                <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                  {sections.map((s, idx) => {
+                    const isActive = s.section_key === selectedKey;
+                    const isAppr = s.status === "approved" || s.approved;
+                    const hasWarns = s.warnings && s.warnings.length > 0;
                     return (
                       <button
-                        key={s.key}
-                        onClick={() => setSelectedKey(s.key)}
-                        className="w-full text-left px-3 py-2.5 rounded-xl transition-all flex items-center justify-between"
+                        key={s.section_key}
+                        onClick={() => setSelectedKey(s.section_key)}
+                        className="w-full text-left px-3 py-2 rounded-xl transition-all flex items-center justify-between"
                         style={{
                           background: isActive ? "rgba(79,70,229,0.12)" : "transparent",
                           borderLeft: isActive ? "3px solid #4F46E5" : "3px solid transparent",
                         }}
                       >
-                        <span className="text-xs font-medium" style={{ color: T.textPrimary }}>{s.title}</span>
-                        {s.status === "approved" ? (
-                          <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "#10B981" }} />
-                        ) : s.needsReview ? (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}>review</span>
-                        ) : null}
+                        <div className="flex items-center gap-1.5 overflow-hidden">
+                          <span className="text-[11px] font-mono text-slate-400">{idx + 1}.</span>
+                          <span className="text-xs font-medium truncate" style={{ color: T.textPrimary }}>{s.title}</span>
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          {hasWarns && (
+                            <span
+                              className="text-[10px] px-1 py-0.2 rounded font-semibold"
+                              style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}
+                              title={s.warnings.join("\n")}
+                            >
+                              NA
+                            </span>
+                          )}
+                          {isAppr ? (
+                            <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "#10B981" }} />
+                          ) : (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: "rgba(148,163,184,0.15)", color: T.textSecondary }}>
+                              {s.status}
+                            </span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
                   {sections.length === 0 && (
-                    <p className="text-xs px-2" style={{ color: T.textMuted }}>No sections yet for this course.</p>
+                    <p className="text-xs px-2 py-4" style={{ color: T.textMuted }}>No sections available for this document.</p>
                   )}
                 </div>
-                <div className="p-3 border-t" style={{ borderColor: T.divider }}>
+
+                {/* Bottom Assembly / Export Gate Status */}
+                <div className="p-3 border-t space-y-2" style={{ borderColor: T.divider }}>
                   <Button
-                    className="w-full"
-                    disabled={!allApproved}
+                    className="w-full font-medium"
+                    disabled={!gateStatus?.all_5_approved}
                     onClick={() => setShowConfirm(true)}
                     style={{
-                      background: allApproved ? "#4F46E5" : T.divider,
-                      color: allApproved ? "#fff" : T.textMuted,
-                      border: "none", borderRadius: "10px", fontSize: "13px",
+                      background: gateStatus?.all_5_approved ? "#4F46E5" : T.divider,
+                      color: gateStatus?.all_5_approved ? "#fff" : T.textMuted,
+                      border: "none",
+                      borderRadius: "10px",
+                      fontSize: "13px",
                     }}
                   >
                     Proceed to Assembly
                   </Button>
-                  {!allApproved && (
-                    <p className="text-xs text-center mt-1.5" style={{ color: "#F59E0B" }}>
-                      Approve all sections to continue ({approvedCount}/{sections.length} approved)
+                  {!gateStatus?.all_5_approved && (
+                    <p className="text-[11px] text-center" style={{ color: "#F59E0B" }}>
+                      All 5 documents must be approved ({gateStatus?.total_approved_documents ?? 0}/5 complete)
                     </p>
                   )}
                 </div>
               </div>
 
+              {/* Main Content: Generic Schema-Driven SectionEditor */}
               <div className="flex-1 flex flex-col overflow-hidden p-5 gap-4" style={{ background: T.pageBg }}>
                 {current && (
                   <>
-                    <div className="rounded-xl p-4 flex items-center justify-between" style={cardStyle}>
-                      <h3 className="font-semibold" style={{ color: T.textPrimary }}>{current.title}</h3>
+                    <div className="rounded-xl p-3.5 flex items-center justify-between" style={cardStyle}>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold text-sm" style={{ color: T.textPrimary }}>{current.title}</h3>
+                          {current.warnings && current.warnings.length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded font-medium" style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}>
+                              <AlertTriangle className="w-3 h-3" /> {current.warnings.length} field(s) empty/NA
+                            </span>
+                          )}
+                        </div>
+                        {current.description && (
+                          <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>{current.description}</p>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => setShowRaw((v) => !v)}
@@ -227,24 +343,24 @@ export function ReviewScreen() {
                         </button>
                         <button
                           onClick={handleApprove}
-                          disabled={approving || current.status === "approved"}
-                          className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg transition-all"
+                          disabled={approving || current.status === "approved" || current.approved}
+                          className="flex items-center gap-1.5 text-xs px-3.5 py-1.5 rounded-lg font-medium transition-all"
                           style={{
-                            background: current.status === "approved" ? T.divider : "#10B981",
-                            color: current.status === "approved" ? T.textMuted : "#fff",
+                            background: (current.status === "approved" || current.approved) ? T.divider : "#10B981",
+                            color: (current.status === "approved" || current.approved) ? T.textMuted : "#fff",
                             opacity: approving ? 0.6 : 1,
                           }}
                         >
                           {approving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                          {current.status === "approved" ? "Approved" : "Approve"}
+                          {(current.status === "approved" || current.approved) ? "Approved" : "Approve section"}
                         </button>
                       </div>
                     </div>
 
                     <div className="flex-1 rounded-xl border overflow-hidden p-5 flex flex-col" style={{ background: T.inputBg, borderColor: T.divider }}>
                       <SectionEditor
-                        key={current.key}
-                        sectionKey={current.key}
+                        key={`${activeDoc}-${current.section_key}`}
+                        sectionKey={current.section_key}
                         content={current.content}
                         forceRaw={showRaw}
                         saving={saving}
@@ -255,7 +371,7 @@ export function ReviewScreen() {
                 )}
                 {!current && sections.length === 0 && (
                   <div className="flex-1 flex items-center justify-center">
-                    <p style={{ color: T.textMuted }}>Nothing to review yet.</p>
+                    <p style={{ color: T.textMuted }}>No sections to review for this document.</p>
                   </div>
                 )}
               </div>
@@ -269,7 +385,7 @@ export function ReviewScreen() {
           <DialogHeader>
             <DialogTitle style={{ color: T.textPrimary }}>Proceed to Final Assembly?</DialogTitle>
             <DialogDescription style={{ color: T.textSecondary }}>
-              The AAP document will be built from all approved sections, including any edits you made.
+              All 5 course documents have been reviewed and approved. The final course pack will be assembled from your approved content and edits.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -281,7 +397,7 @@ export function ReviewScreen() {
               onClick={() => { setShowConfirm(false); navigate(`/assembly?course=${courseId}`); }}
               style={{ background: "#4F46E5", color: "#fff" }}
             >
-              Proceed
+              Proceed to Assembly
             </Button>
           </DialogFooter>
         </DialogContent>

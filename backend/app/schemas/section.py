@@ -10,9 +10,53 @@ class SectionResponse(BaseModel):
     content: Any
     status: str            # "generated" | "faculty_edited" | "approved" | "needs_review"
     version: int
-    faculty_override: Optional[bool] = None
+    faculty_override: Optional[Any] = None
     needs_review: bool
+    document_type: Optional[str] = "aap"
+    title: Optional[str] = None
+    warnings: list[str] = []
     updated_at: Optional[datetime] = None
+
+
+class DocumentSectionItem(BaseModel):
+    id: uuid.UUID
+    course_id: uuid.UUID
+    document_type: str
+    section_key: str
+    title: str
+    description: Optional[str] = None
+    content: Any
+    status: str
+    approved: bool
+    version: int
+    warnings: list[str] = []
+    updated_at: Optional[datetime] = None
+
+
+class DocumentSectionsResponse(BaseModel):
+    course_id: uuid.UUID
+    document_type: str
+    document_name: str
+    all_approved: bool
+    approved_count: int
+    total_count: int
+    sections: list[DocumentSectionItem]
+
+
+class DocumentApprovalStatus(BaseModel):
+    document_type: str
+    document_name: str
+    all_approved: bool
+    approved_count: int
+    total_count: int
+    unapproved_keys: list[str]
+
+
+class AllDocumentsApprovalStatusResponse(BaseModel):
+    course_id: uuid.UUID
+    all_5_approved: bool
+    total_approved_documents: int
+    documents: dict[str, DocumentApprovalStatus]
 
 
 class SectionUpdateRequest(BaseModel):
@@ -20,8 +64,6 @@ class SectionUpdateRequest(BaseModel):
 
 
 class SectionRegenerateRequest(BaseModel):
-    # Optional free-text instruction to steer the agent re-run,
-    # e.g. "make CO3 more measurable, tie it to Bloom's 'analyze' level"
     instruction: Optional[str] = None
 
 
@@ -35,10 +77,11 @@ class SectionVersionResponse(BaseModel):
     edit_type: str
     edited_by: Optional[uuid.UUID] = None
     created_at: datetime
-    content: dict[str, Any]
+    content: Any
 
 
 class SectionVersionListResponse(BaseModel):
     course_id: uuid.UUID
     section_key: str
     versions: list[SectionVersionResponse]
+

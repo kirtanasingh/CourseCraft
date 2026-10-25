@@ -24,6 +24,8 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     """Fills audit.docx in place with exact VIT styling and dynamic question/outcome structures."""
     doc = prepare_document_from_template("audit", output_path)
 
+    aud_secs = audit_data.get("audit_sections") or {}
+
     course = audit_data.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name") or audit_data.get("course_name"), "Course Name")
     course_code = _safe_str(course.get("course_code") or audit_data.get("course_code"), "CS101")
@@ -32,6 +34,10 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     exam_name = _safe_str(audit_data.get("exam_name"), "Mid Semester Examination – 2")
     setter_name = _safe_str(audit_data.get("paper_setter") or course.get("faculty_name"), "Paper Setter")
     mentor_name = _safe_str(audit_data.get("cluster_mentor"), "Cluster Mentor")
+
+    if "signatures" in aud_secs and isinstance(aud_secs["signatures"], dict):
+        setter_name = _safe_str(aud_secs["signatures"].get("paper_setter_name"), setter_name)
+        mentor_name = _safe_str(aud_secs["signatures"].get("cluster_mentor_name"), mentor_name)
 
     # Update section headers
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
@@ -44,7 +50,7 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Part A1: Module Weightage (Table 0)
     # ==========================================
     t0 = doc.tables[0]
-    module_weights = audit_data.get("module_weights", [])
+    module_weights = aud_secs.get("part_a1_weightage_table") or audit_data.get("module_weights", [])
     total_paper_marks = float(audit_data.get("total_marks", 35))
     
     tot_aap_pct = 0.0
@@ -85,28 +91,34 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     t1 = doc.tables[1]
     bloom_weights = audit_data.get("bloom_weights", {})
     bloom_keys = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
-    tot_bloom_pct = 0.0
-    tot_bloom_actual = 0.0
 
-    for col_idx, b_key in enumerate(bloom_keys, start=1):
-        if col_idx < len(t1.rows[1].cells):
-            bw = bloom_weights.get(b_key, {})
-            pct = float(bw.get("pct", 0) or 0)
-            actual = float(bw.get("marks", 0) or 0)
-            equiv = round((pct / 100.0) * total_paper_marks, 2) if pct else 0.0
-            
-            tot_bloom_pct += pct
-            tot_bloom_actual += actual
-
-            set_cell_text(t1.rows[1].cells[col_idx], f"{pct:g}%" if pct else "")
-            set_cell_text(t1.rows[2].cells[col_idx], f"{equiv:g}" if equiv else "")
-            set_cell_text(t1.rows[3].cells[col_idx], f"{actual:g}" if actual else "")
+    if "part_a2_blooms_table" in aud_secs and isinstance(aud_secs["part_a2_blooms_table"], list):
+        for col_idx, item in enumerate(aud_secs["part_a2_blooms_table"][:6], start=1):
+            if col_idx < len(t1.rows[1].cells):
+                pct = float(item.get("target_pct", 0) or 0)
+                actual = float(item.get("actual_marks", 0) or 0)
+                equiv = float(item.get("equiv_marks", round((pct / 100.0) * total_paper_marks, 2)))
+                set_cell_text(t1.rows[1].cells[col_idx], f"{pct:g}%" if pct else "")
+                set_cell_text(t1.rows[2].cells[col_idx], f"{equiv:g}" if equiv else "")
+                set_cell_text(t1.rows[3].cells[col_idx], f"{actual:g}" if actual else "")
+    else:
+        tot_bloom_pct = 0.0
+        tot_bloom_actual = 0.0
+        for col_idx, b_key in enumerate(bloom_keys, start=1):
+            if col_idx < len(t1.rows[1].cells):
+                bw = bloom_weights.get(b_key, {})
+                pct = float(bw.get("pct", 0) or 0)
+                actual = float(bw.get("marks", 0) or 0)
+                equiv = round((pct / 100.0) * total_paper_marks, 2) if pct else 0.0
+                set_cell_text(t1.rows[1].cells[col_idx], f"{pct:g}%" if pct else "")
+                set_cell_text(t1.rows[2].cells[col_idx], f"{equiv:g}" if equiv else "")
+                set_cell_text(t1.rows[3].cells[col_idx], f"{actual:g}" if actual else "")
 
     # ==========================================
     # Solution Timing (Table 2)
     # ==========================================
     t2 = doc.tables[2]
-    time_info = audit_data.get("model_solution_timing", {})
+    time_info = aud_secs.get("time_required") or audit_data.get("model_solution_timing", {})
     if time_info:
         set_cell_text(t2.rows[2].cells[0], time_info.get("from_time", "9:45am"))
         set_cell_text(t2.rows[2].cells[1], time_info.get("to_time", "10:45am"))
@@ -116,7 +128,8 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Part B: Question Paper Audit (Table 3) - Dynamic Row Generation
     # ==========================================
     t3 = doc.tables[3]
-    question_rows = audit_data.get("question_rows", [])
+    question_rows = aud_secs.get("part_b_question_rows") or audit_data.get("question_rows", [])
+
     if not question_rows:
         question_rows = [
             {"question_number": 1, "sub_letter": "A", "unit": "1", "question_text": f"Explain the fundamental principles and architectural components of {course_name}.", "co_mapped": "CO1", "bloom_level": "Understand", "category": "30% From Assignments", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
@@ -172,7 +185,7 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Part C: Compliance Remarks (Table 4)
     # ==========================================
     t4 = doc.tables[4]
-    compliance_remarks = audit_data.get("compliance_remarks", [])
+    compliance_remarks = aud_secs.get("part_c_remarks_checklist") or audit_data.get("compliance_remarks", [])
     for idx, c in enumerate(compliance_remarks[:9]):
         r_idx = idx + 2
         if r_idx < len(t4.rows):
@@ -180,6 +193,31 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t4.rows[r_idx].cells[1], "✔" if is_yes else "")
             set_cell_text(t4.rows[r_idx].cells[2], "✔" if not is_yes else "")
             set_cell_text(t4.rows[r_idx].cells[3], c.get("remarks", ""))
+
+    # ==========================================
+    # Modification Table (Table 5)
+    # ==========================================
+    t5 = doc.tables[5]
+    mod_rows = aud_secs.get("modification_table") or audit_data.get("modification_table", [])
+    if mod_rows:
+        target_mod = len(mod_rows)
+        while (len(t5.rows) - 1) < target_mod:
+            clone_table_row(t5, len(t5.rows) - 1)
+        while (len(t5.rows) - 1) > target_mod and len(t5.rows) > 2:
+            remove_row(t5, len(t5.rows) - 1)
+        for idx, m in enumerate(mod_rows):
+            r_idx = idx + 1
+            if r_idx < len(t5.rows):
+                set_cell_text(t5.rows[r_idx].cells[0], str(m.get("question_number", "")))
+                set_cell_text(t5.rows[r_idx].cells[1], str(m.get("reason", "")))
+                set_cell_text(t5.rows[r_idx].cells[2], str(m.get("modified_question", "")))
+
+    # Final Remarks Paragraph
+    if "final_remarks" in aud_secs and isinstance(aud_secs["final_remarks"], dict):
+        fr = aud_secs["final_remarks"]
+        remarks_txt = fr.get("general_remarks") or fr.get("compliance_summary") or ""
+        if remarks_txt and len(doc.paragraphs) > 19:
+            doc.paragraphs[19].text = f"Final Remarks: {remarks_txt}"
 
     # ==========================================
     # Signatures (Table 6)

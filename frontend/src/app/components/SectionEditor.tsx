@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2, Save, Loader2 } from "lucide-react";
+import { Plus, Trash2, Save, Loader2, ChevronUp, ChevronDown, AlertTriangle } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 
 type Theme = ReturnType<typeof useTheme>;
@@ -24,6 +24,20 @@ function isPlainObject(v: unknown): v is Record<string, any> {
 function humanize(key: string): string {
   return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
+function isMissing(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  if (typeof v === "string") return !v.trim() || v.trim().toUpperCase() === "NA";
+  return false;
+}
+
+function moveRow<T>(arr: T[], from: number, to: number): T[] {
+  if (to < 0 || to >= arr.length) return arr;
+  const copy = [...arr];
+  const [item] = copy.splice(from, 1);
+  copy.splice(to, 0, item);
+  return copy;
+}
+
 function mappingColumns(rows: Array<Record<string, any>>): string[] {
   const found = new Set<string>();
   rows.forEach((r) => Object.keys(r.mappings ?? {}).forEach((k) => found.add(k)));
@@ -34,9 +48,9 @@ function mappingColumns(rows: Array<Record<string, any>>): string[] {
   });
 }
 
-const inputStyle = (T: Theme): React.CSSProperties => ({
+const inputStyle = (T: Theme, isErr: boolean = false): React.CSSProperties => ({
   background: T.inputBg,
-  border: `1px solid ${T.inputBorder}`,
+  border: `1px solid ${isErr ? "#F59E0B" : T.inputBorder}`,
   borderRadius: 6,
   color: T.inputColor,
   padding: "6px 8px",
@@ -54,11 +68,65 @@ const thStyle: React.CSSProperties = {
 };
 const tdStyle: React.CSSProperties = { padding: "4px 6px", verticalAlign: "top" };
 
-function RowActions({ onRemove, T }: { onRemove: () => void; T: Theme }) {
+function RowActions({
+  onMoveUp,
+  onMoveDown,
+  onRemove,
+  canMoveUp,
+  canMoveDown,
+  T,
+}: {
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRemove: () => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  T: Theme;
+}) {
   return (
-    <button onClick={onRemove} style={{ color: "#F87171" }} title="Remove">
-      <Trash2 className="w-3.5 h-3.5" />
-    </button>
+    <div className="flex items-center gap-1 justify-end">
+      <button
+        type="button"
+        onClick={onMoveUp}
+        disabled={!canMoveUp}
+        style={{ color: canMoveUp ? T.textSecondary : T.textMuted, opacity: canMoveUp ? 1 : 0.25 }}
+        title="Move Up"
+        className="p-1 hover:bg-slate-200/20 rounded"
+      >
+        <ChevronUp className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={onMoveDown}
+        disabled={!canMoveDown}
+        style={{ color: canMoveDown ? T.textSecondary : T.textMuted, opacity: canMoveDown ? 1 : 0.25 }}
+        title="Move Down"
+        className="p-1 hover:bg-slate-200/20 rounded"
+      >
+        <ChevronDown className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        style={{ color: "#F87171" }}
+        title="Remove"
+        className="p-1 hover:bg-red-500/10 rounded"
+      >
+        <Trash2 className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function MissingBadge() {
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ml-1"
+      style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}
+      title="Value is missing or NA"
+    >
+      <AlertTriangle className="w-2.5 h-2.5" /> NA
+    </span>
   );
 }
 
@@ -70,7 +138,7 @@ interface SectionEditorProps {
   onSave: (content: unknown) => void;
 }
 
-export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEditorProps) {
+export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onSave }: SectionEditorProps) {
   const T = useTheme();
   const [draft, setDraft] = useState<any>(() => structuredClone(content ?? null));
   const [rawText, setRawText] = useState<string>(() => JSON.stringify(content ?? null, null, 2));
@@ -80,6 +148,7 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
   const markDirty = (next: any) => {
     setDraft(next);
     setDirty(true);
+    setRawText(JSON.stringify(next, null, 2));
   };
 
   const handleSaveClick = () => {
@@ -99,18 +168,20 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
   };
 
   const SaveBar = (
-    <div className="flex items-center justify-between mt-4">
-      <span className="text-xs" style={{ color: dirty ? "#F59E0B" : T.textMuted }}>
-        {dirty ? "Unsaved changes" : "No changes"}
+    <div className="flex items-center justify-between mt-4 pt-3 border-t" style={{ borderColor: T.divider }}>
+      <span className="text-xs font-medium" style={{ color: dirty ? "#F59E0B" : T.textMuted }}>
+        {dirty ? "• Unsaved changes (click Save to persist)" : "All changes saved"}
       </span>
       <button
+        type="button"
         onClick={handleSaveClick}
         disabled={saving || !dirty}
-        className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg font-medium"
+        className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg font-medium transition-all"
         style={{
           background: dirty ? "#4F46E5" : T.divider,
           color: dirty ? "#fff" : T.textMuted,
           cursor: dirty ? "pointer" : "default",
+          boxShadow: dirty ? "0 2px 8px rgba(79,70,229,0.35)" : "none",
         }}
       >
         {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
@@ -148,21 +219,36 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
         <div className="space-y-2">
           {items.map((line, i) => (
             <div key={i} className="flex items-start gap-2">
-              <textarea
-                value={line}
-                onChange={(e) => {
-                  const next = [...items];
-                  next[i] = e.target.value;
-                  markDirty(next);
-                }}
-                rows={2}
-                style={inputStyle(T)}
+              <div className="flex-1 relative">
+                <textarea
+                  value={line}
+                  onChange={(e) => {
+                    const next = [...items];
+                    next[i] = e.target.value;
+                    markDirty(next);
+                  }}
+                  rows={2}
+                  style={inputStyle(T, isMissing(line))}
+                />
+                {isMissing(line) && (
+                  <div className="absolute top-2 right-2">
+                    <MissingBadge />
+                  </div>
+                )}
+              </div>
+              <RowActions
+                T={T}
+                canMoveUp={i > 0}
+                canMoveDown={i < items.length - 1}
+                onMoveUp={() => markDirty(moveRow(items, i, i - 1))}
+                onMoveDown={() => markDirty(moveRow(items, i, i + 1))}
+                onRemove={() => markDirty(items.filter((_, idx) => idx !== i))}
               />
-              <RowActions T={T} onRemove={() => markDirty(items.filter((_, idx) => idx !== i))} />
             </div>
           ))}
         </div>
         <button
+          type="button"
           onClick={() => markDirty([...items, ""])}
           className="flex items-center gap-1.5 text-xs mt-3 px-3 py-1.5 rounded-lg border w-fit"
           style={{ borderColor: "#4F46E5", color: "#818CF8" }}
@@ -185,7 +271,7 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
               <th style={thStyle}>CO No.</th>
               <th style={thStyle}>Statement</th>
               <th style={thStyle}>Bloom's Level</th>
-              <th style={thStyle}></th>
+              <th style={{ ...thStyle, width: 85, textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -199,22 +285,29 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
                       next[i] = { ...next[i], co_id: e.target.value };
                       markDirty(next);
                     }}
-                    style={inputStyle(T)}
+                    style={inputStyle(T, isMissing(row.co_id))}
                   />
                 </td>
                 <td style={tdStyle}>
-                  <textarea
-                    value={row.statement ?? ""}
-                    rows={2}
-                    onChange={(e) => {
-                      const next = [...rows];
-                      next[i] = { ...next[i], statement: e.target.value };
-                      markDirty(next);
-                    }}
-                    style={inputStyle(T)}
-                  />
+                  <div className="relative">
+                    <textarea
+                      value={row.statement ?? ""}
+                      rows={2}
+                      onChange={(e) => {
+                        const next = [...rows];
+                        next[i] = { ...next[i], statement: e.target.value };
+                        markDirty(next);
+                      }}
+                      style={inputStyle(T, isMissing(row.statement))}
+                    />
+                    {isMissing(row.statement) && (
+                      <div className="absolute top-2 right-2">
+                        <MissingBadge />
+                      </div>
+                    )}
+                  </div>
                 </td>
-                <td style={{ ...tdStyle, width: 160 }}>
+                <td style={{ ...tdStyle, width: 140 }}>
                   <select
                     value={row.blooms_level ?? ""}
                     onChange={(e) => {
@@ -228,15 +321,23 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
                     {BLOOMS.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select>
                 </td>
-                <td style={{ ...tdStyle, width: 36 }}>
-                  <RowActions T={T} onRemove={() => markDirty(rows.filter((_, idx) => idx !== i))} />
+                <td style={{ ...tdStyle, width: 85 }}>
+                  <RowActions
+                    T={T}
+                    canMoveUp={i > 0}
+                    canMoveDown={i < rows.length - 1}
+                    onMoveUp={() => markDirty(moveRow(rows, i, i - 1))}
+                    onMoveDown={() => markDirty(moveRow(rows, i, i + 1))}
+                    onRemove={() => markDirty(rows.filter((_, idx) => idx !== i))}
+                  />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         <button
-          onClick={() => markDirty([...rows, { co_id: `CO${rows.length + 1}`, statement: "", blooms_level: null }])}
+          type="button"
+          onClick={() => markDirty([...rows, { co_id: `CO${rows.length + 1}`, statement: "", blooms_level: "apply" }])}
           className="flex items-center gap-1.5 text-xs mt-3 px-3 py-1.5 rounded-lg border w-fit"
           style={{ borderColor: "#4F46E5", color: "#818CF8" }}
         >
@@ -257,7 +358,8 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
           <thead>
             <tr>
               <th style={thStyle}>CO</th>
-              {cols.map((c) => <th key={c} style={{ ...thStyle, width: 60 }}>{c}</th>)}
+              {cols.map((c) => <th key={c} style={{ ...thStyle, width: 60, textAlign: "center" }}>{c}</th>)}
+              <th style={{ ...thStyle, width: 85, textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -281,6 +383,16 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
                     />
                   </td>
                 ))}
+                <td style={{ ...tdStyle, width: 85 }}>
+                  <RowActions
+                    T={T}
+                    canMoveUp={i > 0}
+                    canMoveDown={i < rows.length - 1}
+                    onMoveUp={() => markDirty(moveRow(rows, i, i - 1))}
+                    onMoveDown={() => markDirty(moveRow(rows, i, i + 1))}
+                    onRemove={() => markDirty(rows.filter((_, idx) => idx !== i))}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -290,71 +402,69 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
     );
   }
 
-  // -------------------- NBA ANNEXURE (read-only) --------------------
-  if (isPlainObject(draft)) {
-    const entries = Object.entries(draft);
-    return (
-      <div className="flex-1 overflow-auto">
-        <p className="text-xs mb-3" style={{ color: T.textMuted }}>
-          Computed automatically from your other sections. Edit the relevant section instead of this summary.
-        </p>
-        <table className="w-full border-collapse text-sm" style={{ border: `1px solid ${T.divider}` }}>
-          <thead><tr><th style={thStyle}>Check</th><th style={thStyle}>Result</th></tr></thead>
-          <tbody>
-            {entries.map(([k, v]) => (
-              <tr key={k} style={{ borderBottom: `1px solid ${T.divider}` }}>
-                <td style={tdStyle}>{humanize(k)}</td>
-                <td style={tdStyle}>{typeof v === "object" ? JSON.stringify(v) : String(v)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
   // -------------------- GENERIC OBJECT-ARRAY TABLE --------------------
   if (isObjectArray(draft)) {
     const rows = draft as Array<Record<string, any>>;
-    const keys = Object.keys(rows[0]).slice(0, 6);
+    const keys = Object.keys(rows[0] || {}).slice(0, 8);
     return (
       <div className="flex-1 flex flex-col overflow-auto">
         <table className="w-full border-collapse text-sm" style={{ border: `1px solid ${T.divider}` }}>
           <thead>
             <tr>
               {keys.map((k) => <th key={k} style={thStyle}>{humanize(k)}</th>)}
-              <th style={thStyle}></th>
+              <th style={{ ...thStyle, width: 85, textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row, i) => (
               <tr key={i} style={{ borderBottom: `1px solid ${T.divider}` }}>
-                {keys.map((k) => (
-                  <td key={k} style={tdStyle}>
-                    <textarea
-                      value={typeof row[k] === "object" ? JSON.stringify(row[k]) : String(row[k] ?? "")}
-                      rows={1}
-                      onChange={(e) => {
-                        const next = [...rows];
-                        const original = row[k];
-                        const value: any = typeof original === "number" && !isNaN(Number(e.target.value))
-                          ? Number(e.target.value)
-                          : e.target.value;
-                        next[i] = { ...next[i], [k]: value };
-                        markDirty(next);
-                      }}
-                      style={inputStyle(T)}
-                    />
-                  </td>
-                ))}
-                <td style={{ ...tdStyle, width: 36 }}>
-                  <RowActions T={T} onRemove={() => markDirty(rows.filter((_, idx) => idx !== i))} />
+                {keys.map((k) => {
+                  const val = row[k];
+                  const missing = isMissing(val);
+                  return (
+                    <td key={k} style={tdStyle}>
+                      <div className="relative">
+                        <textarea
+                          value={typeof val === "object" ? JSON.stringify(val) : String(val ?? "")}
+                          rows={typeof val === "string" && val.length > 50 ? 2 : 1}
+                          onChange={(e) => {
+                            const next = [...rows];
+                            const original = row[k];
+                            const value: any = typeof original === "number" && !isNaN(Number(e.target.value))
+                              ? Number(e.target.value)
+                              : typeof original === "boolean"
+                              ? e.target.value === "true"
+                              : e.target.value;
+                            next[i] = { ...next[i], [k]: value };
+                            markDirty(next);
+                          }}
+                          style={inputStyle(T, missing)}
+                        />
+                        {missing && (
+                          <div className="absolute top-1 right-1">
+                            <MissingBadge />
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  );
+                })}
+                <td style={{ ...tdStyle, width: 85 }}>
+                  <RowActions
+                    T={T}
+                    canMoveUp={i > 0}
+                    canMoveDown={i < rows.length - 1}
+                    onMoveUp={() => markDirty(moveRow(rows, i, i - 1))}
+                    onMoveDown={() => markDirty(moveRow(rows, i, i + 1))}
+                    onRemove={() => markDirty(rows.filter((_, idx) => idx !== i))}
+                  />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         <button
+          type="button"
           onClick={() => {
             const blank = Object.fromEntries(keys.map((k) => [k, ""]));
             markDirty([...rows, blank]);
@@ -369,12 +479,150 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
     );
   }
 
+  // -------------------- PLAIN OBJECT WITH NESTED FIELDS --------------------
+  if (isPlainObject(draft)) {
+    const entries = Object.entries(draft);
+    return (
+      <div className="flex-1 flex flex-col overflow-auto">
+        <div className="space-y-4">
+          {entries.map(([k, v]) => {
+            if (isObjectArray(v)) {
+              const subRows = v as Array<Record<string, any>>;
+              const subKeys = Object.keys(subRows[0] || {}).slice(0, 7);
+              return (
+                <div key={k} className="p-3 rounded-lg border" style={{ borderColor: T.divider, background: T.pageBg }}>
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-semibold" style={{ color: T.textPrimary }}>{humanize(k)}</h4>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blank = Object.fromEntries(subKeys.map((sk) => [sk, ""]));
+                        markDirty({ ...draft, [k]: [...subRows, blank] });
+                      }}
+                      className="text-xs flex items-center gap-1 px-2 py-1 rounded border"
+                      style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+                    >
+                      <Plus className="w-3 h-3" /> Add row
+                    </button>
+                  </div>
+                  <table className="w-full border-collapse text-xs" style={{ border: `1px solid ${T.divider}` }}>
+                    <thead>
+                      <tr>
+                        {subKeys.map((sk) => <th key={sk} style={thStyle}>{humanize(sk)}</th>)}
+                        <th style={{ ...thStyle, width: 85, textAlign: "right" }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subRows.map((sRow, sIdx) => (
+                        <tr key={sIdx} style={{ borderBottom: `1px solid ${T.divider}` }}>
+                          {subKeys.map((sk) => (
+                            <td key={sk} style={tdStyle}>
+                              <input
+                                value={typeof sRow[sk] === "object" ? JSON.stringify(sRow[sk]) : String(sRow[sk] ?? "")}
+                                onChange={(e) => {
+                                  const updated = [...subRows];
+                                  updated[sIdx] = { ...updated[sIdx], [sk]: e.target.value };
+                                  markDirty({ ...draft, [k]: updated });
+                                }}
+                                style={inputStyle(T, isMissing(sRow[sk]))}
+                              />
+                            </td>
+                          ))}
+                          <td style={{ ...tdStyle, width: 85 }}>
+                            <RowActions
+                              T={T}
+                              canMoveUp={sIdx > 0}
+                              canMoveDown={sIdx < subRows.length - 1}
+                              onMoveUp={() => markDirty({ ...draft, [k]: moveRow(subRows, sIdx, sIdx - 1) })}
+                              onMoveDown={() => markDirty({ ...draft, [k]: moveRow(subRows, sIdx, sIdx + 1) })}
+                              onRemove={() => markDirty({ ...draft, [k]: subRows.filter((_, idx) => idx !== sIdx) })}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            }
+
+            if (isStringArray(v)) {
+              const strList = v as string[];
+              return (
+                <div key={k} className="p-3 rounded-lg border" style={{ borderColor: T.divider, background: T.pageBg }}>
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-semibold" style={{ color: T.textPrimary }}>{humanize(k)}</h4>
+                    <button
+                      type="button"
+                      onClick={() => markDirty({ ...draft, [k]: [...strList, ""] })}
+                      className="text-xs flex items-center gap-1 px-2 py-1 rounded border"
+                      style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+                    >
+                      <Plus className="w-3 h-3" /> Add item
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {strList.map((itemStr, sIdx) => (
+                      <div key={sIdx} className="flex items-center gap-2">
+                        <input
+                          value={itemStr}
+                          onChange={(e) => {
+                            const updated = [...strList];
+                            updated[sIdx] = e.target.value;
+                            markDirty({ ...draft, [k]: updated });
+                          }}
+                          style={inputStyle(T, isMissing(itemStr))}
+                        />
+                        <RowActions
+                          T={T}
+                          canMoveUp={sIdx > 0}
+                          canMoveDown={sIdx < strList.length - 1}
+                          onMoveUp={() => markDirty({ ...draft, [k]: moveRow(strList, sIdx, sIdx - 1) })}
+                          onMoveDown={() => markDirty({ ...draft, [k]: moveRow(strList, sIdx, sIdx + 1) })}
+                          onRemove={() => markDirty({ ...draft, [k]: strList.filter((_, idx) => idx !== sIdx) })}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+
+            const missing = isMissing(v);
+            return (
+              <div key={k} className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium" style={{ color: T.textPrimary }}>
+                    {humanize(k)}
+                    {missing && <MissingBadge />}
+                  </label>
+                </div>
+                {typeof v === "string" && v.length > 80 ? (
+                  <textarea
+                    value={v}
+                    rows={3}
+                    onChange={(e) => markDirty({ ...draft, [k]: e.target.value })}
+                    style={inputStyle(T, missing)}
+                  />
+                ) : (
+                  <input
+                    value={typeof v === "object" ? JSON.stringify(v) : String(v ?? "")}
+                    onChange={(e) => markDirty({ ...draft, [k]: e.target.value })}
+                    style={inputStyle(T, missing)}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {SaveBar}
+      </div>
+    );
+  }
+
   // -------------------- FALLBACK --------------------
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      <p className="text-xs mb-2" style={{ color: T.textMuted }}>
-        This section's shape isn't recognized for structured editing yet — edit it as JSON instead.
-      </p>
       <textarea
         value={rawText}
         onChange={(e) => {
@@ -387,27 +635,7 @@ export function SectionEditor({ content, forceRaw, saving, onSave }: SectionEdit
         spellCheck={false}
       />
       {rawError && <p className="text-xs mt-2" style={{ color: "#F87171" }}>{rawError}</p>}
-      <div className="flex items-center justify-between mt-4">
-        <span className="text-xs" style={{ color: dirty ? "#F59E0B" : T.textMuted }}>{dirty ? "Unsaved changes" : "No changes"}</span>
-        <button
-          onClick={() => {
-            try {
-              const parsed = JSON.parse(rawText);
-              setRawError(null);
-              onSave(parsed);
-              setDirty(false);
-            } catch {
-              setRawError("This isn't valid JSON.");
-            }
-          }}
-          disabled={saving || !dirty}
-          className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg font-medium"
-          style={{ background: dirty ? "#4F46E5" : T.divider, color: dirty ? "#fff" : T.textMuted }}
-        >
-          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          Save changes
-        </button>
-      </div>
+      {SaveBar}
     </div>
   );
 }

@@ -274,15 +274,22 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     doc = prepare_document_from_template("handbook", output_path)
     body = doc._body._element
 
+    hb_secs = context.get("handbook_sections") or {}
+
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")
     course_code = _safe_str(course.get("course_code"), "CS101")
+    if "cover" in hb_secs and isinstance(hb_secs["cover"], dict):
+        course_name = _safe_str(hb_secs["cover"].get("course_name"), course_name)
+        course_code = _safe_str(hb_secs["cover"].get("course_code"), course_code)
+
     faculty_name = _safe_str(course.get("faculty_list") or course.get("faculty_name"), "Course Faculty")
     modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
     cos = context.get("course_outcomes") or []
     practicals = context.get("lab_practicals") or context.get("practicals") or []
     textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
     references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+
 
     # 1. Cover Page
     if len(doc.paragraphs) > 3:
@@ -320,7 +327,10 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(sr.cells[2], sub_name)
 
     # 3. Section 1 Overview & Narrative
-    if len(doc.paragraphs) > 38:
+    if "overview" in hb_secs and isinstance(hb_secs["overview"], dict) and hb_secs["overview"].get("overview_text"):
+        if len(doc.paragraphs) > 38:
+            doc.paragraphs[38].text = hb_secs["overview"]["overview_text"]
+    elif len(doc.paragraphs) > 38:
         doc.paragraphs[38].text = (
             f"This course on {course_name} ({course_code}) provides comprehensive coverage of modern principles, "
             f"architectural paradigms, algorithmic foundations, and applied system implementations. "
@@ -329,19 +339,54 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Table 1: Learning Outcomes & Assessment Criteria
     t1 = doc.tables[1]
-    annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
-    for idx in range(min(max(len(cos), len(annexure_data), 6), len(t1.rows) - 1)):
-        r_idx = idx + 1
-        co_stmt = cos[idx].get("statement") if idx < len(cos) else None
-        an_item = annexure_data[idx] if idx < len(annexure_data) else None
-        lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {course_name}")
-        crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}."
-        set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
-        set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
+    if "learning_outcomes_criteria" in hb_secs and isinstance(hb_secs["learning_outcomes_criteria"], list):
+        loc_rows = hb_secs["learning_outcomes_criteria"]
+        target_loc = len(loc_rows)
+        curr_loc = len(t1.rows) - 1
+        while curr_loc < target_loc:
+            clone_table_row(t1, len(t1.rows) - 1)
+            curr_loc += 1
+        while curr_loc > target_loc and len(t1.rows) > 2:
+            remove_row(t1, len(t1.rows) - 1)
+            curr_loc -= 1
+        for idx, item in enumerate(loc_rows):
+            r_idx = idx + 1
+            if r_idx < len(t1.rows):
+                lo = item.get("learning_outcome") or ""
+                cr = item.get("assessment_criteria") or ""
+                set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo))
+                set_cell_text(t1.rows[r_idx].cells[1], _safe_str(cr))
+    else:
+        annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
+        for idx in range(min(max(len(cos), len(annexure_data), 6), len(t1.rows) - 1)):
+            r_idx = idx + 1
+            co_stmt = cos[idx].get("statement") if idx < len(cos) else None
+            an_item = annexure_data[idx] if idx < len(annexure_data) else None
+            lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {course_name}")
+            crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}."
+            set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
+            set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
 
     # Table 2: Syllabus Table
     t2 = doc.tables[2]
-    if modules:
+    if "syllabus_table" in hb_secs and isinstance(hb_secs["syllabus_table"], list):
+        syl_rows = hb_secs["syllabus_table"]
+        target_syl = len(syl_rows)
+        curr_syl = len(t2.rows) - 1
+        while curr_syl < target_syl:
+            clone_table_row(t2, len(t2.rows) - 1)
+            curr_syl += 1
+        while curr_syl > target_syl and len(t2.rows) > 2:
+            remove_row(t2, len(t2.rows) - 1)
+            curr_syl -= 1
+        for idx, item in enumerate(syl_rows):
+            r_idx = idx + 1
+            if r_idx < len(t2.rows):
+                set_cell_text(t2.rows[r_idx].cells[0], str(item.get("topic_no", idx + 1)))
+                set_cell_text(t2.rows[r_idx].cells[1], str(item.get("title", "")))
+                set_cell_text(t2.rows[r_idx].cells[2], str(item.get("proportion", "")))
+                set_cell_text(t2.rows[r_idx].cells[3], str(item.get("content", "")))
+    elif modules:
         target_count = len(modules)
         current_rows = len(t2.rows) - 1
         while current_rows < target_count:
@@ -363,14 +408,26 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(t2.rows[r_idx].cells[3], m_content)
 
     # Section 1 Resources
-    if len(doc.paragraphs) > 49:
-        doc.paragraphs[49].text = f"Lecturer Guide: Comprehensive pedagogical notes, lecture delivery outlines, and assessment schemes for {course_name}."
-    if len(doc.paragraphs) > 51:
-        doc.paragraphs[51].text = f"Course Delivery: Interactive theory lectures, hands-on laboratory exercises, and guided self-study modules."
-    if len(doc.paragraphs) > 53:
-        doc.paragraphs[53].text = f"Student Guide: Laboratory assignments, practice problems, and reading materials for {course_name}."
-    if len(doc.paragraphs) > 54:
-        doc.paragraphs[54].text = f"All laboratory sessions require workstations configured with development tools, libraries, and simulation frameworks for {course_name}."
+    if "resources" in hb_secs and isinstance(hb_secs["resources"], dict):
+        res = hb_secs["resources"]
+        if "lecturer_guide" in res and len(doc.paragraphs) > 49:
+            doc.paragraphs[49].text = f"Lecturer Guide: {res['lecturer_guide']}"
+        if "course_delivery" in res and len(doc.paragraphs) > 51:
+            doc.paragraphs[51].text = f"Course Delivery: {res['course_delivery']}"
+        if "student_guide" in res and len(doc.paragraphs) > 53:
+            doc.paragraphs[53].text = f"Student Guide: {res['student_guide']}"
+        if "lab_facilities" in res and len(doc.paragraphs) > 54:
+            doc.paragraphs[54].text = res['lab_facilities']
+    else:
+        if len(doc.paragraphs) > 49:
+            doc.paragraphs[49].text = f"Lecturer Guide: Comprehensive pedagogical notes, lecture delivery outlines, and assessment schemes for {course_name}."
+        if len(doc.paragraphs) > 51:
+            doc.paragraphs[51].text = f"Course Delivery: Interactive theory lectures, hands-on laboratory exercises, and guided self-study modules."
+        if len(doc.paragraphs) > 53:
+            doc.paragraphs[53].text = f"Student Guide: Laboratory assignments, practice problems, and reading materials for {course_name}."
+        if len(doc.paragraphs) > 54:
+            doc.paragraphs[54].text = f"All laboratory sessions require workstations configured with development tools, libraries, and simulation frameworks for {course_name}."
+
 
     # Table 3: Suggested Learning Hours
     t3 = doc.tables[3]
@@ -394,33 +451,52 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Table 4: Assessment Scheme
     t4 = doc.tables[4]
-    set_cell_text(t4.rows[1].cells[3], "15")
-    set_cell_text(t4.rows[2].cells[3], "20")
-    set_cell_text(t4.rows[3].cells[3], "40")
+    if "assessment_table" in hb_secs and isinstance(hb_secs["assessment_table"], list):
+        for idx, row_item in enumerate(hb_secs["assessment_table"]):
+            r_idx = idx + 1
+            if r_idx < len(t4.rows):
+                if isinstance(row_item, dict):
+                    pct = str(row_item.get("percentage") or row_item.get("theory_marks") or "").replace("%", "")
+                    if pct:
+                        set_cell_text(t4.rows[r_idx].cells[3], pct)
+    else:
+        set_cell_text(t4.rows[1].cells[3], "15")
+        set_cell_text(t4.rows[2].cells[3], "20")
+        set_cell_text(t4.rows[3].cells[3], "40")
 
     # Further Reading List (Paras 86..96)
-    tb_list = textbooks or []
+    if "further_reading" in hb_secs and isinstance(hb_secs["further_reading"], list) and len(hb_secs["further_reading"]) > 0:
+        tb_list = hb_secs["further_reading"]
+        ref_list = []
+    elif isinstance(textbooks, dict):
+        tb_list = textbooks.get("textbooks") or []
+        ref_list = textbooks.get("reference_books") or references or []
+    else:
+        tb_list = textbooks or []
+        ref_list = references or []
+
     for i in range(4):
         p_idx = 86 + i
         if p_idx < len(doc.paragraphs):
             if i < len(tb_list):
                 tb = tb_list[i]
                 if isinstance(tb, dict):
-                    t_str = f"{tb.get('title', 'Textbook')}, {tb.get('author', 'Author')}, {tb.get('edition', '')}".strip().rstrip(",")
+                    pub = tb.get("publisher", "") or tb.get("edition", "")
+                    t_str = f"{tb.get('title', 'Textbook')}, {tb.get('author', 'Author')}" + (f", {pub}" if pub else "")
                 else:
                     t_str = str(tb).strip()
                 doc.paragraphs[p_idx].text = f"{i+1}. {t_str}"
             else:
                 doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not tb_list) else ""
 
-    ref_list = references or []
     for i in range(4):
         p_idx = 93 + i
         if p_idx < len(doc.paragraphs):
             if i < len(ref_list):
                 ref = ref_list[i]
                 if isinstance(ref, dict):
-                    r_str = f"{ref.get('title', 'Reference Book')}, {ref.get('author', 'Author')}, {ref.get('edition', '')}".strip().rstrip(",")
+                    pub = ref.get("publisher", "") or ref.get("edition", "")
+                    r_str = f"{ref.get('title', 'Reference Book')}, {ref.get('author', 'Author')}" + (f", {pub}" if pub else "")
                 else:
                     r_str = str(ref).strip()
                 doc.paragraphs[p_idx].text = f"{i+1}. {r_str}"
@@ -454,6 +530,35 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         )
         for idx in range(6)
     ]
+
+    if "module_topic_blocks" in hb_secs and isinstance(hb_secs["module_topic_blocks"], list) and len(hb_secs["module_topic_blocks"]) > 0:
+        for i, blk in enumerate(hb_secs["module_topic_blocks"][:6]):
+            if i < len(mod_data):
+                if blk.get("module_title"):
+                    mod_data[i]["title"] = blk["module_title"]
+                if blk.get("learning_objectives_1_1"):
+                    mod_data[i]["los"] = blk["learning_objectives_1_1"]
+                if blk.get("pedagogic_approach_1_2"):
+                    mod_data[i]["pedagogy"] = blk["pedagogic_approach_1_2"]
+                if blk.get("guidance_lecture_plan_1_4_1"):
+                    mod_data[i]["guidance"] = blk["guidance_lecture_plan_1_4_1"]
+                lab_info = blk.get("laboratory_sessions_1_5") or {}
+                if isinstance(lab_info, dict):
+                    if lab_info.get("exercise_1"):
+                        mod_data[i]["p1"] = lab_info["exercise_1"]
+                    if lab_info.get("exercise_2"):
+                        mod_data[i]["p2"] = lab_info["exercise_2"]
+                    if lab_info.get("task_guidance"):
+                        mod_data[i]["task_guidance"] = lab_info["task_guidance"]
+                ps_info = blk.get("private_study_1_6") or {}
+                if isinstance(ps_info, dict):
+                    if ps_info.get("activities"):
+                        mod_data[i]["private_study"] = ps_info["activities"]
+                    if ps_info.get("minute_paper_topic"):
+                        mod_data[i]["minute_paper_topic"] = ps_info["minute_paper_topic"]
+                    if ps_info.get("design_problem_topic"):
+                        mod_data[i]["design_problem_topic"] = ps_info["design_problem_topic"]
+
 
     p100_elem = doc.paragraphs[100]._element
     sectPr_elem = body[-1] if body[-1].tag.endswith("sectPr") else [c for c in body if c.tag.endswith("sectPr")][0]

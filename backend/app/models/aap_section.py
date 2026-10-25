@@ -13,6 +13,7 @@ class AAPSection(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     course_id = Column(UUID(as_uuid=True), ForeignKey("courses.id"), nullable=False)
     section_key = Column(String, nullable=False)
+    document_type = Column(String(50), default="aap", nullable=False, index=True)
     content = Column(JSON, nullable=True)
     faculty_override = Column(JSON, nullable=True)
     status = Column(String, default="pending")

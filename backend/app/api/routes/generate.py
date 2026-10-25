@@ -302,45 +302,71 @@ def download_single_document(
     if doc_type not in filename_map:
         raise HTTPException(status_code=400, detail=f"Invalid document type: {doc_type}")
 
+    # Enforce approval gate for single document export
+    from app.services.document_prefill_service import prefill_document_sections
+    from app.services.document_schemas import DOCUMENT_TYPES, DOCUMENT_SECTIONS_MAP
+
+    doc_sections = (
+        db.query(AAPSection)
+        .filter(AAPSection.course_id == course_id, AAPSection.document_type == doc_type)
+        .all()
+    )
+    if not doc_sections:
+        doc_sections = prefill_document_sections(db, course, doc_type)
+
+    canonical_keys = [d["key"] for d in DOCUMENT_SECTIONS_MAP.get(doc_type, [])]
+    unapproved = [
+        s.section_key for s in doc_sections
+        if (s.section_key in canonical_keys or not canonical_keys) and (s.status != "approved" and not bool(s.approved))
+    ]
+    if unapproved:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Export blocked: Document '{doc_type}' contains unapproved sections: {unapproved}. All sections must be approved before export.",
+        )
+
     filename = filename_map[doc_type]
     file_path = Path("storage") / "exports" / filename
 
-    # Check if a valid pre-generated file already exists on disk
-    is_valid = False
-    if file_path.exists():
-        valid, _ = validate_docx_file(file_path)
-        is_valid = valid
+    approved_content = {s.section_key: s.content for s in doc_sections}
+    if doc_type == "handbook":
+        context["handbook_sections"] = approved_content
+    elif doc_type == "detailed_syllabus":
+        context["detailed_syllabus_sections"] = approved_content
+    elif doc_type == "aap":
+        context["aap_sections"] = approved_content
 
-    if not is_valid:
-        try:
-            if doc_type == "aap":
-                path_str = generate_aap_docx(context)
-            elif doc_type == "handbook":
-                path_str = generate_handbook_docx(context)
-            elif doc_type == "detailed_syllabus":
-                path_str = generate_detailed_syllabus_docx(context)
-            elif doc_type == "audit":
-                audit_dict = paper.audit_data if (paper and paper.audit_data) else {
-                    "course": {"course_name": course.course_name, "course_code": course.course_code},
-                    "total_marks": paper.total_marks if paper else 20,
-                    "course_outcomes": context.get("course_outcomes", []),
-                }
-                path_str = generate_audit_docx(audit_dict)
-            elif doc_type == "question_paper":
-                paper_dict = {
-                    "course_name": course.course_name,
-                    "course_code": course.course_code or "course",
-                    "semester": course.semester or "VII",
-                    "department": course.department or "INFT",
-                    "questions": paper.questions if paper else [],
-                    "total_marks": paper.total_marks if paper else 20,
-                    "course_outcomes": context.get("course_outcomes", []),
-                }
-                path_str = generate_question_paper_docx(paper_dict)
-            file_path = Path(path_str)
-        except Exception as e:
-            logger.exception(f"Failed to generate {doc_type} for course {course_id}: {e}")
-            raise HTTPException(status_code=500, detail=f"Failed to generate {doc_type}: {e}")
+    try:
+        if doc_type == "aap":
+            path_str = generate_aap_docx(context)
+        elif doc_type == "handbook":
+            path_str = generate_handbook_docx(context)
+        elif doc_type == "detailed_syllabus":
+            path_str = generate_detailed_syllabus_docx(context)
+        elif doc_type == "audit":
+            audit_dict = paper.audit_data if (paper and paper.audit_data) else {
+                "course": {"course_name": course.course_name, "course_code": course.course_code},
+                "total_marks": paper.total_marks if paper else 20,
+                "course_outcomes": context.get("course_outcomes", []),
+            }
+            audit_dict["audit_sections"] = approved_content
+            path_str = generate_audit_docx(audit_dict)
+        elif doc_type == "question_paper":
+            paper_dict = {
+                "course_name": course.course_name,
+                "course_code": course.course_code or "course",
+                "semester": course.semester or "VII",
+                "department": course.department or "INFT",
+                "questions": paper.questions if paper else [],
+                "total_marks": paper.total_marks if paper else 20,
+                "course_outcomes": context.get("course_outcomes", []),
+            }
+            paper_dict["question_paper_sections"] = approved_content
+            path_str = generate_question_paper_docx(paper_dict)
+        file_path = Path(path_str)
+    except Exception as e:
+        logger.exception(f"Failed to generate {doc_type} for course {course_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate {doc_type}: {e}")
 
     # Final validation check before serving
     valid, val_err = validate_docx_file(file_path)
@@ -373,6 +399,31 @@ def download_all_documents_zip(
     """Downloads all generated documents in a single unified ZIP archive, built from all succeeded files."""
     from app.services.export_service import generate_course_documents_bundle
     from app.models.question_paper import QuestionPaper
+    from app.services.document_prefill_service import prefill_document_sections
+    from app.services.document_schemas import DOCUMENT_TYPES
+
+    course = _assert_owns_course(db, course_id, user)
+
+    # Enforce all-5-approved gate
+    unapproved_by_doc: dict[str, list[str]] = {}
+    for dt in DOCUMENT_TYPES:
+        dt_sections = (
+            db.query(AAPSection)
+            .filter(AAPSection.course_id == course_id, AAPSection.document_type == dt)
+            .all()
+        )
+        if not dt_sections:
+            dt_sections = prefill_document_sections(db, course, dt)
+        dt_unapproved = [s.section_key for s in dt_sections if s.status != "approved" and not bool(s.approved)]
+        if dt_unapproved:
+            unapproved_by_doc[dt] = dt_unapproved
+
+    if unapproved_by_doc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Export blocked: All 5 documents must be fully approved before downloading bundle. Pending unapproved sections: {unapproved_by_doc}",
+        )
+
 
     course = _assert_owns_course(db, course_id, user)
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()

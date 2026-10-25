@@ -18,6 +18,12 @@ with engine.connect() as conn:
     except Exception as e:
         print(f"Migration notice: {e}")
     try:
+        conn.execute(text("ALTER TABLE aap_sections ADD COLUMN IF NOT EXISTS document_type VARCHAR(50) DEFAULT 'aap';"))
+        conn.execute(text("UPDATE aap_sections SET document_type = 'aap' WHERE document_type IS NULL;"))
+        conn.commit()
+    except Exception as e:
+        pass
+    try:
         conn.execute(text("ALTER TABLE reference_materials ADD COLUMN IF NOT EXISTS session_id VARCHAR;"))
         conn.execute(text("ALTER TABLE reference_materials ADD COLUMN IF NOT EXISTS scanned_pages JSON DEFAULT '[]';"))
         conn.execute(text("ALTER TABLE reference_materials ADD COLUMN IF NOT EXISTS analysis_metadata JSON DEFAULT '{}';"))

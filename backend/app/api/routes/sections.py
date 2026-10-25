@@ -10,6 +10,7 @@ POST   /sections/{course_id}/{section_key}/versions/{version_number}/restore
 """
 
 import uuid
+from typing import Optional, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -25,17 +26,25 @@ from app.schemas.section import (
     CascadeFlagResponse,
     SectionVersionListResponse,
     SectionVersionResponse,
+    DocumentSectionItem,
+    DocumentSectionsResponse,
+    DocumentApprovalStatus,
+    AllDocumentsApprovalStatusResponse,
 )
 from app.services import section_service
 from app.services.orchestrator import RegenerationError
+from app.services.document_schemas import DOCUMENT_TYPES, DOCUMENT_DISPLAY_NAMES, DOCUMENT_SECTIONS_MAP
+from app.services.document_prefill_service import prefill_document_sections, compute_section_warnings
 
 router = APIRouter(prefix="/sections", tags=["sections"])
 
 
-def _assert_owns_course(db: Session, course_id: uuid.UUID, user: User) -> None:
+def _assert_owns_course(db: Session, course_id: uuid.UUID, user: User) -> Course:
     course = db.get(Course, course_id)
     if not course or course.user_id != user.id:
         raise HTTPException(status_code=404, detail="Course not found")
+    return course
+
 
 
 def _to_response(course_id: uuid.UUID, section) -> SectionResponse:
@@ -48,6 +57,163 @@ def _to_response(course_id: uuid.UUID, section) -> SectionResponse:
         faculty_override=section.faculty_override,
         needs_review=getattr(section, "needs_review", False),
         updated_at=getattr(section, "updated_at", None),
+    )
+
+
+def _to_doc_item(course_id: uuid.UUID, doc_type: str, section, meta: Optional[dict] = None) -> DocumentSectionItem:
+    meta = meta or {}
+    title = meta.get("title") or section.section_key.replace("_", " ").title()
+    desc = meta.get("description")
+    warns = compute_section_warnings(section.content)
+    is_appr = (section.status == "approved" or bool(section.approved))
+    return DocumentSectionItem(
+        id=section.id,
+        course_id=course_id,
+        document_type=doc_type,
+        section_key=section.section_key,
+        title=title,
+        description=desc,
+        content=section.content,
+        status="approved" if is_appr else section.status,
+        approved=is_appr,
+        version=section.version,
+        warnings=warns,
+        updated_at=getattr(section, "updated_at", None),
+    )
+
+
+@router.get("/{course_id}/documents/approval-status", response_model=AllDocumentsApprovalStatusResponse)
+def get_all_documents_approval_status(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    docs_status: dict[str, DocumentApprovalStatus] = {}
+    approved_doc_count = 0
+
+    for doc_type in DOCUMENT_TYPES:
+        doc_name = DOCUMENT_DISPLAY_NAMES.get(doc_type, doc_type.replace("_", " ").title())
+        canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
+        sections = prefill_document_sections(db, course, doc_type)
+        total_cnt = max(len(canonical_defs), len(sections))
+        approved_cnt = sum(1 for s in sections if s.status == "approved" or bool(s.approved))
+        unapproved = [s.section_key for s in sections if s.status != "approved" and not bool(s.approved)]
+        is_all = (total_cnt > 0 and approved_cnt >= total_cnt)
+        if is_all:
+            approved_doc_count += 1
+        docs_status[doc_type] = DocumentApprovalStatus(
+            document_type=doc_type,
+            document_name=doc_name,
+            all_approved=is_all,
+            approved_count=approved_cnt,
+            total_count=total_cnt,
+            unapproved_keys=unapproved,
+        )
+
+    return AllDocumentsApprovalStatusResponse(
+        course_id=course_id,
+        all_5_approved=(approved_doc_count == len(DOCUMENT_TYPES)),
+        total_approved_documents=approved_doc_count,
+        documents=docs_status,
+    )
+
+
+@router.get("/{course_id}/documents/{doc_type}", response_model=DocumentSectionsResponse)
+def get_document_sections_route(
+    course_id: uuid.UUID,
+    doc_type: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    if doc_type not in DOCUMENT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Invalid document type '{doc_type}'. Expected one of {DOCUMENT_TYPES}")
+
+    doc_name = DOCUMENT_DISPLAY_NAMES.get(doc_type, doc_type.replace("_", " ").title())
+    canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
+    meta_by_key = {d["key"]: d for d in canonical_defs}
+
+    sections = prefill_document_sections(db, course, doc_type)
+    items = [_to_doc_item(course_id, doc_type, s, meta_by_key.get(s.section_key)) for s in sections]
+    appr_cnt = sum(1 for it in items if it.approved)
+    total_cnt = len(items)
+
+    return DocumentSectionsResponse(
+        course_id=course_id,
+        document_type=doc_type,
+        document_name=doc_name,
+        all_approved=(total_cnt > 0 and appr_cnt == total_cnt),
+        approved_count=appr_cnt,
+        total_count=total_cnt,
+        sections=items,
+    )
+
+
+@router.put("/{course_id}/documents/{doc_type}/{section_key}", response_model=DocumentSectionItem)
+def update_document_section_route(
+    course_id: uuid.UUID,
+    doc_type: str,
+    section_key: str,
+    body: SectionUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    try:
+        updated = section_service.apply_document_faculty_edit(
+            db, course_id, doc_type, section_key, body.content, edited_by=user.id
+        )
+    except section_service.SectionNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    meta = next((d for d in DOCUMENT_SECTIONS_MAP.get(doc_type, []) if d["key"] == section_key), None)
+    return _to_doc_item(course_id, doc_type, updated, meta)
+
+
+@router.post("/{course_id}/documents/{doc_type}/{section_key}/approve", response_model=DocumentSectionItem)
+def approve_document_section_route(
+    course_id: uuid.UUID,
+    doc_type: str,
+    section_key: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    try:
+        approved = section_service.approve_document_section(db, course_id, doc_type, section_key)
+    except section_service.SectionNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    meta = next((d for d in DOCUMENT_SECTIONS_MAP.get(doc_type, []) if d["key"] == section_key), None)
+    return _to_doc_item(course_id, doc_type, approved, meta)
+
+
+@router.post("/{course_id}/documents/{doc_type}/approve-all", response_model=DocumentSectionsResponse)
+def approve_all_document_sections_route(
+    course_id: uuid.UUID,
+    doc_type: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    if doc_type not in DOCUMENT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Invalid document type '{doc_type}'")
+
+    approved_list = section_service.approve_all_document_sections(db, course_id, doc_type)
+    canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
+    meta_by_key = {d["key"]: d for d in canonical_defs}
+    items = [_to_doc_item(course_id, doc_type, s, meta_by_key.get(s.section_key)) for s in approved_list]
+
+    doc_name = DOCUMENT_DISPLAY_NAMES.get(doc_type, doc_type.replace("_", " ").title())
+    return DocumentSectionsResponse(
+        course_id=course_id,
+        document_type=doc_type,
+        document_name=doc_name,
+        all_approved=True,
+        approved_count=len(items),
+        total_count=len(items),
+        sections=items,
     )
 
 

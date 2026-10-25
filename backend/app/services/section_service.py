@@ -5,7 +5,7 @@ testable without spinning up FastAPI.
 """
 
 import uuid
-from typing import Optional
+from typing import Optional, Any
 
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -82,10 +82,81 @@ def apply_faculty_edit(
 def approve_section(db: Session, course_id: uuid.UUID, section_key: str) -> AAPSection:
     section = get_section(db, course_id, section_key)
     section.status = "approved"
+    section.approved = True
     section.needs_review = False
     db.commit()
     db.refresh(section)
     return section
+
+
+def get_document_section(db: Session, course_id: uuid.UUID, doc_type: str, section_key: str) -> AAPSection:
+    stmt = select(AAPSection).where(
+        AAPSection.course_id == course_id,
+        AAPSection.document_type == doc_type,
+        AAPSection.section_key == section_key,
+    )
+    section = db.execute(stmt).scalar_one_or_none()
+    if not section:
+        raise SectionNotFound(f"No section '{section_key}' in document '{doc_type}' for course {course_id}")
+    return section
+
+
+def apply_document_faculty_edit(
+    db: Session,
+    course_id: uuid.UUID,
+    doc_type: str,
+    section_key: str,
+    new_content: Any,
+    edited_by: uuid.UUID,
+) -> AAPSection:
+    section = get_document_section(db, course_id, doc_type, section_key)
+    section.content = new_content
+    section.faculty_override = True
+    section.status = "faculty_edited"
+    section.version += 1
+    _snapshot_version(db, section, edit_type="faculty_edit", edited_by=edited_by)
+    db.commit()
+    db.refresh(section)
+    return section
+
+
+def approve_document_section(
+    db: Session, course_id: uuid.UUID, doc_type: str, section_key: str
+) -> AAPSection:
+    section = get_document_section(db, course_id, doc_type, section_key)
+    section.status = "approved"
+    section.approved = True
+    section.needs_review = False
+    db.commit()
+    db.refresh(section)
+    return section
+
+
+def approve_all_document_sections(
+    db: Session, course_id: uuid.UUID, doc_type: str
+) -> list[AAPSection]:
+    from app.models.course import Course
+    from app.services.document_prefill_service import prefill_document_sections
+
+    stmt = select(AAPSection).where(
+        AAPSection.course_id == course_id,
+        AAPSection.document_type == doc_type,
+    )
+    sections = list(db.execute(stmt).scalars().all())
+    if not sections:
+        course = db.query(Course).filter(Course.id == course_id).first()
+        if course:
+            sections = prefill_document_sections(db, course, doc_type)
+
+    for s in sections:
+        s.status = "approved"
+        s.approved = True
+        s.needs_review = False
+    db.commit()
+    for s in sections:
+        db.refresh(s)
+    return sections
+
 
 
 def regenerate_section(
