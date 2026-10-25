@@ -759,13 +759,16 @@ export const questionPaperApi = {
       method: "POST",
     }),
 
-  async downloadDocx(courseId: string): Promise<void> {
+  async downloadDocx(courseId: string, allowBlanks: boolean = false): Promise<void> {
     const token = localStorage.getItem("coursecraft_token");
     const response = await fetch(
-      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download`,
+      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download?allow_blanks=${allowBlanks ? "true" : "false"}`,
       { headers: { Authorization: `Bearer ${token ?? ""}` } }
     );
-    if (!response.ok) throw new Error(`Download failed (${response.status})`);
+    if (!response.ok) {
+      const errJson = await response.json().catch(() => null);
+      throw new Error(errJson?.detail || `Download failed (${response.status})`);
+    }
     const blob = await response.blob();
     const disposition = response.headers.get("Content-Disposition") ?? "";
     const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? "Question_Paper.docx";

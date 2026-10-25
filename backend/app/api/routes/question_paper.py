@@ -974,7 +974,7 @@ def approve_question_endpoint(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Approves a single question in the review stage."""
+    """Approves a single question in the review stage. Disallows approving flagged questions."""
     _assert_course_owner(db, course_id, user)
     paper = (
         db.query(QuestionPaper)
@@ -990,6 +990,16 @@ def approve_question_endpoint(
     for q in paper.questions:
         if q.get("id") == question_id:
             found = True
+            q_text = str(q.get("question_text", ""))
+            if (
+                q.get("needs_faculty_edit")
+                or "[Needs Faculty" in q_text
+                or "INSUFFICIENT" in q_text.upper()
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot approve a flagged question with placeholder text. Please click 'Edit Question' to provide technical content before approving.",
+                )
             q_copy = dict(q)
             q_copy["status"] = "approved"
             q_copy["needs_faculty_edit"] = False
@@ -1023,7 +1033,7 @@ def approve_all_questions_endpoint(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Approves all questions in the paper."""
+    """Approves all verified questions in the paper, skipping flagged placeholder questions."""
     _assert_course_owner(db, course_id, user)
     paper = (
         db.query(QuestionPaper)
@@ -1035,11 +1045,23 @@ def approve_all_questions_endpoint(
         raise HTTPException(status_code=404, detail="No questions found for this paper")
 
     updated = []
+    approved_count = 0
+    skipped_flagged_count = 0
     for q in paper.questions:
         q_copy = dict(q)
-        q_copy["status"] = "approved"
-        q_copy["needs_faculty_edit"] = False
-        q_copy["flag_reason"] = ""
+        q_text = str(q.get("question_text", ""))
+        is_flagged = (
+            q.get("needs_faculty_edit")
+            or "[Needs Faculty" in q_text
+            or "INSUFFICIENT" in q_text.upper()
+        )
+        if not is_flagged:
+            q_copy["status"] = "approved"
+            q_copy["needs_faculty_edit"] = False
+            q_copy["flag_reason"] = ""
+            approved_count += 1
+        else:
+            skipped_flagged_count += 1
         updated.append(q_copy)
 
     paper.questions = updated
@@ -1055,7 +1077,17 @@ def approve_all_questions_endpoint(
         draft.blueprint_config = b_cfg
         db.commit()
 
-    return {"status": "all_approved", "count": len(updated)}
+    return {
+        "status": "all_approved",
+        "count": approved_count,
+        "approved_count": approved_count,
+        "skipped_flagged_count": skipped_flagged_count,
+        "message": (
+            f"Approved {approved_count} verified question(s). Skipped {skipped_flagged_count} flagged question(s) requiring faculty edit."
+            if skipped_flagged_count
+            else f"All {approved_count} questions approved."
+        ),
+    }
 
 
 @router.post("/{course_id}/finalize")
@@ -1097,16 +1129,36 @@ def finalize_question_paper(
 @router.get("/{course_id}/download")
 def download_question_paper_docx(
     course_id: uuid.UUID,
+    allow_blanks: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Exports question paper in exact VIT format (.docx)."""
+    """Exports question paper in exact VIT format (.docx). Blocks download if flagged questions exist unless allow_blanks=True."""
     course = _assert_course_owner(db, course_id, user)
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
     
     questions = paper.questions if paper else []
     struct = (paper.structure_settings if paper else {}) or {}
     p_details = struct.get("paper_details") or {}
+
+    # Block download if any question is flagged or unapproved unless explicitly permitted
+    if not allow_blanks:
+        unapproved_or_flagged = []
+        for q in questions:
+            q_label = f"Q{q.get('question_number', 1)}({q.get('sub_letter', 'A')})"
+            q_text = str(q.get("question_text", ""))
+            if (
+                q.get("needs_faculty_edit")
+                or "[Needs Faculty" in q_text
+                or "INSUFFICIENT" in q_text.upper()
+                or q.get("status") != "approved"
+            ):
+                unapproved_or_flagged.append(q_label)
+        if unapproved_or_flagged:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot export question paper: {len(unapproved_or_flagged)} question(s) are flagged or unapproved ({', '.join(unapproved_or_flagged)}). Resolve or approve all questions, or pass allow_blanks=true to download with placeholders.",
+            )
 
     paper_dict = {
         "course_name": p_details.get("subject") or course.course_name,

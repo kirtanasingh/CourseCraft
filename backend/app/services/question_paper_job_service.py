@@ -37,6 +37,7 @@ class FileJobProgress:
     scanned_pages: List[int] = field(default_factory=list)
     chunks_count: int = 0
     hierarchy: Dict[str, Any] = field(default_factory=dict)
+    analysis_details: Dict[str, Any] = field(default_factory=dict)
     error_message: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -160,6 +161,16 @@ def _run_material_analysis_worker(
                 continue
 
             try:
+                def progress_cb(cur: int, total: int, mode: str):
+                    with _QP_JOBS_LOCK:
+                        if job_id in _QP_JOBS:
+                            if mode == "ocr":
+                                _QP_JOBS[job_id].current_message = f"OCR page {cur}/{total} for {fname}..."
+                            elif mode == "ocr_cache":
+                                _QP_JOBS[job_id].current_message = f"Loaded OCR cache page {cur}/{total} for {fname}..."
+                            else:
+                                _QP_JOBS[job_id].current_message = f"Reading page {cur}/{total} for {fname}..."
+
                 # Deep extraction, scanned detection, grounded hierarchy
                 res = process_material_file(
                     file_path=file_path,
@@ -167,11 +178,13 @@ def _run_material_analysis_worker(
                     session_id=session_id,
                     course_id=str(course_id),
                     course_name=course_name,
+                    on_progress=progress_cb,
                 )
 
                 chunks = res["chunks"]
                 hierarchy = res["hierarchy"]
                 scanned_pages = res["scanned_pages"]
+                analysis_details = res.get("analysis_details", {})
                 status = res["status"]
 
                 if scanned_pages:
@@ -185,7 +198,10 @@ def _run_material_analysis_worker(
                 material.chunks = chunks
                 material.extracted_text = res["extracted_text"]
                 material.scanned_pages = scanned_pages
-                material.analysis_metadata = hierarchy
+                material.analysis_metadata = {
+                    "hierarchy": hierarchy,
+                    "analysis_details": analysis_details,
+                }
                 material.status = status
                 material.error_message = None if status != "error" else "Extraction produced no readable content"
                 db.commit()
@@ -197,9 +213,10 @@ def _run_material_analysis_worker(
                         all_modules[m_num] = {
                             "module_number": m_num,
                             "title": m["title"],
-                            "topics": list(m["topics"]),
+                            "topics": list(m.get("topics", [])),
+                            "detailed_topics": list(m.get("detailed_topics", [])),
                             "content_types": set(m.get("content_types", [])),
-                            "confidence": m.get("confidence", 0.8),
+                            "confidence": m.get("confidence", 0.95),
                             "low_confidence": m.get("low_confidence", False),
                             "review_note": m.get("review_note"),
                             "sources": [fname],
@@ -208,6 +225,9 @@ def _run_material_analysis_worker(
                         for top in m.get("topics", []):
                             if top not in all_modules[m_num]["topics"]:
                                 all_modules[m_num]["topics"].append(top)
+                        for dt in m.get("detailed_topics", []):
+                            if not any(x.get("name") == dt.get("name") for x in all_modules[m_num]["detailed_topics"]):
+                                all_modules[m_num]["detailed_topics"].append(dt)
                         for ct in m.get("content_types", []):
                             all_modules[m_num]["content_types"].add(ct)
                         if fname not in all_modules[m_num]["sources"]:
@@ -224,6 +244,7 @@ def _run_material_analysis_worker(
                                 f["scanned_pages"] = scanned_pages
                                 f["chunks_count"] = len(chunks)
                                 f["hierarchy"] = hierarchy
+                                f["analysis_details"] = analysis_details
 
             except Exception as e:
                 logger.exception(f"Error analyzing material {fname}: {e}")
@@ -254,12 +275,18 @@ def _run_material_analysis_worker(
                 "module_number": mod["module_number"],
                 "title": mod["title"],
                 "topics": mod["topics"][:8],
+                "detailed_topics": mod.get("detailed_topics", [])[:8],
                 "content_types": sorted(list(mod["content_types"])),
                 "confidence": mod["confidence"],
                 "low_confidence": mod["low_confidence"],
                 "review_note": mod.get("review_note"),
                 "sources": mod["sources"],
             })
+
+        all_details = []
+        with _QP_JOBS_LOCK:
+            if job_id in _QP_JOBS:
+                all_details = [f.get("analysis_details") for f in _QP_JOBS[job_id].files if f.get("analysis_details")]
 
         summary = {
             "modules": final_summary_modules,
@@ -268,6 +295,7 @@ def _run_material_analysis_worker(
             "failed_pages": all_failed_pages,
             "total_files": total_files,
             "analyzed_files": total_files,
+            "analysis_details": all_details,
         }
 
         # Persist or update draft state in database

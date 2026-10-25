@@ -56,6 +56,15 @@ interface UploadedFileItem {
   scanned_pages?: number[];
   error_message?: string;
   total_items?: number;
+  analysis_details?: {
+    pages_read?: number;
+    text_layer_pages?: number;
+    ocr_pages?: number;
+    unreadable_pages?: number;
+    chars_extracted?: number;
+    chunks_count?: number;
+    detected_modules?: any[];
+  };
 }
 
 interface PaperDetails {
@@ -222,6 +231,14 @@ export function QuestionPaperScreen() {
     isOpen: false,
     targetVsActual: [],
     approvedOverride: false,
+  });
+
+  const [downloadModal, setDownloadModal] = useState<{
+    isOpen: boolean;
+    unapprovedSlots: string[];
+  }>({
+    isOpen: false,
+    unapprovedSlots: [],
   });
 
   // Course outcome choices from syllabus
@@ -521,14 +538,15 @@ export function QuestionPaperScreen() {
             prev.map((pf) => {
               const matched = job.files.find((jf) => jf.filename === pf.name);
               if (matched) {
-                return {
-                  ...pf,
-                  status: matched.status,
-                  progress: matched.progress,
-                  scanned_pages: matched.scanned_pages,
-                  error_message: matched.error_message,
-                  total_items: matched.total_items,
-                };
+                  return {
+                    ...pf,
+                    status: matched.status,
+                    progress: matched.progress,
+                    scanned_pages: matched.scanned_pages,
+                    error_message: matched.error_message,
+                    total_items: matched.total_items,
+                    analysis_details: (matched as any).analysis_details,
+                  };
               }
               return pf;
             })
@@ -1126,6 +1144,17 @@ export function QuestionPaperScreen() {
 
   const handleApproveQuestion = async (qId: string) => {
     if (!selectedCourseId || !qId) return;
+    const targetQ = questions.find((q) => q.id === qId);
+    if (
+      targetQ?.needs_faculty_edit ||
+      targetQ?.question_text.includes("[Needs Faculty") ||
+      targetQ?.question_text.toUpperCase().includes("INSUFFICIENT")
+    ) {
+      toast.error("Cannot approve flagged question", {
+        description: "Please click 'Edit Question' to provide technical exam text before approving.",
+      });
+      return;
+    }
     setApprovingQuestionId(qId);
     try {
       await questionPaperApi.approveQuestion(selectedCourseId, qId);
@@ -1148,16 +1177,25 @@ export function QuestionPaperScreen() {
     if (!selectedCourseId) return;
     setApprovingAll(true);
     try {
-      await questionPaperApi.approveAllQuestions(selectedCourseId);
+      const res = await questionPaperApi.approveAllQuestions(selectedCourseId);
       setQuestions((prev) =>
-        prev.map((q) => ({
-          ...q,
-          status: "approved",
-          needs_faculty_edit: false,
-          flag_reason: "",
-        }))
+        prev.map((q) => {
+          const isFlagged =
+            q.needs_faculty_edit ||
+            q.question_text.includes("[Needs Faculty") ||
+            q.question_text.toUpperCase().includes("INSUFFICIENT");
+          return !isFlagged
+            ? { ...q, status: "approved", needs_faculty_edit: false, flag_reason: "" }
+            : q;
+        })
       );
-      toast.success("All questions approved!");
+      if (res.skipped_flagged_count > 0) {
+        toast.warning("Approved verified questions", {
+          description: `Approved ${res.approved_count} questions. Skipped ${res.skipped_flagged_count} flagged question(s) that require faculty edit.`,
+        });
+      } else {
+        toast.success(`All ${res.approved_count} questions approved!`);
+      }
     } catch (err: any) {
       toast.error("Failed to approve all questions", { description: err.message });
     } finally {
@@ -1208,11 +1246,28 @@ export function QuestionPaperScreen() {
     }
   };
 
-  const handleDownload = async () => {
+  const handleDownload = async (allowBlanks: boolean = false) => {
     if (!selectedCourseId) return;
+    const unapproved = questions.filter(
+      (q) =>
+        q.needs_faculty_edit ||
+        q.question_text.includes("[Needs Faculty") ||
+        q.question_text.toUpperCase().includes("INSUFFICIENT") ||
+        q.status !== "approved"
+    );
+
+    if (unapproved.length > 0 && !allowBlanks) {
+      setDownloadModal({
+        isOpen: true,
+        unapprovedSlots: unapproved.map((q) => `Q${q.question_number}(${q.sub_letter})`),
+      });
+      return;
+    }
+
     try {
-      await questionPaperApi.downloadDocx(selectedCourseId);
+      await questionPaperApi.downloadDocx(selectedCourseId, allowBlanks);
       toast.success("Question Paper DOCX downloaded successfully");
+      setDownloadModal({ isOpen: false, unapprovedSlots: [] });
     } catch (err: any) {
       toast.error("Download failed", { description: err.message });
     }
@@ -1339,6 +1394,48 @@ export function QuestionPaperScreen() {
               >
                 {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                 Confirm & Generate Questions
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Download Confirmation / Block Modal */}
+      {downloadModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="max-w-md w-full rounded-2xl p-6 border shadow-2xl space-y-4" style={{ ...CARD, borderColor: T.divider }}>
+            <div className="flex items-start gap-3 text-amber-400">
+              <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-semibold text-white text-base">Unapproved / Flagged Questions</h3>
+                <p className="text-xs text-slate-300 mt-1">
+                  Your question paper contains <span className="font-bold text-amber-400">{downloadModal.unapprovedSlots.length}</span> question(s) that are flagged or unapproved:
+                </p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {downloadModal.unapprovedSlots.map((slot) => (
+                    <span key={slot} className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-xs font-semibold">
+                      {slot}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-xs text-slate-400 mt-2">
+                  Standard university guidelines require all exam questions to be reviewed and approved before DOCX export.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: T.divider }}>
+              <button
+                onClick={() => setDownloadModal({ isOpen: false, unapprovedSlots: [] })}
+                className="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+              >
+                Cancel & Edit Questions
+              </button>
+              <button
+                onClick={() => handleDownload(true)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 transition-colors"
+              >
+                Download Anyway
               </button>
             </div>
           </div>
@@ -1479,54 +1576,131 @@ export function QuestionPaperScreen() {
 
                     <div className="divide-y rounded-xl border overflow-hidden" style={{ borderColor: T.divider }}>
                       {fileList.map((item) => (
-                        <div key={item.id} className="p-4 flex items-center justify-between gap-4" style={{ background: T.inputBg || "transparent" }}>
-                          <div className="flex items-center gap-3 min-w-0">
-                            <BookOpen className="w-5 h-5 text-indigo-500 shrink-0" />
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium truncate">{item.name}</p>
-                              <p className="text-xs text-slate-400">
-                                {formatFileSize(item.size)} • {item.type === "slides" ? "Lecture Slides" : "Textbook"}
-                                {item.total_items ? ` • ${item.total_items} pages/slides` : ""}
-                              </p>
+                        <div key={item.id} className="p-4 space-y-3" style={{ background: T.inputBg || "transparent" }}>
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <BookOpen className="w-5 h-5 text-indigo-500 shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium truncate">{item.name}</p>
+                                <p className="text-xs text-slate-400">
+                                  {formatFileSize(item.size)} • {item.type === "slides" ? "Lecture Slides" : "Textbook"}
+                                  {item.total_items ? ` • ${item.total_items} pages/slides` : ""}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0">
+                              {item.status === "queued" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-500/10 text-slate-400">
+                                  Ready to analyze
+                                </span>
+                              )}
+                              {item.status === "extracting" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-500/10 text-indigo-400 flex items-center gap-1.5">
+                                  <Loader2 className="w-3 h-3 animate-spin" /> Extracting...
+                                </span>
+                              )}
+                              {item.status === "complete" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Analyzed
+                                </span>
+                              )}
+                              {item.status === "partial" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1">
+                                  <AlertTriangle className="w-3.5 h-3.5" /> Partial ({item.scanned_pages?.length} scanned pgs)
+                                </span>
+                              )}
+                              {item.status === "error" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 flex items-center gap-1">
+                                  <AlertCircle className="w-3.5 h-3.5" /> {item.error_message || "Error"}
+                                </span>
+                              )}
+
+                              <button
+                                onClick={() => handleRemoveFile(item.id)}
+                                disabled={analyzing}
+                                className="p-1.5 hover:text-red-400 transition-colors rounded-lg text-slate-400"
+                                title="Remove file"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
-                            {item.status === "queued" && (
-                              <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-500/10 text-slate-400">
-                                Ready to analyze
-                              </span>
-                            )}
-                            {item.status === "extracting" && (
-                              <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-500/10 text-indigo-400 flex items-center gap-1.5">
-                                <Loader2 className="w-3 h-3 animate-spin" /> Extracting...
-                              </span>
-                            )}
-                            {item.status === "complete" && (
-                              <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Analyzed
-                              </span>
-                            )}
-                            {item.status === "partial" && (
-                              <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 flex items-center gap-1">
-                                <AlertTriangle className="w-3.5 h-3.5" /> Partial ({item.scanned_pages?.length} scanned pgs)
-                              </span>
-                            )}
-                            {item.status === "error" && (
-                              <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 flex items-center gap-1">
-                                <AlertCircle className="w-3.5 h-3.5" /> {item.error_message || "Error"}
-                              </span>
-                            )}
+                          {/* Analysis details panel */}
+                          {(item.status === "complete" || item.status === "partial" || item.analysis_details) && (
+                            <div className="pt-3 border-t border-slate-700/30 text-xs space-y-3">
+                              <div className="flex items-center justify-between font-semibold text-slate-300">
+                                <span className="flex items-center gap-1.5 text-indigo-400">
+                                  <Sparkles className="w-3.5 h-3.5" /> Analysis Details
+                                </span>
+                                <span className="text-slate-400 font-mono">
+                                  {(item.analysis_details?.chars_extracted ?? 0).toLocaleString()} characters extracted
+                                </span>
+                              </div>
 
-                            <button
-                              onClick={() => handleRemoveFile(item.id)}
-                              disabled={analyzing}
-                              className="p-1.5 hover:text-red-400 transition-colors rounded-lg text-slate-400"
-                              title="Remove file"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
+                                  <div className="text-[10px] uppercase text-slate-400 font-medium">Pages Read</div>
+                                  <div className="text-sm font-bold text-white mt-0.5">{item.analysis_details?.pages_read ?? item.total_items ?? 0}</div>
+                                </div>
+                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
+                                  <div className="text-[10px] uppercase text-emerald-400 font-medium">Text Layer</div>
+                                  <div className="text-sm font-bold text-emerald-300 mt-0.5">{item.analysis_details?.text_layer_pages ?? 0} pgs</div>
+                                </div>
+                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
+                                  <div className="text-[10px] uppercase text-indigo-400 font-medium">OCR'd</div>
+                                  <div className="text-sm font-bold text-indigo-300 mt-0.5">{item.analysis_details?.ocr_pages ?? 0} pgs</div>
+                                </div>
+                                <div className="p-2 rounded-lg bg-slate-800/40 border border-slate-700/40">
+                                  <div className="text-[10px] uppercase text-amber-400 font-medium">Unreadable</div>
+                                  <div className="text-sm font-bold text-amber-300 mt-0.5">{item.analysis_details?.unreadable_pages ?? item.scanned_pages?.length ?? 0} pgs</div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-4 text-[11px] text-slate-400">
+                                <span><strong>Chunks Created:</strong> {item.analysis_details?.chunks_count ?? 0}</span>
+                                <span><strong>Format:</strong> {item.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Presentation'}</span>
+                              </div>
+
+                              {/* Detected modules & grounded topics with page numbers */}
+                              {((item.analysis_details?.detected_modules || analysisSummary?.modules)?.length ?? 0) > 0 && (
+                                <div className="space-y-2 pt-1">
+                                  <div className="text-[11px] font-semibold text-slate-300">Detected Modules & Topics with Source Pages:</div>
+                                  <div className="space-y-2">
+                                    {(item.analysis_details?.detected_modules || analysisSummary?.modules || []).map((m: any, mIdx: number) => (
+                                      <div key={mIdx} className="p-2.5 rounded-lg bg-slate-900/50 border border-slate-700/30 space-y-1.5">
+                                        <div className="flex items-center justify-between text-xs font-semibold text-indigo-300">
+                                          <span>{m.title || `Module ${m.module_number || mIdx + 1}`}</span>
+                                          {m.content_types?.length > 0 && (
+                                            <span className="text-[10px] font-normal text-slate-400">
+                                              Types: {m.content_types.slice(0, 3).join(", ")}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {(m.detailed_topics || m.topics || []).map((top: any, tIdx: number) => {
+                                            const tName = typeof top === "string" ? top : top.name;
+                                            const tPages = typeof top === "object" && top.pages?.length ? `pp. ${top.pages.join(", ")}` : null;
+                                            return (
+                                              <span key={tIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[11px]">
+                                                <span>{tName}</span>
+                                                {tPages && (
+                                                  <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-500/20 text-indigo-200 font-mono">
+                                                    {tPages}
+                                                  </span>
+                                                )}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1700,6 +1874,30 @@ export function QuestionPaperScreen() {
                     Header text preview in DOCX: <span className="font-semibold text-white">Semester {paperDetails.semester} – {paperDetails.department} - {paperDetails.exam_type}</span> | Date: <span className="font-semibold text-white">{paperDetails.exam_date}</span> | <span className="font-semibold text-white">{paperDetails.total_marks} Marks/ {paperDetails.duration}</span>
                   </p>
                 </div>
+
+                {analysisSummary && analysisSummary.modules?.length > 0 && (
+                  <div className="p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between font-semibold text-indigo-300">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        Grounded Reference Content Detected ({analysisSummary.modules.length} Modules)
+                      </span>
+                      <span className="text-slate-400">
+                        {analysisSummary.total_files} file(s) analyzed
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+                      {analysisSummary.modules.map((m: any, idx: number) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700/30">
+                          <div className="font-semibold text-slate-200">{m.title || `Module ${m.module_number}`}</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                            Topics: {(m.topics || []).slice(0, 4).join(", ")}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.divider }}>
                   <button
