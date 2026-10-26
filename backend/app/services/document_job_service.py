@@ -27,7 +27,7 @@ from app.core.database import SessionLocal
 from app.models.course import Course
 from app.models.aap_section import AAPSection
 from app.models.question_paper import QuestionPaper
-from app.services.assembly_service import build_context_from_db
+from app.services.assembly_service import build_context_from_db, build_bundle_inputs
 from app.services.export_service import (
     generate_aap_docx,
     generate_handbook_docx,
@@ -35,6 +35,7 @@ from app.services.export_service import (
     generate_audit_docx,
     generate_question_paper_docx,
     generate_course_documents_bundle,
+    describe_generation_error,
     _safe_code,
 )
 from app.services.analytics_service import log_activity_event
@@ -53,6 +54,7 @@ class DocumentJobInfo:
     current_message: str
     files: Dict[str, str] = field(default_factory=dict)
     errors: Dict[str, str] = field(default_factory=dict)
+    documents: List[Dict[str, Any]] = field(default_factory=list)
     zip_filename: Optional[str] = None
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
@@ -128,59 +130,14 @@ def _run_generation_worker(
                 job.completed_at = datetime.now(timezone.utc).isoformat()
             return
 
-        sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
-        context = build_context_from_db(course, sections)
-        safe_code = _safe_code(context.get("course", {}))
-
-        paper = (
-            db.query(QuestionPaper)
-            .filter(QuestionPaper.course_id == course_id)
-            .order_by(QuestionPaper.updated_at.desc())
-            .first()
-        )
-        paper_dict = {
-            "course_name": course.course_name,
-            "course_code": course.course_code or "course",
-            "semester": course.semester or "VII",
-            "department": course.department or "INFT",
-            "questions": paper.questions if paper else [],
-            "total_marks": paper.total_marks if paper else 20,
-            "course_outcomes": context.get("course_outcomes", []),
-        }
-        audit_dict = paper.audit_data if (paper and paper.audit_data) else {
-            "course": {"course_name": course.course_name, "course_code": course.course_code},
-            "total_marks": paper.total_marks if paper else 20,
-            "course_outcomes": context.get("course_outcomes", []),
-        }
+        context, paper_dict, audit_dict = build_bundle_inputs(db, course)
 
         if doc_type == "all":
-            stages = [
-                ("aap", "Generating Consolidated Academic Administration Plan (AAP)...", lambda: generate_aap_docx(context), 20),
-                ("handbook", "Generating Lecturer Handbook...", lambda: generate_handbook_docx(context), 40),
-                ("detailed_syllabus", "Generating Detailed Autonomous Syllabus...", lambda: generate_detailed_syllabus_docx(context), 60),
-                ("audit", "Generating Question Paper Audit document...", lambda: generate_audit_docx(audit_dict), 75),
-                ("question_paper", "Generating Question Paper finalized layout...", lambda: generate_question_paper_docx(paper_dict), 90),
-            ]
-
-            success_files: Dict[str, str] = {}
-            errors: Dict[str, str] = {}
-
-            for key, msg, func, pct in stages:
-                with _JOBS_LOCK:
-                    job.progress = pct
-                    job.current_message = msg
-                try:
-                    p = func()
-                    success_files[key] = Path(p).name
-                except Exception as e:
-                    logger.exception(f"Error generating {key} in job {job_id}: {e}")
-                    errors[key] = str(e)
-
-            # Build ZIP archive bundle
             with _JOBS_LOCK:
-                job.progress = 95
-                job.current_message = "Packaging verified documents into ZIP archive..."
+                job.progress = 20
+                job.current_message = "Generating the 5 course documents (AAP, Handbook, Detailed Syllabus, Audit, Question Paper)..."
 
+            # One pass only: the bundle generates every document, isolates failures and builds the ZIP.
             bundle_res = generate_course_documents_bundle(context, paper_dict, audit_dict)
             zip_filename = Path(bundle_res["zip_path"]).name
 
@@ -188,13 +145,17 @@ def _run_generation_worker(
                 job.progress = 100
                 job.files = {k: Path(v).name for k, v in bundle_res["files"].items()}
                 job.errors = bundle_res.get("errors", {})
+                job.documents = bundle_res.get("documents", [])
                 job.zip_filename = zip_filename
                 job.status = bundle_res["status"]
                 job.completed_at = datetime.now(timezone.utc).isoformat()
                 if job.status == "success":
                     job.current_message = "All 5 documents successfully generated and verified."
                 else:
-                    job.current_message = f"Bundle ready with {len(job.files)} successful documents; {len(job.errors)} warnings reported."
+                    job.current_message = (
+                        f"{len(job.files)} of 5 documents were generated; "
+                        f"{len(job.errors)} could not be generated. See the summary for the reason."
+                    )
 
             log_activity_event(
                 db=db,
@@ -232,12 +193,17 @@ def _run_generation_worker(
                 job.completed_at = datetime.now(timezone.utc).isoformat()
 
     except Exception as e:
-        logger.exception(f"Document generation job {job_id} encountered fatal error: {e}")
+        logger.exception(
+            "Document generation job %s encountered fatal error: %s: %s", job_id, type(e).__name__, str(e) or repr(e)
+        )
         with _JOBS_LOCK:
             job = _JOBS.get(job_id)
             if job:
                 job.status = "failed"
-                job.current_message = f"Generation failed: {e}"
+                job.current_message = (
+                    "The documents could not be generated because of an unexpected problem. "
+                    "It has been logged on the server; please try again."
+                )
                 job.completed_at = datetime.now(timezone.utc).isoformat()
     finally:
         db.close()

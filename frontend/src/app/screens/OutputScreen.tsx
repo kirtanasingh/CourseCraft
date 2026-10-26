@@ -14,10 +14,12 @@ import {
   FileQuestion,
   Layers,
   Sparkles,
+  XCircle,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { exportApi, courseDocumentsApi, MissingDataReport } from "../lib/api";
+import { exportApi, courseDocumentsApi, MissingDataReport, DocumentSummaryItem } from "../lib/api";
 
 export function OutputScreen() {
   const T = useTheme();
@@ -31,6 +33,8 @@ export function OutputScreen() {
   const [missingReport, setMissingReport] = useState<MissingDataReport | null>(null);
   const [generatingBundle, setGeneratingBundle] = useState(false);
   const [bundleReady, setBundleReady] = useState(false);
+  const [summary, setSummary] = useState<DocumentSummaryItem[] | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
 
   useEffect(() => {
     if (courseId) {
@@ -86,6 +90,7 @@ export function OutputScreen() {
     setJobProgress(5);
     setJobMessage("Starting generation job...");
     setError(null);
+    setSummary(null);
     try {
       const job = await courseDocumentsApi.startJob(courseId, "all");
       const jobId = job.job_id;
@@ -100,12 +105,14 @@ export function OutputScreen() {
         if (status.status === "complete" || status.status === "success") {
           finished = true;
           setBundleReady(true);
+          setSummary(status.documents ?? null);
           toast.success("All 5 course documents generated and validated successfully!");
         } else if (status.status === "partial") {
           finished = true;
           setBundleReady(true);
+          setSummary(status.documents ?? null);
           const failCount = Object.keys(status.errors || {}).length;
-          toast.warning(`Documents ready with ${failCount} warnings. Check manifest.`);
+          toast.warning(`${failCount} of 5 documents could not be generated. See the summary below.`);
         } else if (status.status === "failed") {
           finished = true;
           throw new Error(status.current_message || "Document generation job failed.");
@@ -117,6 +124,29 @@ export function OutputScreen() {
       toast.error("Generation failed", { description: msg });
     } finally {
       setGeneratingBundle(false);
+    }
+  };
+
+  const handleRetry = async (docKey: string) => {
+    if (!courseId) return;
+    setRetrying(docKey);
+    setError(null);
+    try {
+      const res = await courseDocumentsApi.generateBundle(courseId, [docKey]);
+      setSummary(res.documents);
+      if (res.summary.total_failed === 0) {
+        toast.success("All 5 course documents are now generated.");
+      } else {
+        const stillFailed = res.documents.find((d) => d.key === docKey && d.status === "failed");
+        if (stillFailed) toast.error("Retry failed", { description: stillFailed.reason });
+        else toast.success("Document generated.");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Retry failed";
+      setError(msg);
+      toast.error("Retry failed", { description: msg });
+    } finally {
+      setRetrying(null);
     }
   };
 
@@ -244,6 +274,60 @@ export function OutputScreen() {
                           style={{ width: `${Math.max(5, jobProgress)}%` }}
                         />
                       </div>
+                    </div>
+                  )}
+
+                  {summary && (
+                    <div
+                      id="generation-summary"
+                      className="w-full max-w-2xl mt-6 rounded-xl border text-left overflow-hidden"
+                      style={{ borderColor: T.divider }}
+                    >
+                      <p className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wider" style={{ color: T.textSecondary, borderBottom: `1px solid ${T.divider}` }}>
+                        Generation summary — {summary.filter((d) => d.status === "generated").length} of {summary.length} documents generated
+                      </p>
+                      <ul>
+                        {summary.map((d) => {
+                          const ok = d.status === "generated";
+                          return (
+                            <li
+                              key={d.key}
+                              id={`summary-${d.key}`}
+                              className="flex items-start gap-3 px-4 py-3"
+                              style={{ borderBottom: `1px solid ${T.divider}` }}
+                            >
+                              {ok ? (
+                                <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0 text-emerald-500" />
+                              ) : (
+                                <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-rose-500" />
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium" style={{ color: T.textPrimary }}>
+                                  {d.number}. {d.label}{" "}
+                                  <span className={ok ? "text-emerald-500" : "text-rose-500"} style={{ fontSize: 12 }}>
+                                    {ok ? "Generated" : "Failed"}
+                                  </span>
+                                </p>
+                                <p className="text-xs break-words" style={{ color: T.textSecondary }}>
+                                  {ok ? d.filename : d.reason}
+                                </p>
+                              </div>
+                              {!ok && (
+                                <button
+                                  id={`retry-${d.key}`}
+                                  onClick={() => handleRetry(d.key)}
+                                  disabled={!!retrying}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border hover:bg-slate-500/10 disabled:opacity-50 flex-shrink-0"
+                                  style={{ borderColor: T.divider }}
+                                >
+                                  {retrying === d.key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                                  Retry
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
                   )}
                 </div>

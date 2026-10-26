@@ -70,16 +70,68 @@ def get_missing_data_report(context: Dict[str, Any]) -> Dict[str, Any]:
 
 import json
 import logging
+import traceback
 from app.services.docx_validation_service import validate_docx_file
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Single source of truth for document order, numbering and file names.
+# ---------------------------------------------------------------------------
+DOCUMENT_SPECS: List[Tuple[str, int, str, str]] = [
+    # (key, number, filename suffix, human label)
+    ("aap", 1, "AAP", "Academic Administration Plan (AAP)"),
+    ("handbook", 2, "Lecturer_Handbook", "Lecturer Handbook"),
+    ("detailed_syllabus", 3, "Detailed_Syllabus", "Detailed Syllabus"),
+    ("audit", 4, "Question_Paper_Audit", "Question Paper Audit"),
+    ("question_paper", 5, "Question_Paper", "Question Paper"),
+]
+_SPEC_BY_KEY = {s[0]: s for s in DOCUMENT_SPECS}
+NOTES_FILENAME = "GENERATION_NOTES.txt"
+
+
+def document_filename(course_or_code: Any, doc_key: str) -> str:
+    """The one naming function: <CourseCode>_<n>_<Name>.docx (e.g. PE090_2_Lecturer_Handbook.docx)."""
+    code = _safe_code(course_or_code) if isinstance(course_or_code, dict) else re.sub(r"[^A-Za-z0-9_-]", "_", str(course_or_code or "course"))
+    _, number, suffix, _ = _SPEC_BY_KEY[doc_key]
+    return f"{code}_{number}_{suffix}.docx"
+
+
+def document_label(doc_key: str) -> str:
+    return _SPEC_BY_KEY[doc_key][3]
+
+
+def describe_generation_error(doc_key: str, exc: BaseException) -> Dict[str, str]:
+    """Returns {type, message, reason}. `reason` is a human-readable sentence; never just str(exc)."""
+    etype = type(exc).__name__
+    message = str(exc) or repr(exc)
+    label = document_label(doc_key)
+    if isinstance(exc, (KeyError, IndexError)):
+        reason = (
+            f"The {label} could not be generated because a required piece of course data was "
+            f"missing or in an unexpected format (internal detail: {etype} {message})."
+        )
+    elif isinstance(exc, FileNotFoundError):
+        reason = f"The {label} could not be generated because a required template or file was not found ({message})."
+    elif isinstance(exc, RuntimeError) and "validation" in message.lower():
+        reason = f"The {label} was generated but the resulting Word file failed validation ({message})."
+    else:
+        reason = f"The {label} could not be generated ({etype}: {message})."
+    return {"type": etype, "message": message, "reason": reason}
+
+
+def _log_generation_failure(doc_key: str, exc: BaseException) -> None:
+    logger.error(
+        "Document generation failed for %s: %s: %s\n%s",
+        doc_key, type(exc).__name__, str(exc) or repr(exc),
+        "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+    )
 
 
 def generate_aap_docx(context: Dict[str, Any]) -> str:
     """Generates the official VIT AAP docx using the exact template and validates it."""
     course = context.get("course", {}) or {}
-    code = _safe_code(course)
-    out_path = EXPORTS_DIR / f"{code}_AAP.docx"
+    out_path = EXPORTS_DIR / document_filename(course, "aap")
     fill_aap_template(context, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
@@ -91,8 +143,7 @@ def generate_aap_docx(context: Dict[str, Any]) -> str:
 def generate_handbook_docx(context: Dict[str, Any]) -> str:
     """Generates the official VIT Handbook docx using the exact template and validates it."""
     course = context.get("course", {}) or {}
-    code = _safe_code(course)
-    out_path = EXPORTS_DIR / f"{code}_Handbook.docx"
+    out_path = EXPORTS_DIR / document_filename(course, "handbook")
     fill_handbook_template(context, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
@@ -104,8 +155,7 @@ def generate_handbook_docx(context: Dict[str, Any]) -> str:
 def generate_detailed_syllabus_docx(context: Dict[str, Any]) -> str:
     """Generates the official VIT Detailed Syllabus docx using the exact template and validates it."""
     course = context.get("course", {}) or {}
-    code = _safe_code(course)
-    out_path = EXPORTS_DIR / f"{code}_Detailed_Syllabus.docx"
+    out_path = EXPORTS_DIR / document_filename(course, "detailed_syllabus")
     fill_detailed_syllabus_template(context, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
@@ -117,8 +167,7 @@ def generate_detailed_syllabus_docx(context: Dict[str, Any]) -> str:
 def generate_audit_docx(audit_data: Dict[str, Any]) -> str:
     """Generates the official VIT Question Paper Audit docx using the exact template and validates it."""
     course = audit_data.get("course", {}) or {}
-    code = _safe_code(course)
-    out_path = EXPORTS_DIR / f"{code}_Question_Paper_Audit.docx"
+    out_path = EXPORTS_DIR / document_filename(course, "audit")
     fill_audit_template(audit_data, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
@@ -129,8 +178,7 @@ def generate_audit_docx(audit_data: Dict[str, Any]) -> str:
 
 def generate_question_paper_docx(paper_data: Dict[str, Any]) -> str:
     """Generates the official VIT Question Paper docx using the exact template and validates it."""
-    code = _safe_code(paper_data)
-    out_path = EXPORTS_DIR / f"{code}_Question_Paper.docx"
+    out_path = EXPORTS_DIR / document_filename(paper_data, "question_paper")
     fill_question_paper_template(paper_data, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
@@ -139,17 +187,60 @@ def generate_question_paper_docx(paper_data: Dict[str, Any]) -> str:
     return str(out_path)
 
 
-def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Optional[Dict[str, Any]] = None, audit_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Generates all 5 course documents with independent fault-tolerance and packages successful ones into a ZIP archive."""
+def _summary_path(code: str) -> Path:
+    return EXPORTS_DIR / f"{code}_generation_summary.json"
+
+
+def _load_previous_summary(code: str) -> Dict[str, Dict[str, Any]]:
+    try:
+        data = json.loads(_summary_path(code).read_text(encoding="utf-8"))
+        return {d["key"]: d for d in data.get("documents", [])}
+    except Exception:
+        return {}
+
+
+def build_generation_notes(course_code: str, course_name: str, documents: List[Dict[str, Any]]) -> str:
+    """Plain-sentence description of which documents are missing and why."""
+    missing = [d for d in documents if d["status"] != "generated"]
+    lines = [
+        f"Generation notes for {course_code} ({course_name})",
+        "",
+        f"{len(documents) - len(missing)} of {len(documents)} documents were generated. "
+        f"The following {'document is' if len(missing) == 1 else 'documents are'} missing from this package:",
+        "",
+    ]
+    for d in missing:
+        lines.append(f"- {d['filename']}: {d['reason']}")
+    lines += [
+        "",
+        "The numbering in the file names is kept on purpose, so a gap in the numbers shows which document is absent.",
+        "You can retry the missing documents from the Output screen once the problem has been fixed.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def generate_course_documents_bundle(
+    context: Dict[str, Any],
+    paper_data: Optional[Dict[str, Any]] = None,
+    audit_data: Optional[Dict[str, Any]] = None,
+    only: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Generates the 5 course documents with independent fault-tolerance and packages the
+    successful ones into a ZIP (plus GENERATION_NOTES.txt only when something failed).
+
+    `only`: regenerate just these document keys (retry); the others keep their previous result.
+    """
     course = context.get("course", {}) or {}
     code = _safe_code(course)
+    course_name = course.get("course_name", "Course Name")
 
     qp_data = dict(paper_data or {})
     if not qp_data.get("course_name"):
         qp_data["course_name"] = course.get("course_name", "Course Name")
-        qp_data["course_code"] = course.get("course_code", code)
         qp_data["semester"] = course.get("semester", "7")
         qp_data["course_outcomes"] = context.get("course_outcomes", [])
+    qp_data["course_code"] = qp_data.get("course_code") or course.get("course_code") or code
 
     aud_data = dict(audit_data or {})
     if not aud_data.get("course"):
@@ -161,11 +252,11 @@ def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Option
     if not qp_data.get("questions"):
         try:
             from app.services.question_paper_service import plan_paper_slots, generate_fallback_question_for_slot
-            course_name = qp_data.get("course_name", "Course Name")
-            planned_slots = plan_paper_slots(course_name, [], course_context=context)
+            qp_course_name = qp_data.get("course_name", "Course Name")
+            planned_slots = plan_paper_slots(qp_course_name, [], course_context=context)
             gen_qs = []
             for slot in planned_slots:
-                q_text = generate_fallback_question_for_slot(course_name, slot)
+                q_text = generate_fallback_question_for_slot(qp_course_name, slot)
                 gen_qs.append({
                     "question_number": slot["question_number"],
                     "sub_letter": slot["sub_letter"],
@@ -181,55 +272,89 @@ def generate_course_documents_bundle(context: Dict[str, Any], paper_data: Option
             if not aud_data.get("question_rows"):
                 aud_data["question_rows"] = gen_qs
         except Exception as e:
-            logger.warning(f"Could not pre-generate grounded questions: {e}")
+            logger.warning(f"Could not pre-generate grounded questions: {type(e).__name__}: {e}")
 
-    generators = [
-        ("aap", f"{code}_1_AAP.docx", lambda: generate_aap_docx(context)),
-        ("handbook", f"{code}_2_Lecturer_Handbook.docx", lambda: generate_handbook_docx(context)),
-        ("detailed_syllabus", f"{code}_3_Detailed_Syllabus.docx", lambda: generate_detailed_syllabus_docx(context)),
-        ("audit", f"{code}_4_Question_Paper_Audit.docx", lambda: generate_audit_docx(aud_data)),
-        ("question_paper", f"{code}_5_Question_Paper.docx", lambda: generate_question_paper_docx(qp_data)),
-    ]
-
-    successful_files: Dict[str, str] = {}
-    errors: Dict[str, str] = {}
-    zip_entries: List[Tuple[str, str]] = []
-
-    for doc_key, arcname, gen_func in generators:
-        try:
-            doc_path = gen_func()
-            successful_files[doc_key] = doc_path
-            zip_entries.append((doc_path, arcname))
-        except Exception as e:
-            logger.exception(f"Document generation failed for {doc_key}: {e}")
-            errors[doc_key] = str(e)
-
-    # Build ZIP archive from all documents that succeeded
-    zip_path = EXPORTS_DIR / f"{code}_VIT_Course_Documents.zip"
-    manifest = {
-        "course_code": code,
-        "course_name": course.get("course_name", "Course Name"),
-        "total_requested": len(generators),
-        "total_succeeded": len(successful_files),
-        "total_failed": len(errors),
-        "files": {k: Path(v).name for k, v in successful_files.items()},
-        "errors": errors,
+    # Lambdas look the generator up at call time (module globals), so it can be patched/mocked.
+    runners = {
+        "aap": lambda: generate_aap_docx(context),
+        "handbook": lambda: generate_handbook_docx(context),
+        "detailed_syllabus": lambda: generate_detailed_syllabus_docx(context),
+        "audit": lambda: generate_audit_docx(aud_data),
+        "question_paper": lambda: generate_question_paper_docx(qp_data),
     }
 
+    selected = set(only) if only else set(runners)
+    previous = _load_previous_summary(code) if only else {}
+
+    documents: List[Dict[str, Any]] = []
+    successful_files: Dict[str, str] = {}
+    errors: Dict[str, str] = {}
+
+    for key, number, _suffix, label in DOCUMENT_SPECS:
+        filename = document_filename(code, key)
+        target = EXPORTS_DIR / filename
+        entry: Dict[str, Any] = {
+            "key": key, "number": number, "label": label, "filename": filename,
+            "status": "failed", "reason": "", "error_type": None,
+        }
+
+        if key in selected:
+            if target.exists():
+                try:
+                    target.unlink()  # never let a stale file masquerade as a fresh result
+                except OSError:
+                    pass
+            try:
+                doc_path = runners[key]()
+                entry["status"] = "generated"
+                successful_files[key] = doc_path
+            except Exception as e:
+                _log_generation_failure(key, e)
+                info = describe_generation_error(key, e)
+                entry["reason"] = info["reason"]
+                entry["error_type"] = info["type"]
+                errors[key] = info["reason"]
+        else:
+            prev = previous.get(key)
+            if target.exists() and (not prev or prev.get("status") == "generated"):
+                entry["status"] = "generated"
+                successful_files[key] = str(target)
+            else:
+                entry["reason"] = (prev or {}).get("reason") or f"The {label} has not been generated yet."
+                entry["error_type"] = (prev or {}).get("error_type")
+                errors[key] = entry["reason"]
+        documents.append(entry)
+
+    zip_path = EXPORTS_DIR / f"{code}_VIT_Course_Documents.zip"
+    failed_docs = [d for d in documents if d["status"] != "generated"]
+
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for file_path, arcname in zip_entries:
-            if Path(file_path).exists():
-                zf.write(file_path, arcname=arcname)
-        zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+        for d in documents:
+            if d["status"] == "generated" and Path(successful_files[d["key"]]).exists():
+                zf.write(successful_files[d["key"]], arcname=d["filename"])
+        if failed_docs:
+            zf.writestr(NOTES_FILENAME, build_generation_notes(code, course_name, documents))
+
+    summary = {
+        "course_code": code,
+        "total_requested": len(documents),
+        "total_succeeded": len(successful_files),
+        "total_failed": len(failed_docs),
+    }
+    try:
+        _summary_path(code).write_text(json.dumps({"documents": documents, **summary}, indent=2), encoding="utf-8")
+    except OSError as e:
+        logger.warning(f"Could not persist generation summary for {code}: {e}")
 
     return {
         "zip_path": str(zip_path),
         "files": successful_files,
         "successful_files": successful_files,
         "errors": errors,
-        "status": "success" if not errors else "partial",
+        "documents": documents,
+        "summary": summary,
+        "status": "success" if not failed_docs else "partial",
         "bundle_ready": len(successful_files) > 0,
-        "manifest": manifest,
     }
 
 

@@ -493,15 +493,36 @@ export interface MissingDataReport {
   summary: string;
 }
 
+export interface DocumentSummaryItem {
+  key: string;
+  number: number;
+  label: string;
+  filename: string;
+  status: "generated" | "failed";
+  reason: string;
+  error_type?: string | null;
+}
+
 export interface DocumentJobResponse {
   job_id: string;
   course_id: string;
-  status: "queued" | "generating" | "complete" | "partial" | "failed";
+  status: "queued" | "generating" | "complete" | "success" | "partial" | "failed";
   progress: number;
   current_message: string;
   files: Record<string, string>;
   errors: Record<string, string>;
+  documents?: DocumentSummaryItem[];
   zip_filename?: string;
+}
+
+export interface BundleGenerationResponse {
+  status: string;
+  message: string;
+  files: Record<string, string>;
+  errors: Record<string, string>;
+  documents: DocumentSummaryItem[];
+  summary: { total_requested: number; total_succeeded: number; total_failed: number };
+  zip_filename: string;
 }
 
 export const courseDocumentsApi = {
@@ -522,9 +543,9 @@ export const courseDocumentsApi = {
       { method: "GET" }
     ),
 
-  generateBundle: (courseId: string) =>
-    authorizedRequest<{ status: string; message: string; files: Record<string, string>; zip_filename: string }>(
-      `/api/generate/${encodeURIComponent(courseId)}/documents/bundle`,
+  generateBundle: (courseId: string, only?: string[]) =>
+    authorizedRequest<BundleGenerationResponse>(
+      `/api/generate/${encodeURIComponent(courseId)}/documents/bundle${only && only.length ? `?only=${encodeURIComponent(only.join(","))}` : ""}`,
       { method: "POST" }
     ),
 

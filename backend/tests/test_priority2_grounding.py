@@ -294,7 +294,7 @@ class TestPriority2Grounding(unittest.TestCase):
             self.assertTrue(zip_p.exists())
             with zipfile.ZipFile(zip_p, "r") as zf:
                 names = zf.namelist()
-                self.assertIn("manifest.json", names)
+                self.assertNotIn("manifest.json", names)
                 self.assertEqual(len([n for n in names if n.endswith(".docx")]), 5)
 
     def test_04_zero_template_residuals_in_all_documents(self):

@@ -23,9 +23,48 @@ def _safe_str(val: Any, default: str = "NA") -> str:
     return s if s else default
 
 
+_LIST_KEYS = (
+    "textbooks", "references", "reference_books", "research_papers", "lesson_plan",
+    "assignments", "lab_practicals", "practicals", "industry_map", "companies",
+    "mooc_recommendations", "mooc_courses", "future_courses", "real_life_scenarios",
+    "guest_speakers", "technical_competitions", "co_po_mapping", "co_pso_mapping",
+    "course_outcomes", "modules", "learning_outcomes_criteria", "annexure",
+)
+
+
+def _as_list(value: Any, key: str = "") -> list:
+    """Coerces section content to a list. Accepts a list, a dict wrapping a list
+    (e.g. {"textbooks": [...]}) or anything else (-> empty list, rendered as NA)."""
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        if isinstance(value.get(key), list):
+            return value[key]
+        lists = [v for v in value.values() if isinstance(v, list)]
+        if len(lists) == 1:
+            return lists[0]
+    return []
+
+
+def _normalise_list_inputs(context: Dict[str, Any]) -> Dict[str, Any]:
+    ctx = dict(context)
+    for key in _LIST_KEYS:
+        if ctx.get(key) is not None:
+            ctx[key] = _as_list(ctx[key], key)
+    parsed = ctx.get("parsed_syllabus")
+    if isinstance(parsed, dict):
+        parsed = dict(parsed)
+        for key in ("modules", "textbooks", "references"):
+            if parsed.get(key) is not None:
+                parsed[key] = _as_list(parsed[key], key)
+        ctx["parsed_syllabus"] = parsed
+    return ctx
+
+
 def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     """Fills AAP template.docx in place with exact VIT styling and structure."""
     doc = prepare_document_from_template("aap", output_path)
+    context = _normalise_list_inputs(context)
 
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")

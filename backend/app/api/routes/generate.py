@@ -13,8 +13,8 @@ logger = logging.getLogger(__name__)
 
 from fastapi.responses import FileResponse
 from app.models.aap_section import AAPSection
-from app.services.assembly_service import build_context_from_db
-from app.services.export_service import generate_aap_docx
+from app.services.assembly_service import build_context_from_db, build_bundle_inputs
+from app.services.export_service import generate_aap_docx, document_filename, describe_generation_error
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -174,7 +174,7 @@ def download_aap(
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=f"{course.course_code or 'course'}_AAP.docx",
+        filename=document_filename(course.course_code or "course", "aap"),
     )
 
 
@@ -226,45 +226,46 @@ def get_document_generation_job_endpoint(
 @router.post("/{course_id}/documents/bundle")
 def generate_all_course_documents_endpoint(
     course_id: uuid.UUID,
+    only: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Synchronous / immediate generation of all 5 course documents and unified ZIP."""
-    from app.services.export_service import generate_course_documents_bundle
-    from app.models.question_paper import QuestionPaper
+    """Synchronous generation of the 5 course documents and the unified ZIP.
+
+    Returns the generation summary (one entry per document with Generated/Failed and the real
+    reason). `only` is a comma separated list of document keys to retry (e.g. only=aap,audit).
+    """
+    from app.services.export_service import generate_course_documents_bundle, DOCUMENT_SPECS
 
     course = _assert_owns_course(db, course_id, user)
-    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
-    context = build_context_from_db(course, sections)
-
-    paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
-    paper_dict = {
-        "course_name": course.course_name,
-        "course_code": course.course_code or "course",
-        "semester": course.semester or "VII",
-        "department": course.department or "INFT",
-        "questions": paper.questions if paper else [],
-        "total_marks": paper.total_marks if paper else 20,
-        "course_outcomes": context.get("course_outcomes", []),
-    }
-    audit_dict = paper.audit_data if (paper and paper.audit_data) else {
-        "course": {"course_name": course.course_name, "course_code": course.course_code},
-        "total_marks": paper.total_marks if paper else 20,
-        "course_outcomes": context.get("course_outcomes", []),
-    }
+    only_keys = None
+    if only:
+        only_keys = [k.strip() for k in only.split(",") if k.strip()]
+        valid = {s[0] for s in DOCUMENT_SPECS}
+        bad = [k for k in only_keys if k not in valid]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Unknown document type(s): {', '.join(bad)}")
 
     try:
-        result = generate_course_documents_bundle(context, paper_dict, audit_dict)
-        return {
-            "status": result["status"],
-            "message": "Course documents bundle generated",
-            "files": {k: Path(v).name for k, v in result["files"].items()},
-            "errors": result.get("errors", {}),
-            "zip_filename": Path(result["zip_path"]).name,
-        }
+        context, paper_dict, audit_dict = build_bundle_inputs(db, course)
+        result = generate_course_documents_bundle(context, paper_dict, audit_dict, only=only_keys)
     except Exception as e:
-        logger.exception(f"Bundle generation failed for course {course_id}: {e}")
-        raise HTTPException(status_code=500, detail={"message": f"Bundle generation failed: {e}"})
+        logger.exception(
+            "Bundle generation failed for course %s: %s: %s", course_id, type(e).__name__, str(e) or repr(e)
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="The document bundle could not be generated. The problem has been logged on the server; please try again or contact support.",
+        )
+    return {
+        "status": result["status"],
+        "message": "Course documents bundle generated" if result["status"] == "success" else "Course documents bundle generated with some documents missing",
+        "files": {k: Path(v).name for k, v in result["files"].items()},
+        "errors": result.get("errors", {}),
+        "documents": result["documents"],
+        "summary": result["summary"],
+        "zip_filename": Path(result["zip_path"]).name,
+    }
 
 
 @router.get("/{course_id}/documents/download/{doc_type}")
@@ -291,13 +292,7 @@ def download_single_document(
 
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
 
-    filename_map = {
-        "aap": f"{safe_code}_AAP.docx",
-        "handbook": f"{safe_code}_Handbook.docx",
-        "detailed_syllabus": f"{safe_code}_Detailed_Syllabus.docx",
-        "audit": f"{safe_code}_Question_Paper_Audit.docx",
-        "question_paper": f"{safe_code}_Question_Paper.docx",
-    }
+    filename_map = {key: document_filename(safe_code, key) for key in ("aap", "handbook", "detailed_syllabus", "audit", "question_paper")}
 
     if doc_type not in filename_map:
         raise HTTPException(status_code=400, detail=f"Invalid document type: {doc_type}")
@@ -365,8 +360,10 @@ def download_single_document(
             path_str = generate_question_paper_docx(paper_dict)
         file_path = Path(path_str)
     except Exception as e:
-        logger.exception(f"Failed to generate {doc_type} for course {course_id}: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to generate {doc_type}: {e}")
+        logger.exception(
+            "Failed to generate %s for course %s: %s: %s", doc_type, course_id, type(e).__name__, str(e) or repr(e)
+        )
+        raise HTTPException(status_code=500, detail=describe_generation_error(doc_type, e)["reason"])
 
     # Final validation check before serving
     valid, val_err = validate_docx_file(file_path)
@@ -425,32 +422,22 @@ def download_all_documents_zip(
         )
 
 
-    course = _assert_owns_course(db, course_id, user)
-    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
-    context = build_context_from_db(course, sections)
     safe_code = course.course_code or "course"
 
-    paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
-    paper_dict = {
-        "course_name": course.course_name,
-        "course_code": course.course_code or "course",
-        "semester": course.semester or "VII",
-        "department": course.department or "INFT",
-        "questions": paper.questions if paper else [],
-        "total_marks": paper.total_marks if paper else 20,
-        "course_outcomes": context.get("course_outcomes", []),
-    }
-    audit_dict = paper.audit_data if (paper and paper.audit_data) else {
-        "course": {"course_name": course.course_name, "course_code": course.course_code},
-        "total_marks": paper.total_marks if paper else 20,
-        "course_outcomes": context.get("course_outcomes", []),
-    }
-
     try:
+        context, paper_dict, audit_dict = build_bundle_inputs(db, course)
         result = generate_course_documents_bundle(context, paper_dict, audit_dict)
     except Exception as e:
-        logger.exception(f"Failed to generate ZIP bundle for course {course_id}: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to package document bundle: {e}")
+        logger.exception(
+            "Failed to generate ZIP bundle for course %s: %s: %s", course_id, type(e).__name__, str(e) or repr(e)
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="The document bundle could not be packaged. The problem has been logged on the server; please try again.",
+        )
+    if not result.get("bundle_ready"):
+        reasons = " ".join(result.get("errors", {}).values())
+        raise HTTPException(status_code=500, detail=f"None of the 5 documents could be generated. {reasons}")
 
     zip_filename = f"{safe_code}_VIT_Course_Documents.zip"
 

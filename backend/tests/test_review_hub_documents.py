@@ -245,9 +245,9 @@ class TestReviewHubDocuments(unittest.TestCase):
 
         try:
             for doc_type, filename in [
-                ("handbook", f"{self.os_course.course_code}_Handbook.docx"),
-                ("detailed_syllabus", f"{self.os_course.course_code}_Detailed_Syllabus.docx"),
-                ("audit", f"{self.os_course.course_code}_Question_Paper_Audit.docx"),
+                ("handbook", f"{self.os_course.course_code}_2_Lecturer_Handbook.docx"),
+                ("detailed_syllabus", f"{self.os_course.course_code}_3_Detailed_Syllabus.docx"),
+                ("audit", f"{self.os_course.course_code}_4_Question_Paper_Audit.docx"),
             ]:
                 docx_path = Path("storage") / "exports" / filename
                 self.assertTrue(docx_path.exists(), f"DOCX file {docx_path} does not exist")

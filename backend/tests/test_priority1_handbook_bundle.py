@@ -133,7 +133,7 @@ class TestPriority1HandbookAndBundle(unittest.TestCase):
             self.assertEqual(res.status_code, 200, f"Failed downloading handbook for {course.course_code}: {res.text}")
             self.assertIn("application/vnd.openxmlformats-officedocument.wordprocessingml.document", res.headers.get("content-type", ""))
             disp = res.headers.get("content-disposition", "")
-            self.assertIn(f"{course.course_code}_Handbook.docx", disp)
+            self.assertIn(f"{course.course_code}_2_Lecturer_Handbook.docx", disp)
             self.assertGreater(len(res.content), 5000, "Handbook file is too small")
 
             # Validate the bytes with our docx validator
@@ -152,9 +152,14 @@ class TestPriority1HandbookAndBundle(unittest.TestCase):
 
             zf = zipfile.ZipFile(io.BytesIO(res.content))
             namelist = zf.namelist()
-            self.assertIn("manifest.json", namelist)
-            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-            self.assertEqual(manifest["total_failed"], 0, f"Manifest reported failures: {manifest.get('errors')}")
+            self.assertNotIn("manifest.json", namelist)
+            self.assertNotIn("GENERATION_NOTES.txt", namelist, "Notes file must only exist when something failed")
+            docx_names = sorted(n for n in namelist if n.endswith(".docx"))
+            code = course.course_code
+            self.assertEqual(docx_names, sorted([
+                f"{code}_1_AAP.docx", f"{code}_2_Lecturer_Handbook.docx", f"{code}_3_Detailed_Syllabus.docx",
+                f"{code}_4_Question_Paper_Audit.docx", f"{code}_5_Question_Paper.docx",
+            ]))
 
             # Verify every .docx file in the zip is valid
             for name in namelist:
@@ -195,9 +200,15 @@ class TestPriority1HandbookAndBundle(unittest.TestCase):
             self.assertIn(f"{course.course_code}_1_AAP.docx", zf.namelist())
             self.assertIn(f"{course.course_code}_2_Lecturer_Handbook.docx", zf.namelist())
             self.assertNotIn(f"{course.course_code}_3_Detailed_Syllabus.docx", zf.namelist())
-            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-            self.assertEqual(manifest["total_failed"], 1)
-            self.assertEqual(manifest["total_succeeded"], 4)
+            self.assertNotIn("manifest.json", zf.namelist())
+            self.assertIn("GENERATION_NOTES.txt", zf.namelist())
+            notes = zf.read("GENERATION_NOTES.txt").decode("utf-8")
+            self.assertIn(f"{course.course_code}_3_Detailed_Syllabus.docx", notes)
+            self.assertIn("Deliberately induced failure", notes)
+            self.assertEqual(result["summary"]["total_failed"], 1)
+            self.assertEqual(result["summary"]["total_succeeded"], 4)
+            failed_doc = [d for d in result["documents"] if d["status"] == "failed"]
+            self.assertEqual([d["key"] for d in failed_doc], ["detailed_syllabus"])
         finally:
             exp.generate_detailed_syllabus_docx = original_gen
 
