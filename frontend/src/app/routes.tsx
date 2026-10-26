@@ -15,6 +15,16 @@ import { OutputScreen } from "./screens/OutputScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { QuestionPaperScreen } from "./screens/QuestionPaperScreen";
 import { SignupScreen } from "./screens/SignupScreen";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+
+function QuestionPaperRoute() {
+  return (
+    <ErrorBoundary title="Question Paper failed to load">
+      <QuestionPaperScreen />
+    </ErrorBoundary>
+  );
+}
+
 export const router = createBrowserRouter([
   {
     path: "/",
@@ -42,7 +52,7 @@ export const router = createBrowserRouter([
       { path: "assembly",        Component: AssemblyScreen         },
       { path: "output",          Component: OutputScreen           },
       { path: "analytics",       Component: AnalyticsScreen        },
-      { path: "question-paper",  Component: QuestionPaperScreen    },
+      { path: "question-paper",  Component: QuestionPaperRoute     },
       { path: "settings",        Component: SettingsScreen         },
     ],
   },

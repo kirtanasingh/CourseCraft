@@ -29,6 +29,7 @@ import {
   X,
   Sliders,
   Check,
+  Info,
   RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
