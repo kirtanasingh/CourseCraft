@@ -790,12 +790,21 @@ export const questionPaperApi = {
     ),
 
   regenerateQuestion: (courseId: string, questionId: string, payload?: any) =>
-    authorizedRequest<{ status: string; question: any }>(
+    authorizedRequest<{ status: string; message?: string; question: any }>(
       `/api/question-paper/${encodeURIComponent(courseId)}/questions/${encodeURIComponent(questionId)}/regenerate`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload || {}),
+      }
+    ),
+
+  undoQuestion: (courseId: string, questionId: string) =>
+    authorizedRequest<{ status: string; question: any }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/questions/${encodeURIComponent(questionId)}/undo`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
       }
     ),
 

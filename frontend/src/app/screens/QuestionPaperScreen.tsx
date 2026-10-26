@@ -28,8 +28,8 @@ import {
   HelpCircle,
   X,
   Sliders,
-  Info,
   Check,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -1151,7 +1151,16 @@ export function QuestionPaperScreen() {
       const res = await questionPaperApi.regenerateQuestion(selectedCourseId, qId, {
         session_id: sessionId,
       });
-      if (res?.question) {
+      if (res?.status === "failed") {
+        if (res?.question) {
+          setQuestions((prev) =>
+            prev.map((q) => (q.id === qId ? res.question : q))
+          );
+        }
+        toast.error("Regenerate failed", {
+          description: `${res.message || "Model failed to generate verified question"}; your previous version was kept.`,
+        });
+      } else if (res?.question) {
         setQuestions((prev) =>
           prev.map((q) => (q.id === qId ? res.question : q))
         );
@@ -1161,6 +1170,21 @@ export function QuestionPaperScreen() {
       toast.error("Regeneration failed", { description: err.message });
     } finally {
       setRegeneratingQuestionId(null);
+    }
+  };
+
+  const handleUndoQuestion = async (qId: string) => {
+    if (!selectedCourseId || !qId) return;
+    try {
+      const res = await questionPaperApi.undoQuestion(selectedCourseId, qId);
+      if (res?.question) {
+        setQuestions((prev) =>
+          prev.map((q) => (q.id === qId ? res.question : q))
+        );
+        toast.success("Reverted to previous version.");
+      }
+    } catch (err: any) {
+      toast.error("Undo failed", { description: err.message });
     }
   };
 
@@ -2885,6 +2909,24 @@ export function QuestionPaperScreen() {
                                     </div>
                                   )}
 
+                                  {/* Regenerate error notice if previous version kept */}
+                                  {q.regenerate_error && (
+                                    <div
+                                      className="p-3 rounded-xl border text-xs flex items-start gap-2"
+                                      style={{
+                                        background: T.status.warning.bg,
+                                        borderColor: T.status.warning.border,
+                                        color: T.status.warning.text,
+                                      }}
+                                    >
+                                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                                      <div>
+                                        <span className="font-bold">Regenerate Notice: </span>
+                                        Regenerate failed: {q.regenerate_error}; your previous version was kept.
+                                      </div>
+                                    </div>
+                                  )}
+
                                   {/* Question content */}
                                   {isEditing ? (
                                     <div className="space-y-2">
@@ -2976,6 +3018,21 @@ export function QuestionPaperScreen() {
                                         )}
                                         {isRegenerating ? "Regenerating..." : "Regenerate"}
                                       </button>
+
+                                      {Array.isArray(q.versions) && q.versions.length > 0 && (
+                                        <button
+                                          onClick={() => handleUndoQuestion(q.id)}
+                                          className="px-2.5 py-1 rounded-lg border flex items-center gap-1 font-medium transition-colors"
+                                          style={{
+                                            borderColor: T.border,
+                                            background: T.surfaceSunken,
+                                            color: T.text,
+                                          }}
+                                          title={`Revert to previous version (${q.versions.length} available)`}
+                                        >
+                                          <RotateCcw className="w-3 h-3" /> Undo ({q.versions.length})
+                                        </button>
+                                      )}
 
                                       {!isApproved && (
                                         <button

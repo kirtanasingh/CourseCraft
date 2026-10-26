@@ -23,6 +23,7 @@ from app.services.question_paper_service import (
     generate_questions_for_paper,
     prepare_audit_feed_from_paper,
     regenerate_single_question,
+    undo_single_question,
     validate_paper_structure,
 )
 from app.services.question_types_service import get_question_types_for_module
@@ -1218,7 +1219,7 @@ def regenerate_single_question_endpoint(
 
     updated_questions = list(paper.questions)
     try:
-        new_q = regenerate_single_question(
+        res = regenerate_single_question(
             course_name=course.course_name,
             target_question_id=question_id,
             all_questions=updated_questions,
@@ -1229,6 +1230,21 @@ def regenerate_single_question_endpoint(
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))
 
+    if not res.get("success"):
+        # ATOMIC SAFETY (Requirement B.4): Keep the old question and its status.
+        # Save notice onto paper so faculty can see the real failure reason.
+        paper.questions = updated_questions
+        db.commit()
+        return {
+            "status": "failed",
+            "message": res.get("error"),
+            "question": res.get("question"),
+            "paper_id": str(paper.id),
+            "version": paper.version,
+            "is_new_version": False,
+        }
+
+    new_q = res["question"]
     new_q["id"] = question_id
     paper.questions = updated_questions
     paper.status = _compute_paper_status(updated_questions, "Draft")
@@ -1250,6 +1266,47 @@ def regenerate_single_question_endpoint(
         "paper_id": str(paper.id),
         "version": paper.version,
         "is_new_version": is_new_version,
+    }
+
+
+@router.post("/{course_id}/questions/{question_id}/undo")
+def undo_question_endpoint(
+    course_id: uuid.UUID,
+    question_id: str,
+    paper_id: Optional[uuid.UUID] = Query(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Restores the previous version of a question from its version history (Requirement B.4)."""
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
+    if not paper or not paper.questions:
+        raise HTTPException(status_code=404, detail="No questions found for this paper")
+
+    updated_questions = list(paper.questions)
+    try:
+        restored_q = undo_single_question(question_id, updated_questions)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    paper.questions = updated_questions
+    paper.status = _compute_paper_status(updated_questions, "Draft")
+    db.commit()
+
+    draft = db.query(QuestionPaperWorkflowDraft).filter(
+        QuestionPaperWorkflowDraft.course_id == course.id,
+        QuestionPaperWorkflowDraft.user_id == user.id,
+    ).first()
+    if draft and draft.blueprint_config:
+        b_cfg = dict(draft.blueprint_config)
+        b_cfg["generated_questions"] = updated_questions
+        draft.blueprint_config = b_cfg
+        db.commit()
+
+    return {
+        "status": "undone",
+        "question": restored_q,
+        "paper_id": str(paper.id),
+        "version": paper.version,
     }
 
 

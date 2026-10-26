@@ -582,6 +582,210 @@ def plan_paper_slots(
     return slots
 
 
+def clean_and_sanitize_latex_math(text: str) -> str:
+    """Converts any LaTeX/math commands into clean plain text and standard Unicode,
+    and strips remaining backslashes and markdown so exported text is clean.
+    """
+    if not text:
+        return ""
+
+    # 1. LaTeX fractions: \frac{a}{b} -> (a)/(b) (repeat for nested)
+    for _ in range(4):
+        text = re.sub(r'\\frac\{([^{}]+)\}\{([^{}]+)\}', r'(\1)/(\2)', text)
+
+    replacements = [
+        (r'\\text\{([^{}]+)\}', r'\1'),
+        (r'\\mathrm\{([^{}]+)\}', r'\1'),
+        (r'\\mathbf\{([^{}]+)\}', r'\1'),
+        (r'\\mathit\{([^{}]+)\}', r'\1'),
+        (r'\\operatorname\{([^{}]+)\}', r'\1'),
+        (r'\\sqrt\{([^{}]+)\}', r'√(\1)'),
+        (r'\\sqrt', '√'),
+        (r'\\sum', '∑'),
+        (r'\\prod', '∏'),
+        (r'\\int', '∫'),
+        (r'\\alpha', 'α'),
+        (r'\\beta', 'β'),
+        (r'\\gamma', 'γ'),
+        (r'\\delta', 'δ'),
+        (r'\\epsilon', 'ε'),
+        (r'\\theta', 'θ'),
+        (r'\\lambda', 'λ'),
+        (r'\\mu', 'μ'),
+        (r'\\pi', 'π'),
+        (r'\\sigma', 'σ'),
+        (r'\\phi', 'φ'),
+        (r'\\omega', 'ω'),
+        (r'\\Delta', 'Δ'),
+        (r'\\Sigma', 'Σ'),
+        (r'\\Omega', 'Ω'),
+        (r'\\leq', '≤'),
+        (r'\\le', '≤'),
+        (r'\\geq', '≥'),
+        (r'\\ge', '≥'),
+        (r'\\neq', '≠'),
+        (r'\\approx', '≈'),
+        (r'\\times', '×'),
+        (r'\\cdot', '·'),
+        (r'\\pm', '±'),
+        (r'\\infty', '∞'),
+        (r'\\in', '∈'),
+        (r'\\notin', '∉'),
+        (r'\\subset', '⊂'),
+        (r'\\cup', '∪'),
+        (r'\\cap', '∩'),
+        (r'\\log', 'log'),
+        (r'\\ln', 'ln'),
+        (r'\\exp', 'exp'),
+        (r'\\left\(', '('),
+        (r'\\right\)', ')'),
+        (r'\\left\[', '['),
+        (r'\\right\]', ']'),
+        (r'\\\(', ''),
+        (r'\\\)', ''),
+        (r'\\\[', ''),
+        (r'\\\]', ''),
+        (r'\\quad', ' '),
+        (r'\\qquad', ' '),
+        (r'\\,', ' '),
+        (r'\\;', ' '),
+        (r'\\ ', ' '),
+    ]
+    for pattern, repl in replacements:
+        text = re.sub(pattern, repl, text)
+
+    # Strip remaining backslashes
+    text = text.replace('\\', '')
+
+    # Strip markdown bold, italics, headers, code fences
+    text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)
+    text = re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)', r'\1', text)
+    text = re.sub(r'#+\s*', '', text)
+    text = text.replace('`', '')
+
+    return text.strip()
+
+
+def repair_json_string(raw: str) -> str:
+    """Pre-processes raw model output into parseable JSON:
+    - Strips code fences
+    - Extracts outermost {...}
+    - Protects LaTeX commands starting with \\f and \\t from becoming formfeed or tab
+    - Escapes lone backslashes that are not valid JSON escape sequences
+    """
+    if not raw:
+        return ""
+    text = raw.strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"```$", "", text, flags=re.MULTILINE)
+
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end > start:
+        text = text[start:end+1]
+
+    # Pre-emptively escape LaTeX commands starting with \f or \t (so \frac and \text don't become formfeed or tab)
+    text = re.sub(r'\\(frac|forall|flat|text|times|theta|tau|tilde|tan|top|to)\b', r'\\\\\1', text)
+
+    # Escape invalid JSON escapes (e.g. \s, \a, \(, \), \ )
+    # Valid JSON escapes: " \ / b f n r t uXXXX
+    text = re.sub(r'\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})', r'\\\\', text)
+
+    return text
+
+
+def parse_delimiter_response(text: str) -> Dict[str, Any]:
+    """Fallback parser for delimiter format:
+    QUESTION: ...
+    MODEL_ANSWER: ...
+    KEY_CONCEPTS: ...
+    CITATION_PAGE: ...
+    """
+    lines = text.strip().splitlines()
+    data: Dict[str, Any] = {
+        "question_text": "",
+        "model_answer_outline": "",
+        "key_concepts_tested": [],
+        "citation_page": 1,
+    }
+    current_key = None
+    buf: List[str] = []
+
+    for line in lines:
+        s_line = line.strip()
+        u_line = s_line.upper()
+        if u_line.startswith("QUESTION:"):
+            if current_key:
+                data[current_key] = "\n".join(buf).strip()
+            current_key = "question_text"
+            buf = [s_line[len("QUESTION:"):].strip()]
+        elif u_line.startswith("MODEL_ANSWER:") or u_line.startswith("MODEL ANSWER:") or u_line.startswith("RUBRIC:"):
+            if current_key:
+                data[current_key] = "\n".join(buf).strip()
+            current_key = "model_answer_outline"
+            buf = [re.sub(r'^(?:MODEL_ANSWER|MODEL ANSWER|RUBRIC):\s*', '', s_line, flags=re.IGNORECASE).strip()]
+        elif u_line.startswith("KEY_CONCEPTS:") or u_line.startswith("KEY CONCEPTS:") or u_line.startswith("CONCEPTS:"):
+            if current_key:
+                data[current_key] = "\n".join(buf).strip()
+            current_key = "key_concepts_tested"
+            concepts_str = re.sub(r'^(?:KEY_CONCEPTS|KEY CONCEPTS|CONCEPTS):\s*', '', s_line, flags=re.IGNORECASE).strip()
+            buf = [c.strip() for c in concepts_str.split(",") if c.strip()]
+        elif u_line.startswith("CITATION_PAGE:") or u_line.startswith("PAGE:"):
+            if current_key and current_key != "key_concepts_tested":
+                data[current_key] = "\n".join(buf).strip()
+            current_key = None
+            page_val = re.sub(r'^(?:CITATION_PAGE|PAGE):\s*', '', s_line, flags=re.IGNORECASE).strip()
+            try:
+                m_page = re.search(r'\d+', page_val)
+                if m_page:
+                    data["citation_page"] = int(m_page.group())
+            except Exception:
+                pass
+        else:
+            if current_key == "key_concepts_tested":
+                buf.extend([c.strip() for c in s_line.split(",") if c.strip()])
+            elif current_key:
+                buf.append(line)
+
+    if current_key:
+        if current_key == "key_concepts_tested":
+            data[current_key] = buf
+        else:
+            data[current_key] = "\n".join(buf).strip()
+
+    return data
+
+
+def validate_and_fix_part_marks(question_text: str, total_marks: int) -> Tuple[bool, str, str]:
+    """Validates that explicit part marks in the question text sum up to the total marks.
+    If contradictory (e.g. 5 marks total with 3 parts of 2 marks each = 6), rejects or fixes.
+    """
+    if not question_text:
+        return True, "", ""
+
+    # Check for "N marks each" contradictions
+    each_matches = re.findall(r'\(?(\d+)\s*marks?\s*each\)?', question_text, flags=re.IGNORECASE)
+    if each_matches:
+        each_val = int(each_matches[0])
+        parts_count = len(re.findall(r'(?:\([a-z0-9ivx]+\)|\[[a-z0-9ivx]+\])', question_text, flags=re.IGNORECASE))
+        if parts_count > 1 and parts_count * each_val != total_marks:
+            # Fix text if possible, e.g. replace conflicting "X marks each" with proper total
+            fixed_text = re.sub(r'\(\s*\d+\s*marks?\s*total\s*,\s*\d+\s*marks?\s*each[^\)]*\)', f'({total_marks} marks total)', question_text, flags=re.IGNORECASE)
+            fixed_text = re.sub(r'\(\s*\d+\s*marks?\s*each[^\)]*\)', '', fixed_text, flags=re.IGNORECASE)
+            return False, f"Part marks ({parts_count} parts × {each_val} marks = {parts_count * each_val}) do not equal sub-question marks ({total_marks}).", fixed_text
+
+    # Check for explicit bracketed part marks like [2 marks], [3 marks]
+    bracketed_matches = re.findall(r'\[(\d+)\s*marks?\]|\((\d+)\s*marks?\)', question_text, flags=re.IGNORECASE)
+    if bracketed_matches:
+        vals = [int(m[0] or m[1]) for m in bracketed_matches if int(m[0] or m[1]) != total_marks]
+        if len(vals) >= 2:
+            sum_vals = sum(vals)
+            if sum_vals != total_marks:
+                return False, f"Explicit part marks sum to {sum_vals} ({' + '.join(map(str, vals))}), but sub-question total is {total_marks} marks.", question_text
+
+    return True, "", question_text
+
+
 def generate_single_question_prompt(
     course_name: str,
     module_no: int,
@@ -594,6 +798,7 @@ def generate_single_question_prompt(
     retrieved_chunks: List[Dict[str, Any]],
     existing_questions: List[str],
     question_type: Optional[str] = None,
+    feedback: Optional[str] = None,
 ) -> str:
     """Builds prompt for generating one scenario-based question matching VIT standards."""
     context_text = "\n\n".join([
@@ -604,14 +809,36 @@ def generate_single_question_prompt(
     avoid_text = "\n- ".join([f'"{q[:120]}..."' for q in existing_questions[-6:]]) if existing_questions else "None"
     target_style = question_type or archetype.replace("_", " ").title()
 
-    depth_instruction = ""
-    if marks >= 10:
-        depth_instruction = f"""
-DEPTH AND MULTI-PART RIGOR:
-This question carries {marks} Marks (high-weightage). You MUST formulate a multi-part question with deep technical synthesis (e.g., part (i) system architecture, protocol schema, or formal formulation; part (ii) analytical calculation, state-transition trace, trade-off matrix, or operational bounds) demanding comprehensive university-level mastery.
+    if marks == 5:
+        marks_split_instruction = (
+            "MARK SPLIT INSTRUCTION (5 Marks):\n"
+            "- If formulating a single-part question: full 5 Marks.\n"
+            "- If dividing into sub-parts, use EXACTLY this split: Part (a) 2 Marks, Part (b) 3 Marks (total: 5 Marks).\n"
+            "- NEVER state conflicting part marks like '2 marks each' for 3 parts (which would equal 6 marks)!"
+        )
+    elif marks >= 10:
+        marks_split_instruction = (
+            f"MARK SPLIT INSTRUCTION ({marks} Marks):\n"
+            f"- This question carries {marks} Marks (high-weightage). Formulate a multi-part question with deep technical synthesis.\n"
+            f"- If dividing into two parts: Part (a) 5 Marks, Part (b) 5 Marks (5 + 5 = 10 Marks).\n"
+            f"- If dividing into three parts: Part (a) 4 Marks, Part (b) 3 Marks, Part (c) 3 Marks (4 + 3 + 3 = 10 Marks).\n"
+            f"- The sum of all part marks MUST equal {marks} Marks."
+        )
+    elif marks == 2:
+        marks_split_instruction = "Single-part question for 2 Marks."
+    else:
+        marks_split_instruction = f"Ensure all sub-part marks sum exactly to {marks} Marks."
+
+    feedback_banner = ""
+    if feedback:
+        feedback_banner = f"""
+CRITICAL CORRECTION FROM PREVIOUS ATTEMPT:
+Your previous attempt failed validation for the following reason:
+>>> {feedback} <<<
+You MUST strictly correct this defect in this response.
 """
 
-    return f"""You are a senior VIT faculty and examination committee member setting a formal exam paper for:
+    return f"""You are a senior VIT faculty and examination committee member setting a formal university exam question for:
 Course: {course_name}
 Target Module: Module {module_no}
 Subtopic: {subtopic}
@@ -620,7 +847,21 @@ Target Bloom's Taxonomy Level: {bloom_level}
 Target Question Type / Style: {target_style}
 Question Category: {category}
 Weightage: {marks} Marks
-{depth_instruction}
+{feedback_banner}
+{marks_split_instruction}
+
+MATHEMATICAL AND FORMULA NOTATION RULES (MANDATORY):
+- Write ALL mathematics, equations, derivations, matrices, and variables in PLAIN TEXT and standard Unicode only (e.g. ∑, ∏, √, ≤, ≥, ≠, ±, ×, ·, ∈, α, β, θ, μ, σ, λ, π, x², x_i, W_k).
+- NEVER use LaTeX syntax (do NOT use \\sum, \\frac, \\alpha, \\log, \\text, \\(, \\), \\[, \\]).
+- NEVER output backslashes ('\\') anywhere in your output.
+- Do NOT use markdown bold (**) or headers (###) or code blocks.
+
+CRITICAL SELF-CONTAINED REQUIREMENT:
+The question MUST be 100% self-contained for a student taking an exam hall test.
+- NEVER mention file names (e.g. OSnotes.pdf, MLnotes.pdf, AInotes.pdf).
+- NEVER use phrases like "from the notes", "in the excerpt", "on page X", "from the provided material", or "using the table from the notes".
+- If the question requires a table, system data, trace values, or scenario parameters, state the complete table or numbers DIRECTLY inside the question text itself.
+
 REFERENCE MATERIAL GROUNDING:
 {context_text}
 
@@ -630,13 +871,13 @@ Do NOT repeat, mirror, or paraphrase the sentence structures, opening phrases, o
 
 CRITICAL GROUNDING AND DOMAIN CONSTRAINTS:
 1. Stay strictly within the domain of '{course_name}' and specifically the subtopic '{subtopic}'.
-2. Under NO circumstances include terms, algorithms, protocols, or concepts from other disciplines (e.g. do NOT introduce computer networks or sports into a Data Structures exam; do NOT introduce sorting or sports into a Networking exam; do NOT introduce software algorithms or networking protocols into a Physical Education exam).
+2. Under NO circumstances include terms, algorithms, protocols, or concepts from other disciplines.
 3. Use ONLY the provided source text. If the source text is insufficient to form an authentic, technically sound university exam question for this subtopic, return EXACTLY: {{"question_text": "INSUFFICIENT_SOURCE", "reason": "Insufficient material in provided text."}}
 
 STYLE REQUIREMENTS (VIT STANDARD):
 1. Never produce generic 'Explain the core principles of...' questions.
 2. Directly integrate technical terminology and specific parameters from {subtopic} and the provided excerpts.
-3. Provide a clear model answer outline (4-5 key evaluation points with mark allocations summing to {marks} marks).
+3. Provide a clear model answer outline with mark allocations summing to {marks} marks.
 
 Return ONLY a JSON object with this exact shape:
 {{
@@ -655,13 +896,17 @@ def verify_question_candidate(
     existing_questions: List[str],
     course_name: str = "",
     subtopic: str = "",
+    marks: int = 5,
 ) -> Dict[str, Any]:
     """
     Verifier checks:
     1. Rejects empty, too short, or 'INSUFFICIENT_SOURCE' responses.
     2. Rejects near-duplicates (pairwise token Jaccard similarity > 0.8 with any existing question).
-    3. Rejects questions with terms/formulas/names not present in the retrieved source chunks.
-    4. Rejects cross-domain terminology leakage.
+    3. Rejects references to source files, notes, page, slide, or excerpts (Requirement B.6).
+    4. Rejects contradictory or wrong part marks summation (Requirement B.5).
+    5. Rejects remaining unescaped LaTeX backslashes.
+    6. Rejects cross-domain terminology leakage.
+    7. Rejects ungrounded technical acronyms not in source text.
     """
     if not cand_text or not cand_text.strip():
         return {"valid": False, "reason": "Generated question text is empty."}
@@ -672,6 +917,35 @@ def verify_question_candidate(
 
     if len(cand_text.strip()) < 20:
         return {"valid": False, "reason": f"Generated question text is too short ({len(cand_text.strip())} chars)."}
+
+    # Backslash check
+    if "\\" in cand_text:
+        return {"valid": False, "reason": "Question text contains raw backslashes or LaTeX formatting. Plain text required."}
+
+    # Self-contained check (Requirement B.6)
+    forbidden_terms = [
+        "osnotes", "ainotes", "mlnotes", ".pdf", ".docx", ".txt", ".ppt",
+        "from the excerpt", "process table excerpt", "excerpt from",
+        "provided excerpt", "in the excerpt", "provided material",
+        "reference material", "from the notes", "according to the notes",
+        "in the notes", "as mentioned in the notes", "on page ", "from page ",
+        "page number", "slide number", "on slide"
+    ]
+    cand_lower = cand_text.lower()
+    for term in forbidden_terms:
+        if term in cand_lower:
+            return {
+                "valid": False,
+                "reason": f"Question text contains reference to source document/notes/page/excerpt ('{term}'). Questions must be completely self-contained with all scenario data embedded directly in the question.",
+            }
+
+    # Marks split check (Requirement B.5)
+    is_marks_valid, marks_err, _ = validate_and_fix_part_marks(cand_text, marks)
+    if not is_marks_valid:
+        return {
+            "valid": False,
+            "reason": marks_err,
+        }
 
     # 1. Similarity check against all previous questions
     for prev_q in existing_questions:
@@ -697,7 +971,6 @@ def verify_question_candidate(
     is_pe_course = any(t in c_name_lower for t in ["physical education", "fitness", "sports", "wellness", "athletic"])
     is_cs_course = any(t in c_name_lower for t in ["network", "computing", "software", "database", "data structures", "algorithms", "cyber", "artificial intelligence", "machine learning", "ai", "operating systems"])
 
-    cand_lower = cand_text.lower()
     if is_pe_course:
         for t in cs_networking_terms:
             if re.search(r"\b" + re.escape(t) + r"\b", cand_lower):
@@ -846,11 +1119,12 @@ def generate_and_verify_slot(
             ),
         }
 
-    # 2. Generator + Verifier (up to 3 retries)
+    # 2. Generator + Verifier (up to 3 retries with dynamic feedback)
     last_reason = "Generation did not succeed"
     cand_text = ""
     cand_data: Dict[str, Any] = {}
     completion_limit = 4096
+    feedback_msg: Optional[str] = None
 
     if getattr(settings, "GROQ_API_KEY", None):
         for attempt in range(3):
@@ -867,6 +1141,7 @@ def generate_and_verify_slot(
                 retrieved_chunks=chunks,
                 existing_questions=existing_questions_text or [],
                 question_type=q_type,
+                feedback=feedback_msg,
             )
 
             try:
@@ -879,6 +1154,7 @@ def generate_and_verify_slot(
                     json_mode=True,
                     temperature=temp,
                     max_completion_tokens=completion_limit,
+                    max_retries=3,
                 )
 
                 finish_reason = getattr(response.choices[0], "finish_reason", "stop")
@@ -899,21 +1175,45 @@ def generate_and_verify_slot(
                 )
 
                 if finish_reason == "length":
-                    last_reason = f"model returned incomplete content, finish_reason=length ({c_tokens} tokens vs limit {completion_limit})"
-                    completion_limit += 2048
+                    last_reason = f"Model returned incomplete content (finish_reason=length, {c_tokens} tokens vs limit {completion_limit})"
+                    completion_limit = min(8192, completion_limit + 2048)
+                    feedback_msg = f"Previous response exceeded token budget ({c_tokens} tokens) and was cut off. Be concise."
                     continue
 
                 if not raw_content.strip():
-                    last_reason = f"model returned empty content, finish_reason={finish_reason}"
+                    last_reason = f"Model returned empty content (finish_reason={finish_reason})"
+                    feedback_msg = "Previous response was empty. You must provide a complete question JSON object."
                     continue
 
-                cand_data = _parse_json_object(raw_content)
+                # 3-Tier Parsing Hierarchy (Requirement B.2)
+                cand_data = {}
+                parse_err_msg = ""
+                try:
+                    repaired = repair_json_string(raw_content)
+                    cand_data = json.loads(repaired)
+                except Exception as ex1:
+                    parse_err_msg = str(ex1)
+                    try:
+                        cand_data = _parse_json_object(raw_content)
+                    except Exception as ex2:
+                        parse_err_msg = str(ex2)
+                        cand_data = parse_delimiter_response(raw_content)
+
                 cand_text = str(cand_data.get("question_text", "")).strip()
+                if not cand_text:
+                    last_reason = f"JSON parse error after repairs: {parse_err_msg or 'empty question_text'}"
+                    feedback_msg = f"JSON parse failed ({last_reason}). Output valid plain text without backslashes."
+                    continue
+
+                # Math & formatting post-processor (Requirement B.1)
+                cand_text = clean_and_sanitize_latex_math(cand_text)
+                model_ans = clean_and_sanitize_latex_math(str(cand_data.get("model_answer_outline", "")).strip())
+                cand_data["question_text"] = cand_text
+                cand_data["model_answer_outline"] = model_ans
 
                 if "insufficient" in cand_text.lower():
                     ins_reason = cand_data.get("reason", "Source text does not cover topic")
                     last_reason = f"Model reported source text is insufficient: {ins_reason}"
-                    # Do not pointlessly retry if model determined source is insufficient
                     break
 
                 # Verifier check
@@ -923,6 +1223,7 @@ def generate_and_verify_slot(
                     existing_questions=existing_questions_text or [],
                     course_name=course_name,
                     subtopic=subtopic,
+                    marks=marks_each,
                 )
 
                 if v_res["valid"]:
@@ -940,22 +1241,86 @@ def generate_and_verify_slot(
                         "question_type": q_type,
                         "category": cat,
                         "marks": marks_each,
-                        "model_answer_outline": str(cand_data.get("model_answer_outline", "")).strip(),
+                        "model_answer_outline": model_ans,
                         "source_file": cand_data.get("citation_filename") or chunks[0]["filename"],
                         "source_page": cand_data.get("citation_page") or chunks[0].get("page_or_slide", 1),
                         "status": "verified",
                         "needs_faculty_edit": False,
                         "flag_reason": "",
+                        "versions": [],
                     }
                 else:
                     last_reason = v_res["reason"]
+                    feedback_msg = v_res["reason"]
 
             except json.JSONDecodeError as jde:
                 last_reason = f"JSON parse error: {str(jde)}"
+                feedback_msg = f"JSON decode failed ({str(jde)}). Avoid all backslashes and LaTeX formatting."
                 continue
             except Exception as e:
                 last_reason = f"AI Generation error: {str(e)}"
+                feedback_msg = f"Generation encountered error: {str(e)}"
                 continue
+
+        # Final delimiter format fallback if JSON attempts failed (Requirement B.2.c)
+        if not cand_text or last_reason:
+            try:
+                delim_prompt = (
+                    f"Output the question for {subtopic} ({marks_each} Marks) in plain delimiter format, NOT JSON:\n"
+                    f"QUESTION: <question text in plain Unicode math without backslashes>\n"
+                    f"MODEL_ANSWER: <outline with marks summing to {marks_each}>\n"
+                    f"KEY_CONCEPTS: <comma-separated>\n"
+                    f"CITATION_PAGE: <number>\n\n"
+                    f"Reference context:\n{source_text[:2500]}"
+                )
+                d_resp = request_groq_completion(
+                    model=settings.GROQ_MODEL,
+                    messages=[
+                        {"role": "user", "content": delim_prompt},
+                    ],
+                    json_mode=False,
+                    temperature=0.0,
+                    max_completion_tokens=completion_limit,
+                    max_retries=2,
+                )
+                d_raw = d_resp.choices[0].message.content or ""
+                d_data = parse_delimiter_response(d_raw)
+                d_q_text = clean_and_sanitize_latex_math(d_data.get("question_text", ""))
+                d_ans_text = clean_and_sanitize_latex_math(d_data.get("model_answer_outline", ""))
+                if d_q_text and len(d_q_text) >= 20:
+                    v_d = verify_question_candidate(
+                        cand_text=d_q_text,
+                        source_chunks=chunks,
+                        existing_questions=existing_questions_text or [],
+                        course_name=course_name,
+                        subtopic=subtopic,
+                        marks=marks_each,
+                    )
+                    if v_d["valid"]:
+                        return {
+                            "id": slot.get("id") or str(uuid.uuid4()),
+                            "question_number": q_num,
+                            "sub_letter": sub_letter,
+                            "choice_rule": choice_rule,
+                            "question_text": d_q_text,
+                            "module_no": str(mod_no),
+                            "subtopic": subtopic,
+                            "co_mapped": co,
+                            "bloom_level": bloom,
+                            "archetype": arch,
+                            "question_type": q_type,
+                            "category": cat,
+                            "marks": marks_each,
+                            "model_answer_outline": d_ans_text,
+                            "source_file": chunks[0]["filename"],
+                            "source_page": d_data.get("citation_page") or chunks[0].get("page_or_slide", 1),
+                            "status": "verified",
+                            "needs_faculty_edit": False,
+                            "flag_reason": "",
+                            "versions": [],
+                        }
+            except Exception as ex_delim:
+                logger.warning(f"Delimiter fallback also failed: {ex_delim}")
 
     # If verification failed or Groq was unavailable: NEVER insert dummy/fallback question!
     return {
@@ -978,8 +1343,8 @@ def generate_and_verify_slot(
         "status": "flagged",
         "needs_faculty_edit": True,
         "flag_reason": f"Needs faculty edit: {last_reason}",
+        "versions": [],
     }
-
 
 
 def regenerate_single_question(
@@ -993,6 +1358,8 @@ def regenerate_single_question(
     """Regenerates a single question in-place:
     - Must differ from current and all other questions in the paper.
     - Keeps marks, module, question_type, CO, Bloom, and slot position.
+    - Atomic replacement: if regeneration fails, old question is preserved and error returned.
+    - Preserves history of last 3 versions for Undo.
     """
     target_idx = None
     target_q = None
@@ -1010,8 +1377,8 @@ def regenerate_single_question(
         "question_number": target_q.get("question_number", 1),
         "sub_letter": target_q.get("sub_letter", "A"),
         "choice_rule": target_q.get("choice_rule", ""),
-        "module_no": target_q.get("module_no", 1),
-        "subtopic": target_q.get("subtopic", ""),
+        "module_no": target_q.get("module_no") or target_q.get("module", 1),
+        "subtopic": target_q.get("subtopic") or target_q.get("topic", ""),
         "co_mapped": target_q.get("co_mapped", "CO1"),
         "bloom_level": target_q.get("bloom_level", "Understand"),
         "archetype": target_q.get("archetype", "applied_scenario"),
@@ -1038,9 +1405,86 @@ def regenerate_single_question(
         course_context=course_context,
     )
 
+    # Atomic validation (Requirement B.4): Do NOT destroy a previously good question!
+    cand_text = str(new_q.get("question_text", "")).strip()
+    is_valid = (
+        new_q.get("status") != "flagged"
+        and not new_q.get("needs_faculty_edit")
+        and len(cand_text) >= 20
+        and "[Needs Faculty" not in cand_text
+        and "INSUFFICIENT" not in cand_text.upper()
+    )
+
+    if not is_valid:
+        # ATOMIC RETENTION: Keep the previous question and its status!
+        failure_reason = new_q.get("flag_reason") or "Regenerated question failed verification."
+        target_q["regenerate_error"] = f"Regenerate failed: {failure_reason}; your previous version was kept."
+        return {
+            "success": False,
+            "error": target_q["regenerate_error"],
+            "question": target_q,
+        }
+
+    # SUCCESS: Save previous version into history (last 3 versions)
+    history = list(target_q.get("versions") or [])
+    prev_record = {
+        "question_text": target_q.get("question_text", ""),
+        "model_answer_outline": target_q.get("model_answer_outline", ""),
+        "status": target_q.get("status", "verified"),
+        "bloom_level": target_q.get("bloom_level"),
+        "marks": target_q.get("marks"),
+        "source_file": target_q.get("source_file"),
+        "source_page": target_q.get("source_page"),
+    }
+    history.insert(0, prev_record)
+    new_q["versions"] = history[:3]
+    new_q["regenerate_error"] = None
     new_q["id"] = target_question_id
+
     all_questions[target_idx] = new_q
-    return new_q
+    return {
+        "success": True,
+        "question": new_q,
+    }
+
+
+def undo_single_question(
+    target_question_id: str,
+    all_questions: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Restores the previous version of a question from its version history."""
+    target_idx = None
+    target_q = None
+    for idx, q in enumerate(all_questions):
+        if q.get("id") == target_question_id:
+            target_idx = idx
+            target_q = q
+            break
+
+    if target_idx is None or target_q is None:
+        raise ValueError(f"Question with ID '{target_question_id}' not found.")
+
+    versions = list(target_q.get("versions") or [])
+    if not versions:
+        raise ValueError("No previous versions available to undo.")
+
+    prev = versions.pop(0)
+    target_q["question_text"] = prev.get("question_text", target_q.get("question_text"))
+    target_q["model_answer_outline"] = prev.get("model_answer_outline", target_q.get("model_answer_outline"))
+    target_q["status"] = prev.get("status", "verified")
+    if "bloom_level" in prev:
+        target_q["bloom_level"] = prev["bloom_level"]
+    if "marks" in prev:
+        target_q["marks"] = prev["marks"]
+    if "source_file" in prev:
+        target_q["source_file"] = prev["source_file"]
+    if "source_page" in prev:
+        target_q["source_page"] = prev["source_page"]
+    target_q["versions"] = versions
+    target_q["regenerate_error"] = None
+
+    all_questions[target_idx] = target_q
+    return target_q
 
 
 def generate_questions_for_paper(
