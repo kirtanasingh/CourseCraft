@@ -10,7 +10,12 @@ export interface StatusTokens {
   warning: StatusPair;
   success: StatusPair;
   danger: StatusPair;
+  failed: StatusPair;
   info: StatusPair;
+  running: StatusPair;
+  pending: StatusPair;
+  queued: StatusPair;
+  neutral: StatusPair;
 }
 
 export interface ThemeTokens {
@@ -106,10 +111,35 @@ function buildTokens(
       text: isDark ? "#FECACA" : "#991B1B",
       border: isDark ? "rgba(239, 68, 68, 0.45)" : "#FCA5A5",
     },
+    failed: {
+      bg: isDark ? "rgba(239, 68, 68, 0.16)" : "#FEE2E2",
+      text: isDark ? "#FECACA" : "#991B1B",
+      border: isDark ? "rgba(239, 68, 68, 0.45)" : "#FCA5A5",
+    },
     info: {
       bg: isDark ? "rgba(99, 102, 241, 0.16)" : "#E0E7FF",
       text: isDark ? "#C7D2FE" : "#3730A3",
       border: isDark ? "rgba(99, 102, 241, 0.45)" : "#A5B4FC",
+    },
+    running: {
+      bg: isDark ? "rgba(14, 165, 233, 0.16)" : "#E0F2FE",
+      text: isDark ? "#7DD3FC" : "#0369A1",
+      border: isDark ? "rgba(14, 165, 233, 0.45)" : "#BAE6FD",
+    },
+    pending: {
+      bg: isDark ? "rgba(234, 179, 8, 0.16)" : "#FEF9C3",
+      text: isDark ? "#FDE047" : "#854D0E",
+      border: isDark ? "rgba(234, 179, 8, 0.45)" : "#FDE047",
+    },
+    queued: {
+      bg: isDark ? "rgba(148, 163, 184, 0.16)" : "#F1F5F9",
+      text: isDark ? "#E2E8F0" : "#334155",
+      border: isDark ? "rgba(148, 163, 184, 0.35)" : "#CBD5E1",
+    },
+    neutral: {
+      bg: isDark ? "rgba(148, 163, 184, 0.16)" : "#F1F5F9",
+      text: isDark ? "#E2E8F0" : "#334155",
+      border: isDark ? "rgba(148, 163, 184, 0.35)" : "#CBD5E1",
     },
   };
 
@@ -221,3 +251,6 @@ export function useTheme(): ThemeTokens {
   if (!ctx) throw new Error("useTheme must be used within ThemeProvider");
   return ctx;
 }
+
+export { StatusBadge, SizeBadge, StepChip, Card } from "../components/ThemeComponents";
+export type { StatusVariant, StatusBadgeProps, SizeBadgeProps, StepChipProps, CardProps } from "../components/ThemeComponents";

@@ -40,6 +40,22 @@
   --status-info-text:      #3730A3;
   --status-info-border:    #A5B4FC;
 
+  --status-running-bg:     #E0F2FE;
+  --status-running-text:   #0369A1;
+  --status-running-border: #BAE6FD;
+
+  --status-pending-bg:     #FEF9C3;
+  --status-pending-text:   #854D0E;
+  --status-pending-border: #FDE047;
+
+  --status-queued-bg:      #F1F5F9;
+  --status-queued-text:    #334155;
+  --status-queued-border:  #CBD5E1;
+
+  --status-neutral-bg:     #F1F5F9;
+  --status-neutral-text:   #334155;
+  --status-neutral-border: #CBD5E1;
+
   /* PPN Design System — Light */
   --ppn-bg:            #F8FAFC;
   --ppn-sidebar:       #FFFFFF;
@@ -133,6 +149,22 @@
   --status-info-bg:        rgba(99, 102, 241, 0.16);
   --status-info-text:      #C7D2FE;
   --status-info-border:    rgba(99, 102, 241, 0.45);
+
+  --status-running-bg:     rgba(14, 165, 233, 0.16);
+  --status-running-text:   #7DD3FC;
+  --status-running-border: rgba(14, 165, 233, 0.45);
+
+  --status-pending-bg:     rgba(234, 179, 8, 0.16);
+  --status-pending-text:   #FDE047;
+  --status-pending-border: rgba(234, 179, 8, 0.45);
+
+  --status-queued-bg:      rgba(148, 163, 184, 0.16);
+  --status-queued-text:    #E2E8F0;
+  --status-queued-border:  rgba(148, 163, 184, 0.35);
+
+  --status-neutral-bg:     rgba(148, 163, 184, 0.16);
+  --status-neutral-text:   #E2E8F0;
+  --status-neutral-border: rgba(148, 163, 184, 0.35);
 
   /* PPN Design System — Dark Navy */
   --ppn-bg:            #080920;

@@ -5,10 +5,11 @@ import {
   Bell,
   CheckCircle2,
   ChevronDown,
-  Eye,
   LogOut,
+  Moon,
   Settings,
   ShieldCheck,
+  Sun,
   XCircle,
   X,
 } from "lucide-react";
@@ -16,18 +17,20 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
 const PAGE_TITLES: Record<string, string> = {
-  "/dashboard":  "Dashboard",
-  "/upload":     "Generate AAP",
-  "/processing": "Processing",
-  "/agents":     "Agent Pipeline",
-  "/evaluator":  "NBA Evaluator",
-  "/review":     "Review AAP",
-  "/assembly":   "Assembly",
-  "/output":     "Output",
+  "/dashboard":       "Dashboard",
+  "/upload":          "Generate AAP",
+  "/processing":      "Processing",
+  "/agents":          "Agent Pipeline",
+  "/evaluator":       "NBA Evaluator",
+  "/review":          "Review AAP",
+  "/assembly":        "Assembly",
+  "/output":          "Output",
   "/analytics":       "Analytics",
   "/question-paper":  "Question Paper Studio",
   "/settings":        "Settings",
 };
+
+type NotificationVariant = "info" | "warning" | "failed" | "success";
 
 type NotificationItem = {
   id: number;
@@ -36,8 +39,7 @@ type NotificationItem = {
   timestamp: string;
   unread: boolean;
   icon: typeof CheckCircle2;
-  iconBg: string;
-  iconColor: string;
+  variant: NotificationVariant;
 };
 
 const INITIAL_NOTIFICATIONS: NotificationItem[] = [
@@ -48,8 +50,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     timestamp: "2m ago",
     unread: true,
     icon: CheckCircle2,
-    iconBg: "rgba(79,70,229,0.2)",
-    iconColor: "#818CF8",
+    variant: "info",
   },
   {
     id: 2,
@@ -58,8 +59,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     timestamp: "18m ago",
     unread: false,
     icon: AlertTriangle,
-    iconBg: "rgba(245,158,11,0.15)",
-    iconColor: "#F59E0B",
+    variant: "warning",
   },
   {
     id: 3,
@@ -68,8 +68,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     timestamp: "1h ago",
     unread: true,
     icon: XCircle,
-    iconBg: "rgba(239,68,68,0.15)",
-    iconColor: "#EF4444",
+    variant: "failed",
   },
   {
     id: 4,
@@ -78,8 +77,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     timestamp: "3h ago",
     unread: false,
     icon: ShieldCheck,
-    iconBg: "rgba(16,185,129,0.15)",
-    iconColor: "#10B981",
+    variant: "success",
   },
 ];
 
@@ -93,6 +91,7 @@ export function Header() {
   const [showNotifications, setShowNotifications] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
 
   const unreadCount = useMemo(
@@ -117,6 +116,9 @@ export function Header() {
       ) {
         setShowNotifications(false);
       }
+      if (showDrop && dropRef.current && !dropRef.current.contains(target)) {
+        setShowDrop(false);
+      }
     };
 
     document.addEventListener("mousedown", handlePointerDown);
@@ -125,7 +127,7 @@ export function Header() {
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("touchstart", handlePointerDown);
     };
-  }, [showNotifications]);
+  }, [showNotifications, showDrop]);
 
   const markAllRead = () => {
     setNotifications((items) => items.map((notification) => ({ ...notification, unread: false })));
@@ -143,18 +145,17 @@ export function Header() {
 
   return (
     <header
-      className="h-16 flex items-center justify-between flex-shrink-0"
+      className="h-16 flex items-center justify-between flex-shrink-0 transition-colors"
       style={{
-        background:     T.isDark ? T.headerBg : "#FFFFFF",
-        borderBottom:   `1px solid ${T.isDark ? T.headerBorder : "#E2E8F0"}`,
+        background:     T.headerBg,
+        borderBottom:   `1px solid ${T.headerBorder}`,
         padding:        "0 32px",
-        transition:     "background 200ms, border-color 200ms",
       }}
     >
       {/* Page title */}
-      <p className="text-base font-semibold" style={{ color: T.isDark ? "#F8FAFC" : "#0F172A" }}>{title}</p>
+      <p className="text-base font-semibold" style={{ color: T.text }}>{title}</p>
 
-      {/* Right: search + bell + avatar */}
+      {/* Right: search + theme toggle + bell + avatar */}
       <div className="flex items-center gap-3">
         {/* Search */}
         {isDashboard && (
@@ -166,45 +167,64 @@ export function Header() {
                 width:        320,
                 height:       36,
                 padding:      "0 14px",
-                background:   T.isDark ? T.inputBg : "#F8FAFC",
-                border:       `1px solid ${T.isDark ? T.inputBorder : "#E2E8F0"}`,
-                color:        T.isDark ? T.inputColor : "#0F172A",
+                background:   T.inputBg,
+                border:       `1px solid ${T.inputBorder}`,
+                color:        T.inputColor,
               }}
-              onFocus={(e) => { e.target.style.borderColor = "#4F46E5"; e.target.style.boxShadow = "0 0 0 3px rgba(79,70,229,0.12)"; }}
+              onFocus={(e) => {
+                e.target.style.borderColor = T.accent;
+                e.target.style.boxShadow = `0 0 0 3px ${T.status.info.bg}`;
+              }}
               onBlur={(e)  => {
-                e.target.style.borderColor = T.isDark ? T.inputBorder : "#E2E8F0";
+                e.target.style.borderColor = T.inputBorder;
                 e.target.style.boxShadow = "none";
               }}
             />
           </div>
         )}
 
+        {/* Quick Header Theme Toggle */}
+        <button
+          onClick={T.toggleTheme}
+          aria-label={`Toggle theme (currently ${T.isDark ? "Dark" : "Light"})`}
+          className="p-2 rounded-lg transition-colors border"
+          style={{
+            background: T.surfaceSunken,
+            borderColor: T.border,
+            color: T.textSecondary,
+          }}
+          title={T.isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+        >
+          {T.isDark ? (
+            <Moon className="w-4 h-4" style={{ color: T.textAccent }} />
+          ) : (
+            <Sun className="w-4 h-4" style={{ color: T.status.warning.text }} />
+          )}
+        </button>
+
         {/* Bell */}
         <button
           ref={bellButtonRef}
           onClick={() => setShowNotifications((value) => !value)}
-          className="relative p-2 rounded-lg transition-colors"
-          style={{ color: T.textSecondary }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = "rgba(79,70,229,0.08)";
-            e.currentTarget.style.color = T.textPrimary;
+          className="relative p-2 rounded-lg transition-colors border"
+          style={{
+            background: T.surfaceSunken,
+            borderColor: T.border,
+            color: T.textSecondary,
           }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = "transparent";
-            e.currentTarget.style.color = T.textSecondary;
-          }}
+          aria-label="Notifications"
         >
           <Bell className="w-4 h-4" />
           {unreadCount > 0 && (
             unreadCount === 1 ? (
               <span
                 className="absolute top-1 right-1 w-2 h-2 rounded-full"
-                style={{ background: "#DC2626" }}
+                style={{ background: T.status.danger.border }}
               />
             ) : (
               <span
-                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
-                style={{ background: "#DC2626" }}
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-bold"
+                style={{ background: T.status.danger.border, color: T.textOnAccent }}
               >
                 {unreadCount}
               </span>
@@ -220,26 +240,24 @@ export function Header() {
               top: 72,
               right: 32,
               width: 380,
-              background: T.isDark ? "#10122A" : "#FFFFFF",
-              border: `1px solid ${T.isDark ? "#1E2050" : "#E2E8F0"}`,
+              background: T.surfaceRaised,
+              border: `1px solid ${T.border}`,
               borderRadius: 14,
-              boxShadow: T.isDark ? "0 8px 32px rgba(8,9,32,0.8)" : "0 12px 32px rgba(15,23,42,0.12)",
+              boxShadow: T.cardShadow,
             }}
           >
             <div
               className="flex items-center gap-3 px-5 py-4"
-              style={{ borderBottom: `1px solid ${T.isDark ? "#1E2050" : "#E2E8F0"}` }}
+              style={{ borderBottom: `1px solid ${T.border}` }}
             >
-              <p className="text-[15px] font-medium" style={{ color: T.isDark ? "#F8FAFC" : "#0F172A" }}>
+              <p className="text-[15px] font-medium" style={{ color: T.text }}>
                 Notifications
               </p>
               <button
                 type="button"
                 onClick={markAllRead}
                 className="ml-auto text-[13px] font-medium transition-colors"
-                style={{ color: "#4F46E5" }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = "#818CF8"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = "#4F46E5"; }}
+                style={{ color: T.textAccent }}
               >
                 Mark all read
               </button>
@@ -247,9 +265,8 @@ export function Header() {
                 type="button"
                 onClick={() => setShowNotifications(false)}
                 className="flex items-center justify-center w-7 h-7 rounded-full transition-colors"
-                style={{ color: T.isDark ? "#475569" : "#94A3B8" }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = T.isDark ? "#F8FAFC" : "#0F172A"; e.currentTarget.style.background = "rgba(148,163,184,0.08)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = T.isDark ? "#475569" : "#94A3B8"; e.currentTarget.style.background = "transparent"; }}
+                style={{ color: T.textMuted }}
+                aria-label="Close notifications"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -259,6 +276,7 @@ export function Header() {
               <div className="max-h-[380px] overflow-y-auto">
                 {notifications.map((notification) => {
                   const Icon = notification.icon;
+                  const tokenPair = T.status[notification.variant];
                   return (
                     <button
                       key={notification.id}
@@ -267,33 +285,25 @@ export function Header() {
                       className="w-full flex items-center gap-3 px-5 py-[14px] text-left transition-colors"
                       style={{
                         minHeight: 76,
-                        borderBottom: `1px solid ${T.isDark ? "#1E2050" : "#E2E8F0"}`,
-                        background: notification.unread
-                          ? (T.isDark ? "rgba(79,70,229,0.03)" : "rgba(79,70,229,0.04)")
-                          : "transparent",
-                        borderLeft: notification.unread ? "2px solid #4F46E5" : "2px solid transparent",
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = T.isDark ? "rgba(79,70,229,0.06)" : "rgba(79,70,229,0.08)"; }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.background = notification.unread
-                          ? (T.isDark ? "rgba(79,70,229,0.03)" : "rgba(79,70,229,0.04)")
-                          : "transparent";
+                        borderBottom: `1px solid ${T.border}`,
+                        background: notification.unread ? T.status.info.bg : "transparent",
+                        borderLeft: notification.unread ? `3px solid ${T.accent}` : "3px solid transparent",
                       }}
                     >
                       <div
                         className="flex-shrink-0 w-[38px] h-[38px] rounded-full flex items-center justify-center"
-                        style={{ background: notification.iconBg }}
+                        style={{ background: tokenPair.bg, border: `1px solid ${tokenPair.border}` }}
                       >
-                        <Icon className="w-4 h-4" style={{ color: notification.iconColor }} />
+                        <Icon className="w-4 h-4" style={{ color: tokenPair.text }} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium" style={{ color: T.isDark ? "#F8FAFC" : "#0F172A" }}>
+                        <p className="truncate text-[13px] font-medium" style={{ color: T.text }}>
                           {notification.title}
                         </p>
                         <p
                           className="mt-0.5 text-[12px]"
                           style={{
-                            color: T.isDark ? "#94A3B8" : "#475569",
+                            color: T.textSecondary,
                             display: "-webkit-box",
                             WebkitBoxOrient: "vertical",
                             WebkitLineClamp: 2,
@@ -308,7 +318,7 @@ export function Header() {
                       </div>
                       <div className="flex-shrink-0 w-3 flex justify-end">
                         {notification.unread && (
-                          <span className="w-2 h-2 rounded-full" style={{ background: "#4F46E5" }} />
+                          <span className="w-2 h-2 rounded-full" style={{ background: T.accent }} />
                         )}
                       </div>
                     </button>
@@ -319,11 +329,11 @@ export function Header() {
               <div className="px-5 py-10 text-center">
                 <div
                   className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full"
-                  style={{ background: "rgba(71,85,105,0.18)" }}
+                  style={{ background: T.surfaceSunken }}
                 >
-                  <Bell className="h-6 w-6" style={{ color: "#64748B" }} />
+                  <Bell className="h-6 w-6" style={{ color: T.textMuted }} />
                 </div>
-                <p className="text-sm font-medium" style={{ color: T.textPrimary }}>
+                <p className="text-sm font-medium" style={{ color: T.text }}>
                   You are all caught up
                 </p>
                 <p className="mt-1 text-xs" style={{ color: T.textSecondary }}>
@@ -336,11 +346,9 @@ export function Header() {
               type="button"
               onClick={() => setShowNotifications(false)}
               className="w-full py-3 text-center text-[13px] font-medium transition-colors"
-              style={{ color: "#4F46E5", borderTop: `1px solid ${T.isDark ? "#1E2050" : "#E2E8F0"}` }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = T.isDark ? "rgba(79,70,229,0.06)" : "rgba(79,70,229,0.08)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+              style={{ color: T.textAccent, borderTop: `1px solid ${T.border}` }}
             >
-              View all notifications
+              Close
             </button>
           </div>
         )}
@@ -349,47 +357,80 @@ export function Header() {
         <div className="w-px h-6" style={{ background: T.divider }} />
 
         {/* Avatar + dropdown */}
-        <div className="relative">
+        <div className="relative" ref={dropRef}>
           <button
             onClick={() => setShowDrop((v) => !v)}
-            className="flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors"
-            onMouseEnter={(e) => e.currentTarget.style.background = "rgba(79,70,229,0.08)"}
-            onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+            className="flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors border"
+            style={{
+              background: T.surfaceSunken,
+              borderColor: T.border,
+            }}
           >
             <div
-              className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
-              style={{ background: "#4F46E5" }}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
+              style={{ background: T.accent, color: T.textOnAccent }}
             >
               {(user?.full_name || "Faculty").split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "FM"}
             </div>
-            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{user?.full_name ?? "Faculty Member"}</span>
+            <span className="text-sm font-medium" style={{ color: T.text }}>{user?.full_name ?? "Faculty Member"}</span>
             <ChevronDown className="w-3.5 h-3.5" style={{ color: T.textMuted }} />
           </button>
 
           {showDrop && (
             <div
-              className="absolute right-0 mt-1 w-44 rounded-xl overflow-hidden z-50"
+              className="absolute right-0 mt-1 w-48 rounded-xl overflow-hidden z-50 transition-all"
               style={{
-                background:  T.cardBg,
-                border:      `1px solid ${T.cardBorder}`,
-                boxShadow:   "0 8px 32px rgba(0,0,0,0.2)",
+                background:  T.surfaceRaised,
+                border:      `1px solid ${T.border}`,
+                boxShadow:   T.cardShadow,
               }}
             >
               <button
                 onClick={() => { navigate("/settings"); setShowDrop(false); }}
                 className="w-full px-4 py-2.5 text-left text-xs flex items-center gap-2.5 transition-colors"
                 style={{ color: T.textSecondary }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(79,70,229,0.08)"; e.currentTarget.style.color = T.textPrimary; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = T.textSecondary; }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = T.surfaceSunken;
+                  e.currentTarget.style.color = T.text;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "transparent";
+                  e.currentTarget.style.color = T.textSecondary;
+                }}
               >
                 <Settings className="w-3.5 h-3.5" /> Settings
               </button>
               <button
+                onClick={() => { T.toggleTheme(); setShowDrop(false); }}
+                className="w-full px-4 py-2.5 text-left text-xs flex items-center justify-between transition-colors border-t"
+                style={{ color: T.textSecondary, borderColor: T.border }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = T.surfaceSunken;
+                  e.currentTarget.style.color = T.text;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "transparent";
+                  e.currentTarget.style.color = T.textSecondary;
+                }}
+              >
+                <span className="flex items-center gap-2.5">
+                  {T.isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                  Theme
+                </span>
+                <span className="text-[11px] font-semibold uppercase" style={{ color: T.textAccent }}>
+                  {T.isDark ? "Dark" : "Light"}
+                </span>
+              </button>
+              <button
                 onClick={handleLogout}
-                className="w-full px-4 py-2.5 text-left text-xs flex items-center gap-2.5 transition-colors"
-                style={{ color: "#EF4444", borderTop: `1px solid ${T.divider}` }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "rgba(239,68,68,0.06)"}
-                onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                className="w-full px-4 py-2.5 text-left text-xs flex items-center gap-2.5 transition-colors border-t"
+                style={{ color: T.status.danger.text, borderColor: T.border }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = T.status.danger.bg;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "transparent";
+                }}
               >
                 <LogOut className="w-3.5 h-3.5" /> Logout
               </button>

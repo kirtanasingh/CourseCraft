@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router";
-import { LayoutDashboard, Plus, BarChart3, FileQuestion, Zap, Settings, LogOut, Sun, Moon } from "lucide-react";
+import { LayoutDashboard, Plus, BarChart3, FileQuestion, Settings, LogOut, Sun, Moon } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -58,11 +58,10 @@ export function Sidebar() {
 
   return (
     <div
-      className="w-60 flex flex-col flex-shrink-0"
+      className="w-60 flex flex-col flex-shrink-0 transition-colors"
       style={{
         background:   T.sidebarBg,
         borderRight:  `1px solid ${T.sidebarBorder}`,
-        transition:   "background 200ms, border-color 200ms",
       }}
     >
       {/* Logo */}
@@ -75,11 +74,11 @@ export function Sidebar() {
           className="flex items-center justify-center flex-shrink-0"
           style={{
             width: 32, height: 32,
-            background: "#4F46E5",
+            background: T.accent,
             clipPath: "polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%)",
           }}
         >
-          <svg viewBox="0 0 24 24" style={{ width: 14, height: 14 }} fill="white">
+          <svg viewBox="0 0 24 24" style={{ width: 14, height: 14 }} fill={T.textOnAccent}>
             <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
           </svg>
         </div>
@@ -113,8 +112,14 @@ export function Sidebar() {
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all"
             style={{ color: T.navDefaultText, background: "transparent", borderLeft: "3px solid transparent" }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = "#EF4444"; e.currentTarget.style.background = "rgba(239,68,68,0.06)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = T.navDefaultText; e.currentTarget.style.background = "transparent"; }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.color = T.status.danger.text;
+              e.currentTarget.style.background = T.status.danger.bg;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.color = T.navDefaultText;
+              e.currentTarget.style.background = "transparent";
+            }}
           >
             <LogOut className="w-4 h-4 flex-shrink-0" />
             <span className="font-medium">Logout</span>
@@ -128,18 +133,26 @@ export function Sidebar() {
       <div className="px-4 pb-3">
         <button
           onClick={T.toggleTheme}
-          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-all"
+          aria-label={`Switch to ${T.isDark ? "Light" : "Dark"} mode`}
+          className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all border"
           style={{
-            background:   T.isDark ? "#1E2050" : "#EEF2FF",
-            borderRadius: 8,
+            background: T.surfaceSunken,
+            borderColor: T.border,
+            color: T.textSecondary,
           }}
         >
-          {T.isDark
-            ? <Moon className="w-4 h-4 flex-shrink-0" style={{ color: "#818CF8" }} />
-            : <Sun  className="w-4 h-4 flex-shrink-0" style={{ color: "#F59E0B" }} />
-          }
-          <span className="text-xs font-medium" style={{ color: T.isDark ? "#94A3B8" : "#475569" }}>
-            {T.isDark ? "Dark" : "Light"} Mode
+          <div className="flex items-center gap-2.5">
+            {T.isDark ? (
+              <Moon className="w-4 h-4 flex-shrink-0" style={{ color: T.textAccent }} />
+            ) : (
+              <Sun className="w-4 h-4 flex-shrink-0" style={{ color: T.status.warning.text }} />
+            )}
+            <span className="text-xs font-medium" style={{ color: T.text }}>
+              {T.isDark ? "Dark" : "Light"} Mode
+            </span>
+          </div>
+          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase" style={{ background: T.surface, color: T.textMuted, border: `1px solid ${T.border}` }}>
+            {T.isDark ? "ON" : "OFF"}
           </span>
         </button>
       </div>
@@ -151,10 +164,10 @@ export function Sidebar() {
       >
         <div className="flex items-center gap-3">
           <div
-            className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
-            style={{ background: "#4F46E5" }}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
+            style={{ background: T.accent, color: T.textOnAccent }}
           >
-            NS
+            {(user?.full_name || "Faculty").split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "FM"}
           </div>
           <div className="min-w-0">
             <p className="text-xs font-semibold truncate" style={{ color: T.textPrimary }}>{user?.full_name ?? "Faculty Member"}</p>

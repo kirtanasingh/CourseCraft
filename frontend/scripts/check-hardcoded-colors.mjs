@@ -24,6 +24,7 @@ const EXCLUDE = [
   /[\\/]app[\\/]components[\\/]ui[\\/]/,          // shadcn primitives: token driven
   /[\\/]app[\\/]components[\\/]figma[\\/]/,
   /[\\/]styles[\\/]/,
+  /[\\/]imports[\\/]/,
 ];
 
 const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";

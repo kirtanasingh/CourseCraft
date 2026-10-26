@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { CheckCircle2, Loader2, FileText, Table2, Archive } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
+import { StatusBadge, SizeBadge, type StatusVariant } from "../components/ThemeComponents";
 
 type StepStatus = "completed" | "active" | "pending";
 
@@ -21,38 +22,39 @@ const INITIAL_STEPS: Step[] = [
   { label: "Creating final ZIP bundle",                 sub: "Packaging all files for download",               status: "pending"   },
 ];
 
-// CARD style is now dynamic via useTheme()
+interface FileItem {
+  icon: typeof FileText;
+  name: string;
+  detail: string;
+  size: string;
+  statusLabel: string;
+  variant: StatusVariant;
+}
 
-const FILES = [
+const FILES: FileItem[] = [
   {
     icon: FileText,
-    iconBg: "#4F46E5",
     name: "AAP_SoftComputing_2026.docx",
     detail: "Full Academic Administration Plan",
     size: "1.2 MB",
     statusLabel: "Generating...",
-    statusColor: "#818CF8",
-    statusBg: "rgba(79,70,229,0.15)",
+    variant: "running",
   },
   {
     icon: Table2,
-    iconBg: "#10B981",
     name: "LessonPlan_SoftComputing.xlsx",
     detail: "30-lecture weekly plan with CO mapping",
     size: "340 KB",
     statusLabel: "Queued",
-    statusColor: "#475569",
-    statusBg: "#0D1117",
+    variant: "queued",
   },
   {
     icon: Archive,
-    iconBg: "#64748B",
     name: "PPN_Complete_Bundle.zip",
     detail: "All documents in one bundle",
     size: "—",
     statusLabel: "Queued",
-    statusColor: "#475569",
-    statusBg: "#0D1117",
+    variant: "queued",
   },
 ];
 
@@ -95,16 +97,16 @@ export function AssemblyScreen() {
 
           {/* Header */}
           <div className="mb-7">
-            <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Assembling Your Documents</h1>
+            <h1 className="text-2xl font-semibold" style={{ color: T.text }}>Assembling Your Documents</h1>
             <p className="text-sm mt-1" style={{ color: T.textSecondary }}>Compiling all 14 approved sections into final files</p>
           </div>
 
           {/* Two column layout */}
-          <div className="grid gap-6" style={{ gridTemplateColumns: "60% 40%" }}>
+          <div className="grid gap-6 md:grid-cols-5">
 
             {/* LEFT — Assembly steps */}
-            <div className="rounded-2xl p-6" style={{ ...T.cardStyle }}>
-              <h2 className="font-medium mb-5" style={{ color: T.textPrimary, fontSize: 15 }}>Assembly Progress</h2>
+            <div className="md:col-span-3 rounded-2xl p-6" style={{ ...T.cardStyle }}>
+              <h2 className="font-medium mb-5" style={{ color: T.text, fontSize: 15 }}>Assembly Progress</h2>
 
               <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
                 {steps.map((step, i) => {
@@ -121,23 +123,23 @@ export function AssemblyScreen() {
                         {isCompleted && (
                           <div
                             className="w-7 h-7 rounded-full flex items-center justify-center"
-                            style={{ background: "#4F46E5" }}
+                            style={{ background: T.status.success.bg, border: `1px solid ${T.status.success.border}` }}
                           >
-                            <CheckCircle2 className="w-4 h-4 text-white" />
+                            <CheckCircle2 className="w-4 h-4" style={{ color: T.status.success.text }} />
                           </div>
                         )}
                         {isActive && (
                           <div
                             className="w-7 h-7 rounded-full flex items-center justify-center"
-                            style={{ background: "rgba(79,70,229,0.15)", border: "2px solid #4F46E5" }}
+                            style={{ background: T.status.running.bg, border: `2px solid ${T.status.running.border}` }}
                           >
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: "#818CF8" }} />
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: T.status.running.text }} />
                           </div>
                         )}
                         {step.status === "pending" && (
                           <div
                             className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium"
-                            style={{ border: `2px solid ${T.divider}`, color: T.textMuted }}
+                            style={{ background: T.surfaceSunken, border: `1px solid ${T.border}`, color: T.textMuted }}
                           >
                             {i + 1}
                           </div>
@@ -148,7 +150,7 @@ export function AssemblyScreen() {
                       <div className="flex-1 min-w-0">
                         <p
                           className="text-sm font-medium leading-tight"
-                          style={{ color: isActive || isCompleted ? T.textPrimary : T.textMuted }}
+                          style={{ color: isActive || isCompleted ? T.text : T.textMuted }}
                         >
                           {step.label}
                         </p>
@@ -156,18 +158,10 @@ export function AssemblyScreen() {
                       </div>
 
                       {/* Status badge */}
-                      <span
-                        className="text-xs px-2.5 py-1 rounded-full font-medium flex-shrink-0"
-                        style={
-                          isCompleted
-                            ? { background: "#052E16", color: "#34D399" }
-                            : isActive
-                            ? { background: "rgba(79,70,229,0.15)", color: "#818CF8" }
-                            : { background: "#0D1117", color: "#475569" }
-                        }
-                      >
-                        {isCompleted ? "Completed" : isActive ? "In Progress" : "Pending"}
-                      </span>
+                      <StatusBadge
+                        variant={isCompleted ? "success" : isActive ? "running" : "pending"}
+                        label={isCompleted ? "Completed" : isActive ? "In Progress" : "Pending"}
+                      />
                     </div>
                   );
                 })}
@@ -175,10 +169,10 @@ export function AssemblyScreen() {
 
               {/* Progress bar */}
               <div className="mt-5">
-                <div className="h-1 rounded-full overflow-hidden" style={{ background: T.divider }}>
+                <div className="h-1.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
                   <div
                     className="h-full rounded-full transition-all duration-700"
-                    style={{ width: `${progress}%`, background: "#4F46E5" }}
+                    style={{ width: `${progress}%`, background: T.accent }}
                   />
                 </div>
                 <div className="flex justify-end mt-1.5">
@@ -190,8 +184,8 @@ export function AssemblyScreen() {
             </div>
 
             {/* RIGHT — Output files */}
-            <div className="rounded-2xl p-6" style={{ ...T.cardStyle }}>
-              <h2 className="font-medium mb-4" style={{ color: T.textPrimary, fontSize: 15 }}>Output Files</h2>
+            <div className="md:col-span-2 rounded-2xl p-6" style={{ ...T.cardStyle }}>
+              <h2 className="font-medium mb-4" style={{ color: T.text, fontSize: 15 }}>Output Files</h2>
 
               <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
                 {FILES.map((f, i) => {
@@ -200,32 +194,22 @@ export function AssemblyScreen() {
                     <div key={i} className="flex items-center gap-3 py-4" style={{ minHeight: 64 }}>
                       {/* Icon circle */}
                       <div
-                        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
-                        style={{ background: f.iconBg }}
+                        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                        style={{ background: T.status.info.bg, border: `1px solid ${T.status.info.border}` }}
                       >
-                        <Icon className="w-5 h-5 text-white" />
+                        <Icon className="w-5 h-5" style={{ color: T.status.info.text }} />
                       </div>
 
                       {/* File info */}
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate" style={{ color: T.textPrimary }}>{f.name}</p>
+                        <p className="text-sm font-medium truncate" style={{ color: T.text }}>{f.name}</p>
                         <p className="text-xs mt-0.5 truncate" style={{ color: T.textSecondary }}>{f.detail}</p>
                       </div>
 
                       {/* Right: size + status */}
-                      <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                        <span
-                          className="text-xs px-2 py-0.5 rounded"
-                          style={{ background: "#0D1117", color: "#475569", border: "1px solid #1E2050" }}
-                        >
-                          {f.size}
-                        </span>
-                        <span
-                          className="text-xs px-2 py-0.5 rounded-full font-medium"
-                          style={{ background: f.statusBg, color: f.statusColor }}
-                        >
-                          {f.statusLabel}
-                        </span>
+                      <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                        <SizeBadge size={f.size} />
+                        <StatusBadge variant={f.variant} label={f.statusLabel} />
                       </div>
                     </div>
                   );

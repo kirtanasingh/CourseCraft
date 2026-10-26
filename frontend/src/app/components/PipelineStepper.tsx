@@ -32,9 +32,6 @@ export function PipelineStepper({ currentStep }: PipelineStepperProps) {
   const isUploadPage = location.pathname === "/upload";
   const courseId = urlCourseId ?? (isUploadPage ? null : readSavedCourse());
 
-  // Remember the active course whenever the URL carries it, and restore it
-  // to the URL if a screen navigated here without it. Skipped on /upload so
-  // that starting a brand-new course never inherits the previous one.
   useEffect(() => {
     if (urlCourseId) {
       try {
@@ -76,78 +73,67 @@ export function PipelineStepper({ currentStep }: PipelineStepperProps) {
 
   return (
     <div
-      className="w-full px-8 py-4 flex-shrink-0"
+      className="w-full px-8 py-4 flex-shrink-0 transition-colors"
       style={{
-        background: T.isDark ? "#0C0D24" : "#FFFFFF",
-        borderBottom: `1px solid ${T.isDark ? "#1E2050" : "#E2E8F0"}`,
+        background: T.surfaceRaised,
+        borderBottom: `1px solid ${T.border}`,
       }}
     >
       <div className="flex items-center justify-between max-w-4xl mx-auto">
-        {steps.map((step, index) => (
-          <div key={index} className="flex items-center flex-1">
-            <div
-              className="flex flex-col items-center"
-              onClick={() => handleStepClick(step)}
-              style={{ cursor: step.status === "completed" ? "pointer" : "default" }}
-              role={step.status === "completed" ? "button" : undefined}
-              aria-disabled={step.status !== "completed"}
-            >
+        {steps.map((step, index) => {
+          const isCompleted = step.status === "completed";
+          const isActive = step.status === "active";
+          return (
+            <div key={index} className="flex items-center flex-1">
               <div
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all relative"
-                style={{
-                  background:
-                    step.status === "completed"
-                      ? "#4F46E5"
-                      : step.status === "active"
-                      ? "#818CF8"
-                      : "transparent",
-                  border:
-                    step.status === "pending"
-                      ? `2px solid ${T.isDark ? "#2D3167" : "#CBD5E1"}`
-                      : "none",
-                  boxShadow:
-                    step.status === "active"
-                      ? "0 0 0 4px rgba(129,140,248,0.2)"
-                      : "none",
-                }}
+                className="flex flex-col items-center select-none"
+                onClick={() => handleStepClick(step)}
+                style={{ cursor: isCompleted ? "pointer" : "default" }}
+                role={isCompleted ? "button" : undefined}
+                aria-disabled={!isCompleted}
               >
-                {step.status === "completed" ? (
-                  <Check className="w-3.5 h-3.5 text-white" strokeWidth={2.5} />
-                ) : step.status === "active" ? (
-                  <div className="w-2 h-2 rounded-full bg-white" />
-                ) : (
-                  <span className="text-xs" style={{ color: T.isDark ? "#2D3167" : "#CBD5E1" }}>
-                    {index + 1}
-                  </span>
-                )}
+                <div
+                  className="w-8 h-8 rounded-full flex items-center justify-center transition-all relative"
+                  style={{
+                    background: isCompleted ? T.accent : isActive ? T.status.info.bg : T.surfaceSunken,
+                    border: isActive
+                      ? `2px solid ${T.accent}`
+                      : isCompleted
+                      ? `1px solid ${T.accent}`
+                      : `1px solid ${T.border}`,
+                    boxShadow: isActive ? `0 0 0 4px ${T.status.info.bg}` : "none",
+                  }}
+                >
+                  {isCompleted ? (
+                    <Check className="w-3.5 h-3.5" style={{ color: T.textOnAccent }} strokeWidth={2.5} />
+                  ) : isActive ? (
+                    <div className="w-2 h-2 rounded-full" style={{ background: T.accent }} />
+                  ) : (
+                    <span className="text-xs font-medium" style={{ color: T.textMuted }}>
+                      {index + 1}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className="mt-1.5 text-xs font-medium transition-colors"
+                  style={{
+                    color: isActive ? T.text : isCompleted ? T.textAccent : T.textMuted,
+                  }}
+                >
+                  {step.label}
+                </span>
               </div>
-              <span
-                className="mt-1.5 text-xs font-medium"
-                style={{
-                  color:
-                    step.status === "completed"
-                      ? "#4F46E5"
-                      : step.status === "active"
-                      ? "#818CF8"
-                      : T.isDark ? "#2D3167" : "#94A3B8",
-                }}
-              >
-                {step.label}
-              </span>
+              {index < steps.length - 1 && (
+                <div
+                  className="flex-1 h-px mx-3 -mt-5 transition-colors"
+                  style={{
+                    background: isCompleted ? T.accent : T.border,
+                  }}
+                />
+              )}
             </div>
-            {index < steps.length - 1 && (
-              <div
-                className="flex-1 h-px mx-3 -mt-5"
-                style={{
-                  background:
-                    step.status === "completed"
-                      ? "#4F46E5"
-                      : T.isDark ? "#1E2050" : "#E2E8F0",
-                }}
-              />
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
