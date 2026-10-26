@@ -19,9 +19,13 @@ export interface StatusTokens {
 }
 
 export interface ThemeTokens {
+  theme: "dark" | "light";
   isDark: boolean;
   toggleTheme: () => void;
   setTheme: (theme: "dark" | "light") => void;
+
+  // Self reference for backward compatibility with destructuring { tokens: T }
+  tokens: ThemeTokens;
 
   // Semantic surfaces
   surface: string;
@@ -39,6 +43,7 @@ export interface ThemeTokens {
   accent: string;
   accentHover: string;
   accentBorder: string;
+  accentForeground: string;
   textAccent: string;
 
   // Status pairs (each with bg, text, border)
@@ -75,6 +80,44 @@ const ThemeContext = createContext<ThemeTokens | null>(null);
 
 const STORAGE_KEY = "ppn_theme";
 
+function withLegacyTokens(tokens: Omit<ThemeTokens, "tokens">): ThemeTokens {
+  const legacy = {
+    pageBg: tokens.surfaceSunken,
+    sidebarBg: tokens.surface,
+    sidebarBorder: tokens.border,
+    headerBg: tokens.surface,
+    headerBorder: tokens.border,
+    cardBg: tokens.surface,
+    cardBorder: tokens.border,
+    cardShadow: "none",
+    cardStyle: {
+      background: tokens.surface,
+      color: tokens.text,
+      border: `1px solid ${tokens.border}`,
+      borderRadius: 14,
+    },
+    subCardBg: tokens.surfaceSunken,
+    textPrimary: tokens.text,
+    inputBg: tokens.surface,
+    inputBorder: tokens.border,
+    inputColor: tokens.text,
+    navActiveBg: `${tokens.accent}14`,
+    navActiveBorder: tokens.accent,
+    navActiveText: tokens.text,
+    navActiveIcon: tokens.textAccent,
+    navDefaultText: tokens.textMuted,
+    navHoverText: tokens.text,
+    navHoverBg: tokens.surfaceSunken,
+    divider: tokens.border,
+    tooltipBg: tokens.surfaceRaised,
+    tooltipBorder: tokens.border,
+  };
+
+  const normalized = { ...tokens, ...legacy, ...tokens } as ThemeTokens;
+  normalized.tokens = normalized;
+  return normalized;
+}
+
 function buildTokens(
   isDark: boolean,
   toggle: () => void,
@@ -93,6 +136,7 @@ function buildTokens(
   const accent = "#4F46E5";
   const accentHover = isDark ? "#6366F1" : "#4338CA";
   const accentBorder = isDark ? "#818CF8" : "#6366F1";
+  const accentForeground = "#FFFFFF";
   const textAccent = isDark ? "#818CF8" : "#4338CA";
 
   const status: StatusTokens = {
@@ -143,7 +187,8 @@ function buildTokens(
     },
   };
 
-  return {
+  const tokensObj: Omit<ThemeTokens, "tokens"> = {
+    theme: isDark ? "dark" : "light",
     isDark,
     toggleTheme: toggle,
     setTheme: setThemeFn,
@@ -161,6 +206,7 @@ function buildTokens(
     accent,
     accentHover,
     accentBorder,
+    accentForeground,
     textAccent,
 
     status,
@@ -200,6 +246,7 @@ function buildTokens(
     tooltipBg: surfaceRaised,
     tooltipBorder: border,
   };
+  return withLegacyTokens(tokensObj);
 }
 
 function applyThemeToDocument(isDark: boolean) {
@@ -248,8 +295,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function useTheme(): ThemeTokens {
   const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error("useTheme must be used within ThemeProvider");
-  return ctx;
+  if (!ctx) {
+    return buildTokens(true, () => {}, () => {});
+  }
+  return withLegacyTokens(ctx);
 }
 
 export { StatusBadge, SizeBadge, StepChip, Card } from "../components/ThemeComponents";

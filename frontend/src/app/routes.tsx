@@ -15,7 +15,7 @@ import { OutputScreen } from "./screens/OutputScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { QuestionPaperScreen } from "./screens/QuestionPaperScreen";
 import { SignupScreen } from "./screens/SignupScreen";
-import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ErrorBoundary, RouteErrorBoundary } from "./components/ErrorBoundary";
 
 function QuestionPaperRoute() {
   return (
@@ -29,18 +29,22 @@ export const router = createBrowserRouter([
   {
     path: "/",
     Component: HomeScreen,
+    errorElement: <RouteErrorBoundary title="Home failed to load" />,
   },
   {
     path: "/login",
     Component: LoginScreen,
+    errorElement: <RouteErrorBoundary title="Login failed to load" />,
   },
   {
     path: "/signup",
     Component: SignupScreen,
+    errorElement: <RouteErrorBoundary title="Sign-up failed to load" />,
   },
   {
     path: "/",
     Component: Layout,
+    errorElement: <RouteErrorBoundary title="CourseCraft failed to load" />,
     children: [
       { path: "dashboard",       Component: DashboardScreen       },
       { path: "course/:id",      Component: CourseDetailScreen    },

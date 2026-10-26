@@ -90,6 +90,8 @@ interface SubQuestionConfigItem {
   sub_letter: string;
   marks: number;
   module_id: string;
+  module_no?: string;
+  module?: string;
   topic?: string;
   question_type?: string;
   custom_question_type?: string;
@@ -136,7 +138,7 @@ export function QuestionPaperScreen() {
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [analysisMessage, setAnalysisMessage] = useState("");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const pollingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Stage 1 Analysis Results
   const [analysisSummary, setAnalysisSummary] = useState<AnalysisSummary | null>(null);
