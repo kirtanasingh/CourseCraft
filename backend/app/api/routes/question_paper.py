@@ -19,6 +19,13 @@ from app.models.aap_section import AAPSection
 from app.models.user import User
 from app.services.assembly_service import build_context_from_db
 from app.services.export_service import generate_question_paper_docx, generate_model_answers_docx
+from app.services.question_paper_naming import (
+    clean_course_code,
+    map_exam_type_to_short_tag,
+    get_question_paper_file_stem,
+    get_question_paper_filename,
+    get_model_answers_filename,
+)
 from app.services.question_paper_service import (
     generate_questions_for_paper,
     prepare_audit_feed_from_paper,
@@ -1538,19 +1545,30 @@ def download_question_paper_docx(
         paper.status = "Exported"
         db.commit()
 
-    code_prefix = course.course_code if course and course.course_code else "course"
+    course_code = p_details.get("course_code") or (course.course_code if course else "")
+    exam_type = p_details.get("exam_type") or (paper.exam_type if paper else "")
+
+    try:
+        filename = get_question_paper_filename(course_code, exam_type, version=paper.version if paper else None)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot download Question Paper: {str(ve)} Please specify Course Code and Exam Type in Paper Details.",
+        )
+
     log_activity_event(
         db=db,
         user_id=user.id,
         event_type="download",
         course_id=course_id,
-        metadata={"description": f"Downloaded Question Paper for {code_prefix}"},
+        metadata={"description": f"Downloaded Question Paper {filename}"},
     )
 
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=f"{code_prefix}_Question_Paper.docx",
+        filename=filename,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -1824,13 +1842,22 @@ def download_specific_paper_docx(
     paper.status = "Exported"
     db.commit()
 
-    code_prefix = course.course_code if course and course.course_code else "course"
-    filename = f"{code_prefix}_{paper.exam_type}_v{paper.version}_Question_Paper.docx"
+    course_code = p_details.get("course_code") or (course.course_code if course else "")
+    exam_type = p_details.get("exam_type") or (paper.exam_type if paper else "")
+
+    try:
+        filename = get_question_paper_filename(course_code, exam_type, version=paper.version if paper else None)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot download Question Paper: {str(ve)} Please specify Course Code and Exam Type.",
+        )
 
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=filename,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -1863,13 +1890,22 @@ def download_specific_model_answers_docx(
 
     path = generate_model_answers_docx(paper_dict)
 
-    code_prefix = course.course_code if course and course.course_code else "course"
-    filename = f"{code_prefix}_{paper.exam_type}_v{paper.version}_Model_Answers.docx"
+    course_code = p_details.get("course_code") or (course.course_code if course else "")
+    exam_type = p_details.get("exam_type") or (paper.exam_type if paper else "")
+
+    try:
+        filename = get_model_answers_filename(course_code, exam_type, version=paper.version if paper else None)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot download Model Answers: {str(ve)} Please specify Course Code and Exam Type.",
+        )
 
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=filename,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

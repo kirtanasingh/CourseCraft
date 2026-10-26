@@ -135,8 +135,15 @@ def fill_question_paper_template(paper_data: Dict[str, Any], output_path: Path) 
     all_cos = paper_data.get("course_outcomes", [])
     co_stmt_map = {}
     for co_item in all_cos:
-        cid = str(co_item.get("co_id") or co_item.get("no") or "").strip().upper()
-        stmt = str(co_item.get("statement") or co_item.get("text") or "").strip()
+        if isinstance(co_item, dict):
+            cid = str(co_item.get("co_id") or co_item.get("no") or "").strip().upper()
+            stmt = str(co_item.get("statement") or co_item.get("text") or "").strip()
+        elif isinstance(co_item, str):
+            parts = co_item.split(":", 1)
+            cid = parts[0].strip().upper()
+            stmt = parts[1].strip() if len(parts) > 1 else ""
+        else:
+            continue
         if cid:
             co_stmt_map[cid] = stmt
 

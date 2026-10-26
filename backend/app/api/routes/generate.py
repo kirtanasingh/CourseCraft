@@ -291,8 +291,20 @@ def download_single_document(
     safe_code = course.course_code or "course"
 
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).order_by(QuestionPaper.updated_at.desc()).first()
+    qp_exam = None
+    if paper:
+        p_details = (paper.structure_settings or {}).get("paper_details") or {}
+        qp_exam = p_details.get("exam_type") or paper.exam_type
 
-    filename_map = {key: document_filename(safe_code, key) for key in ("aap", "handbook", "detailed_syllabus", "audit", "question_paper")}
+    filename_map = {
+        key: document_filename(
+            safe_code,
+            key,
+            exam_type=qp_exam,
+            version=paper.version if paper else None,
+        )
+        for key in ("aap", "handbook", "detailed_syllabus", "audit", "question_paper")
+    }
 
     if doc_type not in filename_map:
         raise HTTPException(status_code=400, detail=f"Invalid document type: {doc_type}")

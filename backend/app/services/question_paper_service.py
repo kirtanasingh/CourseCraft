@@ -9,6 +9,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.agents.base import request_groq_completion, _parse_json_object
 from app.core.config import settings
 from app.services.reference_material_service import search_chunks
+from app.services.question_paper_naming import (
+    clean_course_code,
+    map_exam_type_to_short_tag,
+    get_question_paper_file_stem,
+    get_question_paper_filename,
+    get_model_answers_filename,
+)
 
 logger = logging.getLogger(__name__)
 

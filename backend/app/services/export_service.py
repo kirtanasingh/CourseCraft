@@ -9,6 +9,13 @@ from app.services.generators.handbook_generator import fill_handbook_template
 from app.services.generators.detailed_syllabus_generator import fill_detailed_syllabus_template
 from app.services.generators.audit_generator import fill_audit_template
 from app.services.generators.question_paper_generator import fill_question_paper_template
+from app.services.question_paper_naming import (
+    clean_course_code,
+    map_exam_type_to_short_tag,
+    get_question_paper_file_stem,
+    get_question_paper_filename,
+    get_model_answers_filename,
+)
 
 EXPORTS_DIR = Path("storage") / "exports"
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -90,8 +97,27 @@ _SPEC_BY_KEY = {s[0]: s for s in DOCUMENT_SPECS}
 NOTES_FILENAME = "GENERATION_NOTES.txt"
 
 
-def document_filename(course_or_code: Any, doc_key: str) -> str:
-    """The one naming function: <CourseCode>_<n>_<Name>.docx (e.g. PE090_2_Lecturer_Handbook.docx)."""
+def document_filename(
+    course_or_code: Any,
+    doc_key: str,
+    exam_type: Optional[str] = None,
+    version: Optional[int] = None,
+) -> str:
+    """The one naming function:
+    - For AAP, Handbook, Detailed Syllabus, Audit: <CourseCode>_<n>_<Name>.docx (e.g. PE090_2_Lecturer_Handbook.docx).
+    - For Question Paper: <CourseCode>_<ExamType>.docx (e.g. OS003_MSE2.docx). If version > 1: OS003_MSE2_v2.docx.
+    """
+    if doc_key == "question_paper":
+        if isinstance(course_or_code, dict):
+            raw_code = course_or_code.get("course_code") or course_or_code.get("code")
+            raw_exam = exam_type or course_or_code.get("exam_type")
+            raw_version = version or course_or_code.get("version")
+        else:
+            raw_code = str(course_or_code or "")
+            raw_exam = exam_type
+            raw_version = version
+        return get_question_paper_filename(raw_code, raw_exam or "MSE2", version=raw_version)
+
     code = _safe_code(course_or_code) if isinstance(course_or_code, dict) else re.sub(r"[^A-Za-z0-9_-]", "_", str(course_or_code or "course"))
     _, number, suffix, _ = _SPEC_BY_KEY[doc_key]
     return f"{code}_{number}_{suffix}.docx"
@@ -295,7 +321,12 @@ def generate_course_documents_bundle(
     errors: Dict[str, str] = {}
 
     for key, number, _suffix, label in DOCUMENT_SPECS:
-        filename = document_filename(code, key)
+        filename = document_filename(
+            code,
+            key,
+            exam_type=qp_data.get("exam_type"),
+            version=qp_data.get("version"),
+        )
         target = EXPORTS_DIR / filename
         entry: Dict[str, Any] = {
             "key": key, "number": number, "label": label, "filename": filename,

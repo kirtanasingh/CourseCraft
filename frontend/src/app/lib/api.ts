@@ -867,7 +867,56 @@ export const questionPaperApi = {
     }
     const blob = await response.blob();
     const disposition = response.headers.get("Content-Disposition") ?? "";
-    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? "Question_Paper.docx";
+    const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : "Question_Paper.docx";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  async downloadSpecificPaperDocx(paperId: string, allowBlanks: boolean = false): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-docx?allow_blanks=${allowBlanks ? "true" : "false"}`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) {
+      const errJson = await response.json().catch(() => null);
+      throw new Error(errJson?.detail || `Download failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : "Question_Paper.docx";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  async downloadSpecificModelAnswersDocx(paperId: string): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-model-answers`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) {
+      const errJson = await response.json().catch(() => null);
+      throw new Error(errJson?.detail || `Download failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : "Model_Answers.docx";
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

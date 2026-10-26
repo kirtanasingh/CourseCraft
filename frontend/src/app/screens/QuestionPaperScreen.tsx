@@ -155,6 +155,7 @@ export function QuestionPaperScreen() {
     duration: "45 min",
     total_marks: 20,
   });
+  const [detailsError, setDetailsError] = useState<string | null>(null);
 
   // Stage 3: Modules & Weightage
   const [modulesConfig, setModulesConfig] = useState<ModuleConfigItem[]>([
@@ -1558,11 +1559,27 @@ export function QuestionPaperScreen() {
                 <button
                   key={st.key}
                   onClick={() => {
-                    if (st.key === "upload") setCurrentStage("upload");
-                    else if (st.key === "details" && allFilesAnalyzed) setCurrentStage("details");
-                    else if (st.key === "weightage" && allFilesAnalyzed) setCurrentStage("weightage");
-                    else if (st.key === "skeleton") setCurrentStage("skeleton");
-                    else if (st.key === "questions" && questions.length > 0) setCurrentStage("questions");
+                    if (st.key === "upload") {
+                      setCurrentStage("upload");
+                    } else if (st.key === "details" && allFilesAnalyzed) {
+                      setCurrentStage("details");
+                    } else if (st.key === "weightage" || st.key === "skeleton" || st.key === "questions") {
+                      const code = (paperDetails.course_code || "").trim();
+                      const exam = (paperDetails.exam_type || "").trim();
+                      if (!code || !exam) {
+                        const missing = [];
+                        if (!code) missing.push("Course Code");
+                        if (!exam) missing.push("Exam Type");
+                        const msg = `Please enter ${missing.join(" and ")} in Paper Details before proceeding.`;
+                        setDetailsError(msg);
+                        setCurrentStage("details");
+                        toast.error("Required fields missing", { description: msg });
+                        return;
+                      }
+                      if (st.key === "weightage" && allFilesAnalyzed) setCurrentStage("weightage");
+                      else if (st.key === "skeleton") setCurrentStage("skeleton");
+                      else if (st.key === "questions" && questions.length > 0) setCurrentStage("questions");
+                    }
                   }}
                   className="flex items-center gap-2 p-3 rounded-xl transition-all"
                   style={{
@@ -1887,6 +1904,20 @@ export function QuestionPaperScreen() {
                   </p>
                 </div>
 
+                {detailsError && (
+                  <div
+                    className="p-3.5 rounded-xl border flex items-center gap-2.5 text-xs font-semibold"
+                    style={{
+                      background: T.status.danger.bg,
+                      borderColor: T.status.danger.border,
+                      color: T.status.danger.text,
+                    }}
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{detailsError}</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Subject / Course Name</label>
@@ -1901,33 +1932,51 @@ export function QuestionPaperScreen() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Course Code</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>
+                      Course Code <span style={{ color: T.status.danger.text }}>*</span>
+                    </label>
                     <input
                       type="text"
                       value={paperDetails.course_code}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, course_code: e.target.value }))}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPaperDetails((prev) => ({ ...prev, course_code: val }));
+                        if (val.trim() && (paperDetails.exam_type || "").trim()) setDetailsError(null);
+                      }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium font-mono"
-                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
+                      style={{
+                        borderColor: !paperDetails.course_code.trim() && detailsError ? T.status.danger.text : T.border,
+                        background: T.inputBg,
+                        color: T.text,
+                      }}
                       placeholder="e.g. CS701"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Exam Type</label>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>
+                      Exam Type <span style={{ color: T.status.danger.text }}>*</span>
+                    </label>
                     <select
                       value={paperDetails.exam_type}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_type: e.target.value }))}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPaperDetails((prev) => ({ ...prev, exam_type: val }));
+                        if (val.trim() && (paperDetails.course_code || "").trim()) setDetailsError(null);
+                      }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
                       style={{
                         colorScheme: T.isDark ? "dark" : "light",
                         backgroundColor: T.inputBg,
-                        borderColor: T.border,
+                        borderColor: !paperDetails.exam_type.trim() && detailsError ? T.status.danger.text : T.border,
                         color: T.text,
                       }}
                     >
                       <option value="MSE-1" style={{ backgroundColor: T.surface, color: T.text }}>MSE-1 (Mid Semester Assessment 1)</option>
                       <option value="MSE-2" style={{ backgroundColor: T.surface, color: T.text }}>MSE-2 (Mid Semester Assessment 2)</option>
                       <option value="ESE" style={{ backgroundColor: T.surface, color: T.text }}>ESE (End Semester Examination)</option>
+                      <option value="ISE" style={{ backgroundColor: T.surface, color: T.text }}>ISE (In Semester Examination)</option>
+                      <option value="Re-exam" style={{ backgroundColor: T.surface, color: T.text }}>Re-exam (Re-Examination)</option>
                     </select>
                   </div>
 
@@ -2038,6 +2087,18 @@ export function QuestionPaperScreen() {
 
                   <button
                     onClick={() => {
+                      const code = (paperDetails.course_code || "").trim();
+                      const exam = (paperDetails.exam_type || "").trim();
+                      if (!code || !exam) {
+                        const missing = [];
+                        if (!code) missing.push("Course Code");
+                        if (!exam) missing.push("Exam Type");
+                        const msg = `Please enter ${missing.join(" and ")} before proceeding. Both are required for Question Paper downloads.`;
+                        setDetailsError(msg);
+                        toast.error("Required fields missing", { description: msg });
+                        return;
+                      }
+                      setDetailsError(null);
                       setCurrentStage("weightage");
                       persistDraft("weightage");
                     }}
