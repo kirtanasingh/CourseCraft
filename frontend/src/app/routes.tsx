@@ -15,6 +15,8 @@ import { OutputScreen } from "./screens/OutputScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { QuestionPaperScreen } from "./screens/QuestionPaperScreen";
 import { SignupScreen } from "./screens/SignupScreen";
+import { QuickEditScreen } from "./screens/QuickEditScreen";
+import { LiveClassScreen } from "./screens/LiveClassScreen";
 import { ErrorBoundary, RouteErrorBoundary } from "./components/ErrorBoundary";
 
 function QuestionPaperRoute() {
@@ -58,6 +60,8 @@ export const router = createBrowserRouter([
       { path: "analytics",       Component: AnalyticsScreen        },
       { path: "question-paper",  Component: QuestionPaperRoute     },
       { path: "settings",        Component: SettingsScreen         },
+      { path: "quick-edit",      Component: QuickEditScreen         },
+      { path: "live-class",      Component: LiveClassScreen          },
     ],
   },
 ]);
