@@ -427,7 +427,7 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
     }
 
 
-def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optional[QuestionPaper] = None) -> Dict[str, Any]:
+def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optional[QuestionPaper] = None, db=None) -> Dict[str, Any]:
     c_name = course.course_name or ""
     c_code = course.course_code or ""
     modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
@@ -532,9 +532,11 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
         "compliance_summary": "All compliance checklist items successfully verified without deviations.",
     }
 
+    from app.services.assembly_service import get_faculty_name
+
     # 8. Signatures (blank unless entered by faculty)
     signatures = {
-        "paper_setter_name": getattr(course, "faculty_name", None) or (course.context_snapshot or {}).get("faculty_name") or "",
+        "paper_setter_name": get_faculty_name(course, db),
         "dated_signature_date": "",
         "cluster_mentor_name": "",
         "hod_name": "",
@@ -585,7 +587,7 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
     elif doc_type == "detailed_syllabus":
         data_by_key = prefill_detailed_syllabus_sections(course, context)
     elif doc_type == "audit":
-        data_by_key = prefill_audit_sections(course, context, paper)
+        data_by_key = prefill_audit_sections(course, context, paper, db=db)
     elif doc_type == "question_paper":
         # Prefill from paper or default structure
         data_by_key = {
@@ -599,7 +601,7 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
             },
             "blueprint": {"modules_covered": ["1", "2", "3"], "target_marks": 35},
             "questions": paper.questions if paper and paper.questions else [],
-            "model_answers": paper.model_answers if paper and paper.model_answers else {},
+            "model_answers": getattr(paper, "model_answers", None) or (getattr(paper, "audit_data", None) or {}).get("model_answers") or {},
         }
     else:
         # Default AAP sections if not exist

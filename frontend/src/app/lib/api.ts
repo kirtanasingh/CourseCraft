@@ -555,7 +555,17 @@ export const courseDocumentsApi = {
       `${API_BASE_URL}/api/generate/${encodeURIComponent(courseId)}/documents/download/${encodeURIComponent(docType)}`,
       { headers: { Authorization: `Bearer ${token ?? ""}` } }
     );
-    if (!response.ok) throw new Error(`Download failed (${response.status})`);
+    if (!response.ok) {
+      let detail = `Download failed (${response.status})`;
+      try {
+        const errJson = await response.json();
+        detail = errJson?.detail || detail;
+      } catch {}
+      const err: any = new Error(detail);
+      err.status = response.status;
+      err.detail = detail;
+      throw err;
+    }
     const blob = await response.blob();
     const disposition = response.headers.get("Content-Disposition") ?? "";
     const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? defaultName;
@@ -575,7 +585,17 @@ export const courseDocumentsApi = {
       `${API_BASE_URL}/api/generate/${encodeURIComponent(courseId)}/documents/download-all`,
       { headers: { Authorization: `Bearer ${token ?? ""}` } }
     );
-    if (!response.ok) throw new Error(`ZIP download failed (${response.status})`);
+    if (!response.ok) {
+      let detail = `ZIP download failed (${response.status})`;
+      try {
+        const errJson = await response.json();
+        detail = errJson?.detail || detail;
+      } catch {}
+      const err: any = new Error(detail);
+      err.status = response.status;
+      err.detail = detail;
+      throw err;
+    }
     const blob = await response.blob();
     const disposition = response.headers.get("Content-Disposition") ?? "";
     const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? "VIT_Course_Documents.zip";

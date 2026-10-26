@@ -309,33 +309,37 @@ def download_single_document(
     if doc_type not in filename_map:
         raise HTTPException(status_code=400, detail=f"Invalid document type: {doc_type}")
 
-    # Enforce approval gate for single document export
     from app.services.document_prefill_service import prefill_document_sections
     from app.services.document_schemas import DOCUMENT_TYPES, DOCUMENT_SECTIONS_MAP
+    from app.services.assembly_service import is_paper_approved, get_faculty_name
 
-    doc_sections = (
-        db.query(AAPSection)
-        .filter(AAPSection.course_id == course_id, AAPSection.document_type == doc_type)
-        .all()
-    )
-    if not doc_sections:
-        doc_sections = prefill_document_sections(db, course, doc_type)
-
-    canonical_keys = [d["key"] for d in DOCUMENT_SECTIONS_MAP.get(doc_type, [])]
-    unapproved = [
-        s.section_key for s in doc_sections
-        if (s.section_key in canonical_keys or not canonical_keys) and (s.status != "approved" and not bool(s.approved))
-    ]
-    if unapproved:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Export blocked: Document '{doc_type}' contains unapproved sections: {unapproved}. All sections must be approved before export.",
+    if doc_type != "question_paper":
+        doc_sections = (
+            db.query(AAPSection)
+            .filter(AAPSection.course_id == course_id, AAPSection.document_type == doc_type)
+            .all()
         )
+        if not doc_sections:
+            doc_sections = prefill_document_sections(db, course, doc_type)
+
+        canonical_keys = [d["key"] for d in DOCUMENT_SECTIONS_MAP.get(doc_type, [])]
+        unapproved = [
+            s.section_key for s in doc_sections
+            if (s.section_key in canonical_keys or not canonical_keys) and (s.status != "approved" and not bool(s.approved))
+        ]
+        if unapproved:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Export blocked: Document '{doc_type}' contains unapproved sections: {unapproved}. All sections must be approved before export.",
+            )
+        approved_content = {s.section_key: s.content for s in doc_sections}
+    else:
+        doc_sections = []
+        approved_content = {}
 
     filename = filename_map[doc_type]
     file_path = Path("storage") / "exports" / filename
 
-    approved_content = {s.section_key: s.content for s in doc_sections}
     if doc_type == "handbook":
         context["handbook_sections"] = approved_content
     elif doc_type == "detailed_syllabus":
@@ -351,8 +355,8 @@ def download_single_document(
         elif doc_type == "detailed_syllabus":
             path_str = generate_detailed_syllabus_docx(context)
         elif doc_type == "audit":
-            from app.services.assembly_service import is_paper_approved
             has_appr = bool(paper and is_paper_approved(paper))
+            fac_name = get_faculty_name(course, db)
             audit_dict = dict(paper.audit_data) if (has_appr and paper.audit_data) else {
                 "has_approved_paper": has_appr,
                 "course": {
@@ -360,23 +364,25 @@ def download_single_document(
                     "course_code": course.course_code or "",
                     "semester": str(course.semester) if course.semester is not None else "",
                     "department": course.department or course.program or "",
-                    "faculty_name": course.faculty_name or "",
+                    "faculty_name": fac_name,
                 },
                 "total_marks": paper.total_marks if has_appr else "",
                 "question_rows": paper.questions if has_appr else [],
                 "module_weights": [],
                 "bloom_weights": {},
                 "course_outcomes": context.get("course_outcomes", []) if has_appr else [],
+                "paper_setter": fac_name,
+                "cluster_mentor": "",
+                "hod_name": "",
             }
             audit_dict["has_approved_paper"] = has_appr
             audit_dict["audit_sections"] = approved_content
             path_str = generate_audit_docx(audit_dict)
         elif doc_type == "question_paper":
-            from app.services.assembly_service import is_paper_approved
             if not paper or not is_paper_approved(paper):
                 raise HTTPException(
                     status_code=400,
-                    detail="Not created: create and approve a paper in Question Paper Studio",
+                    detail="Question paper not created yet. Create and approve one in Question Paper Studio.",
                 )
             paper_dict = {
                 "course_name": course.course_name,
@@ -391,6 +397,8 @@ def download_single_document(
             paper_dict["question_paper_sections"] = approved_content
             path_str = generate_question_paper_docx(paper_dict)
         file_path = Path(path_str)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(
             "Failed to generate %s for course %s: %s: %s", doc_type, course_id, type(e).__name__, str(e) or repr(e)
@@ -427,49 +435,27 @@ def download_all_documents_zip(
 ):
     """Downloads all generated documents in a single unified ZIP archive, built from all succeeded files."""
     from app.services.export_service import generate_course_documents_bundle
-    from app.models.question_paper import QuestionPaper
-    from app.services.document_prefill_service import prefill_document_sections
-    from app.services.document_schemas import DOCUMENT_TYPES
+    from app.services.assembly_service import build_bundle_inputs
 
     course = _assert_owns_course(db, course_id, user)
-
-    # Enforce all-5-approved gate
-    unapproved_by_doc: dict[str, list[str]] = {}
-    for dt in DOCUMENT_TYPES:
-        dt_sections = (
-            db.query(AAPSection)
-            .filter(AAPSection.course_id == course_id, AAPSection.document_type == dt)
-            .all()
-        )
-        if not dt_sections:
-            dt_sections = prefill_document_sections(db, course, dt)
-        dt_unapproved = [s.section_key for s in dt_sections if s.status != "approved" and not bool(s.approved)]
-        if dt_unapproved:
-            unapproved_by_doc[dt] = dt_unapproved
-
-    if unapproved_by_doc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Export blocked: All 5 documents must be fully approved before downloading bundle. Pending unapproved sections: {unapproved_by_doc}",
-        )
-
-
     safe_code = course.course_code or "course"
 
     try:
         context, paper_dict, audit_dict = build_bundle_inputs(db, course)
         result = generate_course_documents_bundle(context, paper_dict, audit_dict)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(
             "Failed to generate ZIP bundle for course %s: %s: %s", course_id, type(e).__name__, str(e) or repr(e)
         )
         raise HTTPException(
             status_code=500,
-            detail="The document bundle could not be packaged. The problem has been logged on the server; please try again.",
+            detail=f"The document bundle could not be packaged: {str(e)}",
         )
     if not result.get("bundle_ready"):
-        reasons = " ".join(result.get("errors", {}).values())
-        raise HTTPException(status_code=500, detail=f"None of the 5 documents could be generated. {reasons}")
+        reasons = " ".join(result.get("errors", {}).values()) or "No documents could be generated."
+        raise HTTPException(status_code=500, detail=f"None of the documents could be generated. {reasons}")
 
     zip_filename = f"{safe_code}_VIT_Course_Documents.zip"
 

@@ -335,7 +335,7 @@ def generate_course_documents_bundle(
 
         if key == "question_paper" and not has_approved_paper:
             entry["status"] = "Not created: create and approve a paper in Question Paper Studio"
-            entry["reason"] = "Not created: create and approve a paper in Question Paper Studio"
+            entry["reason"] = "Question paper not created yet. Create and approve one in Question Paper Studio."
             entry["error_type"] = None
             if target.exists():
                 try:

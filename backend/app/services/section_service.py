@@ -72,7 +72,8 @@ def apply_faculty_edit(
     for key in flagged_keys:
         dependent = get_section_by_key(db, course_id, key)
         if dependent and dependent.status not in ("faculty_edited",):
-            dependent.needs_review = True
+            dependent.status = "needs_review"
+            dependent.approved = False
 
     db.commit()
     db.refresh(section)
@@ -83,7 +84,6 @@ def approve_section(db: Session, course_id: uuid.UUID, section_key: str) -> AAPS
     section = get_section(db, course_id, section_key)
     section.status = "approved"
     section.approved = True
-    section.needs_review = False
     db.commit()
     db.refresh(section)
     return section

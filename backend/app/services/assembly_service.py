@@ -75,6 +75,61 @@ def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
     return ctx
 
 
+def get_faculty_name(course: Any, db: Any = None) -> str:
+    """Return the faculty/user name for a course, or '' when unknown.
+    Never reads a non-existent attribute directly on Course.
+    Checks:
+    1. course.context_snapshot / dict snapshot (faculty_name, faculty, faculty_list)
+    2. Associated User record via course.user_id if db is provided
+    """
+    if not course:
+        return ""
+
+    # 1. If course is a dictionary
+    if isinstance(course, dict):
+        fn = course.get("faculty_name") or course.get("faculty") or course.get("faculty_list")
+        if fn and str(fn).strip():
+            return str(fn).strip()
+        ctx = course.get("context_snapshot")
+        if isinstance(ctx, dict):
+            fn = ctx.get("faculty_name") or ctx.get("faculty") or ctx.get("faculty_list")
+            if fn and str(fn).strip():
+                return str(fn).strip()
+            course_sub = ctx.get("course")
+            if isinstance(course_sub, dict):
+                fn = course_sub.get("faculty_name") or course_sub.get("faculty") or course_sub.get("faculty_list")
+                if fn and str(fn).strip():
+                    return str(fn).strip()
+
+    # 2. If course is an object, check context_snapshot safely
+    ctx = getattr(course, "context_snapshot", None)
+    if isinstance(ctx, dict):
+        fn = ctx.get("faculty_name") or ctx.get("faculty") or ctx.get("faculty_list")
+        if fn and str(fn).strip():
+            return str(fn).strip()
+        course_sub = ctx.get("course")
+        if isinstance(course_sub, dict):
+            fn = course_sub.get("faculty_name") or course_sub.get("faculty") or course_sub.get("faculty_list")
+            if fn and str(fn).strip():
+                return str(fn).strip()
+
+    # 3. Check associated User record via course.user_id
+    user_id = getattr(course, "user_id", None)
+    if not user_id and isinstance(course, dict):
+        user_id = course.get("user_id")
+
+    if db is not None and user_id:
+        try:
+            from app.models.user import User
+            user = db.query(User).filter(User.id == user_id).first()
+            if user and user.full_name and user.full_name.strip():
+                return user.full_name.strip()
+        except Exception:
+            pass
+
+    return ""
+
+
 def is_paper_approved(paper: Any) -> bool:
     """Checks if a question paper is approved and has valid questions."""
     if not paper:
@@ -242,6 +297,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
             "course_outcomes": used_cos,
         }
 
+        faculty_name = get_faculty_name(course, db)
         audit_dict = {
             "has_approved_paper": True,
             "course": {
@@ -249,7 +305,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
                 "course_code": p_details.get("course_code") or course.course_code or "",
                 "semester": semester,
                 "department": department,
-                "faculty_name": getattr(course, "faculty_name", None) or (course.context_snapshot or {}).get("faculty_name", "") or "",
+                "faculty_name": faculty_name,
             },
             "total_marks": total_marks,
             "question_rows": raw_questions,
@@ -257,7 +313,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
             "bloom_weights": bloom_weights,
             "category_counts": cat_counts if has_any_cat else None,
             "model_solution_timing": timing_clean,
-            "paper_setter": getattr(course, "faculty_name", None) or (course.context_snapshot or {}).get("faculty_name", "") or "",
+            "paper_setter": faculty_name,
             "cluster_mentor": "",
             "hod_name": "",
             "course_outcomes": used_cos,
@@ -273,6 +329,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
             "total_marks": "",
             "course_outcomes": [],
         }
+        faculty_name = get_faculty_name(course, db)
         audit_dict = {
             "has_approved_paper": False,
             "course": {
@@ -280,7 +337,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
                 "course_code": course.course_code or "",
                 "semester": course_sem,
                 "department": course_dept,
-                "faculty_name": getattr(course, "faculty_name", None) or (course.context_snapshot or {}).get("faculty_name", "") or "",
+                "faculty_name": faculty_name,
             },
             "total_marks": "",
             "question_rows": [],
@@ -288,7 +345,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
             "bloom_weights": {},
             "category_counts": None,
             "model_solution_timing": {},
-            "paper_setter": course.faculty_name or "",
+            "paper_setter": faculty_name,
             "cluster_mentor": "",
             "hod_name": "",
             "course_outcomes": [],

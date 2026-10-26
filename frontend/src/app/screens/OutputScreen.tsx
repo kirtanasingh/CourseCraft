@@ -4,6 +4,7 @@ import { PipelineStepper } from "../components/PipelineStepper";
 import { StatusBadge } from "../components/ThemeComponents";
 import { useTheme } from "../context/ThemeContext";
 import {
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   Download,
@@ -31,6 +32,9 @@ export function OutputScreen() {
 
   const [downloading, setDownloading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [docStatuses, setDocStatuses] = useState<
+    Record<string, { status: "downloaded" | "not_available" | "error"; message?: string }>
+  >({});
   const [missingReport, setMissingReport] = useState<MissingDataReport | null>(null);
   const [generatingBundle, setGeneratingBundle] = useState(false);
   const [bundleReady, setBundleReady] = useState(false);
@@ -56,11 +60,30 @@ export function OutputScreen() {
       } else {
         await courseDocumentsApi.downloadSingleDoc(courseId, docType, defaultName);
       }
+      setDocStatuses((prev) => ({
+        ...prev,
+        [docType]: { status: "downloaded", message: "Downloaded" },
+      }));
       toast.success(`${defaultName} downloaded`);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Download failed";
-      setError(msg);
-      toast.error("Download failed", { description: msg });
+    } catch (e: any) {
+      const msg = e.detail || (e instanceof Error ? e.message : "Download failed");
+      const isNotCreated =
+        msg.includes("not created yet") ||
+        msg.includes("Not created") ||
+        e.status === 400 ||
+        e.status === 409;
+      setDocStatuses((prev) => ({
+        ...prev,
+        [docType]: {
+          status: "not_available",
+          message: msg,
+        },
+      }));
+      if (isNotCreated && docType === "question_paper") {
+        toast.info("Question paper notice", { description: msg });
+      } else {
+        toast.error("Download failed", { description: msg });
+      }
     } finally {
       setDownloading(null);
     }
@@ -73,8 +96,8 @@ export function OutputScreen() {
     try {
       await courseDocumentsApi.downloadAllZip(courseId);
       toast.success("Complete Course Documents ZIP downloaded");
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "ZIP download failed";
+    } catch (e: any) {
+      const msg = e.detail || (e instanceof Error ? e.message : "ZIP download failed");
       setError(msg);
       toast.error("Download failed", { description: msg });
     } finally {
@@ -380,20 +403,59 @@ export function OutputScreen() {
                         className="p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all"
                         style={{ ...CARD }}
                       >
-                        <div className="flex items-start gap-4">
+                        <div className="flex items-start gap-4 flex-1">
                           <div
                             className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
                             style={{ background: T.status.info.bg }}
                           >
                             <Icon className="w-5 h-5" style={{ color: T.accent }} />
                           </div>
-                          <div>
+                          <div className="flex-1 space-y-1">
                             <p className="font-semibold text-sm" style={{ color: T.textPrimary }}>
                               {doc.title}
                             </p>
-                            <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                            <p className="text-xs" style={{ color: T.textSecondary }}>
                               {doc.desc}
                             </p>
+                            {docStatuses[doc.type] && (
+                              <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                                {docStatuses[doc.type].status === "downloaded" ? (
+                                  <span
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
+                                    style={{
+                                      background: T.status.success.bg,
+                                      color: T.status.success.text,
+                                      border: `1px solid ${T.status.success.border}`,
+                                    }}
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Downloaded
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium"
+                                      style={{
+                                        background: T.status.warning.bg,
+                                        color: T.status.warning.text,
+                                        border: `1px solid ${T.status.warning.border}`,
+                                      }}
+                                    >
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      {docStatuses[doc.type].message}
+                                    </span>
+                                    {doc.type === "question_paper" && (
+                                      <button
+                                        onClick={() => navigate(`/question-paper?course=${courseId}`)}
+                                        className="text-xs font-semibold underline hover:opacity-80 transition-opacity"
+                                        style={{ color: T.accent }}
+                                      >
+                                        Open Question Paper Studio &rarr;
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
 
