@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Send, Sparkles, Code, HelpCircle, BarChart } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 
 export function LiveClassScreen() {
+  const { tokens: T } = useTheme();
   const [prompt, setPrompt] = useState("");
   const [activeTab, setActiveTab] = useState("mcqs");
   const [generatedContent, setGeneratedContent] = useState<any>(null);
@@ -73,15 +75,15 @@ export function LiveClassScreen() {
   };
 
   return (
-    <div className="h-full overflow-auto" style={{ background: 'linear-gradient(135deg, #F5F3FF 0%, #FDF2F8 100%)' }}>
+    <div className="h-full overflow-auto" style={{ background: T.pageBg, color: T.textPrimary, transition: "background 200ms, color 200ms" }}>
       <div className="p-8">
         <div className="max-w-6xl mx-auto">
           <div className="mb-8">
             <div className="flex items-center gap-3 mb-2">
-              <Sparkles className="w-8 h-8" style={{ color: '#6D28D9' }} />
-              <h1 style={{ color: '#1E1B4B' }}>Live Class Mode</h1>
+              <Sparkles className="w-8 h-8" style={{ color: T.accent }} />
+              <h1 className="text-2xl font-bold" style={{ color: T.textPrimary }}>Live Class Mode</h1>
             </div>
-            <p style={{ color: '#6B7280' }}>
+            <p style={{ color: T.textSecondary }}>
               Generate instant MCQs, polls, and coding questions for your classroom
             </p>
           </div>
@@ -89,15 +91,10 @@ export function LiveClassScreen() {
           <div className="grid grid-cols-3 gap-6">
             {/* Input Panel */}
             <div className="col-span-1 space-y-4">
-              <div className="p-6 rounded-xl border" style={{
-                background: 'rgba(255, 255, 255, 0.9)',
-                backdropFilter: 'blur(10px)',
-                borderColor: '#E9D5FF',
-                boxShadow: '0 10px 40px rgba(109, 40, 217, 0.1)'
-              }}>
-                <h3 className="mb-4" style={{ color: '#111827' }}>Content Type</h3>
+              <div className="p-6 rounded-xl border" style={T.cardStyle}>
+                <h3 className="mb-4 font-semibold" style={{ color: T.textPrimary }}>Content Type</h3>
                 <Tabs value={activeTab} onValueChange={setActiveTab}>
-                  <TabsList className="grid w-full grid-cols-3 gap-2">
+                  <TabsList className="grid w-full grid-cols-3 gap-2" style={{ background: T.surfaceSunken }}>
                     <TabsTrigger value="mcqs" className="text-xs">
                       <HelpCircle className="w-3 h-3 mr-1" />
                       MCQs
@@ -114,22 +111,18 @@ export function LiveClassScreen() {
                 </Tabs>
               </div>
 
-              <div className="p-6 rounded-xl border" style={{
-                background: 'rgba(255, 255, 255, 0.9)',
-                backdropFilter: 'blur(10px)',
-                borderColor: '#E9D5FF',
-                boxShadow: '0 10px 40px rgba(109, 40, 217, 0.1)'
-              }}>
-                <h3 className="mb-4" style={{ color: '#111827' }}>Input Prompt</h3>
+              <div className="p-6 rounded-xl border" style={T.cardStyle}>
+                <h3 className="mb-4 font-semibold" style={{ color: T.textPrimary }}>Input Prompt</h3>
                 <Textarea
                   placeholder="E.g., Generate 3 MCQs on binary search trees covering CO2 and L3 Bloom level..."
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   className="min-h-32 mb-4"
+                  style={{ background: T.inputBg, color: T.textPrimary, borderColor: T.border }}
                 />
                 <Button
                   className="w-full"
-                  style={{ background: 'linear-gradient(135deg, #6D28D9 0%, #EC4899 100%)', color: '#FFFFFF', border: 'none' }}
+                  style={{ background: T.accent, color: T.accentForeground, border: "none" }}
                   onClick={handleGenerate}
                   disabled={isGenerating}
                 >
@@ -144,9 +137,9 @@ export function LiveClassScreen() {
                 </Button>
               </div>
 
-              <div className="p-4 rounded-xl" style={{ background: 'rgba(109, 40, 217, 0.1)' }}>
-                <h4 className="text-sm mb-2" style={{ color: '#6D28D9' }}>Quick Tips</h4>
-                <ul className="text-xs space-y-1" style={{ color: '#6B7280' }}>
+              <div className="p-4 rounded-xl border" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                <h4 className="text-sm font-semibold mb-2" style={{ color: T.accent }}>Quick Tips</h4>
+                <ul className="text-xs space-y-1" style={{ color: T.textSecondary }}>
                   <li>• Specify CO and Bloom level</li>
                   <li>• Mention topic/concept</li>
                   <li>• Set difficulty level</li>
@@ -157,16 +150,11 @@ export function LiveClassScreen() {
 
             {/* Output Panel */}
             <div className="col-span-2">
-              <div className="p-6 rounded-xl border" style={{
-                background: 'rgba(255, 255, 255, 0.9)',
-                backdropFilter: 'blur(10px)',
-                borderColor: '#E9D5FF',
-                boxShadow: '0 10px 40px rgba(109, 40, 217, 0.1)'
-              }}>
+              <div className="p-6 rounded-xl border" style={T.cardStyle}>
                 <div className="flex items-center justify-between mb-6">
-                  <h3 style={{ color: '#111827' }}>Generated Content</h3>
+                  <h3 className="font-semibold" style={{ color: T.textPrimary }}>Generated Content</h3>
                   {generatedContent && (
-                    <Button variant="outline" size="sm">
+                    <Button variant="outline" size="sm" style={{ borderColor: T.border, color: T.textPrimary }}>
                       Export
                     </Button>
                   )}
@@ -174,8 +162,8 @@ export function LiveClassScreen() {
 
                 {!generatedContent && (
                   <div className="text-center py-16">
-                    <Sparkles className="w-12 h-12 mx-auto mb-4" style={{ color: '#E5E7EB' }} />
-                    <p style={{ color: '#6B7280' }}>
+                    <Sparkles className="w-12 h-12 mx-auto mb-4" style={{ color: T.textMuted }} />
+                    <p style={{ color: T.textSecondary }}>
                       Enter a prompt and click Generate to create content
                     </p>
                   </div>
@@ -184,42 +172,48 @@ export function LiveClassScreen() {
                 {generatedContent?.type === "mcqs" && (
                   <div className="space-y-6">
                     {generatedContent.questions.map((q: any) => (
-                      <div key={q.id} className="p-5 rounded-lg border" style={{ borderColor: '#E5E7EB' }}>
+                      <div key={q.id} className="p-5 rounded-lg border" style={{ background: T.surfaceSunken, borderColor: T.border }}>
                         <div className="flex items-start justify-between mb-3">
-                          <h4 style={{ color: '#111827' }}>Question {q.id}</h4>
+                          <h4 className="font-medium" style={{ color: T.textPrimary }}>Question {q.id}</h4>
                           <div className="flex gap-2">
-                            <span className="px-2 py-1 rounded text-xs" style={{
-                              background: 'rgba(109, 40, 217, 0.1)',
-                              color: '#6D28D9'
+                            <span className="px-2 py-0.5 rounded text-xs font-medium" style={{
+                              background: T.status.info.bg,
+                              color: T.status.info.text,
+                              border: `1px solid ${T.status.info.border}`
                             }}>
                               {q.co}
                             </span>
-                            <span className="px-2 py-1 rounded text-xs" style={{ 
-                              background: '#FFFBEB',
-                              color: '#92400E'
+                            <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ 
+                              background: T.status.warning.bg,
+                              color: T.status.warning.text,
+                              border: `1px solid ${T.status.warning.border}`
                             }}>
                               {q.bloom}
                             </span>
                           </div>
                         </div>
                         
-                        <p className="mb-4" style={{ color: '#111827' }}>{q.question}</p>
+                        <p className="mb-4 text-sm" style={{ color: T.textPrimary }}>{q.question}</p>
                         
                         <div className="space-y-2">
-                          {q.options.map((option: string, idx: number) => (
-                            <div
-                              key={idx}
-                              className="p-3 rounded-lg border"
-                              style={{
-                                borderColor: idx === q.correct ? '#22C55E' : '#E9D5FF',
-                                background: idx === q.correct ? '#ECFDF5' : 'rgba(255, 255, 255, 0.7)'
-                              }}
-                            >
-                              <span className="text-sm" style={{ color: '#111827' }}>
-                                {String.fromCharCode(65 + idx)}. {option}
-                              </span>
-                            </div>
-                          ))}
+                          {q.options.map((option: string, idx: number) => {
+                            const isCorrect = idx === q.correct;
+                            return (
+                              <div
+                                key={idx}
+                                className="p-3 rounded-lg border text-sm"
+                                style={{
+                                  borderColor: isCorrect ? T.status.success.border : T.border,
+                                  background: isCorrect ? T.status.success.bg : T.surface,
+                                  color: isCorrect ? T.status.success.text : T.textPrimary
+                                }}
+                              >
+                                <span>
+                                  {String.fromCharCode(65 + idx)}. {option}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     ))}
@@ -227,14 +221,15 @@ export function LiveClassScreen() {
                 )}
 
                 {generatedContent?.type === "polls" && (
-                  <div className="p-5 rounded-lg border" style={{ borderColor: '#E5E7EB' }}>
-                    <h4 className="mb-3" style={{ color: '#111827' }}>Quick Poll</h4>
-                    <p className="mb-4" style={{ color: '#111827' }}>
+                  <div className="p-5 rounded-lg border" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <h4 className="mb-3 font-medium" style={{ color: T.textPrimary }}>Quick Poll</h4>
+                    <p className="mb-4 text-sm" style={{ color: T.textPrimary }}>
                       {generatedContent.poll.question}
                     </p>
-                    <p className="text-sm mb-4 p-3 rounded" style={{ 
-                      color: '#6B7280',
-                      background: '#F8FAFC'
+                    <p className="text-sm mb-4 p-3 rounded border" style={{ 
+                      color: T.textSecondary,
+                      background: T.surface,
+                      borderColor: T.border
                     }}>
                       Context: {generatedContent.poll.context}
                     </p>
@@ -242,10 +237,10 @@ export function LiveClassScreen() {
                       {generatedContent.poll.options.map((option: string, idx: number) => (
                         <div 
                           key={idx}
-                          className="p-3 rounded-lg border cursor-pointer hover:bg-gray-50 transition-colors"
-                          style={{ borderColor: '#E5E7EB' }}
+                          className="p-3 rounded-lg border text-sm transition-opacity hover:opacity-85" // color-ok: hover opacity
+                          style={{ borderColor: T.border, background: T.surface, color: T.textPrimary }}
                         >
-                          <span className="text-sm" style={{ color: '#111827' }}>
+                          <span>
                             {String.fromCharCode(65 + idx)}. {option}
                           </span>
                         </div>
@@ -256,58 +251,61 @@ export function LiveClassScreen() {
 
                 {generatedContent?.type === "coding" && (
                   <div className="space-y-4">
-                    <div className="p-5 rounded-lg border" style={{ borderColor: '#E5E7EB' }}>
+                    <div className="p-5 rounded-lg border" style={{ background: T.surfaceSunken, borderColor: T.border }}>
                       <div className="flex items-start justify-between mb-4">
                         <div>
-                          <h4 className="mb-1" style={{ color: '#111827' }}>
+                          <h4 className="mb-1 font-medium" style={{ color: T.textPrimary }}>
                             {generatedContent.problem.title}
                           </h4>
-                          <span className="px-2 py-1 rounded text-xs" style={{ 
-                            background: '#FFFBEB',
-                            color: '#92400E'
+                          <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ 
+                            background: T.status.warning.bg,
+                            color: T.status.warning.text,
+                            border: `1px solid ${T.status.warning.border}`
                           }}>
                             {generatedContent.problem.difficulty}
                           </span>
                         </div>
                         <div className="flex gap-2">
-                          <span className="px-2 py-1 rounded text-xs" style={{ 
-                            background: '#EEF2FF',
-                            color: '#4F46E5'
+                          <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ 
+                            background: T.status.info.bg,
+                            color: T.status.info.text,
+                            border: `1px solid ${T.status.info.border}`
                           }}>
                             {generatedContent.problem.co}
                           </span>
-                          <span className="px-2 py-1 rounded text-xs" style={{ 
-                            background: '#FFFBEB',
-                            color: '#92400E'
+                          <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ 
+                            background: T.status.neutral.bg,
+                            color: T.status.neutral.text,
+                            border: `1px solid ${T.status.neutral.border}`
                           }}>
                             {generatedContent.problem.bloom}
                           </span>
                         </div>
                       </div>
 
-                      <p className="mb-4" style={{ color: '#6B7280' }}>
+                      <p className="mb-4 text-sm" style={{ color: T.textSecondary }}>
                         {generatedContent.problem.description}
                       </p>
 
                       <div className="space-y-3">
-                        <div className="p-3 rounded" style={{ background: '#F8FAFC' }}>
-                          <p className="text-xs mb-1" style={{ color: '#6B7280' }}>Example Input:</p>
-                          <code className="text-sm" style={{ color: '#111827' }}>
+                        <div className="p-3 rounded border" style={{ background: T.surface, borderColor: T.border }}>
+                          <p className="text-xs mb-1" style={{ color: T.textMuted }}>Example Input:</p>
+                          <code className="text-sm font-mono" style={{ color: T.textPrimary }}>
                             {generatedContent.problem.input}
                           </code>
                         </div>
 
-                        <div className="p-3 rounded" style={{ background: '#F8FAFC' }}>
-                          <p className="text-xs mb-1" style={{ color: '#6B7280' }}>Expected Output:</p>
-                          <code className="text-sm" style={{ color: '#111827' }}>
+                        <div className="p-3 rounded border" style={{ background: T.surface, borderColor: T.border }}>
+                          <p className="text-xs mb-1" style={{ color: T.textMuted }}>Expected Output:</p>
+                          <code className="text-sm font-mono" style={{ color: T.textPrimary }}>
                             {generatedContent.problem.output}
                           </code>
                         </div>
 
-                        <div className="p-3 rounded" style={{ background: '#F8FAFC' }}>
-                          <p className="text-xs mb-2" style={{ color: '#6B7280' }}>Constraints:</p>
+                        <div className="p-3 rounded border" style={{ background: T.surface, borderColor: T.border }}>
+                          <p className="text-xs mb-2" style={{ color: T.textMuted }}>Constraints:</p>
                           {generatedContent.problem.constraints.map((c: string, idx: number) => (
-                            <p key={idx} className="text-xs" style={{ color: '#111827' }}>
+                            <p key={idx} className="text-xs" style={{ color: T.textPrimary }}>
                               • {c}
                             </p>
                           ))}

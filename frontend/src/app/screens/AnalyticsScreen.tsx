@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { analyticsApi, AnalyticsDashboardResponse } from "../lib/api";
 
-const BLOOM_COLORS = ["#4F46E5", "#5B52E8", "#6A61EB", "#7A70EE", "#8A80F1", "#818CF8"];
+const BLOOM_COLORS = ["#4F46E5", "#5B52E8", "#6A61EB", "#7A70EE", "#8A80F1", "#818CF8"]; // color-ok: chart spectrum tokens
 
 const ICON_MAP: Record<string, any> = {
   bar_chart: BarChart2,
@@ -71,7 +71,7 @@ export function AnalyticsScreen() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Faculty Analytics</h1>
-              {refreshing && <RefreshCw className="w-4 h-4 animate-spin" style={{ color: "#818CF8" }} />}
+              {refreshing && <RefreshCw className="w-4 h-4 animate-spin" style={{ color: T.accent }} />}
             </div>
             <p className="text-sm mt-0.5" style={{ color: T.textSecondary }}>
               Comprehensive real-time analysis of your course dossiers, outcomes, and audit readiness
@@ -121,14 +121,18 @@ export function AnalyticsScreen() {
 
         {/* Error State */}
         {error && !loading && (
-          <div className="p-6 rounded-2xl border border-red-500/30 bg-red-500/10 mb-6 flex items-center justify-between">
+          <div
+            className="p-6 rounded-2xl border mb-6 flex items-center justify-between"
+            style={{ background: T.status.danger.bg, borderColor: T.status.danger.border }}
+          >
             <div className="flex items-center gap-3">
-              <AlertTriangle className="w-5 h-5 text-red-400" />
-              <p className="text-sm text-red-200">{error}</p>
+              <AlertTriangle className="w-5 h-5 flex-shrink-0" style={{ color: T.status.danger.text }} />
+              <p className="text-sm font-medium" style={{ color: T.status.danger.text }}>{error}</p>
             </div>
             <button
               onClick={() => fetchDashboard(false)}
-              className="px-4 py-1.5 text-xs font-medium rounded-lg bg-red-500/20 text-red-200 hover:bg-red-500/30"
+              className="px-4 py-1.5 text-xs font-medium rounded-lg border transition-all"
+              style={{ background: T.surfaceSunken, color: T.status.danger.text, borderColor: T.status.danger.border }}
             >
               Retry
             </button>
@@ -137,15 +141,19 @@ export function AnalyticsScreen() {
 
         {/* Empty State Banner (if account has 0 courses) */}
         {data && data.empty && (
-          <div className="p-8 rounded-2xl mb-8 border border-indigo-500/30 text-center" style={{ ...CARD, background: "rgba(79,70,229,0.06)" }}>
-            <FolderPlus className="w-12 h-12 mx-auto mb-3 text-indigo-400" />
+          <div
+            className="p-8 rounded-2xl mb-8 border text-center"
+            style={{ ...CARD, background: T.status.info.bg, borderColor: T.status.info.border }}
+          >
+            <FolderPlus className="w-12 h-12 mx-auto mb-3" style={{ color: T.accent }} />
             <h2 className="text-lg font-semibold mb-1" style={{ color: T.textPrimary }}>No Course Data Yet</h2>
             <p className="text-sm max-w-md mx-auto mb-5" style={{ color: T.textSecondary }}>
               Upload your course syllabus and marking scheme to unlock autonomous dossier generation, Bloom analytics, and NBA compliance tracking.
             </p>
             <a
               href="/"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-sm text-white bg-indigo-600 hover:bg-indigo-500 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm"
+              style={{ background: T.accent, color: T.textOnAccent }}
             >
               Go to Courses <ArrowRight className="w-4 h-4" />
             </a>
@@ -161,7 +169,7 @@ export function AnalyticsScreen() {
                 return (
                   <div key={k.label} className="p-5 rounded-2xl" style={CARD}>
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.isDark ? "rgba(79,70,229,0.12)" : "#EEF2FF" }}>
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.status.info.bg }}>
                         <IconComponent className="w-5 h-5" style={{ color: T.accent }} />
                       </div>
                       <p className="text-xs" style={{ color: T.textSecondary }}>{k.label}</p>
@@ -200,7 +208,7 @@ export function AnalyticsScreen() {
                     />
                     <Bar dataKey="pct" radius={[6, 6, 0, 0]}>
                       {data.co_data.map((d, i) => (
-                        <Cell key={i} fill={d.pct < 75 ? (T.isDark ? "#F59E0B" : "#D97706") : T.accent} />
+                        <Cell key={i} fill={d.pct < 75 ? T.status.warning.text : T.accent} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -247,7 +255,7 @@ export function AnalyticsScreen() {
                           <div className="flex items-center justify-between mb-1">
                             <div className="flex items-center gap-1.5">
                               <span style={{ color: T.textSecondary, fontSize: 12 }}>{co.co}</span>
-                              {warn && <AlertTriangle className="w-3 h-3 text-amber-500" />}
+                              {warn && <AlertTriangle className="w-3 h-3" style={{ color: T.status.warning.text }} />}
                             </div>
                             <span style={{ color: T.textPrimary, fontSize: 12, fontWeight: 500 }}>{co.pct}%</span>
                           </div>
@@ -256,7 +264,7 @@ export function AnalyticsScreen() {
                               className="h-full rounded-full transition-all duration-700"
                               style={{
                                 width: `${Math.max(co.pct, 0)}%`,
-                                background: warn ? (T.isDark ? "#F59E0B" : "#D97706") : T.accent,
+                                background: warn ? T.status.warning.text : T.accent,
                               }}
                             />
                           </div>

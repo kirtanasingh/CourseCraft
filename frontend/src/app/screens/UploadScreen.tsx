@@ -11,19 +11,13 @@ import { Toaster } from "../components/ui/sonner";
 import { courseApi, uploadApi, type CourseDetailResponse } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
+import { StatusBadge } from "../components/ThemeComponents";
+
 type UploadCourseDetail = CourseDetailResponse & {
   semester?: string;
   program?: string;
   syllabus_path?: string | null;
   marking_scheme_path?: string | null;
-};
-
-const LABEL_STYLE: React.CSSProperties = {
-  color: "#818CF8",
-  textTransform: "uppercase",
-  fontSize: "11px",
-  letterSpacing: "0.08em",
-  fontWeight: 600,
 };
 
 const PROGRAMS = [
@@ -47,19 +41,6 @@ function statusLabel(status: string | undefined): string {
   }
 }
 
-function statusColor(status: string | undefined): string {
-  switch (status) {
-    case "generating":
-      return "#818CF8";
-    case "complete":
-      return "#10B981";
-    case "failed":
-      return "#F87171";
-    default:
-      return "#94A3B8";
-  }
-}
-
 export function UploadScreen() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -69,6 +50,13 @@ export function UploadScreen() {
   const INPUT_STYLE = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.inputColor };
   const READONLY_STYLE = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.textSecondary };
   const SELECT_STYLE: React.CSSProperties = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.inputColor, border: `1px solid ${T.inputBorder}` };
+  const LABEL_STYLE: React.CSSProperties = {
+    color: T.textAccent,
+    textTransform: "uppercase",
+    fontSize: "11px",
+    letterSpacing: "0.08em",
+    fontWeight: 600,
+  };
   const [syllabusFile, setSyllabusFile] = useState<File | null>(null);
   const [markingFile, setMarkingFile] = useState<File | null>(null);
   const [courseName, setCourseName] = useState("");
@@ -274,7 +262,7 @@ export function UploadScreen() {
           <div className="max-w-3xl mx-auto">
             {loadingExisting ? (
               <div className="p-8 rounded-2xl flex items-center justify-center gap-3" style={{ ...T.cardStyle }}>
-                <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#818CF8" }} />
+                <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
                 <span style={{ color: T.textSecondary }}>Loading course...</span>
               </div>
             ) : lockedCourse ? (
@@ -282,12 +270,12 @@ export function UploadScreen() {
                 <div className="flex items-center gap-3 mb-4">
                   <div
                     className="w-10 h-10 rounded-full flex items-center justify-center"
-                    style={{ background: "rgba(79,70,229,0.12)" }}
+                    style={{ background: T.status.info.bg }}
                   >
-                    <Lock className="w-5 h-5" style={{ color: "#818CF8" }} />
+                    <Lock className="w-5 h-5" style={{ color: T.accent }} />
                   </div>
                   <div>
-                    <h1 style={{ color: T.textPrimary }}>{lockedCourse.course_name}</h1>
+                    <h1 className="text-xl font-bold" style={{ color: T.textPrimary }}>{lockedCourse.course_name}</h1>
                     <p className="text-sm" style={{ color: T.textSecondary }}>{lockedCourse.course_code}</p>
                   </div>
                 </div>
@@ -304,18 +292,16 @@ export function UploadScreen() {
                       Upload is locked because generation has already started for this course.
                     </p>
                   </div>
-                  <span
-                    className="text-xs px-2.5 py-1 rounded-full"
-                    style={{ background: "rgba(79,70,229,0.12)", color: statusColor(lockedCourse.status) }}
-                  >
-                    {lockedCourse.status}
-                  </span>
+                  <StatusBadge
+                    variant={lockedCourse.status === "complete" ? "success" : lockedCourse.status === "failed" ? "failed" : "running"}
+                    label={lockedCourse.status}
+                  />
                 </div>
 
                 <div className="flex justify-end">
                   <Button
                     onClick={() => navigate(`/agents?course=${lockedCourse.id}`)}
-                    style={{ background: "#4F46E5", color: "#fff", border: "none", borderRadius: "10px" }}
+                    style={{ background: T.accent, color: T.textOnAccent, border: "none", borderRadius: "10px" }}
                   >
                     View progress
                   </Button>
@@ -328,7 +314,7 @@ export function UploadScreen() {
               >
                 {/* Header */}
                 <div className="mb-6">
-                  <h1 className="mb-1" style={{ color: T.textPrimary }}>Upload Course Materials</h1>
+                  <h1 className="text-2xl font-semibold mb-1" style={{ color: T.textPrimary }}>Upload Course Materials</h1>
                   <p className="text-sm" style={{ color: T.textSecondary }}>
                     Upload syllabus and marking scheme to start AI-based AAP generation.
                   </p>
@@ -339,12 +325,10 @@ export function UploadScreen() {
                   onClick={handleClone}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border mb-6 transition-all"
                   style={{
-                    borderColor: "#2D3167",
-                    color: "#818CF8",
-                    background: "rgba(79,70,229,0.06)",
+                    borderColor: T.border,
+                    color: T.textAccent,
+                    background: T.surfaceSunken,
                   }}
-                  onMouseEnter={(e) => (e.currentTarget.style.borderColor = "#4F46E5")}
-                  onMouseLeave={(e) => (e.currentTarget.style.borderColor = "#2D3167")}
                 >
                   <Copy className="w-4 h-4" />
                   Clone from previous course
@@ -358,15 +342,15 @@ export function UploadScreen() {
                     <div
                       className="border-2 rounded-xl p-6 text-center transition-all"
                       style={{
-                        background: syllabusFile ? "rgba(79,70,229,0.06)" : T.inputBg,
-                        borderColor: syllabusStatus === "invalid" ? "#F87171" : syllabusFile ? "#4F46E5" : T.inputBorder,
+                        background: syllabusFile ? T.status.info.bg : T.inputBg,
+                        borderColor: syllabusStatus === "invalid" ? T.status.danger.text : syllabusFile ? T.accent : T.inputBorder,
                         borderStyle: syllabusFile ? "solid" : "dashed",
                       }}
                     >
                       {!syllabusFile ? (
                         <>
-                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: "#818CF8" }} />
-                          <p className="text-sm mb-3" style={{ color: "#94A3B8" }}>
+                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
+                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
                             {syllabusStatus === "valid"
                               ? "Previously uploaded for this course"
                               : "Click to browse - text-based PDF, up to 15 MB"}
@@ -378,7 +362,7 @@ export function UploadScreen() {
                               size="sm"
                               className="cursor-pointer"
                               asChild
-                              style={{ borderColor: "#2D3167", color: "#818CF8", background: "rgba(79,70,229,0.06)" }}
+                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                             >
                               <span>{syllabusStatus === "valid" ? "Replace File" : "Choose File"}</span>
                             </Button>
@@ -386,25 +370,25 @@ export function UploadScreen() {
                         </>
                       ) : syllabusStatus === "uploading" ? (
                         <div className="flex items-center justify-center gap-3">
-                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#818CF8" }} />
+                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
                           <span className="text-sm" style={{ color: T.textSecondary }}>{syllabusFile.name}</span>
                         </div>
                       ) : (
                         <div className="flex items-center justify-center gap-3">
-                          <FileText className="w-5 h-5" style={{ color: "#4F46E5" }} />
+                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
                           <span className="text-sm" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
                           {syllabusStatus === "valid" ? (
-                            <CheckCircle2 className="w-5 h-5" style={{ color: "#10B981" }} />
+                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
                           ) : (
-                            <AlertCircle className="w-5 h-5" style={{ color: "#F87171" }} />
+                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
                           )}
                           <button onClick={() => resetFileState("syllabus")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
-                            <X className="w-4 h-4" style={{ color: "#475569" }} />
+                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
                           </button>
                         </div>
                       )}
                     </div>
-                    {syllabusError && <p className="mt-2 text-xs" style={{ color: "#F87171" }}>{syllabusError}</p>}
+                    {syllabusError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{syllabusError}</p>}
                   </div>
 
                   {/* Marking scheme */}
@@ -413,15 +397,15 @@ export function UploadScreen() {
                     <div
                       className="border-2 rounded-xl p-6 text-center transition-all"
                       style={{
-                        background: markingFile ? "rgba(79,70,229,0.06)" : T.inputBg,
-                        borderColor: markingStatus === "invalid" ? "#F87171" : markingFile ? "#4F46E5" : T.inputBorder,
+                        background: markingFile ? T.status.info.bg : T.inputBg,
+                        borderColor: markingStatus === "invalid" ? T.status.danger.text : markingFile ? T.accent : T.inputBorder,
                         borderStyle: markingFile ? "solid" : "dashed",
                       }}
                     >
                       {!markingFile ? (
                         <>
-                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: "#818CF8" }} />
-                          <p className="text-sm mb-3" style={{ color: "#94A3B8" }}>
+                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
+                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
                             {markingStatus === "valid"
                               ? "Previously uploaded for this course"
                               : "Click to browse - text-based PDF, up to 15 MB"}
@@ -433,7 +417,7 @@ export function UploadScreen() {
                               size="sm"
                               className="cursor-pointer"
                               asChild
-                              style={{ borderColor: "#2D3167", color: "#818CF8", background: "rgba(79,70,229,0.06)" }}
+                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                             >
                               <span>{markingStatus === "valid" ? "Replace File" : "Choose File"}</span>
                             </Button>
@@ -441,31 +425,31 @@ export function UploadScreen() {
                         </>
                       ) : markingStatus === "uploading" ? (
                         <div className="flex items-center justify-center gap-3">
-                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#818CF8" }} />
+                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
                           <span className="text-sm" style={{ color: T.textSecondary }}>{markingFile.name}</span>
                         </div>
                       ) : (
                         <div className="flex items-center justify-center gap-3">
-                          <FileText className="w-5 h-5" style={{ color: "#4F46E5" }} />
+                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
                           <span className="text-sm" style={{ color: T.textPrimary }}>{markingFile.name}</span>
                           {markingStatus === "valid" ? (
-                            <CheckCircle2 className="w-5 h-5" style={{ color: "#10B981" }} />
+                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
                           ) : (
-                            <AlertCircle className="w-5 h-5" style={{ color: "#F87171" }} />
+                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
                           )}
                           <button onClick={() => resetFileState("marking")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
-                            <X className="w-4 h-4" style={{ color: "#475569" }} />
+                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
                           </button>
                         </div>
                       )}
                     </div>
-                    {markingError && <p className="mt-2 text-xs" style={{ color: "#F87171" }}>{markingError}</p>}
+                    {markingError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{markingError}</p>}
                   </div>
                 </div>
 
                 {/* Course info form */}
                 <div className="mb-8">
-                  <h3 className="mb-4" style={{ color: T.textPrimary }}>Course Information</h3>
+                  <h3 className="text-lg font-semibold mb-4" style={{ color: T.textPrimary }}>Course Information</h3>
                   <div className="grid grid-cols-2 gap-4">
                     {/* Auto-filled read-only fields */}
                     <div>
@@ -473,7 +457,7 @@ export function UploadScreen() {
                         Faculty Name
                         <span
                           className="ml-2 text-xs px-1.5 py-0.5 rounded"
-                          style={{ background: "rgba(79,70,229,0.15)", color: "#818CF8" }}
+                          style={{ background: T.status.info.bg, color: T.textAccent }}
                         >
                           auto-filled
                         </span>
@@ -485,7 +469,7 @@ export function UploadScreen() {
                         Department
                         <span
                           className="ml-2 text-xs px-1.5 py-0.5 rounded"
-                          style={{ background: "rgba(79,70,229,0.15)", color: "#818CF8" }}
+                          style={{ background: T.status.info.bg, color: T.textAccent }}
                         >
                           auto-filled
                         </span>
@@ -595,20 +579,18 @@ export function UploadScreen() {
                   <Button
                     onClick={handleGenerate}
                     disabled={!canGenerate || isSubmitting}
-                    className="px-10 transition-all"
+                    className="px-10 transition-all shadow-sm"
                     style={{
-                      background: canGenerate ? "#4F46E5" : T.divider,
-                      color: canGenerate ? "#FFFFFF" : T.textMuted,
+                      background: canGenerate ? T.accent : T.surfaceSunken,
+                      color: canGenerate ? T.textOnAccent : T.textMuted,
                       cursor: canGenerate ? "pointer" : "not-allowed",
-                      border: "none",
+                      border: `1px solid ${canGenerate ? T.accentBorder : T.border}`,
                       borderRadius: "10px",
                     }}
-                    onMouseEnter={(e) => { if (canGenerate) e.currentTarget.style.background = "#6366F1"; }}
-                    onMouseLeave={(e) => { if (canGenerate) e.currentTarget.style.background = "#4F46E5"; }}
                   >
                     {isSubmitting ? "Extracting & generating..." : "Generate AAP"}
                   </Button>
-                  <p className="text-xs mt-3" style={{ color: "#475569" }}>
+                  <p className="text-xs mt-3" style={{ color: T.textSecondary }}>
                     Your input will be processed through a 17-agent AI system.
                   </p>
                 </div>

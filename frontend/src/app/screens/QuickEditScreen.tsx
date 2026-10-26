@@ -130,7 +130,7 @@ export function QuickEditScreen() {
       <style>{`
         .quick-edit-editor::-webkit-scrollbar { width: 4px; }
         .quick-edit-editor::-webkit-scrollbar-track { background: transparent; }
-        .quick-edit-editor::-webkit-scrollbar-thumb { background: #4F46E5; border-radius: 999px; }
+        .quick-edit-editor::-webkit-scrollbar-thumb { background: var(--accent, #4F46E5); border-radius: 999px; } /* color-ok: scrollbar fallback */
       `}</style>
       <div className="h-full overflow-auto" style={{ background: T.pageBg, transition: "background 200ms" }}>
         <div className="min-h-full p-10 flex flex-col gap-6">
@@ -144,14 +144,14 @@ export function QuickEditScreen() {
 
           {loading && (
             <div className="rounded-2xl p-8 flex items-center justify-center gap-3" style={CARD}>
-              <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#4F46E5" }} />
+              <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
               <span style={{ color: T.textSecondary }}>Loading course…</span>
             </div>
           )}
 
           {!loading && error && (
             <div className="rounded-2xl p-8 flex items-center gap-3" style={CARD}>
-              <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: "#F87171" }} />
+              <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: T.status.danger.text }} />
               <span style={{ color: T.textPrimary }}>{error}</span>
             </div>
           )}
@@ -165,9 +165,9 @@ export function QuickEditScreen() {
                 <p className="mb-2 font-semibold tracking-widest" style={{ color: T.textMuted, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.12em" }}>
                   Editing Course AAP
                 </p>
-                <div className="flex items-start gap-2 px-4 py-3 rounded-lg" style={{ background: isDark ? "rgba(79,70,229,0.08)" : "#F8FAFC", border: `1px solid ${isDark ? "rgba(79,70,229,0.16)" : "#E2E8F0"}` }}>
+                <div className="flex items-start gap-2 px-4 py-3 rounded-lg" style={{ background: T.surfaceSunken, border: `1px solid ${T.border}` }}>
                   <Info className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: T.textMuted }} />
-                  <p style={{ color: "#475569", fontSize: 13 }}>
+                  <p style={{ color: T.textSecondary, fontSize: 13 }}>
                     {course.course_name} — {course.course_code}
                     {course.semester ? ` — Semester ${course.semester}` : ""}
                   </p>
@@ -188,9 +188,9 @@ export function QuickEditScreen() {
                         onClick={() => setSelectedKey(key)}
                         className="px-4 py-2 rounded-lg text-sm font-medium transition-all"
                         style={{
-                          background: active ? "rgba(79,70,229,0.12)" : isDark ? T.inputBg : "#FFFFFF",
-                          border: `1px solid ${active ? "#4F46E5" : T.inputBorder}`,
-                          color: active ? T.textPrimary : T.textSecondary,
+                          background: active ? T.status.info.bg : T.inputBg,
+                          border: `1px solid ${active ? T.accentBorder : T.inputBorder}`,
+                          color: active ? T.textAccent : T.textSecondary,
                         }}
                       >
                         {humanizeKey(key)}
@@ -218,8 +218,8 @@ export function QuickEditScreen() {
                       onChange={(e) => selectedKey && setContents((p) => ({ ...p, [selectedKey]: e.target.value }))}
                       className="w-full h-full resize-none outline-none quick-edit-editor font-mono"
                       style={{
-                        background: isDark ? "#080920" : "#F8FAFC",
-                        color: isDark ? "#F8FAFC" : "#0F172A",
+                        background: T.surfaceSunken,
+                        color: T.text,
                         fontSize: 14,
                         lineHeight: 1.8,
                         padding: "40px",
@@ -235,10 +235,10 @@ export function QuickEditScreen() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between px-7 py-4 flex-shrink-0" style={{ minHeight: 64, background: isDark ? T.inputBg : "#FFFFFF", borderTop: `1px solid ${isDark ? "#1E2050" : "#E2E8F0"}` }}>
+                <div className="flex items-center justify-between px-7 py-4 flex-shrink-0" style={{ minHeight: 64, background: T.surface, borderTop: `1px solid ${T.border}` }}>
                   <p style={{ fontSize: 13 }}>
                     {isDirty ? (
-                      <span style={{ color: "#FBB040" }}>Unsaved local changes (not persisted — see note below)</span>
+                      <span style={{ color: T.status.warning.text }}>Unsaved local changes (not persisted — see note below)</span>
                     ) : (
                       <span style={{ color: T.textMuted }}>No local changes</span>
                     )}
@@ -247,8 +247,8 @@ export function QuickEditScreen() {
                     <button
                       onClick={handleCancel}
                       disabled={!isDirty}
-                      className="px-5 py-2.5 rounded-xl text-sm border transition-all disabled:opacity-30"
-                      style={{ borderColor: T.inputBorder, color: T.textSecondary, background: "transparent", height: 44 }}
+                      className="px-5 py-2.5 rounded-xl text-sm border transition-all"
+                      style={{ borderColor: T.inputBorder, color: T.textSecondary, background: "transparent", height: 44, opacity: isDirty ? 1 : 0.4 }}
                     >
                       Revert
                     </button>
@@ -264,8 +264,8 @@ export function QuickEditScreen() {
               </div>
 
               <div className="flex items-center gap-4 px-8 py-7 rounded-2xl flex-shrink-0" style={{ ...CARD, minHeight: 90 }}>
-                <div className="rounded-xl flex items-center justify-center flex-shrink-0" style={{ width: 52, height: 52, background: "rgba(79,70,229,0.12)" }}>
-                  <Download className="w-6 h-6" style={{ color: "#818CF8" }} />
+                <div className="rounded-xl flex items-center justify-center flex-shrink-0" style={{ width: 52, height: 52, background: T.status.info.bg }}>
+                  <Download className="w-6 h-6" style={{ color: T.accent }} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold" style={{ color: T.textPrimary, fontSize: 16 }}>Download AAP</p>
@@ -273,8 +273,8 @@ export function QuickEditScreen() {
                 </div>
                 <button
                   onClick={handleDownloadClick}
-                  className="px-7 py-2.5 rounded-xl text-sm font-medium border transition-all opacity-60 cursor-not-allowed flex-shrink-0"
-                  style={{ borderColor: "#4F46E5", color: "#818CF8", background: "transparent", height: 44, borderRadius: 10 }}
+                  className="px-7 py-2.5 rounded-xl text-sm font-medium border transition-all cursor-not-allowed flex-shrink-0"
+                  style={{ borderColor: T.border, color: T.textMuted, background: T.surfaceSunken, height: 44, borderRadius: 10, opacity: 0.6 }}
                 >
                   Download
                 </button>

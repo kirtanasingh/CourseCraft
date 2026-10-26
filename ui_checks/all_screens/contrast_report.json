@@ -1,0 +1,198 @@
+[
+  {
+    "screen": "home",
+    "theme": "light",
+    "screenshot": "home_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "login",
+    "theme": "light",
+    "screenshot": "login_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "signup",
+    "theme": "light",
+    "screenshot": "signup_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "dashboard",
+    "theme": "light",
+    "screenshot": "dashboard_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "upload",
+    "theme": "light",
+    "screenshot": "upload_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "processing",
+    "theme": "light",
+    "screenshot": "processing_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "pipeline",
+    "theme": "light",
+    "screenshot": "pipeline_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "evaluator",
+    "theme": "light",
+    "screenshot": "evaluator_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "review_hub",
+    "theme": "light",
+    "screenshot": "review_hub_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "assembly",
+    "theme": "light",
+    "screenshot": "assembly_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "output",
+    "theme": "light",
+    "screenshot": "output_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "course_detail",
+    "theme": "light",
+    "screenshot": "course_detail_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "analytics",
+    "theme": "light",
+    "screenshot": "analytics_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "settings",
+    "theme": "light",
+    "screenshot": "settings_light.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "home",
+    "theme": "dark",
+    "screenshot": "home_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "login",
+    "theme": "dark",
+    "screenshot": "login_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "signup",
+    "theme": "dark",
+    "screenshot": "signup_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "dashboard",
+    "theme": "dark",
+    "screenshot": "dashboard_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "upload",
+    "theme": "dark",
+    "screenshot": "upload_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "processing",
+    "theme": "dark",
+    "screenshot": "processing_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "pipeline",
+    "theme": "dark",
+    "screenshot": "pipeline_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "evaluator",
+    "theme": "dark",
+    "screenshot": "evaluator_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "review_hub",
+    "theme": "dark",
+    "screenshot": "review_hub_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "assembly",
+    "theme": "dark",
+    "screenshot": "assembly_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "output",
+    "theme": "dark",
+    "screenshot": "output_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "course_detail",
+    "theme": "dark",
+    "screenshot": "course_detail_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "analytics",
+    "theme": "dark",
+    "screenshot": "analytics_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  },
+  {
+    "screen": "settings",
+    "theme": "dark",
+    "screenshot": "settings_dark.png",
+    "contrastViolations": 0,
+    "details": []
+  }
+]

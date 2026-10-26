@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { StatusBadge } from "../components/ThemeComponents";
 import { courseApi, exportApi, type CourseListItem } from "../lib/api";
 interface CompletedCourse {
   id: string;
@@ -77,7 +78,7 @@ export function DashboardScreen() {
   const completionRate = totalCount === 0 ? 0 : Math.round((completedCount / totalCount) * 100);
 
   const analytics = [
-    { label: "Total Courses", value: String(totalCount), icon: BookOpen, color: T.isDark ? "#818CF8" : "#4338CA", bg: T.isDark ? "rgba(79,70,229,0.12)" : "#EEF2FF" },
+    { label: "Total Courses", value: String(totalCount), icon: BookOpen, color: T.textAccent, bg: T.status.info.bg },
     { label: "Completed AAPs", value: String(completedCount), icon: CheckCircle2, color: T.status.success.text, bg: T.status.success.bg },
     { label: "In Generation", value: String(inProgressCount), icon: Clock, color: T.status.info.text, bg: T.status.info.bg },
     { label: "Completion Rate", value: `${completionRate}%`, icon: Award, color: T.status.success.text, bg: T.status.success.bg },
@@ -197,10 +198,10 @@ export function DashboardScreen() {
           <button
             onClick={() => navigate("/upload")}
             className="rounded-2xl border-2 border-dashed p-5 flex flex-col items-center justify-center gap-3 transition-all min-h-[200px]"
-            style={{ borderColor: T.inputBorder, background: T.isDark ? "rgba(79,70,229,0.04)" : "#F8FAFC", borderRadius: 14 }}
+            style={{ borderColor: T.inputBorder, background: T.surfaceSunken, borderRadius: 14 }}
           >
             <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.accent }}>
-              <Plus className="w-5 h-5 text-white" />
+              <Plus className="w-5 h-5" style={{ color: T.textOnAccent }} />
             </div>
             <div className="text-center">
               <p className="text-sm font-semibold" style={{ color: T.textAccent }}>Add New Course</p>
@@ -252,7 +253,7 @@ export function DashboardScreen() {
                       <button
                         onClick={() => handleDelete(course)}
                         disabled={deletingId === course.id}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors hover:bg-red-500/10"
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left"
                         style={{ color: T.status.danger.text }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -268,16 +269,7 @@ export function DashboardScreen() {
               </div>
 
               <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: T.border }}>
-                <span
-                  className="text-xs font-semibold px-2.5 py-1 rounded-full border"
-                  style={{
-                    background: T.status.success.bg,
-                    color: T.status.success.text,
-                    borderColor: T.status.success.border,
-                  }}
-                >
-                  Complete
-                </span>
+                <StatusBadge variant="success" label="Complete" />
                 <button
                   onClick={() => handleDownload(course)}
                   disabled={downloadingId === course.id}
@@ -294,10 +286,10 @@ export function DashboardScreen() {
           <button
             onClick={() => navigate("/upload")}
             className="rounded-2xl border-2 border-dashed p-5 flex flex-col items-center justify-center gap-3 transition-all min-h-[200px]"
-            style={{ borderColor: T.border, background: T.isDark ? "rgba(79,70,229,0.04)" : "#F8FAFC", borderRadius: 14 }}
+            style={{ borderColor: T.border, background: T.surfaceSunken, borderRadius: 14 }}
           >
             <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.accent }}>
-              <Plus className="w-5 h-5 text-white" />
+              <Plus className="w-5 h-5" style={{ color: T.textOnAccent }} />
             </div>
             <div className="text-center">
               <p className="text-sm font-semibold" style={{ color: T.textAccent }}>Add New Course</p>

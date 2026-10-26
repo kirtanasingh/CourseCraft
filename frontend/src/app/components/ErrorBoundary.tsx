@@ -35,9 +35,9 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           margin: "64px auto",
           padding: 24,
           borderRadius: 12,
-          border: "1px solid #fca5a5",
-          background: "rgba(254, 226, 226, 0.6)",
-          color: "#7f1d1d",
+          border: "1px solid var(--status-danger-border, #FCA5A5)", // color-ok: fallback only
+          background: "var(--status-danger-bg, #FEE2E2)", // color-ok: fallback only
+          color: "var(--status-danger-text, #991B1B)", // color-ok: fallback only
           fontFamily: "inherit",
         }}
       >
@@ -52,7 +52,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             whiteSpace: "pre-wrap",
             fontSize: 12,
             margin: "0 0 16px",
-            opacity: 0.8,
+            color: "var(--status-danger-text, #991B1B)", // color-ok: fallback only
           }}
         >
           {this.state.error.message}
@@ -65,8 +65,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             padding: "8px 16px",
             borderRadius: 8,
             border: "none",
-            background: "#b91c1c",
-            color: "#fff",
+            background: "var(--status-danger-text, #991B1B)", // color-ok: fallback only
+            color: "var(--text-on-accent, #FFFFFF)", // color-ok: fallback only
             cursor: "pointer",
             fontWeight: 500,
           }}

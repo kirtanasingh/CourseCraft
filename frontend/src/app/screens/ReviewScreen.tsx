@@ -26,7 +26,7 @@ export function ReviewScreen() {
 
   const [activeDoc, setActiveDoc] = useState<string>(docParam);
   const T = useTheme();
-  const cardStyle: React.CSSProperties = { ...T.cardStyle, boxShadow: "0 4px 32px rgba(8,9,32,0.6), 0 0 0 1px #1E2050" };
+  const cardStyle: React.CSSProperties = { ...T.cardStyle };
 
   const [course, setCourse] = useState<{ id: string; course_name: string; course_code: string } | null>(null);
   const [sections, setSections] = useState<DocumentSectionItem[]>([]);
@@ -145,7 +145,7 @@ export function ReviewScreen() {
         {/* Top Header with Document Tabs */}
         <div className="px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3" style={{ background: T.inputBg, borderColor: T.divider }}>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded" style={{ background: "rgba(79,70,229,0.12)", color: "#818CF8" }}>
+            <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded" style={{ background: T.status.info.bg, color: T.textAccent }}>
               Review & Approve Hub
             </span>
             <div className="flex items-center gap-1.5 ml-2">
@@ -159,17 +159,17 @@ export function ReviewScreen() {
                     onClick={() => handleTabChange(tab.key)}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
                     style={{
-                      background: isActive ? "#4F46E5" : "transparent",
-                      color: isActive ? "#fff" : T.textSecondary,
-                      border: `1px solid ${isActive ? "#4F46E5" : T.inputBorder}`,
+                      background: isActive ? T.accent : T.surfaceSunken,
+                      color: isActive ? T.textOnAccent : T.textSecondary,
+                      border: `1px solid ${isActive ? T.accentBorder : T.border}`,
                     }}
                   >
                     <span>{tab.icon}</span>
                     <span>{tab.label}</span>
                     {isDocApproved ? (
-                      <CheckCircle2 className="w-3 h-3 text-emerald-400 ml-0.5" />
+                      <CheckCircle2 className="w-3 h-3 ml-0.5" style={{ color: T.status.success.text }} />
                     ) : (
-                      <span className="text-[10px] opacity-75 font-mono ml-0.5">
+                      <span className="text-[10px] font-mono ml-0.5" style={{ color: isActive ? T.textOnAccent : T.textMuted }}>
                         {docInfo ? `${docInfo.approved_count}/${docInfo.total_count}` : ""}
                       </span>
                     )}
@@ -182,11 +182,11 @@ export function ReviewScreen() {
           {/* 5-Document Gate Badge */}
           <div className="flex items-center gap-2">
             {gateStatus?.all_5_approved ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: "rgba(16,185,129,0.15)", color: "#10B981" }}>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border" style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}>
                 <ShieldCheck className="w-3.5 h-3.5" /> All 5 Documents Approved
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full" style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                 <AlertTriangle className="w-3.5 h-3.5" /> Gate: {gateStatus?.total_approved_documents ?? 0}/5 Documents Complete
               </span>
             )}
@@ -198,14 +198,14 @@ export function ReviewScreen() {
 
         {loading && (
           <div className="flex-1 flex items-center justify-center">
-            <Loader2 className="w-8 h-8 animate-spin" style={{ color: "#4F46E5" }} />
+            <Loader2 className="w-8 h-8 animate-spin" style={{ color: T.accent }} />
           </div>
         )}
 
         {!loading && error && (
           <div className="flex-1 flex items-center justify-center p-8">
             <div className="max-w-md text-center">
-              <AlertCircle className="w-8 h-8 mx-auto mb-3" style={{ color: "#F87171" }} />
+              <AlertCircle className="w-8 h-8 mx-auto mb-3" style={{ color: T.status.danger.text }} />
               <p style={{ color: T.textPrimary }}>{error}</p>
             </div>
           </div>
@@ -230,10 +230,9 @@ export function ReviewScreen() {
                     disabled={approvingAll || allDocApproved}
                     className="text-[11px] font-medium flex items-center gap-1 px-2.5 py-1 rounded border transition-all"
                     style={{
-                      borderColor: allDocApproved ? T.divider : "#10B981",
-                      background: allDocApproved ? "transparent" : "rgba(16,185,129,0.15)",
-                      color: allDocApproved ? T.textMuted : "#10B981",
-                      opacity: approvingAll ? 0.6 : 1,
+                      borderColor: allDocApproved ? T.border : T.status.success.border,
+                      background: allDocApproved ? T.surfaceSunken : T.status.success.bg,
+                      color: allDocApproved ? T.textMuted : T.status.success.text,
                     }}
                     title="Approve all sections for this document"
                   >
@@ -253,28 +252,28 @@ export function ReviewScreen() {
                         onClick={() => setSelectedKey(s.section_key)}
                         className="w-full text-left px-3 py-2 rounded-xl transition-all flex items-center justify-between"
                         style={{
-                          background: isActive ? "rgba(79,70,229,0.12)" : "transparent",
-                          borderLeft: isActive ? "3px solid #4F46E5" : "3px solid transparent",
+                          background: isActive ? T.status.info.bg : "transparent",
+                          borderLeft: isActive ? `3px solid ${T.accent}` : "3px solid transparent",
                         }}
                       >
                         <div className="flex items-center gap-1.5 overflow-hidden">
-                          <span className="text-[11px] font-mono text-slate-400">{idx + 1}.</span>
+                          <span className="text-[11px] font-mono" style={{ color: T.textMuted }}>{idx + 1}.</span>
                           <span className="text-xs font-medium truncate" style={{ color: T.textPrimary }}>{s.title}</span>
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
                           {hasWarns && (
                             <span
-                              className="text-[10px] px-1 py-0.2 rounded font-semibold"
-                              style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}
+                              className="text-[10px] px-1 py-0.2 rounded font-semibold border"
+                              style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}
                               title={s.warnings.join("\n")}
                             >
                               NA
                             </span>
                           )}
                           {isAppr ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "#10B981" }} />
+                            <CheckCircle2 className="w-3.5 h-3.5" style={{ color: T.status.success.text }} />
                           ) : (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: "rgba(148,163,184,0.15)", color: T.textSecondary }}>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full border" style={{ background: T.status.neutral.bg, color: T.status.neutral.text, borderColor: T.status.neutral.border }}>
                               {s.status}
                             </span>
                           )}
@@ -290,13 +289,13 @@ export function ReviewScreen() {
                 {/* Bottom Assembly / Export Gate Status */}
                 <div className="p-3 border-t space-y-2" style={{ borderColor: T.divider }}>
                   <Button
-                    className="w-full font-medium"
+                    className="w-full font-medium shadow-sm"
                     disabled={!gateStatus?.all_5_approved}
                     onClick={() => setShowConfirm(true)}
                     style={{
-                      background: gateStatus?.all_5_approved ? "#4F46E5" : T.divider,
-                      color: gateStatus?.all_5_approved ? "#fff" : T.textMuted,
-                      border: "none",
+                      background: gateStatus?.all_5_approved ? T.accent : T.surfaceSunken,
+                      color: gateStatus?.all_5_approved ? T.textOnAccent : T.textMuted,
+                      border: `1px solid ${gateStatus?.all_5_approved ? T.accentBorder : T.border}`,
                       borderRadius: "10px",
                       fontSize: "13px",
                     }}
@@ -304,7 +303,7 @@ export function ReviewScreen() {
                     Proceed to Assembly
                   </Button>
                   {!gateStatus?.all_5_approved && (
-                    <p className="text-[11px] text-center" style={{ color: "#F59E0B" }}>
+                    <p className="text-[11px] text-center" style={{ color: T.status.warning.text }}>
                       All 5 documents must be approved ({gateStatus?.total_approved_documents ?? 0}/5 complete)
                     </p>
                   )}
@@ -320,7 +319,7 @@ export function ReviewScreen() {
                         <div className="flex items-center gap-2">
                           <h3 className="font-semibold text-sm" style={{ color: T.textPrimary }}>{current.title}</h3>
                           {current.warnings && current.warnings.length > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded font-medium" style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}>
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded font-medium border" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                               <AlertTriangle className="w-3 h-3" /> {current.warnings.length} field(s) empty/NA
                             </span>
                           )}
@@ -334,9 +333,9 @@ export function ReviewScreen() {
                           onClick={() => setShowRaw((v) => !v)}
                           className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-all"
                           style={{
-                            borderColor: showRaw ? "#4F46E5" : T.inputBorder,
-                            color: showRaw ? "#818CF8" : T.textSecondary,
-                            background: showRaw ? "rgba(79,70,229,0.12)" : "transparent",
+                            borderColor: showRaw ? T.accentBorder : T.border,
+                            color: showRaw ? T.textAccent : T.textSecondary,
+                            background: showRaw ? T.status.info.bg : T.surfaceSunken,
                           }}
                         >
                           <GitCompare className="w-3.5 h-3.5" /> Raw JSON
@@ -346,9 +345,9 @@ export function ReviewScreen() {
                           disabled={approving || current.status === "approved" || current.approved}
                           className="flex items-center gap-1.5 text-xs px-3.5 py-1.5 rounded-lg font-medium transition-all"
                           style={{
-                            background: (current.status === "approved" || current.approved) ? T.divider : "#10B981",
-                            color: (current.status === "approved" || current.approved) ? T.textMuted : "#fff",
-                            opacity: approving ? 0.6 : 1,
+                            background: (current.status === "approved" || current.approved) ? T.surfaceSunken : T.status.success.bg,
+                            color: (current.status === "approved" || current.approved) ? T.textMuted : T.status.success.text,
+                            border: `1px solid ${(current.status === "approved" || current.approved) ? T.border : T.status.success.border}`,
                           }}
                         >
                           {approving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
@@ -395,7 +394,7 @@ export function ReviewScreen() {
             <Button
               disabled={!courseId}
               onClick={() => { setShowConfirm(false); navigate(`/assembly?course=${courseId}`); }}
-              style={{ background: "#4F46E5", color: "#fff" }}
+              style={{ background: T.accent, color: T.textOnAccent }}
             >
               Proceed to Assembly
             </Button>

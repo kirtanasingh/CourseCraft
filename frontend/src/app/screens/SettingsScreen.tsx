@@ -187,7 +187,7 @@ export function SettingsScreen() {
   };
   const onFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
     e.target.style.borderColor = T.accent;
-    e.target.style.boxShadow   = `0 0 0 3px ${T.isDark ? "rgba(79,70,229,0.25)" : "rgba(79,70,229,0.12)"}`;
+    e.target.style.boxShadow   = `0 0 0 3px ${T.accent}33`;
   };
   const onBlur = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
     e.target.style.borderColor = T.inputBorder;
@@ -208,48 +208,49 @@ export function SettingsScreen() {
       className="relative flex-shrink-0 transition-colors"
       style={{
         width: 44, height: 24, borderRadius: 12,
-        background: on ? "#4F46E5" : (T.isDark ? "#2D3167" : "#E2E8F0"),
+        background: on ? T.accent : T.surfaceSunken,
+        border: `1px solid ${T.border}`,
       }}
     >
       <span
         className="absolute top-1 transition-all"
-        style={{ width: 16, height: 16, borderRadius: 8, background: "#fff", left: on ? 24 : 4 }}
+        style={{ width: 14, height: 14, borderRadius: 7, background: on ? T.textOnAccent : T.textMuted, left: on ? 24 : 4 }}
       />
     </button>
   );
 
   // ── Theme preview thumbnails ────────────────────────────────────────────────
   const DarkPreview = () => (
-    <div className="w-full rounded-lg overflow-hidden flex" style={{ height: 100, background: "#080920" }}>
-      <div className="flex-shrink-0 flex flex-col" style={{ width: 40, background: "#0C0D24", borderRight: "1px solid #1E2050" }}>
+    <div className="w-full rounded-lg overflow-hidden flex" style={{ height: 100, background: "#080920" }} /* color-ok: theme preview swatch */>
+      <div className="flex-shrink-0 flex flex-col" style={{ width: 40, background: "#0C0D24", borderRight: "1px solid #1E2050" }} /* color-ok: theme preview swatch */>
         {[0,1,2,3].map((i) => (
-          <div key={i} className="mx-1.5 my-1 rounded" style={{ height: 6, background: i === 1 ? "#4F46E5" : "#1E2050" }} />
+          <div key={i} className="mx-1.5 my-1 rounded" style={{ height: 6, background: i === 1 ? "#4F46E5" : "#1E2050" }} /* color-ok: theme preview swatch */ />
         ))}
       </div>
       <div className="flex-1 p-2 flex flex-col gap-1">
-        <div className="rounded" style={{ height: 18, background: "#10122A", border: "1px solid #1E2050" }} />
-        <div className="rounded" style={{ height: 18, background: "#10122A", border: "1px solid #1E2050" }} />
+        <div className="rounded" style={{ height: 18, background: "#10122A", border: "1px solid #1E2050" }} /* color-ok: theme preview swatch */ />
+        <div className="rounded" style={{ height: 18, background: "#10122A", border: "1px solid #1E2050" }} /* color-ok: theme preview swatch */ />
         <div className="flex gap-1 mt-1">
-          <div className="flex-1 rounded" style={{ height: 14, background: "#4F46E5", opacity: 0.7 }} />
-          <div className="flex-1 rounded" style={{ height: 14, background: "#1E2050" }} />
+          <div className="flex-1 rounded" style={{ height: 14, background: "#4F46E5", opacity: 0.7 }} /* color-ok: theme preview swatch */ />
+          <div className="flex-1 rounded" style={{ height: 14, background: "#1E2050" }} /* color-ok: theme preview swatch */ />
         </div>
       </div>
     </div>
   );
 
   const LightPreview = () => (
-    <div className="w-full rounded-lg overflow-hidden flex" style={{ height: 100, background: "#F1F5F9" }}>
-      <div className="flex-shrink-0 flex flex-col" style={{ width: 40, background: "#FFFFFF", borderRight: "1px solid #E2E8F0" }}>
+    <div className="w-full rounded-lg overflow-hidden flex" style={{ height: 100, background: "#F1F5F9" }} /* color-ok: theme preview swatch */>
+      <div className="flex-shrink-0 flex flex-col" style={{ width: 40, background: "#FFFFFF", borderRight: "1px solid #E2E8F0" }} /* color-ok: theme preview swatch */>
         {[0,1,2,3].map((i) => (
-          <div key={i} className="mx-1.5 my-1 rounded" style={{ height: 6, background: i === 1 ? "#4F46E5" : "#E2E8F0" }} />
+          <div key={i} className="mx-1.5 my-1 rounded" style={{ height: 6, background: i === 1 ? "#4F46E5" : "#E2E8F0" }} /* color-ok: theme preview swatch */ />
         ))}
       </div>
       <div className="flex-1 p-2 flex flex-col gap-1">
-        <div className="rounded" style={{ height: 18, background: "#FFFFFF", border: "1px solid #E2E8F0" }} />
-        <div className="rounded" style={{ height: 18, background: "#FFFFFF", border: "1px solid #E2E8F0" }} />
+        <div className="rounded" style={{ height: 18, background: "#FFFFFF", border: "1px solid #E2E8F0" }} /* color-ok: theme preview swatch */ />
+        <div className="rounded" style={{ height: 18, background: "#FFFFFF", border: "1px solid #E2E8F0" }} /* color-ok: theme preview swatch */ />
         <div className="flex gap-1 mt-1">
-          <div className="flex-1 rounded" style={{ height: 14, background: "#4F46E5", opacity: 0.7 }} />
-          <div className="flex-1 rounded" style={{ height: 14, background: "#E2E8F0" }} />
+          <div className="flex-1 rounded" style={{ height: 14, background: "#4F46E5", opacity: 0.7 }} /* color-ok: theme preview swatch */ />
+          <div className="flex-1 rounded" style={{ height: 14, background: "#E2E8F0" }} /* color-ok: theme preview swatch */ />
         </div>
       </div>
     </div>
@@ -266,9 +267,9 @@ export function SettingsScreen() {
       className="relative flex flex-col rounded-xl overflow-hidden transition-all"
       style={{
         width: "48%",
-        border: selected ? "2px solid #4F46E5" : `1px solid ${T.cardBorder}`,
-        background: T.isDark ? "#0C0D24" : "#F8FAFC",
-        boxShadow: selected ? "0 0 0 3px rgba(79,70,229,0.15)" : "none",
+        border: selected ? `2px solid ${T.accent}` : `1px solid ${T.cardBorder}`,
+        background: T.surfaceSunken,
+        boxShadow: selected ? `0 0 0 3px ${T.accent}33` : "none",
         padding: 0,
         textAlign: "left",
       }}
@@ -277,9 +278,9 @@ export function SettingsScreen() {
       {selected && (
         <div
           className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center z-10"
-          style={{ background: "#4F46E5" }}
+          style={{ background: T.accent }}
         >
-          <Check className="w-3.5 h-3.5 text-white" />
+          <Check className="w-3.5 h-3.5" style={{ color: T.textOnAccent }} />
         </div>
       )}
       {/* Preview */}
@@ -315,8 +316,8 @@ export function SettingsScreen() {
 
           {/* Tab navigation */}
           <div
-            className="flex gap-1 p-1 rounded-xl mb-6 w-fit"
-            style={{ background: T.isDark ? "#0C0D24" : "#E2E8F0" }}
+            className="flex gap-1 p-1 rounded-xl mb-6 w-fit border"
+            style={{ background: T.surfaceSunken, borderColor: T.border }}
           >
             {(["profile", "preferences"] as Tab[]).map((t) => (
               <button
@@ -324,8 +325,8 @@ export function SettingsScreen() {
                 onClick={() => setTab(t)}
                 className="px-5 py-2 rounded-lg text-sm font-medium transition-all capitalize"
                 style={{
-                  background: tab === t ? "#4F46E5" : "transparent",
-                  color:      tab === t ? "#FFFFFF"  : T.textSecondary,
+                  background: tab === t ? T.accent : "transparent",
+                  color:      tab === t ? T.textOnAccent : T.textSecondary,
                 }}
               >
                 {t}
@@ -343,7 +344,7 @@ export function SettingsScreen() {
                   {avatar
                     ? <img src={avatar} className="rounded-full object-cover" style={{ width: 72, height: 72 }} alt="Profile" />
                     : (
-                      <div className="rounded-full flex items-center justify-center text-white font-bold" style={{ width: 72, height: 72, background: "#4F46E5", fontSize: 22 }}>
+                      <div className="rounded-full flex items-center justify-center font-bold" style={{ width: 72, height: 72, background: T.accent, color: T.textOnAccent, fontSize: 22 }}>
                         SM
                       </div>
                     )
@@ -351,9 +352,9 @@ export function SettingsScreen() {
                   <button
                     onClick={() => fileRef.current?.click()}
                     className="absolute -bottom-1 -right-1 rounded-full flex items-center justify-center border-2 transition-all hover:scale-110"
-                    style={{ width: 22, height: 22, background: "#4F46E5", borderColor: T.cardBg }}
+                    style={{ width: 22, height: 22, background: T.accent, borderColor: T.cardBg }}
                   >
-                    <svg viewBox="0 0 24 24" className="w-2.5 h-2.5 fill-white"><circle cx="12" cy="12" r="3.5"/><path d="M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
+                    <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" style={{ fill: T.textOnAccent }}><circle cx="12" cy="12" r="3.5"/><path d="M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
                   </button>
                   <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
                 </div>
@@ -442,7 +443,7 @@ export function SettingsScreen() {
                 {pwOpen && (
                   <div className="mt-5 flex flex-col gap-4">
                     {pwErrors.general && (
-                      <div className="flex items-center gap-2 p-3 rounded-xl text-xs bg-rose-500/10 text-rose-500 border border-rose-500/20">
+                      <div className="flex items-center gap-2 p-3 rounded-xl text-xs border" style={{ background: T.status.failed.bg, color: T.status.failed.text, borderColor: T.status.failed.border }}>
                         <AlertCircle className="w-4 h-4 flex-shrink-0" />
                         <span>{pwErrors.general}</span>
                       </div>
@@ -466,17 +467,17 @@ export function SettingsScreen() {
                             style={{
                               ...INPUT,
                               paddingRight: "2.5rem",
-                              borderColor: pwErrors[key] ? "#EF4444" : undefined,
+                              borderColor: pwErrors[key] ? T.status.failed.border : undefined,
                             }}
                             onFocus={onFocus}
                             onBlur={onBlur}
                           />
-                          <button type="button" onClick={toggle} className="absolute right-3 top-1/2 -translate-y-1/2 hover:opacity-70" style={{ color: T.textMuted }}>
+                          <button type="button" onClick={toggle} className="absolute right-3 top-1/2 -translate-y-1/2 transition-opacity hover:opacity-80" style={{ color: T.textMuted }} /* color-ok: hover opacity */>
                             {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
                         {pwErrors[key] && (
-                          <p className="text-xs text-rose-500 mt-1 flex items-center gap-1">
+                          <p className="text-xs mt-1 flex items-center gap-1" style={{ color: T.status.failed.text }}>
                             <span>{pwErrors[key]}</span>
                           </p>
                         )}
@@ -486,12 +487,12 @@ export function SettingsScreen() {
                       type="button"
                       disabled={pwSubmitting}
                       onClick={handleUpdatePassword}
-                      className="px-5 py-2.5 rounded-xl text-sm font-semibold border transition-all w-fit flex items-center gap-2 disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-xl text-sm font-semibold border transition-all w-fit flex items-center gap-2 disabled:opacity-50" /* color-ok: disabled opacity */
                       style={{ borderColor: T.textAccent, color: T.textAccent, background: T.surfaceSunken }}
                     >
                       {pwSubmitting ? (
                         <>
-                          <span className="w-3.5 h-3.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                          <span className="w-3.5 h-3.5 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: T.accent, borderTopColor: "transparent" }} />
                           <span>Updating Password...</span>
                         </>
                       ) : (
@@ -507,8 +508,8 @@ export function SettingsScreen() {
                 <button
                   onClick={handleSave}
                   disabled={saving}
-                  className="w-full flex items-center justify-center text-white font-medium rounded-xl transition-all hover:opacity-90 disabled:opacity-50"
-                  style={{ height: 48, background: "#4F46E5", fontSize: 15, boxShadow: "0 4px 20px rgba(79,70,229,0.28)" }}
+                  className="w-full flex items-center justify-center font-medium rounded-xl transition-all disabled:opacity-50" /* color-ok: disabled opacity */
+                  style={{ height: 48, background: T.accent, color: T.textOnAccent, fontSize: 15, boxShadow: `0 4px 20px ${T.accent}40` }}
                 >
                   {saving ? "Saving Changes..." : "Save Changes"}
                 </button>
@@ -533,7 +534,7 @@ export function SettingsScreen() {
                   selected={T.isDark}
                   preview={DarkPreview}
                   icon={Moon}
-                  iconColor="#818CF8"
+                  iconColor={T.accent}
                   label="Dark Mode"
                   desc="Deep navy with indigo accents"
                 />
@@ -542,7 +543,7 @@ export function SettingsScreen() {
                   selected={!T.isDark}
                   preview={LightPreview}
                   icon={Sun}
-                  iconColor="#F59E0B"
+                  iconColor={T.status.warning.text}
                   label="Light Mode"
                   desc="Clean white with indigo accents"
                 />
@@ -591,8 +592,8 @@ export function SettingsScreen() {
               <div className="mt-8">
                 <button
                   onClick={() => toast.success("Preferences saved")}
-                  className="w-full flex items-center justify-center text-white font-medium rounded-xl transition-all hover:opacity-90"
-                  style={{ height: 48, background: "#4F46E5", fontSize: 15, boxShadow: "0 4px 20px rgba(79,70,229,0.28)" }}
+                  className="w-full flex items-center justify-center font-medium rounded-xl transition-all"
+                  style={{ height: 48, background: T.accent, color: T.textOnAccent, fontSize: 15, boxShadow: `0 4px 20px ${T.accent}40` }}
                 >
                   Save Preferences
                 </button>
@@ -605,13 +606,13 @@ export function SettingsScreen() {
 
       {/* Password Changed Success Modal */}
       {showSuccessModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm p-4 animate-in fade-in duration-200" style={{ background: "rgba(0,0,0,0.6)" }} /* color-ok: modal backdrop */>
           <div
             className="w-full max-w-md rounded-2xl p-6 shadow-2xl flex flex-col items-center text-center animate-in zoom-in-95 duration-200"
             style={{ background: T.cardBg, border: `1px solid ${T.cardBorder}` }}
           >
-            <div className="w-14 h-14 rounded-full flex items-center justify-center mb-4" style={{ background: "rgba(52, 211, 153, 0.15)" }}>
-              <CheckCircle2 className="w-8 h-8 text-emerald-500" />
+            <div className="w-14 h-14 rounded-full flex items-center justify-center mb-4 border" style={{ background: T.status.success.bg, borderColor: T.status.success.border }}>
+              <CheckCircle2 className="w-8 h-8" style={{ color: T.status.success.text }} />
             </div>
             <h3 className="text-lg font-semibold mb-2" style={{ color: T.textPrimary }}>
               Password Changed Successfully
@@ -624,8 +625,8 @@ export function SettingsScreen() {
                 logout();
                 navigate("/login");
               }}
-              className="w-full py-3 rounded-xl font-medium text-white transition-opacity hover:opacity-90 cursor-pointer"
-              style={{ background: "#4F46E5" }}
+              className="w-full py-3 rounded-xl font-medium transition-opacity hover:opacity-90 cursor-pointer" /* color-ok: hover opacity */
+              style={{ background: T.accent, color: T.textOnAccent }}
             >
               OK
             </button>

@@ -125,7 +125,7 @@ export function StepChip({ children, active, className = "", style }: StepChipPr
     <span
       className={`inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded transition-colors ${className}`}
       style={{
-        background: active ? (T.isDark ? "rgba(99,102,241,0.25)" : "#EEF2FF") : T.surfaceSunken,
+        background: active ? T.status.info.bg : T.surfaceSunken,
         color: active ? T.textAccent : T.textSecondary,
         border: `1px solid ${active ? T.accentBorder : T.border}`,
         ...style,

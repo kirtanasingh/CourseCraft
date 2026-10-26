@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { PipelineStepper } from "../components/PipelineStepper";
+import { StatusBadge } from "../components/ThemeComponents";
 import { CheckCircle2, AlertCircle, Loader2, RefreshCw, BookOpen } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { courseApi } from "../lib/api";
@@ -153,7 +154,6 @@ export function EvaluatorScreen() {
 
   const cardStyle = {
     ...T.cardStyle,
-    boxShadow: "0 4px 32px rgba(8,9,32,0.6), 0 0 0 1px #1E2050",
   };
 
   const handleContinue = () => {
@@ -167,7 +167,7 @@ export function EvaluatorScreen() {
         <PipelineStepper currentStep={3} />
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center max-w-md">
-            <AlertCircle className="w-10 h-10 mx-auto mb-3" style={{ color: "#F87171" }} />
+            <AlertCircle className="w-10 h-10 mx-auto mb-3" style={{ color: T.status.danger.text }} />
             <p style={{ color: T.textPrimary }}>{error}</p>
           </div>
         </div>
@@ -183,8 +183,8 @@ export function EvaluatorScreen() {
         <div className="max-w-5xl mx-auto">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h1 style={{ color: T.textPrimary }}>NBA Compliance Check</h1>
-              <p className="text-sm" style={{ color: T.textSecondary }}>
+              <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>NBA Compliance Check</h1>
+              <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
                 {summary || "Validating generated content against NBA accreditation criteria"}
               </p>
             </div>
@@ -192,7 +192,7 @@ export function EvaluatorScreen() {
               onClick={loadCompliance}
               disabled={loading}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border transition-all"
-              style={{ borderColor: T.inputBorder, color: "#818CF8", background: T.cardStyle.background }}
+              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
               Re-check
@@ -201,64 +201,60 @@ export function EvaluatorScreen() {
 
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24">
-              <Loader2 className="w-8 h-8 animate-spin mb-3" style={{ color: "#4F46E5" }} />
+              <Loader2 className="w-8 h-8 animate-spin mb-3" style={{ color: T.accent }} />
               <p className="text-sm" style={{ color: T.textSecondary }}>Loading compliance results…</p>
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-6">
               <div className="col-span-2 space-y-5">
-                <div className="p-6" style={cardStyle}>
-                  <h3 className="mb-4 font-semibold" style={{ color: T.textPrimary }}>NBA Criteria Checklist</h3>
+                <div className="p-6 rounded-2xl" style={cardStyle}>
+                  <h3 className="mb-4 font-semibold text-base" style={{ color: T.textPrimary }}>NBA Criteria Checklist</h3>
                   <div className="space-y-2">
                     {nbaItems.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-start gap-3 p-3 rounded-xl"
+                        className="flex items-start gap-3 p-3 rounded-xl border"
                         style={{
-                          background: item.status === "passed" ? "rgba(16,185,129,0.08)" : "rgba(245,158,11,0.08)",
+                          background: item.status === "passed" ? T.status.success.bg : T.status.warning.bg,
+                          borderColor: item.status === "passed" ? T.status.success.border : T.status.warning.border,
                         }}
                       >
                         <div className="mt-0.5 flex-shrink-0">
                           {item.status === "passed" ? (
-                            <CheckCircle2 className="w-4 h-4" style={{ color: "#10B981" }} />
+                            <CheckCircle2 className="w-4 h-4" style={{ color: T.status.success.text }} />
                           ) : (
-                            <AlertCircle className="w-4 h-4" style={{ color: "#F59E0B" }} />
+                            <AlertCircle className="w-4 h-4" style={{ color: T.status.warning.text }} />
                           )}
                         </div>
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium" style={{ color: T.textPrimary }}>{item.label}</p>
                           <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>{item.detail}</p>
                         </div>
-                        <span
-                          className="text-xs px-2 py-0.5 rounded-full flex-shrink-0"
-                          style={{
-                            background: item.status === "passed" ? "rgba(16,185,129,0.12)" : "rgba(245,158,11,0.12)",
-                            color: item.status === "passed" ? "#10B981" : "#F59E0B",
-                          }}
-                        >
-                          {item.status === "passed" ? "Pass" : "Review"}
-                        </span>
+                        <StatusBadge
+                          variant={item.status === "passed" ? "success" : "warning"}
+                          label={item.status === "passed" ? "Pass" : "Review"}
+                        />
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="p-6" style={cardStyle}>
-                  <h3 className="mb-4 font-semibold" style={{ color: T.textPrimary }}>Course Outcome Status</h3>
+                <div className="p-6 rounded-2xl" style={cardStyle}>
+                  <h3 className="mb-4 font-semibold text-base" style={{ color: T.textPrimary }}>Course Outcome Status</h3>
                   <div className="grid grid-cols-3 gap-3">
                     {coStatuses.map((co) => (
                       <div
                         key={co.co}
                         className="flex items-center gap-2 p-3 rounded-xl border"
                         style={{
-                          background: co.status === "pass" ? "rgba(16,185,129,0.08)" : "rgba(245,158,11,0.08)",
-                          borderColor: co.status === "pass" ? "rgba(16,185,129,0.2)" : "rgba(245,158,11,0.2)",
+                          background: co.status === "pass" ? T.status.success.bg : T.status.warning.bg,
+                          borderColor: co.status === "pass" ? T.status.success.border : T.status.warning.border,
                         }}
                       >
                         {co.status === "pass" ? (
-                          <CheckCircle2 className="w-4 h-4 flex-shrink-0" style={{ color: "#10B981" }} />
+                          <CheckCircle2 className="w-4 h-4 flex-shrink-0" style={{ color: T.status.success.text }} />
                         ) : (
-                          <AlertCircle className="w-4 h-4 flex-shrink-0" style={{ color: "#F59E0B" }} />
+                          <AlertCircle className="w-4 h-4 flex-shrink-0" style={{ color: T.status.warning.text }} />
                         )}
                         <div className="min-w-0">
                           <p className="text-xs font-bold" style={{ color: T.textPrimary }}>{co.co}</p>
@@ -269,23 +265,23 @@ export function EvaluatorScreen() {
                   </div>
                 </div>
 
-                <div className="p-6" style={cardStyle}>
+                <div className="p-6 rounded-2xl" style={cardStyle}>
                   <div className="flex items-center gap-2 mb-4">
-                    <BookOpen className="w-4 h-4" style={{ color: "#818CF8" }} />
-                    <h3 className="font-semibold" style={{ color: T.textPrimary }}>Bloom&apos;s Taxonomy Coverage</h3>
+                    <BookOpen className="w-4 h-4" style={{ color: T.accent }} />
+                    <h3 className="font-semibold text-base" style={{ color: T.textPrimary }}>Bloom&apos;s Taxonomy Coverage</h3>
                   </div>
                   <div className="space-y-2">
                     {bloomVerbs.map((row) => (
                       <div key={row.level} className="flex items-center gap-3 py-2 border-b last:border-b-0" style={{ borderColor: T.divider }}>
                         {row.found ? (
-                          <CheckCircle2 className="w-4 h-4 flex-shrink-0" style={{ color: "#10B981" }} />
+                          <CheckCircle2 className="w-4 h-4 flex-shrink-0" style={{ color: T.status.success.text }} />
                         ) : (
-                          <AlertCircle className="w-4 h-4 flex-shrink-0" style={{ color: "#F59E0B" }} />
+                          <AlertCircle className="w-4 h-4 flex-shrink-0" style={{ color: T.status.warning.text }} />
                         )}
-                        <span className="text-xs font-medium" style={{ color: row.found ? "#10B981" : "#F59E0B" }}>
+                        <span className="text-xs font-medium" style={{ color: row.found ? T.status.success.text : T.status.warning.text }}>
                           {row.level}
                         </span>
-                        {!row.found && <span className="text-xs ml-auto" style={{ color: "#F59E0B" }}>Not used in any CO</span>}
+                        {!row.found && <span className="text-xs ml-auto" style={{ color: T.status.warning.text }}>Not used in any CO</span>}
                       </div>
                     ))}
                   </div>
@@ -293,42 +289,42 @@ export function EvaluatorScreen() {
               </div>
 
               <div className="space-y-4">
-                <div className="p-6" style={cardStyle}>
-                  <h3 className="mb-4 font-semibold" style={{ color: T.textPrimary }}>Compliance Score</h3>
+                <div className="p-6 rounded-2xl" style={cardStyle}>
+                  <h3 className="mb-4 font-semibold text-base" style={{ color: T.textPrimary }}>Compliance Score</h3>
                   <div className="text-center mb-4">
-                    <div className="text-6xl font-bold mb-1" style={{ color: overallPass ? "#10B981" : "#818CF8" }}>
+                    <div className="text-6xl font-bold mb-1" style={{ color: overallPass ? T.status.success.text : T.textAccent }}>
                       {score ?? "—"}
                     </div>
                     <p className="text-sm" style={{ color: T.textSecondary }}>out of 100</p>
                   </div>
                 </div>
 
-                <div className="p-4 text-sm" style={cardStyle}>
+                <div className="p-4 rounded-2xl text-sm" style={cardStyle}>
                   <p className="font-medium mb-2" style={{ color: T.textPrimary }}>Summary</p>
                   <div className="space-y-1 text-xs">
                     <div className="flex justify-between">
                       <span style={{ color: T.textSecondary }}>Criteria passed</span>
-                      <span className="font-medium" style={{ color: "#10B981" }}>{passed} / {nbaItems.length}</span>
+                      <span className="font-medium" style={{ color: T.status.success.text }}>{passed} / {nbaItems.length}</span>
                     </div>
                     <div className="flex justify-between">
                       <span style={{ color: T.textSecondary }}>Needs review</span>
-                      <span className="font-medium" style={{ color: "#F59E0B" }}>{warned}</span>
+                      <span className="font-medium" style={{ color: T.status.warning.text }}>{warned}</span>
                     </div>
                     <div className="flex justify-between">
                       <span style={{ color: T.textSecondary }}>CO-PO mapped</span>
-                      <span className="font-medium" style={{ color: "#10B981" }}>{coPassCount} / {coStatuses.length}</span>
+                      <span className="font-medium" style={{ color: T.status.success.text }}>{coPassCount} / {coStatuses.length}</span>
                     </div>
                     <div className="flex justify-between">
                       <span style={{ color: T.textSecondary }}>Bloom levels found</span>
-                      <span className="font-medium" style={{ color: "#F59E0B" }}>{bloomFoundCount} / 6</span>
+                      <span className="font-medium" style={{ color: T.status.warning.text }}>{bloomFoundCount} / 6</span>
                     </div>
                   </div>
                 </div>
 
                 <button
                   onClick={handleContinue}
-                  className="w-full py-3 rounded-xl font-medium transition-all"
-                  style={{ background: "#4F46E5", color: "#FFFFFF", border: "none" }}
+                  className="w-full py-3 rounded-xl font-medium shadow-sm transition-all"
+                  style={{ background: T.accent, color: T.textOnAccent, border: "none" }}
                 >
                   Continue to Review
                 </button>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlertCircle, ArrowRight, Brain, CheckCircle2, Loader2 } from "lucide-react";
 import { PipelineStepper } from "../components/PipelineStepper";
+import { StatusBadge } from "../components/ThemeComponents";
 import { useTheme } from "../context/ThemeContext";
 import { generateApi, saveActiveGenerationJob, getActiveGenerationJob, type GenerationJobStatus } from "../lib/api";
 
@@ -104,8 +105,8 @@ export function ProcessingScreen() {
       <div className="flex-1 p-8 overflow-auto">
         <div className="max-w-5xl mx-auto">
           <div className="mb-8">
-            <h1 style={{ color: T.textPrimary }}>Processing Course Materials</h1>
-            <p style={{ color: T.textSecondary }}>
+            <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Processing Course Materials</h1>
+            <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
               {starting
                 ? "Connecting to the generation job..."
                 : isDone
@@ -120,7 +121,7 @@ export function ProcessingScreen() {
             <div className="h-1.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
               <div
                 className="h-full rounded-full transition-all duration-700"
-                style={{ background: isFailed ? "#F87171" : "#4F46E5", width: `${starting ? 5 : percent}%` }}
+                style={{ background: isFailed ? T.status.danger.text : T.accent, width: `${starting ? 5 : percent}%` }}
               />
             </div>
             {!starting && job && (
@@ -131,24 +132,24 @@ export function ProcessingScreen() {
           </div>
 
           {error && (
-            <div className="mb-6 p-4 rounded-xl flex items-center gap-3" style={{ ...T.cardStyle, borderColor: "#7F1D1D" }}>
-              <AlertCircle className="w-5 h-5" style={{ color: "#F87171" }} />
+            <div className="mb-6 p-4 rounded-xl flex items-center gap-3" style={{ ...T.cardStyle, borderColor: T.status.danger.border, background: T.status.danger.bg }}>
+              <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: T.status.danger.text }} />
               <div>
-                <p className="text-sm font-medium" style={{ color: T.textPrimary }}>Something went wrong</p>
-                <p className="text-xs" style={{ color: T.textSecondary }}>{error}</p>
+                <p className="text-sm font-medium" style={{ color: T.status.danger.text }}>Something went wrong</p>
+                <p className="text-xs" style={{ color: T.status.danger.text }}>{error}</p>
               </div>
             </div>
           )}
 
           <div className="p-6 rounded-xl" style={{ ...T.cardStyle }}>
             <div className="flex items-center gap-3 mb-6">
-              <Brain className="w-6 h-6" style={{ color: "#4F46E5" }} />
-              <h2 style={{ color: T.textPrimary }}>Pipeline Status</h2>
+              <Brain className="w-6 h-6" style={{ color: T.accent }} />
+              <h2 className="text-lg font-semibold" style={{ color: T.textPrimary }}>Pipeline Status</h2>
             </div>
 
             {starting || !job ? (
               <div className="flex items-center gap-3 p-4">
-                <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#818CF8" }} />
+                <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
                 <span className="text-sm" style={{ color: T.textSecondary }}>Waiting for the job to report in...</span>
               </div>
             ) : (
@@ -160,17 +161,10 @@ export function ProcessingScreen() {
                     style={{ background: T.subCardBg, border: `1px solid ${T.cardBorder}` }}
                   >
                     <span style={{ color: T.textPrimary }}>{agent}</span>
-                    <span
-                      style={{
-                        color: status.startsWith("failed")
-                          ? "#F87171"
-                          : status === "complete"
-                          ? "#10B981"
-                          : "#818CF8",
-                      }}
-                    >
-                      {status}
-                    </span>
+                    <StatusBadge
+                      variant={status.startsWith("failed") ? "failed" : status === "complete" ? "success" : "running"}
+                      label={status}
+                    />
                   </div>
                 ))}
                 {Object.keys(job.progress).length === 0 && (
@@ -184,8 +178,8 @@ export function ProcessingScreen() {
             <div className="mt-6 flex justify-end">
               <button
                 onClick={() => navigate(`/agents?course=${courseId}&job=${jobId}`)}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-medium"
-                style={{ background: "#4F46E5" }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium shadow-sm"
+                style={{ background: T.accent, color: T.textOnAccent }}
               >
                 View agent summary
                 <ArrowRight className="w-4 h-4" />
@@ -194,7 +188,7 @@ export function ProcessingScreen() {
           )}
 
           {isDone && (
-            <div className="mt-4 flex items-center gap-2 text-sm" style={{ color: "#10B981" }}>
+            <div className="mt-4 flex items-center gap-2 text-sm" style={{ color: T.status.success.text }}>
               <CheckCircle2 className="w-4 h-4" />
               All agents finished. Head to Evaluation or Review whenever you're ready.
             </div>

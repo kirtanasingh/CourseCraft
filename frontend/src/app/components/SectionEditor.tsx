@@ -50,7 +50,7 @@ function mappingColumns(rows: Array<Record<string, any>>): string[] {
 
 const inputStyle = (T: Theme, isErr: boolean = false): React.CSSProperties => ({
   background: T.inputBg,
-  border: `1px solid ${isErr ? "#F59E0B" : T.inputBorder}`,
+  border: `1px solid ${isErr ? T.status.warning.border : T.inputBorder}`,
   borderRadius: 6,
   color: T.inputColor,
   padding: "6px 8px",
@@ -58,14 +58,15 @@ const inputStyle = (T: Theme, isErr: boolean = false): React.CSSProperties => ({
   width: "100%",
 });
 
-const thStyle: React.CSSProperties = {
-  background: "#1F3864",
-  color: "#fff",
+const thStyle = (T: Theme): React.CSSProperties => ({
+  background: T.surfaceRaised,
+  color: T.text,
   padding: "8px 10px",
   fontSize: 12,
   fontWeight: 600,
   textAlign: "left",
-};
+  borderBottom: `1px solid ${T.border}`,
+});
 const tdStyle: React.CSSProperties = { padding: "4px 6px", verticalAlign: "top" };
 
 function RowActions({
@@ -91,7 +92,7 @@ function RowActions({
         disabled={!canMoveUp}
         style={{ color: canMoveUp ? T.textSecondary : T.textMuted, opacity: canMoveUp ? 1 : 0.25 }}
         title="Move Up"
-        className="p-1 hover:bg-slate-200/20 rounded"
+        className="p-1 rounded transition-colors"
       >
         <ChevronUp className="w-3.5 h-3.5" />
       </button>
@@ -101,16 +102,16 @@ function RowActions({
         disabled={!canMoveDown}
         style={{ color: canMoveDown ? T.textSecondary : T.textMuted, opacity: canMoveDown ? 1 : 0.25 }}
         title="Move Down"
-        className="p-1 hover:bg-slate-200/20 rounded"
+        className="p-1 rounded transition-colors"
       >
         <ChevronDown className="w-3.5 h-3.5" />
       </button>
       <button
         type="button"
         onClick={onRemove}
-        style={{ color: "#F87171" }}
+        style={{ color: T.status.danger.text }}
         title="Remove"
-        className="p-1 hover:bg-red-500/10 rounded"
+        className="p-1 rounded transition-colors"
       >
         <Trash2 className="w-3.5 h-3.5" />
       </button>
@@ -119,10 +120,11 @@ function RowActions({
 }
 
 function MissingBadge() {
+  const T = useTheme();
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ml-1"
-      style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B" }}
+      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ml-1 border"
+      style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}
       title="Value is missing or NA"
     >
       <AlertTriangle className="w-2.5 h-2.5" /> NA
@@ -140,6 +142,15 @@ interface SectionEditorProps {
 
 export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onSave }: SectionEditorProps) {
   const T = useTheme();
+  const thStyle: React.CSSProperties = {
+    background: T.surfaceRaised,
+    color: T.text,
+    padding: "8px 10px",
+    fontSize: 12,
+    fontWeight: 600,
+    textAlign: "left",
+    borderBottom: `1px solid ${T.border}`,
+  };
   const [draft, setDraft] = useState<any>(() => structuredClone(content ?? null));
   const [rawText, setRawText] = useState<string>(() => JSON.stringify(content ?? null, null, 2));
   const [rawError, setRawError] = useState<string | null>(null);
@@ -169,19 +180,19 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
 
   const SaveBar = (
     <div className="flex items-center justify-between mt-4 pt-3 border-t" style={{ borderColor: T.divider }}>
-      <span className="text-xs font-medium" style={{ color: dirty ? "#F59E0B" : T.textMuted }}>
+      <span className="text-xs font-medium" style={{ color: dirty ? T.status.warning.text : T.textMuted }}>
         {dirty ? "• Unsaved changes (click Save to persist)" : "All changes saved"}
       </span>
       <button
         type="button"
         onClick={handleSaveClick}
         disabled={saving || !dirty}
-        className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg font-medium transition-all"
+        className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg font-medium transition-all shadow-sm"
         style={{
-          background: dirty ? "#4F46E5" : T.divider,
-          color: dirty ? "#fff" : T.textMuted,
+          background: dirty ? T.accent : T.surfaceSunken,
+          color: dirty ? T.textOnAccent : T.textMuted,
           cursor: dirty ? "pointer" : "default",
-          boxShadow: dirty ? "0 2px 8px rgba(79,70,229,0.35)" : "none",
+          border: `1px solid ${dirty ? T.accentBorder : T.border}`,
         }}
       >
         {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
@@ -205,7 +216,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
           style={{ background: T.inputBg, borderColor: T.divider, color: T.textSecondary, lineHeight: 1.7, resize: "none" }}
           spellCheck={false}
         />
-        {rawError && <p className="text-xs mt-2" style={{ color: "#F87171" }}>{rawError}</p>}
+        {rawError && <p className="text-xs mt-2" style={{ color: T.status.danger.text }}>{rawError}</p>}
         {SaveBar}
       </div>
     );
@@ -251,7 +262,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
           type="button"
           onClick={() => markDirty([...items, ""])}
           className="flex items-center gap-1.5 text-xs mt-3 px-3 py-1.5 rounded-lg border w-fit"
-          style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+          style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
         >
           <Plus className="w-3.5 h-3.5" /> Add item
         </button>
@@ -339,7 +350,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
           type="button"
           onClick={() => markDirty([...rows, { co_id: `CO${rows.length + 1}`, statement: "", blooms_level: "apply" }])}
           className="flex items-center gap-1.5 text-xs mt-3 px-3 py-1.5 rounded-lg border w-fit"
-          style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+          style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
         >
           <Plus className="w-3.5 h-3.5" /> Add outcome
         </button>
@@ -470,7 +481,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
             markDirty([...rows, blank]);
           }}
           className="flex items-center gap-1.5 text-xs mt-3 px-3 py-1.5 rounded-lg border w-fit"
-          style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+          style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
         >
           <Plus className="w-3.5 h-3.5" /> Add row
         </button>
@@ -500,7 +511,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
                         markDirty({ ...draft, [k]: [...subRows, blank] });
                       }}
                       className="text-xs flex items-center gap-1 px-2 py-1 rounded border"
-                      style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+                      style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                     >
                       <Plus className="w-3 h-3" /> Add row
                     </button>
@@ -556,7 +567,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
                       type="button"
                       onClick={() => markDirty({ ...draft, [k]: [...strList, ""] })}
                       className="text-xs flex items-center gap-1 px-2 py-1 rounded border"
-                      style={{ borderColor: "#4F46E5", color: "#818CF8" }}
+                      style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                     >
                       <Plus className="w-3 h-3" /> Add item
                     </button>
@@ -634,7 +645,7 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
         style={{ background: T.inputBg, borderColor: T.divider, color: T.textSecondary, resize: "none" }}
         spellCheck={false}
       />
-      {rawError && <p className="text-xs mt-2" style={{ color: "#F87171" }}>{rawError}</p>}
+      {rawError && <p className="text-xs mt-2" style={{ color: T.status.danger.text }}>{rawError}</p>}
       {SaveBar}
     </div>
   );

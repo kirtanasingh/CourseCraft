@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
+import { StatusBadge, type StatusVariant } from "../components/ThemeComponents";
 
 type SectionStatus = "approved" | "pending" | "needs_review";
 
@@ -52,10 +53,16 @@ const pipelineSteps = [
   { label: "Approved",   done: false },
 ];
 
-const statusConfig: Record<SectionStatus, { icon: typeof CheckCircle2; color: string; bg: string; border: string; label: string }> = {
-  approved:     { icon: CheckCircle2, color: "#34D399", bg: "#052E16", border: "1px solid #065F46", label: "Approved" },
-  pending:      { icon: Clock,        color: "#94A3B8", bg: "#0D1117", border: "1px solid #2D3167", label: "Pending" },
-  needs_review: { icon: XCircle,      color: "#FCD34D", bg: "#431407", border: "1px solid #92400E", label: "Needs Review" },
+const statusVariantMap: Record<SectionStatus, StatusVariant> = {
+  approved: "success",
+  pending: "pending",
+  needs_review: "warning",
+};
+
+const statusLabelMap: Record<SectionStatus, string> = {
+  approved: "Approved",
+  pending: "Pending",
+  needs_review: "Needs Review",
 };
 
 const courseData = {
@@ -85,7 +92,7 @@ export function CourseDetailScreen() {
       {/* Back + breadcrumb */}
       <button
         onClick={() => navigate("/dashboard")}
-        className="flex items-center gap-2 text-sm mb-6 transition-colors hover:opacity-70"
+        className="flex items-center gap-2 text-sm mb-6 transition-opacity hover:opacity-80" // color-ok: hover opacity
         style={{ color: T.textSecondary }}
       >
         <ArrowLeft className="w-4 h-4" />
@@ -98,7 +105,6 @@ export function CourseDetailScreen() {
         style={{
           ...T.cardStyle,
           borderRadius: 14,
-          boxShadow: "0 4px 32px rgba(8,9,32,0.6), 0 0 0 1px #1E2050",
         }}
       >
         <div className="flex items-start justify-between mb-5">
@@ -106,16 +112,11 @@ export function CourseDetailScreen() {
             <div className="flex items-center gap-3 mb-2">
               <span
                 className="text-xs font-mono px-2.5 py-1 rounded-lg"
-                style={{ background: "#1E1B4B", color: "#818CF8", border: "1px solid #3730A3" }}
+                style={{ background: T.status.info.bg, color: T.textAccent, border: `1px solid ${T.accentBorder}` }}
               >
                 {courseData.code}
               </span>
-              <span
-                className="text-xs px-2.5 py-1 rounded-full"
-                style={{ background: "#431407", color: "#FCD34D", border: "1px solid #92400E" }}
-              >
-                In Review
-              </span>
+              <StatusBadge variant="warning" label="In Review" />
             </div>
             <h1 className="text-2xl font-bold mb-1" style={{ color: T.textPrimary }}>{courseData.name}</h1>
             <div className="flex items-center gap-4 text-xs" style={{ color: T.textSecondary }}>
@@ -131,8 +132,6 @@ export function CourseDetailScreen() {
               onClick={handleClone}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm transition-all"
               style={{ border: `1px solid ${T.inputBorder}`, color: T.textSecondary, background: T.inputBg }}
-              onMouseEnter={(e) => (e.currentTarget.style.borderColor = "#4F46E5")}
-              onMouseLeave={(e) => (e.currentTarget.style.borderColor = T.inputBorder)}
             >
               <Copy className="w-4 h-4" />
               Clone
@@ -141,8 +140,6 @@ export function CourseDetailScreen() {
               onClick={handleRegenerate}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm transition-all"
               style={{ border: `1px solid ${T.inputBorder}`, color: T.textSecondary, background: T.inputBg }}
-              onMouseEnter={(e) => (e.currentTarget.style.borderColor = "#4F46E5")}
-              onMouseLeave={(e) => (e.currentTarget.style.borderColor = T.inputBorder)}
             >
               <RefreshCw className="w-4 h-4" />
               Re-generate
@@ -150,25 +147,15 @@ export function CourseDetailScreen() {
             <button
               onClick={() => navigate("/review")}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm transition-all"
-              style={{ border: "1px solid #3730A3", color: "#818CF8", background: "#1E1B4B" }}
-              onMouseEnter={(e) => (e.currentTarget.style.borderColor = "#4F46E5")}
-              onMouseLeave={(e) => (e.currentTarget.style.borderColor = "#3730A3")}
+              style={{ border: `1px solid ${T.accentBorder}`, color: T.textAccent, background: T.status.info.bg }}
             >
               <FileText className="w-4 h-4" />
               Continue Review
             </button>
             <button
               onClick={handleDownload}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm text-white transition-all"
-              style={{ background: "#4F46E5" }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background = "#6366F1";
-                (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 0 20px rgba(79,70,229,0.4)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background = "#4F46E5";
-                (e.currentTarget as HTMLButtonElement).style.boxShadow = "none";
-              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm transition-all shadow-sm"
+              style={{ background: T.accent, color: T.textOnAccent }}
             >
               <Download className="w-4 h-4" />
               Download
@@ -184,20 +171,20 @@ export function CourseDetailScreen() {
                 <div
                   className="w-9 h-9 rounded-full flex items-center justify-center border-2 transition-all"
                   style={{
-                    borderColor: step.done ? "#4F46E5" : step.active ? "#818CF8" : T.inputBorder,
+                    borderColor: step.done ? T.status.success.border : step.active ? T.accentBorder : T.inputBorder,
                     background: step.done
-                      ? "#4F46E5"
+                      ? T.status.success.bg
                       : step.active
-                      ? "#818CF8"
+                      ? T.accent
                       : "transparent",
                   }}
                 >
                   {step.done ? (
-                    <CheckCircle2 className="w-4 h-4 text-white" />
+                    <CheckCircle2 className="w-4 h-4" style={{ color: T.status.success.text }} />
                   ) : (
                     <span
                       className="text-xs font-semibold"
-                      style={{ color: step.active ? "#fff" : T.textMuted }}
+                      style={{ color: step.active ? T.textOnAccent : T.textMuted }}
                     >
                       {i + 1}
                     </span>
@@ -206,7 +193,7 @@ export function CourseDetailScreen() {
                 <span
                   className="mt-1.5 text-xs font-medium"
                   style={{
-                    color: step.done ? "#4F46E5" : step.active ? "#818CF8" : T.textMuted,
+                    color: step.done ? T.status.success.text : step.active ? T.textAccent : T.textMuted,
                   }}
                 >
                   {step.label}
@@ -215,7 +202,7 @@ export function CourseDetailScreen() {
               {i < pipelineSteps.length - 1 && (
                 <div
                   className="flex-1 h-0.5 mx-3 -mt-4"
-                  style={{ background: step.done ? "#4F46E5" : T.divider }}
+                  style={{ background: step.done ? T.status.success.text : T.divider }}
                 />
               )}
             </div>
@@ -225,27 +212,9 @@ export function CourseDetailScreen() {
 
       {/* Summary chips */}
       <div className="flex items-center gap-3 mb-5">
-        <div
-          className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium"
-          style={{ background: "#052E16", color: "#34D399", border: "1px solid #065F46" }}
-        >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          {approved} Approved
-        </div>
-        <div
-          className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium"
-          style={{ background: "#431407", color: "#FCD34D", border: "1px solid #92400E" }}
-        >
-          <XCircle className="w-3.5 h-3.5" />
-          {needsReview} Needs Review
-        </div>
-        <div
-          className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium"
-          style={{ background: T.inputBg, color: T.textSecondary, border: `1px solid ${T.inputBorder}` }}
-        >
-          <Clock className="w-3.5 h-3.5" />
-          {pending} Pending
-        </div>
+        <StatusBadge variant="success" label={`${approved} Approved`} />
+        <StatusBadge variant="warning" label={`${needsReview} Needs Review`} />
+        <StatusBadge variant="pending" label={`${pending} Pending`} />
         <div className="ml-auto text-xs" style={{ color: T.textSecondary }}>
           {sections.length} total sections
         </div>
@@ -257,7 +226,6 @@ export function CourseDetailScreen() {
         style={{
           ...T.cardStyle,
           borderRadius: 14,
-          boxShadow: "0 4px 32px rgba(8,9,32,0.6), 0 0 0 1px #1E2050",
         }}
       >
         {/* Table header */}
@@ -281,8 +249,6 @@ export function CourseDetailScreen() {
 
         {/* Rows */}
         {sections.map((section, idx) => {
-          const cfg = statusConfig[section.status];
-          const Icon = cfg.icon;
           return (
             <div
               key={section.id}
@@ -292,21 +258,16 @@ export function CourseDetailScreen() {
                 borderColor: T.divider,
               }}
               onClick={() => navigate("/review")}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(79,70,229,0.04)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
             >
               <span className="text-xs font-mono" style={{ color: T.textMuted }}>{String(idx + 1).padStart(2, "0")}</span>
 
               <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{section.name}</span>
 
               <div>
-                <span
-                  className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full"
-                  style={{ background: cfg.bg, color: cfg.color, border: cfg.border }}
-                >
-                  <Icon className="w-3 h-3" />
-                  {cfg.label}
-                </span>
+                <StatusBadge
+                  variant={statusVariantMap[section.status]}
+                  label={statusLabelMap[section.status]}
+                />
               </div>
 
               <span className="text-xs" style={{ color: section.approvedBy ? T.textSecondary : T.inputBorder }}>

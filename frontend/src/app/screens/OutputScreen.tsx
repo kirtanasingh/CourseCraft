@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { PipelineStepper } from "../components/PipelineStepper";
+import { StatusBadge } from "../components/ThemeComponents";
 import { useTheme } from "../context/ThemeContext";
 import {
   AlertTriangle,
@@ -157,7 +158,6 @@ export function OutputScreen() {
       desc: "Full 12-section document with all 89 tables matching VIT AAP format exactly.",
       filename: "AAP.docx",
       icon: FileText,
-      iconColor: "#4F46E5",
     },
     {
       type: "handbook",
@@ -165,7 +165,6 @@ export function OutputScreen() {
       desc: "Comprehensive handbook with TOC, module timings, pedagogic approaches, and private study tasks.",
       filename: "Lecturer_Handbook.docx",
       icon: BookOpen,
-      iconColor: "#0284C7",
     },
     {
       type: "detailed_syllabus",
@@ -173,7 +172,6 @@ export function OutputScreen() {
       desc: "Course scheme, contact hours, CO-LO-PO-PSO matrices, practical list, and performance indicators.",
       filename: "Detailed_Syllabus.docx",
       icon: Layers,
-      iconColor: "#7C3AED",
     },
     {
       type: "audit",
@@ -181,7 +179,6 @@ export function OutputScreen() {
       desc: "Parts A1, A2, Part B question audit with 30:40:30 splits, compliance checklist, and computed totals.",
       filename: "Question_Paper_Audit.docx",
       icon: FileCheck,
-      iconColor: "#059669",
     },
     {
       type: "question_paper",
@@ -189,7 +186,6 @@ export function OutputScreen() {
       desc: "Official VIT examination paper format with choice rules, question blocks, and mapped CO statements.",
       filename: "Question_Paper.docx",
       icon: FileQuestion,
-      iconColor: "#EA580C",
     },
   ];
 
@@ -204,7 +200,7 @@ export function OutputScreen() {
 
             {!courseId ? (
               <div className="rounded-2xl p-10 text-center" style={{ ...CARD }}>
-                <AlertTriangle className="w-10 h-10 mx-auto" style={{ color: "#F59E0B" }} />
+                <AlertTriangle className="w-10 h-10 mx-auto" style={{ color: T.status.warning.text }} />
                 <h1 className="font-semibold mt-4" style={{ color: T.textPrimary, fontSize: 22 }}>
                   No course selected
                 </h1>
@@ -213,8 +209,8 @@ export function OutputScreen() {
                 </p>
                 <button
                   onClick={() => navigate(-1)}
-                  className="mt-6 px-5 py-2 rounded-lg text-sm font-medium text-white"
-                  style={{ background: "#4F46E5" }}
+                  className="mt-6 px-5 py-2 rounded-lg text-sm font-medium shadow-sm"
+                  style={{ background: T.accent, color: T.textOnAccent }}
                 >
                   Go back
                 </button>
@@ -224,9 +220,9 @@ export function OutputScreen() {
                 <div className="rounded-2xl p-8 flex flex-col items-center text-center" style={{ ...CARD }}>
                   <div
                     className="w-16 h-16 rounded-full flex items-center justify-center"
-                    style={{ border: "2px solid #10B981", background: "rgba(16,185,129,0.1)" }}
+                    style={{ border: `2px solid ${T.status.success.border}`, background: T.status.success.bg }}
                   >
-                    <CheckCircle2 className="w-8 h-8" style={{ color: "#10B981" }} />
+                    <CheckCircle2 className="w-8 h-8" style={{ color: T.status.success.text }} />
                   </div>
                   <h1 className="font-bold mt-4" style={{ color: T.textPrimary, fontSize: 26 }}>
                     VIT Course Documents Suite
@@ -239,8 +235,8 @@ export function OutputScreen() {
                     <button
                       onClick={handleGenerateBundle}
                       disabled={generatingBundle}
-                      className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-white text-sm font-semibold shadow-lg shadow-indigo-500/20 hover:opacity-95 disabled:opacity-50 transition-all"
-                      style={{ background: "#4F46E5" }}
+                      className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-all"
+                      style={{ background: T.accent, color: T.textOnAccent }}
                     >
                       {generatingBundle ? (
                         <><Loader2 className="w-4 h-4 animate-spin" /> Generating Documents...</>
@@ -251,27 +247,30 @@ export function OutputScreen() {
                     <button
                       onClick={handleDownloadZip}
                       disabled={downloading === "zip"}
-                      className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold border hover:bg-slate-500/10 disabled:opacity-50 transition-all"
-                      style={{ borderColor: T.divider }}
+                      className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold border transition-all"
+                      style={{ borderColor: T.border, color: T.textPrimary, background: T.surfaceSunken }}
                     >
                       {downloading === "zip" ? (
                         <><Loader2 className="w-4 h-4 animate-spin" /> Preparing ZIP...</>
                       ) : (
-                        <><Archive className="w-4 h-4 text-indigo-500" /> Download All (ZIP Package)</>
+                        <><Archive className="w-4 h-4" style={{ color: T.accent }} /> Download All (ZIP Package)</>
                       )}
                     </button>
                   </div>
 
                   {generatingBundle && (
-                    <div className="w-full max-w-md mt-6 p-4 rounded-xl border bg-indigo-500/5 border-indigo-500/20 text-left">
+                    <div
+                      className="w-full max-w-md mt-6 p-4 rounded-xl border text-left"
+                      style={{ background: T.status.info.bg, borderColor: T.status.info.border }}
+                    >
                       <div className="flex justify-between text-xs font-semibold mb-1.5" style={{ color: T.textPrimary }}>
                         <span className="truncate pr-2">{jobMessage}</span>
                         <span className="flex-shrink-0">{jobProgress}%</span>
                       </div>
-                      <div className="w-full bg-slate-700/20 rounded-full h-2 overflow-hidden">
+                      <div className="w-full rounded-full h-2 overflow-hidden" style={{ background: T.surfaceSunken }}>
                         <div
-                          className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
-                          style={{ width: `${Math.max(5, jobProgress)}%` }}
+                          className="h-2 rounded-full transition-all duration-300"
+                          style={{ background: T.accent, width: `${Math.max(5, jobProgress)}%` }}
                         />
                       </div>
                     </div>
@@ -296,18 +295,16 @@ export function OutputScreen() {
                               className="flex items-start gap-3 px-4 py-3"
                               style={{ borderBottom: `1px solid ${T.divider}` }}
                             >
-                              {ok ? (
-                                <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0 text-emerald-500" />
-                              ) : (
-                                <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-rose-500" />
-                              )}
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium" style={{ color: T.textPrimary }}>
-                                  {d.number}. {d.label}{" "}
-                                  <span className={ok ? "text-emerald-500" : "text-rose-500"} style={{ fontSize: 12 }}>
-                                    {ok ? "Generated" : "Failed"}
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="text-sm font-medium" style={{ color: T.textPrimary }}>
+                                    {d.number}. {d.label}
                                   </span>
-                                </p>
+                                  <StatusBadge
+                                    variant={ok ? "success" : "failed"}
+                                    label={ok ? "Generated" : "Failed"}
+                                  />
+                                </div>
                                 <p className="text-xs break-words" style={{ color: T.textSecondary }}>
                                   {ok ? d.filename : d.reason}
                                 </p>
@@ -317,8 +314,8 @@ export function OutputScreen() {
                                   id={`retry-${d.key}`}
                                   onClick={() => handleRetry(d.key)}
                                   disabled={!!retrying}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border hover:bg-slate-500/10 disabled:opacity-50 flex-shrink-0"
-                                  style={{ borderColor: T.divider }}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border flex-shrink-0"
+                                  style={{ borderColor: T.divider, color: T.textPrimary, background: T.surfaceSunken }}
                                 >
                                   {retrying === d.key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
                                   Retry
@@ -337,27 +334,27 @@ export function OutputScreen() {
                   <div
                     className="rounded-2xl p-5 border"
                     style={{
-                      background: missingReport.ready ? "rgba(16,185,129,0.06)" : "rgba(245,158,11,0.06)",
-                      borderColor: missingReport.ready ? "rgba(16,185,129,0.3)" : "rgba(245,158,11,0.3)",
+                      background: missingReport.ready ? T.status.success.bg : T.status.warning.bg,
+                      borderColor: missingReport.ready ? T.status.success.border : T.status.warning.border,
                     }}
                   >
                     <div className="flex items-start gap-3">
                       {missingReport.ready ? (
-                        <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-500 mt-0.5" />
+                        <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.success.text }} />
                       ) : (
-                        <AlertTriangle className="w-5 h-5 flex-shrink-0 text-amber-500 mt-0.5" />
+                        <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.warning.text }} />
                       )}
                       <div className="flex-1 text-sm">
                         <p className="font-semibold" style={{ color: T.textPrimary }}>
                           Pre-Generation Data Quality: {missingReport.summary}
                         </p>
                         {missingReport.missing_critical.length > 0 && (
-                          <p className="text-xs text-rose-500 mt-1">
+                          <p className="text-xs mt-1" style={{ color: T.status.danger.text }}>
                             Missing fields: {missingReport.missing_critical.join(", ")}
                           </p>
                         )}
                         {missingReport.warnings.length > 0 && (
-                          <ul className="text-xs text-slate-400 mt-1.5 list-disc list-inside space-y-0.5">
+                          <ul className="text-xs mt-1.5 list-disc list-inside space-y-0.5" style={{ color: T.textSecondary }}>
                             {missingReport.warnings.map((w, idx) => (
                               <li key={idx}>{w}</li>
                             ))}
@@ -370,7 +367,7 @@ export function OutputScreen() {
 
                 {/* Document Downloads List */}
                 <div className="space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 px-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider px-1" style={{ color: T.textSecondary }}>
                     Individual Document Downloads (.docx)
                   </p>
 
@@ -380,15 +377,15 @@ export function OutputScreen() {
                     return (
                       <div
                         key={doc.type}
-                        className="p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all hover:shadow-md"
+                        className="p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all"
                         style={{ ...CARD }}
                       >
                         <div className="flex items-start gap-4">
                           <div
                             className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
-                            style={{ background: `${doc.iconColor}15` }}
+                            style={{ background: T.status.info.bg }}
                           >
-                            <Icon className="w-5 h-5" style={{ color: doc.iconColor }} />
+                            <Icon className="w-5 h-5" style={{ color: T.accent }} />
                           </div>
                           <div>
                             <p className="font-semibold text-sm" style={{ color: T.textPrimary }}>
@@ -403,8 +400,8 @@ export function OutputScreen() {
                         <button
                           onClick={() => handleDownloadDoc(doc.type, doc.filename)}
                           disabled={!!downloading}
-                          className="flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-xs font-medium border hover:bg-slate-500/10 disabled:opacity-50 transition-all flex-shrink-0"
-                          style={{ borderColor: T.divider }}
+                          className="flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-xs font-medium border flex-shrink-0"
+                          style={{ borderColor: T.border, color: T.textPrimary, background: T.surfaceSunken }}
                         >
                           {isBusy ? (
                             <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Preparing...</>
@@ -420,15 +417,15 @@ export function OutputScreen() {
                 {error && (
                   <div
                     className="rounded-2xl p-5 flex items-start gap-3"
-                    style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.4)" }}
+                    style={{ background: T.status.warning.bg, border: `1px solid ${T.status.warning.border}` }}
                   >
-                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: "#F59E0B" }} />
+                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.warning.text }} />
                     <div className="flex-1">
                       <p className="text-sm" style={{ color: T.textPrimary }}>{error}</p>
                       <button
                         onClick={() => navigate(`/review?course=${courseId}`)}
                         className="mt-3 text-sm font-medium"
-                        style={{ color: "#818CF8" }}
+                        style={{ color: T.textAccent }}
                       >
                         Back to Review
                       </button>
