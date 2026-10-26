@@ -334,119 +334,6 @@ export function UploadScreen() {
                   Clone from previous course
                 </button>
 
-                {/* File uploads */}
-                <div className="space-y-5 mb-8">
-                  {/* Syllabus */}
-                  <div>
-                    <Label className="mb-2 block" style={LABEL_STYLE}>Syllabus Upload</Label>
-                    <div
-                      className="border-2 rounded-xl p-6 text-center transition-all"
-                      style={{
-                        background: syllabusFile ? T.status.info.bg : T.inputBg,
-                        borderColor: syllabusStatus === "invalid" ? T.status.danger.text : syllabusFile ? T.accent : T.inputBorder,
-                        borderStyle: syllabusFile ? "solid" : "dashed",
-                      }}
-                    >
-                      {!syllabusFile ? (
-                        <>
-                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
-                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
-                            {syllabusStatus === "valid"
-                              ? "Previously uploaded for this course"
-                              : "Click to browse - text-based PDF, up to 15 MB"}
-                          </p>
-                          <input type="file" accept=".pdf,application/pdf" onChange={handleSyllabusUpload} className="hidden" id="syllabus-upload" />
-                          <label htmlFor="syllabus-upload">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="cursor-pointer"
-                              asChild
-                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
-                            >
-                              <span>{syllabusStatus === "valid" ? "Replace File" : "Choose File"}</span>
-                            </Button>
-                          </label>
-                        </>
-                      ) : syllabusStatus === "uploading" ? (
-                        <div className="flex items-center justify-center gap-3">
-                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textSecondary }}>{syllabusFile.name}</span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-center gap-3">
-                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
-                          {syllabusStatus === "valid" ? (
-                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
-                          ) : (
-                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
-                          )}
-                          <button onClick={() => resetFileState("syllabus")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
-                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    {syllabusError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{syllabusError}</p>}
-                  </div>
-
-                  {/* Marking scheme */}
-                  <div>
-                    <Label className="mb-2 block" style={LABEL_STYLE}>Marking Scheme Upload</Label>
-                    <div
-                      className="border-2 rounded-xl p-6 text-center transition-all"
-                      style={{
-                        background: markingFile ? T.status.info.bg : T.inputBg,
-                        borderColor: markingStatus === "invalid" ? T.status.danger.text : markingFile ? T.accent : T.inputBorder,
-                        borderStyle: markingFile ? "solid" : "dashed",
-                      }}
-                    >
-                      {!markingFile ? (
-                        <>
-                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
-                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
-                            {markingStatus === "valid"
-                              ? "Previously uploaded for this course"
-                              : "Click to browse - text-based PDF, up to 15 MB"}
-                          </p>
-                          <input type="file" accept=".pdf,application/pdf" onChange={handleMarkingUpload} className="hidden" id="marking-upload" />
-                          <label htmlFor="marking-upload">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="cursor-pointer"
-                              asChild
-                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
-                            >
-                              <span>{markingStatus === "valid" ? "Replace File" : "Choose File"}</span>
-                            </Button>
-                          </label>
-                        </>
-                      ) : markingStatus === "uploading" ? (
-                        <div className="flex items-center justify-center gap-3">
-                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textSecondary }}>{markingFile.name}</span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-center gap-3">
-                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textPrimary }}>{markingFile.name}</span>
-                          {markingStatus === "valid" ? (
-                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
-                          ) : (
-                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
-                          )}
-                          <button onClick={() => resetFileState("marking")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
-                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    {markingError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{markingError}</p>}
-                  </div>
-                </div>
-
                 {/* Course info form */}
                 <div className="mb-8">
                   <h3 className="text-lg font-semibold mb-4" style={{ color: T.textPrimary }}>Course Information</h3>
@@ -571,6 +458,119 @@ export function UploadScreen() {
                         style={INPUT_STYLE}
                       />
                     </div>
+                  </div>
+                </div>
+
+                {/* File uploads */}
+                <div className="space-y-5 mb-8">
+                  {/* Marking scheme */}
+                  <div>
+                    <Label className="mb-2 block" style={LABEL_STYLE}>Marking Scheme Upload</Label>
+                    <div
+                      className="border-2 rounded-xl p-6 text-center transition-all"
+                      style={{
+                        background: markingFile ? T.status.info.bg : T.inputBg,
+                        borderColor: markingStatus === "invalid" ? T.status.danger.text : markingFile ? T.accent : T.inputBorder,
+                        borderStyle: markingFile ? "solid" : "dashed",
+                      }}
+                    >
+                      {!markingFile ? (
+                        <>
+                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
+                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
+                            {markingStatus === "valid"
+                              ? "Previously uploaded for this course"
+                              : "Click to browse - text-based PDF, up to 15 MB"}
+                          </p>
+                          <input type="file" accept=".pdf,application/pdf" onChange={handleMarkingUpload} className="hidden" id="marking-upload" />
+                          <label htmlFor="marking-upload">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="cursor-pointer"
+                              asChild
+                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
+                            >
+                              <span>{markingStatus === "valid" ? "Replace File" : "Choose File"}</span>
+                            </Button>
+                          </label>
+                        </>
+                      ) : markingStatus === "uploading" ? (
+                        <div className="flex items-center justify-center gap-3">
+                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
+                          <span className="text-sm" style={{ color: T.textSecondary }}>{markingFile.name}</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-center gap-3">
+                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
+                          <span className="text-sm" style={{ color: T.textPrimary }}>{markingFile.name}</span>
+                          {markingStatus === "valid" ? (
+                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
+                          ) : (
+                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
+                          )}
+                          <button onClick={() => resetFileState("marking")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
+                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {markingError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{markingError}</p>}
+                  </div>
+
+                  {/* Syllabus */}
+                  <div>
+                    <Label className="mb-2 block" style={LABEL_STYLE}>Syllabus Upload</Label>
+                    <div
+                      className="border-2 rounded-xl p-6 text-center transition-all"
+                      style={{
+                        background: syllabusFile ? T.status.info.bg : T.inputBg,
+                        borderColor: syllabusStatus === "invalid" ? T.status.danger.text : syllabusFile ? T.accent : T.inputBorder,
+                        borderStyle: syllabusFile ? "solid" : "dashed",
+                      }}
+                    >
+                      {!syllabusFile ? (
+                        <>
+                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
+                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
+                            {syllabusStatus === "valid"
+                              ? "Previously uploaded for this course"
+                              : "Click to browse - text-based PDF, up to 15 MB"}
+                          </p>
+                          <input type="file" accept=".pdf,application/pdf" onChange={handleSyllabusUpload} className="hidden" id="syllabus-upload" />
+                          <label htmlFor="syllabus-upload">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="cursor-pointer"
+                              asChild
+                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
+                            >
+                              <span>{syllabusStatus === "valid" ? "Replace File" : "Choose File"}</span>
+                            </Button>
+                          </label>
+                        </>
+                      ) : syllabusStatus === "uploading" ? (
+                        <div className="flex items-center justify-center gap-3">
+                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
+                          <span className="text-sm" style={{ color: T.textSecondary }}>{syllabusFile.name}</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-center gap-3">
+                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
+                          <span className="text-sm" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
+                          {syllabusStatus === "valid" ? (
+                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
+                          ) : (
+                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
+                          )}
+                          <button onClick={() => resetFileState("syllabus")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
+                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {syllabusError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{syllabusError}</p>}
                   </div>
                 </div>
 
