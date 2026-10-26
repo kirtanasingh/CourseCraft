@@ -27,7 +27,8 @@ function HexLogo({ size = 32, bg }: { size?: number; bg?: string }) {
 
 export function SignupScreen() {
   const navigate = useNavigate();
-  const { tokens: T, isDark, toggleTheme } = useTheme();
+  const T = useTheme();
+  const { isDark, toggleTheme } = T;
   const [form, setForm] = useState({
     fullName: "",
     email: "",

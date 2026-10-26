@@ -26,7 +26,8 @@ function HexLogo({ size = 32, bg }: { size?: number; bg?: string }) {
 
 export function LoginScreen() {
   const navigate = useNavigate();
-  const { tokens: T, isDark, toggleTheme } = useTheme();
+  const T = useTheme();
+  const { isDark, toggleTheme } = T;
   const { refreshUser } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

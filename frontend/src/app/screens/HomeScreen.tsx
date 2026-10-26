@@ -71,7 +71,8 @@ const steps = [
 
 export function HomeScreen() {
   const navigate = useNavigate();
-  const { tokens: T, isDark, toggleTheme } = useTheme();
+  const T = useTheme();
+  const { isDark, toggleTheme } = T;
 
   return (
     <div

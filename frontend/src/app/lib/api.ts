@@ -88,7 +88,7 @@ export type ExtractionStatus = {
   ready_for_generation: boolean;
 };
 
-export type GenerationJobResponse = {
+export type CourseGenerationJobResponse = {
   job_id: string;
   status: string;
 };
@@ -358,7 +358,7 @@ export const uploadApi = {
 
 export const generateApi = {
   start: (courseId: string) =>
-    authorizedRequest<GenerationJobResponse>(`/api/generate/${courseId}`, {
+    authorizedRequest<CourseGenerationJobResponse>(`/api/generate/${courseId}`, {
       method: "POST",
     }),
   status: (jobId: string) =>
@@ -621,6 +621,8 @@ export interface QuestionItem {
   status?: string;
   needs_faculty_edit?: boolean;
   flag_reason?: string;
+  regenerate_error?: string;
+  versions?: any[];
 }
 
 export interface AnalysisJobFile {
@@ -836,7 +838,7 @@ export const questionPaperApi = {
     ),
 
   approveAllQuestions: (courseId: string) =>
-    authorizedRequest<{ status: string; count: number }>(
+    authorizedRequest<{ status: string; count: number; approved_count?: number; skipped_flagged_count?: number }>(
       `/api/question-paper/${encodeURIComponent(courseId)}/approve-all`,
       { method: "PUT" }
     ),

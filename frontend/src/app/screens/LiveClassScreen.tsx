@@ -6,7 +6,7 @@ import { Send, Sparkles, Code, HelpCircle, BarChart } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 
 export function LiveClassScreen() {
-  const { tokens: T } = useTheme();
+  const T = useTheme();
   const [prompt, setPrompt] = useState("");
   const [activeTab, setActiveTab] = useState("mcqs");
   const [generatedContent, setGeneratedContent] = useState<any>(null);
