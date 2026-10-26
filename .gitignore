@@ -3,6 +3,7 @@ __pycache__/
 *$py.class
 *.env
 .venv/
+backend/.venv/
 node_modules/
 dist/
 storage/uploads/

@@ -238,7 +238,7 @@ def generate_course_documents_bundle(
     qp_data = dict(paper_data or {})
     if not qp_data.get("course_name"):
         qp_data["course_name"] = course.get("course_name", "Course Name")
-        qp_data["semester"] = course.get("semester", "7")
+        qp_data["semester"] = str(course.get("semester")) if course.get("semester") is not None else ""
         qp_data["course_outcomes"] = context.get("course_outcomes", [])
     qp_data["course_code"] = qp_data.get("course_code") or course.get("course_code") or code
 
@@ -248,31 +248,35 @@ def generate_course_documents_bundle(
     if not aud_data.get("course_outcomes"):
         aud_data["course_outcomes"] = context.get("course_outcomes", [])
 
-    # Pre-generate grounded questions from course context if not already provided
-    if not qp_data.get("questions"):
-        try:
-            from app.services.question_paper_service import plan_paper_slots, generate_fallback_question_for_slot
-            qp_course_name = qp_data.get("course_name", "Course Name")
-            planned_slots = plan_paper_slots(qp_course_name, [], course_context=context)
-            gen_qs = []
-            for slot in planned_slots:
-                q_text = generate_fallback_question_for_slot(qp_course_name, slot)
-                gen_qs.append({
-                    "question_number": slot["question_number"],
-                    "sub_letter": slot["sub_letter"],
-                    "choice_rule": slot["choice_rule"],
-                    "module_no": slot["module_no"],
-                    "question_text": q_text,
-                    "co_mapped": slot["co_mapped"],
-                    "bloom_level": slot["bloom_level"],
-                    "category": slot["category"],
-                    "marks": slot["marks"],
-                })
-            qp_data["questions"] = gen_qs
-            if not aud_data.get("question_rows"):
-                aud_data["question_rows"] = gen_qs
-        except Exception as e:
-            logger.warning(f"Could not pre-generate grounded questions: {type(e).__name__}: {e}")
+    # Rule: the bundle's Question Paper and Audit Part B use ONLY the approved paper
+    # from the Question Paper Studio for this course and version. If no approved paper exists,
+    # the Question Paper is not generated (status "Not created: create and approve a paper in Question Paper Studio")
+    # and the Audit is generated with Part B and the numeric tables left blank/NA. No dummy questions, ever.
+    has_approved_paper = False
+    if qp_data and qp_data.get("questions"):
+        if qp_data.get("is_approved"):
+            has_approved_paper = True
+        else:
+            qs = qp_data.get("questions", [])
+            has_flagged = any(
+                q.get("needs_faculty_edit")
+                or q.get("status") == "flagged"
+                or "[Needs Faculty" in str(q.get("question_text", ""))
+                or "INSUFFICIENT" in str(q.get("question_text", "")).upper()
+                for q in qs if isinstance(q, dict)
+            )
+            if not has_flagged and qs and all(q.get("status") == "approved" for q in qs if isinstance(q, dict)):
+                has_approved_paper = True
+
+    qp_data["is_approved"] = has_approved_paper
+    aud_data["has_approved_paper"] = has_approved_paper
+
+    if not has_approved_paper:
+        qp_data["questions"] = []
+        aud_data["question_rows"] = []
+        aud_data["module_weights"] = []
+        aud_data["bloom_weights"] = {}
+        aud_data["total_marks"] = ""
 
     # Lambdas look the generator up at call time (module globals), so it can be patched/mocked.
     runners = {
@@ -297,6 +301,18 @@ def generate_course_documents_bundle(
             "key": key, "number": number, "label": label, "filename": filename,
             "status": "failed", "reason": "", "error_type": None,
         }
+
+        if key == "question_paper" and not has_approved_paper:
+            entry["status"] = "Not created: create and approve a paper in Question Paper Studio"
+            entry["reason"] = "Not created: create and approve a paper in Question Paper Studio"
+            entry["error_type"] = None
+            if target.exists():
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+            documents.append(entry)
+            continue
 
         if key in selected:
             if target.exists():

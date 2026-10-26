@@ -22,27 +22,41 @@ def fill_question_paper_template(paper_data: Dict[str, Any], output_path: Path) 
         "End Semester Examination" if "ESE" in exam_type.upper()
         else ("Mid Semester Assessment – 2" if "2" in exam_type else "Mid Semester Assessment – 1")
     )
-    exam_date = paper_data.get("exam_date", "05/10/2026")
-    duration = paper_data.get("duration", "45 min")
-    total_marks = paper_data.get("total_marks", 20)
+    exam_date = paper_data.get("exam_date", "")
+    duration = paper_data.get("duration", "")
+    total_marks = paper_data.get("total_marks", "")
     course_name = paper_data.get("course_name") or "Course Name"
-    course_code = paper_data.get("course_code") or "CS101"
-    faculty_name = paper_data.get("faculty_name") or paper_data.get("faculty_list") or "Course Faculty"
-    department = paper_data.get("department", "INFT")
-    semester = paper_data.get("semester", "VII")
+    course_code = paper_data.get("course_code") or ""
+    faculty_name = paper_data.get("faculty_name") or paper_data.get("faculty_list") or ""
+    department = (paper_data.get("department") or paper_data.get("branch") or paper_data.get("program") or "").strip()
+    semester = str(paper_data.get("semester") or "").strip()
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
-    sem_roman = roman_map.get(str(semester).strip(), str(semester))
+    sem_roman = roman_map.get(semester, semester) if semester else ""
 
-    # Paragraph 1: Semester VII – INFT - Mid Semester Assessment – 2
+    # Paragraph 1: Semester {sem_roman} – {department} - {exam_name}
     if len(doc.paragraphs) > 1:
-        doc.paragraphs[1].text = f"Semester {sem_roman} – {department} - {exam_name}"
+        parts = []
+        if sem_roman:
+            parts.append(f"Semester {sem_roman}")
+        if department:
+            parts.append(department)
+        header_text = " – ".join(parts) if parts else exam_name
+        doc.paragraphs[1].text = header_text
+        for sec in doc.sections:
+            if len(sec.header.paragraphs) > 1:
+                sec.header.paragraphs[1].text = header_text
 
     # Table 0: Metadata row
     t0 = doc.tables[0]
-    set_cell_text(t0.rows[0].cells[0], f"Date: {exam_date}")
+    set_cell_text(t0.rows[0].cells[0], f"Date: {exam_date}" if exam_date else "Date: ")
     set_cell_text(t0.rows[0].cells[1], course_name)
     set_cell_text(t0.rows[0].cells[2], course_code)
-    set_cell_text(t0.rows[0].cells[3], f"{total_marks} Marks/ {duration}")
+    dur_marks = []
+    if total_marks:
+        dur_marks.append(f"{total_marks} Marks")
+    if duration:
+        dur_marks.append(str(duration))
+    set_cell_text(t0.rows[0].cells[3], " / ".join(dur_marks))
 
     # Table 1: Question layout (Dynamic N Questions)
     t1 = doc.tables[1]
@@ -68,23 +82,7 @@ def fill_question_paper_template(paper_data: Dict[str, Any], output_path: Path) 
             }
 
     if not grouped_questions:
-        grouped_questions = {
-            1: {
-                "choice_rule": "Solve any two (5 marks each)",
-                "sub_questions": [
-                    {"sub_letter": "A", "question_text": f"Explain the core architectural components and operational lifecycle of {course_name}.", "co_mapped": "CO1"},
-                    {"sub_letter": "B", "question_text": f"Analyze the data processing pipelines and algorithmic models employed in {course_name}.", "co_mapped": "CO2"},
-                    {"sub_letter": "C", "question_text": f"Evaluate optimization mechanisms, latency bottlenecks, and trade-offs in {course_name}.", "co_mapped": "CO3"},
-                ]
-            },
-            2: {
-                "choice_rule": "Solve any one (10 marks each)",
-                "sub_questions": [
-                    {"sub_letter": "A", "question_text": f"Design an end-to-end applied solution leveraging {course_name} paradigms to address enterprise performance constraints.", "co_mapped": "CO4"},
-                    {"sub_letter": "B", "question_text": f"Formulate rigorous verification and fault-tolerance strategies for mission-critical {course_name} deployments.", "co_mapped": "CO5"},
-                ]
-            }
-        }
+        raise ValueError("Cannot generate Question Paper: No approved questions provided.")
 
     # Extract archetype rows before clearing Table 1
     tr_header = copy.deepcopy(t1.rows[0]._tr)
@@ -142,9 +140,6 @@ def fill_question_paper_template(paper_data: Dict[str, Any], output_path: Path) 
         if cid:
             co_stmt_map[cid] = stmt
 
-    if not used_co_keys:
-        used_co_keys = {f"CO{i}" for i in range(1, 6)}
-
     target_cos = sorted(list(used_co_keys))
     tr_co = copy.deepcopy(t2.rows[0]._tr)
 
@@ -153,7 +148,7 @@ def fill_question_paper_template(paper_data: Dict[str, Any], output_path: Path) 
         r._tr.getparent().remove(r._tr)
 
     for cid in target_cos:
-        stmt = co_stmt_map.get(cid) or f"Demonstrate proficiency and applied problem solving corresponding to {cid}."
+        stmt = co_stmt_map.get(cid) or f"Course Outcome {cid} for {course_name}."
         new_tr = copy.deepcopy(tr_co)
         t2._tbl.append(new_tr)
         co_row = t2.rows[-1]

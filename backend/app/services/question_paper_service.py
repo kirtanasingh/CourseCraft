@@ -324,99 +324,47 @@ ARCHETYPES = [
 
 BLOOM_LEVELS = ["Understand", "Apply", "Analyze", "Evaluate", "Create"]
 
-FALLBACK_TEMPLATES_POOL = [
-    # Slot 0: Applied Scenario
+UNIVERSAL_QUESTION_TEMPLATES = [
     (
-        "Apply", "applied_scenario",
-        "A high-traffic web platform experiences severe latency spikes during daily peak query surges. "
-        "Formulate an applied technical strategy using {subtopic} to mitigate these bottlenecks in {course_name}. "
-        "Detail the operational pipeline, caching policies, and measurable validation metrics."
+        "Understand", "conceptual",
+        "Explain the fundamental principles, theoretical context, and operational importance of {subtopic} in {course_name}."
     ),
-    # Slot 1: Differentiate / Compare
     (
         "Analyze", "differentiate_compare",
-        "Conduct a rigorous comparative evaluation contrasting {subtopic} against traditional alternative paradigms in {course_name}. "
-        "Contrast their asymptotic time complexity, auxiliary memory consumption, and implementation overheads in a structured comparative table."
+        "Conduct a comparative analysis of {subtopic} against alternative approaches in {course_name}, discussing structural trade-offs."
     ),
-    # Slot 2: Numerical / Calculation
     (
-        "Evaluate", "numerical_calculation",
-        "A system deployment is configured with an incoming request rate lambda = 850 req/sec and an effective buffer capacity B = 64 MB. "
-        "Applying the mathematical formulations of {subtopic}, calculate the critical utilization factor, trace the queue state progression, and determine if buffer overflow occurs."
+        "Apply", "applied_scenario",
+        "Demonstrate how principles of {subtopic} are applied to solve a practical problem within {course_name}."
     ),
-    # Slot 3: Design Problem
+    (
+        "Evaluate", "critical_evaluation",
+        "Critically evaluate the effectiveness, merits, and limitations of {subtopic} in {course_name}."
+    ),
     (
         "Create", "design_problem",
-        "Architect a scalable, modular subsystem centered on {subtopic} for enterprise {course_name} infrastructure. "
-        "Illustrate the design with a block component diagram description, define concrete API interface contracts, and specify fault-recovery mechanisms."
+        "Formulate a structured methodology or modular design centering on {subtopic} for {course_name}."
     ),
-    # Slot 4: Case Study
+    (
+        "Analyze", "analytical_inquiry",
+        "Analyze the underlying factors, primary components, and operational constraints of {subtopic} in {course_name}."
+    ),
     (
         "Understand", "case_study",
-        "Examine an industrial case study where an organization modernized its legacy {course_name} software by integrating {subtopic}. "
-        "Identify the primary root cause of data inconsistency observed during initial rollout, and evaluate the specific architectural countermeasures adopted."
+        "Examine a real-world scenario where {subtopic} was adopted in {course_name}, identifying key outcomes and lessons learned."
     ),
-    # Slot 5: Applied Scenario
     (
-        "Apply", "applied_scenario",
-        "In a distributed IoT sensor grid, resource-constrained edge gateways must detect anomalous readings locally. "
-        "Demonstrate how {subtopic} can be tailored to perform real-time pattern validation within strict CPU and memory limits for {course_name}."
+        "Apply", "computational_application",
+        "Apply standard techniques of {subtopic} in {course_name} to assess system behavior and interpret analytical results."
     ),
-    # Slot 6: Differentiate / Compare
     (
-        "Analyze", "differentiate_compare",
-        "Differentiate the underlying representational models, structural constraints, and optimization objectives of {subtopic} from related techniques in {course_name}. "
-        "Provide specific criteria explaining when an engineering team should favor {subtopic} over competing mechanisms."
-    ),
-    # Slot 7: Derive / Prove
-    (
-        "Analyze", "derive_prove",
-        "Formally derive the correctness invariant governing {subtopic} in {course_name}. "
-        "Construct a rigorous mathematical proof demonstrating that the invariant is preserved across state transitions, and analyze the asymptotic boundary conditions."
-    ),
-    # Slot 8: Design Problem
-    (
-        "Create", "design_problem",
-        "Formulate an end-to-end data processing workflow for {course_name} that leverages {subtopic}. "
-        "Specify the input validation schemas, intermediate transformation stages, serialization protocols, and error handling routines."
-    ),
-    # Slot 9: Numerical / Calculation
-    (
-        "Apply", "numerical_calculation",
-        "Given the sample discrete observation series D = [14, 22, 35, 48, 65, 89, 112] gathered from a {course_name} monitoring environment: "
-        "Execute the algorithmic steps of {subtopic} to compute the optimal partition thresholds, normalize the score vector, and evaluate the final convergence metric."
-    ),
-    # Slot 10: Applied Scenario
-    (
-        "Apply", "applied_scenario",
-        "A financial transaction processor requires strict non-repudiation and auditability across asynchronous microservices. "
-        "Explain how the implementation of {subtopic} guarantees audit integrity and state synchronization during high concurrency in {course_name}."
-    ),
-    # Slot 11: Case Study
-    (
-        "Evaluate", "case_study",
-        "Review an enterprise benchmarking report evaluating {subtopic} against stringent SLA targets in a production {course_name} ecosystem. "
-        "Analyze why the initial deployment failed 99th-percentile latency thresholds and propose two concrete architectural refactorings."
-    ),
-    # Slot 12: Derive / Prove
-    (
-        "Analyze", "derive_prove",
-        "Derive the tight lower bound for the execution cost of {subtopic} under adversarial worst-case inputs in {course_name}. "
-        "State all structural assumptions and prove why no deterministic algorithm in this class can achieve strictly better complexity."
-    ),
-    # Slot 13: Design Problem
-    (
-        "Create", "design_problem",
-        "Design a resilient consensus and coordination protocol utilizing {subtopic} for multi-region {course_name} clusters. "
-        "Detail the heartbeat mechanism, split-brain resolution rules, and dynamic membership reconfiguration policies."
-    ),
-    # Slot 14: Differentiate / Compare
-    (
-        "Analyze", "differentiate_compare",
-        "Critically analyze the trade-offs between horizontal scaling and vertical partitioning strategies when implementing {subtopic} in {course_name}. "
-        "Compare their communication overheads, cache coherence penalties, and maintenance operational burdens."
+        "Remember", "definitional",
+        "Define {subtopic} and state the key assumptions and foundational rules governing its use in {course_name}."
     ),
 ]
+
+FALLBACK_TEMPLATES_POOL = UNIVERSAL_QUESTION_TEMPLATES
+
 
 
 def compute_token_jaccard(q1: str, q2: str) -> float:
@@ -1630,103 +1578,24 @@ def prepare_audit_feed_from_paper(paper_data: Dict[str, Any], course_context: Di
         "total_marks": total_marks,
         "module_weights": module_weights,
         "bloom_weights": bloom_weights,
-        "model_solution_timing": {"from_time": "9:45am", "to_time": "10:45am", "total_time": "01:00"},
+        "model_solution_timing": paper_data.get("model_solution_timing") or {},
         "question_rows": audit_q_rows,
         "compliance_remarks": compliance,
-        "paper_setter": course_context.get("course", {}).get("faculty_name", "Faculty Member"),
-        "cluster_mentor": "Cluster Mentor",
+        "paper_setter": course_context.get("course", {}).get("faculty_name", "") or "",
+        "cluster_mentor": "",
         "course_outcomes": course_context.get("course_outcomes", []),
     }
 
 
-FALLBACK_TEMPLATES_POOL = [
-    (
-        "Apply", "applied_scenario",
-        "A high-traffic web platform experiences severe latency spikes during daily peak query surges. "
-        "Formulate an applied technical strategy using {subtopic} to mitigate these bottlenecks in {course_name}. "
-        "Detail the operational pipeline, caching policies, and measurable validation metrics."
-    ),
-    (
-        "Analyze", "differentiate_compare",
-        "Conduct a rigorous comparative evaluation contrasting {subtopic} against traditional alternative paradigms in {course_name}. "
-        "Contrast their asymptotic time complexity, auxiliary memory consumption, and implementation overheads in a structured comparative table."
-    ),
-    (
-        "Evaluate", "numerical_calculation",
-        "A system deployment is configured with an incoming request rate lambda = 850 req/sec and an effective buffer capacity B = 64 MB. "
-        "Applying the mathematical formulations of {subtopic}, calculate the critical utilization factor, trace the queue state progression, and determine if buffer overflow occurs."
-    ),
-    (
-        "Create", "design_problem",
-        "Architect a scalable, modular subsystem centered on {subtopic} for enterprise {course_name} infrastructure. "
-        "Illustrate the design with a block component diagram description, define concrete API interface contracts, and specify fault-recovery mechanisms."
-    ),
-    (
-        "Understand", "case_study",
-        "Examine an industrial case study where an organization modernized its legacy {course_name} software by integrating {subtopic}. "
-        "Identify the primary root cause of data inconsistency observed during initial rollout, and evaluate the specific architectural countermeasures adopted."
-    ),
-    (
-        "Apply", "applied_scenario",
-        "In a distributed IoT sensor grid, resource-constrained edge gateways must detect anomalous readings locally. "
-        "Demonstrate how {subtopic} can be tailored to perform real-time pattern validation within strict CPU and memory limits for {course_name}."
-    ),
-    (
-        "Analyze", "differentiate_compare",
-        "Differentiate the underlying representational models, structural constraints, and optimization objectives of {subtopic} from related techniques in {course_name}. "
-        "Provide specific criteria explaining when an engineering team should favor {subtopic} over competing mechanisms."
-    ),
-    (
-        "Analyze", "derive_prove",
-        "Formally derive the correctness invariant governing {subtopic} in {course_name}. "
-        "Construct a rigorous mathematical proof demonstrating that the invariant is preserved across state transitions, and analyze the asymptotic boundary conditions."
-    ),
-    (
-        "Create", "design_problem",
-        "Formulate an end-to-end data processing workflow for {course_name} that leverages {subtopic}. "
-        "Specify the input validation schemas, intermediate transformation stages, serialization protocols, and error handling routines."
-    ),
-    (
-        "Apply", "numerical_calculation",
-        "Given the sample discrete observation series D = [14, 22, 35, 48, 65, 89, 112] gathered from a {course_name} monitoring environment: "
-        "Execute the algorithmic steps of {subtopic} to compute the optimal partition thresholds, normalize the score vector, and evaluate the final convergence metric."
-    ),
-    (
-        "Apply", "applied_scenario",
-        "A financial transaction processor requires strict non-repudiation and auditability across asynchronous microservices. "
-        "Explain how the implementation of {subtopic} guarantees audit integrity and state synchronization during high concurrency in {course_name}."
-    ),
-    (
-        "Evaluate", "case_study",
-        "Review an enterprise benchmarking report evaluating {subtopic} against stringent SLA targets in a production {course_name} ecosystem. "
-        "Analyze why the initial deployment failed 99th-percentile latency thresholds and propose two concrete architectural refactorings."
-    ),
-    (
-        "Analyze", "derive_prove",
-        "Derive the tight lower bound for the execution cost of {subtopic} under adversarial worst-case inputs in {course_name}. "
-        "State all structural assumptions and prove why no deterministic algorithm in this class can achieve strictly better complexity."
-    ),
-    (
-        "Create", "design_problem",
-        "Design a resilient consensus and coordination protocol utilizing {subtopic} for multi-region {course_name} clusters. "
-        "Detail the heartbeat mechanism, split-brain resolution rules, and dynamic membership reconfiguration policies."
-    ),
-    (
-        "Analyze", "differentiate_compare",
-        "Critically analyze the trade-offs between horizontal scaling and vertical partitioning strategies when implementing {subtopic} in {course_name}. "
-        "Compare their communication overheads, cache coherence penalties, and maintenance operational burdens."
-    ),
-]
-
-
 def generate_fallback_question_for_slot(course_name: str, slot: Dict[str, Any]) -> str:
-    """Generates guaranteed diverse, structural question using slot index from curated template pool."""
-    idx = slot.get("slot_index", 0) % len(FALLBACK_TEMPLATES_POOL)
-    bloom, arch, tmpl = FALLBACK_TEMPLATES_POOL[idx]
+    """Generates structural question grounded in subtopic without placeholder jargon."""
+    idx = slot.get("slot_index", 0) % len(UNIVERSAL_QUESTION_TEMPLATES)
+    bloom, arch, tmpl = UNIVERSAL_QUESTION_TEMPLATES[idx]
     return tmpl.format(
         course_name=course_name,
         subtopic=slot.get("subtopic", f"Module {slot.get('module_no', 1)} concepts"),
         module_no=slot.get("module_no", 1),
         co=slot.get("co_mapped", "CO1"),
     )
+
 

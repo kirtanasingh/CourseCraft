@@ -126,7 +126,7 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
     overview = {
         "overview_text": (
             f"This course on {c_name} ({c_code}) provides comprehensive coverage of modern principles, "
-            f"architectural paradigms, algorithmic foundations, and applied system implementations. "
+            f"theoretical foundations, fundamental principles, and applied domain implementations. "
             f"The curriculum is designed to balance theoretical rigor with practical problem-solving skills."
         ) if c_name else "NA"
     }
@@ -282,8 +282,8 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
     textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
     references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
     objectives = context.get("course_objectives") or [
-        f"To introduce foundational concepts, theoretical models, and practical paradigms of {c_name}.",
-        f"To develop analytical skills for designing, implementing, and optimizing algorithmic solutions in {c_name}.",
+        f"To introduce foundational concepts, theoretical models, and practical applications of {c_name}.",
+        f"To develop analytical skills for designing, implementing, and optimizing solutions in {c_name}.",
         f"To enable students to evaluate complex trade-offs, architecture patterns, and real-world system deployments in {c_name}.",
     ]
 
@@ -470,13 +470,22 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
             "actual_marks": equiv,
         })
 
-    # 3. Time Required
+    # 3. Time Required (blank unless faculty entered them)
     timing = paper_audit.get("model_solution_timing", {})
+    f_time = timing.get("from_time", "")
+    t_time = timing.get("to_time", "")
+    tot_time = timing.get("total_time", "")
+    if f_time in ("9:45 AM", "9:45am", "9:45"):
+        f_time = ""
+    if t_time in ("10:45 AM", "10:45am", "10:45"):
+        t_time = ""
+    if not f_time and not t_time:
+        tot_time = ""
     time_required = {
-        "from_time": timing.get("from_time", "9:45 AM"),
-        "to_time": timing.get("to_time", "10:45 AM"),
-        "total_time": timing.get("total_time", "01:00"),
-        "exam_duration": "1 Hour",
+        "from_time": f_time,
+        "to_time": t_time,
+        "total_time": tot_time,
+        "exam_duration": timing.get("exam_duration", ""),
     }
 
     # 4. Part B: Question Rows
@@ -500,13 +509,7 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
                     "choice_rule": choice_rule,
                 })
     if not part_b_rows:
-        part_b_rows = [
-            {"question_number": 1, "sub_letter": "A", "unit": "1", "question_text": f"Explain the core architectural concepts of {c_name}." if c_name else "NA", "co_mapped": "CO1", "bloom_level": "Understand", "category": "30% From Assignments", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
-            {"question_number": 1, "sub_letter": "B", "unit": "1", "question_text": f"Apply key algorithms to resolve execution constraints in {c_name}." if c_name else "NA", "co_mapped": "CO2", "bloom_level": "Apply", "category": "40% Other than Assignments & Advanced", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
-            {"question_number": 1, "sub_letter": "C", "unit": "2", "question_text": f"Analyze trade-offs and efficiency metrics in {c_name} deployments." if c_name else "NA", "co_mapped": "CO3", "bloom_level": "Analyze", "category": "30% GATE / Thought Provoking", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
-            {"question_number": 2, "sub_letter": "A", "unit": "2", "question_text": f"Design a modular subsystem addressing reliability requirements in {c_name}." if c_name else "NA", "co_mapped": "CO4", "bloom_level": "Create", "category": "40% Other than Assignments & Advanced", "marks": 10, "auditor_marks": 10, "choice_rule": "Attempt any One (10 Marks Each)"},
-            {"question_number": 2, "sub_letter": "B", "unit": "3", "question_text": f"Evaluate security policies and fault-handling protocols in {c_name}." if c_name else "NA", "co_mapped": "CO5", "bloom_level": "Evaluate", "category": "30% GATE / Thought Provoking", "marks": 10, "auditor_marks": 10, "choice_rule": "Attempt any One (10 Marks Each)"},
-        ]
+        part_b_rows = []
 
     # 5. Part C: Remarks Checklist
     part_c = [
@@ -529,12 +532,12 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
         "compliance_summary": "All compliance checklist items successfully verified without deviations.",
     }
 
-    # 8. Signatures
+    # 8. Signatures (blank unless entered by faculty)
     signatures = {
-        "paper_setter_name": getattr(course, "faculty_name", None) or (course.context_snapshot or {}).get("faculty_name") or "Course Faculty",
-        "dated_signature_date": "2026-10-26",
-        "cluster_mentor_name": "Cluster Mentor",
-        "hod_name": "Head of Department",
+        "paper_setter_name": getattr(course, "faculty_name", None) or (course.context_snapshot or {}).get("faculty_name") or "",
+        "dated_signature_date": "",
+        "cluster_mentor_name": "",
+        "hod_name": "",
     }
 
     return {

@@ -28,62 +28,137 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
 
     course = audit_data.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name") or audit_data.get("course_name"), "Course Name")
-    course_code = _safe_str(course.get("course_code") or audit_data.get("course_code"), "CS101")
-    semester = _safe_str(course.get("semester") or audit_data.get("semester"), "VII")
-    department = _safe_str(course.get("department") or audit_data.get("department"), "Engineering")
-    exam_name = _safe_str(audit_data.get("exam_name"), "Mid Semester Examination – 2")
-    setter_name = _safe_str(audit_data.get("paper_setter") or course.get("faculty_name"), "Paper Setter")
-    mentor_name = _safe_str(audit_data.get("cluster_mentor"), "Cluster Mentor")
+    course_code = _safe_str(course.get("course_code") or audit_data.get("course_code"), "")
+    semester = _safe_str(course.get("semester") or audit_data.get("semester"), "")
+    department = _safe_str(
+        course.get("department")
+        or course.get("program")
+        or course.get("branch")
+        or audit_data.get("department")
+        or audit_data.get("program")
+        or audit_data.get("branch"),
+        "",
+    )
+    exam_name = _safe_str(audit_data.get("exam_name"), "Mid Semester Assessment – 2")
+
+    # Signatures stay blank unless explicitly entered by faculty
+    setter_name = ""
+    mentor_name = ""
+
+    cand_setter = audit_data.get("paper_setter") or course.get("faculty_name")
+    if cand_setter and cand_setter not in ("Paper Setter", "Course Faculty", "Faculty Member", "NA"):
+        setter_name = str(cand_setter).strip()
+    cand_mentor = audit_data.get("cluster_mentor")
+    if cand_mentor and cand_mentor not in ("Cluster Mentor", "NA"):
+        mentor_name = str(cand_mentor).strip()
 
     if "signatures" in aud_secs and isinstance(aud_secs["signatures"], dict):
-        setter_name = _safe_str(aud_secs["signatures"].get("paper_setter_name"), setter_name)
-        mentor_name = _safe_str(aud_secs["signatures"].get("cluster_mentor_name"), mentor_name)
+        s_val = aud_secs["signatures"].get("paper_setter_name")
+        if s_val and s_val not in ("Paper Setter", "Course Faculty", "Faculty Member", "NA"):
+            setter_name = str(s_val).strip()
+        m_val = aud_secs["signatures"].get("cluster_mentor_name")
+        if m_val and m_val not in ("Cluster Mentor", "NA"):
+            mentor_name = str(m_val).strip()
 
-    # Update section headers
+    # Update section headers: Semester {sem_roman} – {department} - {exam_name}
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
-    sem_roman = roman_map.get(str(semester).strip(), str(semester))
+    sem_roman = roman_map.get(str(semester).strip(), str(semester)) if semester else ""
+    header_parts = []
+    if sem_roman:
+        header_parts.append(f"Semester {sem_roman}")
+    if department:
+        header_parts.append(department)
+    if exam_name:
+        header_parts.append(exam_name)
+    header_text = " – ".join(header_parts) if header_parts else exam_name
+
     for sec in doc.sections:
         if len(sec.header.paragraphs) > 1:
-            sec.header.paragraphs[1].text = f"Semester {sem_roman} – {department} - {exam_name}"
+            sec.header.paragraphs[1].text = header_text
+
+    # Determine whether an approved paper is feeding this audit
+    has_approved_paper = bool(audit_data.get("has_approved_paper") or audit_data.get("is_approved"))
+    question_rows = aud_secs.get("part_b_question_rows") or audit_data.get("question_rows", [])
+    if question_rows:
+        has_approved_paper = True
+
+    total_paper_marks = float(audit_data.get("total_marks") or 0.0) if audit_data.get("total_marks") else 0.0
 
     # ==========================================
     # Part A1: Module Weightage (Table 0)
     # ==========================================
     t0 = doc.tables[0]
     module_weights = aud_secs.get("part_a1_weightage_table") or audit_data.get("module_weights", [])
-    total_paper_marks = float(audit_data.get("total_marks", 35))
-    
+    if has_approved_paper and not module_weights and question_rows:
+        mod_actual = {}
+        for q in question_rows:
+            m = str(q.get("module_no") or q.get("unit") or "1")
+            mod_actual[m] = mod_actual.get(m, 0.0) + float(q.get("marks") or 0.0)
+        sum_actual = sum(mod_actual.values()) or float(total_paper_marks or 20)
+        module_weights = []
+        for m_num in range(1, 7):
+            m_str = str(m_num)
+            actual = mod_actual.get(m_str, 0.0)
+            mse_pct = round((actual / sum_actual) * 100.0, 1) if actual > 0 else 0.0
+            module_weights.append({
+                "module_no": m_num,
+                "aap_pct": 0.0,
+                "mse_pct": mse_pct,
+                "equiv_marks": 0.0,
+                "actual_marks": actual,
+            })
+
     tot_aap_pct = 0.0
     tot_mse_pct = 0.0
     tot_equiv_marks = 0.0
     tot_actual_marks = 0.0
 
-    # Rows 2..7 are Modules 1 to 6
+    # Rows 2..7 are Modules 1 to 6 (always explicitly overwrite to avoid residual template numbers)
     for m_num in range(1, 7):
         r_idx = m_num + 1
-        mw = next((item for item in module_weights if str(item.get("module_no")) == str(m_num)), None)
-        if mw:
-            aap_pct = float(mw.get("aap_pct", 0) or 0)
-            mse_pct = float(mw.get("mse_pct", 0) or 0)
-            equiv = round((mse_pct / 100.0) * total_paper_marks, 2) if mse_pct else 0.0
-            actual = float(mw.get("actual_marks", 0) or 0)
+        if r_idx < len(t0.rows):
+            if has_approved_paper and module_weights:
+                mw = next((item for item in module_weights if str(item.get("module_no")) == str(m_num)), None)
+                if mw:
+                    aap_pct = float(mw.get("aap_pct", 0) or 0)
+                    mse_pct = float(mw.get("mse_pct", 0) or 0)
+                    actual = float(mw.get("actual_marks", 0) or 0)
+                    equiv = float(mw.get("equiv_marks", 0) or 0)
+                    if not equiv and mse_pct and total_paper_marks:
+                        equiv = round((mse_pct / 100.0) * total_paper_marks, 2)
 
-            tot_aap_pct += aap_pct
-            tot_mse_pct += mse_pct
-            tot_equiv_marks += equiv
-            tot_actual_marks += actual
+                    tot_aap_pct += aap_pct
+                    tot_mse_pct += mse_pct
+                    tot_equiv_marks += equiv
+                    tot_actual_marks += actual
 
-            set_cell_text(t0.rows[r_idx].cells[1], f"{aap_pct:g}%" if aap_pct else "")
-            set_cell_text(t0.rows[r_idx].cells[2], f"{mse_pct:g}%" if mse_pct else "")
-            set_cell_text(t0.rows[r_idx].cells[3], f"{equiv:g}" if equiv else "")
-            set_cell_text(t0.rows[r_idx].cells[4], f"{actual:g}" if actual else "")
+                    set_cell_text(t0.rows[r_idx].cells[1], f"{aap_pct:g}%" if aap_pct else "")
+                    set_cell_text(t0.rows[r_idx].cells[2], f"{mse_pct:g}%" if mse_pct else "")
+                    set_cell_text(t0.rows[r_idx].cells[3], f"{equiv:g}" if equiv else "")
+                    set_cell_text(t0.rows[r_idx].cells[4], f"{actual:g}" if actual else "")
+                else:
+                    set_cell_text(t0.rows[r_idx].cells[1], "")
+                    set_cell_text(t0.rows[r_idx].cells[2], "")
+                    set_cell_text(t0.rows[r_idx].cells[3], "")
+                    set_cell_text(t0.rows[r_idx].cells[4], "")
+            else:
+                set_cell_text(t0.rows[r_idx].cells[1], "")
+                set_cell_text(t0.rows[r_idx].cells[2], "")
+                set_cell_text(t0.rows[r_idx].cells[3], "")
+                set_cell_text(t0.rows[r_idx].cells[4], "")
 
-    # Row 8 is Total row
+    # Row 8 is Total row (always explicitly overwrite)
     if len(t0.rows) > 8:
-        set_cell_text(t0.rows[8].cells[1], f"{tot_aap_pct:g}%" if tot_aap_pct else "100%")
-        set_cell_text(t0.rows[8].cells[2], f"{tot_mse_pct:g}%" if tot_mse_pct else "100%")
-        set_cell_text(t0.rows[8].cells[3], f"{tot_equiv_marks:g}" if tot_equiv_marks else str(int(total_paper_marks)))
-        set_cell_text(t0.rows[8].cells[4], f"{tot_actual_marks:g}" if tot_actual_marks else str(int(total_paper_marks)))
+        if has_approved_paper and (tot_aap_pct or tot_mse_pct or tot_actual_marks):
+            set_cell_text(t0.rows[8].cells[1], f"{tot_aap_pct:g}%" if tot_aap_pct else "")
+            set_cell_text(t0.rows[8].cells[2], f"{tot_mse_pct:g}%" if tot_mse_pct else "")
+            set_cell_text(t0.rows[8].cells[3], f"{tot_equiv_marks:g}" if tot_equiv_marks else "")
+            set_cell_text(t0.rows[8].cells[4], f"{tot_actual_marks:g}" if tot_actual_marks else "")
+        else:
+            set_cell_text(t0.rows[8].cells[1], "")
+            set_cell_text(t0.rows[8].cells[2], "")
+            set_cell_text(t0.rows[8].cells[3], "")
+            set_cell_text(t0.rows[8].cells[4], "")
 
     # ==========================================
     # Part A2: Bloom's Taxonomy Weightage (Table 1)
@@ -92,114 +167,214 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     bloom_weights = audit_data.get("bloom_weights", {})
     bloom_keys = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
 
-    if "part_a2_blooms_table" in aud_secs and isinstance(aud_secs["part_a2_blooms_table"], list):
+    if has_approved_paper and not bloom_weights and question_rows:
+        bloom_actual = {}
+        for q in question_rows:
+            bl = str(q.get("blooms_level") or q.get("bloom_level") or q.get("level") or "understand").lower()
+            if "rem" in bl:
+                b_key = "remember"
+            elif "und" in bl:
+                b_key = "understand"
+            elif "app" in bl:
+                b_key = "apply"
+            elif "ana" in bl:
+                b_key = "analyze"
+            elif "eva" in bl:
+                b_key = "evaluate"
+            elif "cre" in bl:
+                b_key = "create"
+            else:
+                b_key = "understand"
+            bloom_actual[b_key] = bloom_actual.get(b_key, 0.0) + float(q.get("marks") or 0.0)
+        sum_bloom = sum(bloom_actual.values()) or float(total_paper_marks or 20)
+        bloom_weights = {}
+        for b_key in bloom_keys:
+            act = bloom_actual.get(b_key, 0.0)
+            pct = round((act / sum_bloom) * 100.0, 1) if act > 0 else 0.0
+            bloom_weights[b_key] = {
+                "marks": act,
+                "pct": pct,
+                "equiv_marks": 0.0,
+            }
+
+
+    tot_bloom_pct = 0.0
+    tot_bloom_equiv = 0.0
+    tot_bloom_actual = 0.0
+
+    if has_approved_paper and "part_a2_blooms_table" in aud_secs and isinstance(aud_secs["part_a2_blooms_table"], list):
         for col_idx, item in enumerate(aud_secs["part_a2_blooms_table"][:6], start=1):
             if col_idx < len(t1.rows[1].cells):
                 pct = float(item.get("target_pct", 0) or 0)
                 actual = float(item.get("actual_marks", 0) or 0)
-                equiv = float(item.get("equiv_marks", round((pct / 100.0) * total_paper_marks, 2)))
+                equiv = float(item.get("equiv_marks", round((pct / 100.0) * total_paper_marks, 2))) if pct and total_paper_marks else 0.0
+
+                tot_bloom_pct += pct
+                tot_bloom_equiv += equiv
+                tot_bloom_actual += actual
+
                 set_cell_text(t1.rows[1].cells[col_idx], f"{pct:g}%" if pct else "")
                 set_cell_text(t1.rows[2].cells[col_idx], f"{equiv:g}" if equiv else "")
                 set_cell_text(t1.rows[3].cells[col_idx], f"{actual:g}" if actual else "")
     else:
-        tot_bloom_pct = 0.0
-        tot_bloom_actual = 0.0
         for col_idx, b_key in enumerate(bloom_keys, start=1):
             if col_idx < len(t1.rows[1].cells):
-                bw = bloom_weights.get(b_key, {})
-                pct = float(bw.get("pct", 0) or 0)
-                actual = float(bw.get("marks", 0) or 0)
-                equiv = round((pct / 100.0) * total_paper_marks, 2) if pct else 0.0
-                set_cell_text(t1.rows[1].cells[col_idx], f"{pct:g}%" if pct else "")
-                set_cell_text(t1.rows[2].cells[col_idx], f"{equiv:g}" if equiv else "")
-                set_cell_text(t1.rows[3].cells[col_idx], f"{actual:g}" if actual else "")
+                if has_approved_paper and bloom_weights:
+                    bw = bloom_weights.get(b_key, {})
+                    pct = float(bw.get("pct", 0) or 0)
+                    actual = float(bw.get("marks", 0) or 0)
+                    equiv = float(bw.get("equiv_marks", 0) or 0)
+                    if not equiv and pct and total_paper_marks:
+                        equiv = round((pct / 100.0) * total_paper_marks, 2)
+
+                    tot_bloom_pct += pct
+                    tot_bloom_equiv += equiv
+                    tot_bloom_actual += actual
+
+                    set_cell_text(t1.rows[1].cells[col_idx], f"{pct:g}%" if pct else "")
+                    set_cell_text(t1.rows[2].cells[col_idx], f"{equiv:g}" if equiv else "")
+                    set_cell_text(t1.rows[3].cells[col_idx], f"{actual:g}" if actual else "")
+                else:
+                    set_cell_text(t1.rows[1].cells[col_idx], "")
+                    set_cell_text(t1.rows[2].cells[col_idx], "")
+                    set_cell_text(t1.rows[3].cells[col_idx], "")
+
+    # Col 7 is Total column (always explicitly overwrite so 100 / 100 / 35 never remains)
+    tot_col = 7
+    if tot_col < len(t1.rows[1].cells):
+        if has_approved_paper and (tot_bloom_pct or tot_bloom_actual):
+            set_cell_text(t1.rows[1].cells[tot_col], f"{tot_bloom_pct:g}%" if tot_bloom_pct else "")
+            set_cell_text(t1.rows[2].cells[tot_col], f"{tot_bloom_equiv:g}" if tot_bloom_equiv else "")
+            set_cell_text(t1.rows[3].cells[tot_col], f"{tot_bloom_actual:g}" if tot_bloom_actual else "")
+        else:
+            set_cell_text(t1.rows[1].cells[tot_col], "")
+            set_cell_text(t1.rows[2].cells[tot_col], "")
+            set_cell_text(t1.rows[3].cells[tot_col], "")
 
     # ==========================================
-    # Solution Timing (Table 2)
+    # Solution Timing (Table 2) - Blank unless faculty entered
     # ==========================================
     t2 = doc.tables[2]
     time_info = aud_secs.get("time_required") or audit_data.get("model_solution_timing", {})
-    if time_info:
-        set_cell_text(t2.rows[2].cells[0], time_info.get("from_time", "9:45am"))
-        set_cell_text(t2.rows[2].cells[1], time_info.get("to_time", "10:45am"))
-        set_cell_text(t2.rows[2].cells[2], time_info.get("total_time", "01:00"))
+    f_time = time_info.get("from_time", "").strip() if isinstance(time_info, dict) else ""
+    t_time = time_info.get("to_time", "").strip() if isinstance(time_info, dict) else ""
+    tot_time = time_info.get("total_time", "").strip() if isinstance(time_info, dict) else ""
+
+    # Discard sample template mock times
+    if f_time in ("9:45am", "9:45 AM", "9:45"):
+        f_time = ""
+    if t_time in ("10:45am", "10:45 AM", "10:45"):
+        t_time = ""
+    if not f_time and not t_time:
+        tot_time = ""
+
+    set_cell_text(t2.rows[2].cells[0], f_time)
+    set_cell_text(t2.rows[2].cells[1], t_time)
+    set_cell_text(t2.rows[2].cells[2], tot_time)
 
     # ==========================================
     # Part B: Question Paper Audit (Table 3) - Dynamic Row Generation
     # ==========================================
     t3 = doc.tables[3]
-    question_rows = aud_secs.get("part_b_question_rows") or audit_data.get("question_rows", [])
 
-    if not question_rows:
-        question_rows = [
-            {"question_number": 1, "sub_letter": "A", "unit": "1", "question_text": f"Explain the fundamental principles and architectural components of {course_name}.", "co_mapped": "CO1", "bloom_level": "Understand", "category": "30% From Assignments", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
-            {"question_number": 1, "sub_letter": "B", "unit": "1", "question_text": f"Analyze the core algorithms and data representation paradigms utilized in {course_name}.", "co_mapped": "CO2", "bloom_level": "Apply", "category": "40% Other than Assignments & Advanced", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
-            {"question_number": 1, "sub_letter": "C", "unit": "2", "question_text": f"Evaluate the performance characteristics and scalability trade-offs in {course_name} implementations.", "co_mapped": "CO3", "bloom_level": "Analyze", "category": "30% GATE / Thought Provoking", "marks": 5, "auditor_marks": 5, "choice_rule": "Attempt any Two (5 Marks Each)"},
-            {"question_number": 2, "sub_letter": "A", "unit": "2", "question_text": f"Design a comprehensive system workflow applying {course_name} methodologies to solve an enterprise problem.", "co_mapped": "CO4", "bloom_level": "Create", "category": "40% Other than Assignments & Advanced", "marks": 10, "auditor_marks": 10, "choice_rule": "Attempt any One (10 Marks Each)"},
-            {"question_number": 2, "sub_letter": "B", "unit": "3", "question_text": f"Investigate critical failure modes, security considerations, and edge cases encountered in {course_name}.", "co_mapped": "CO5", "bloom_level": "Evaluate", "category": "30% GATE / Thought Provoking", "marks": 10, "auditor_marks": 10, "choice_rule": "Attempt any One (10 Marks Each)"},
-        ]
+    # Row 3 contains category totals for 30% From Assignments (col 5), 40% Other (col 6), 30% GATE (col 7)
+    if len(t3.rows) > 3:
+        cat_counts = {"assign": 0.0, "other": 0.0, "gate": 0.0}
+        has_any_cat = False
+        if has_approved_paper and question_rows:
+            for q in question_rows:
+                cat = str(q.get("category", "")).lower()
+                m = float(q.get("marks", 5))
+                if "assign" in cat:
+                    cat_counts["assign"] += m
+                    has_any_cat = True
+                elif "other" in cat or "advanced" in cat:
+                    cat_counts["other"] += m
+                    has_any_cat = True
+                elif "gate" in cat or "thought" in cat:
+                    cat_counts["gate"] += m
+                    has_any_cat = True
 
-    # Capture archetypes
+        if has_any_cat:
+            set_cell_text(t3.rows[3].cells[5], f"{cat_counts['assign']:g}" if cat_counts["assign"] else "")
+            set_cell_text(t3.rows[3].cells[6], f"{cat_counts['other']:g}" if cat_counts["other"] else "")
+            set_cell_text(t3.rows[3].cells[7], f"{cat_counts['gate']:g}" if cat_counts["gate"] else "")
+        else:
+            set_cell_text(t3.rows[3].cells[5], "")
+            set_cell_text(t3.rows[3].cells[6], "")
+            set_cell_text(t3.rows[3].cells[7], "")
+
+    # Clear archetypes and rows from 4 onwards
     tr_header = copy.deepcopy(t3.rows[4]._tr)
     tr_subq = copy.deepcopy(t3.rows[5]._tr)
     tr_spacer = copy.deepcopy(t3.rows[8]._tr)
 
-    # Clear rows from 4 onwards
     while len(t3.rows) > 4:
         remove_row(t3, len(t3.rows) - 1)
 
-    grouped: Dict[int, List[Dict[str, Any]]] = {}
-    for q in question_rows:
-        qn = q.get("question_number", 1)
-        if qn not in grouped:
-            grouped[qn] = []
-        grouped[qn].append(q)
+    if has_approved_paper and question_rows:
+        grouped: Dict[int, List[Dict[str, Any]]] = {}
+        for q in question_rows:
+            qn = q.get("question_number", 1)
+            if qn not in grouped:
+                grouped[qn] = []
+            grouped[qn].append(q)
 
-    for q_idx, q_num in enumerate(sorted(grouped.keys())):
-        sub_qs = grouped[q_num]
-        choice_rule = sub_qs[0].get("choice_rule", f"Attempt any sub-questions ({sub_qs[0].get('marks', 5)} Marks Each)")
-        if q_idx > 0:
-            t3._tbl.append(copy.deepcopy(tr_spacer))
-        t3._tbl.append(copy.deepcopy(tr_header))
-        u_h = unique_cells(t3.rows[-1])
-        set_cell_text(u_h[0], f"Q. {q_num})")
-        set_cell_text(u_h[1], choice_rule)
+        for q_idx, q_num in enumerate(sorted(grouped.keys())):
+            sub_qs = grouped[q_num]
+            choice_rule = sub_qs[0].get("choice_rule", f"Attempt any sub-questions ({sub_qs[0].get('marks', 5)} Marks Each)")
+            if q_idx > 0:
+                t3._tbl.append(copy.deepcopy(tr_spacer))
+            t3._tbl.append(copy.deepcopy(tr_header))
+            u_h = unique_cells(t3.rows[-1])
+            set_cell_text(u_h[0], f"Q. {q_num})")
+            set_cell_text(u_h[1], choice_rule)
 
-        for s_idx, q in enumerate(sub_qs):
-            t3._tbl.append(copy.deepcopy(tr_subq))
-            u_s = unique_cells(t3.rows[-1])
-            sub_letter = q.get("sub_letter") or chr(65 + s_idx)
-            set_cell_text(u_s[0], sub_letter)
-            set_cell_text(u_s[1], str(q.get("unit") or q.get("module_no") or "1"))
-            set_cell_text(u_s[2], q.get("question_text", ""))
-            set_cell_text(u_s[3], q.get("co_mapped", "CO1"))
-            set_cell_text(u_s[4], q.get("bloom_level", "Understand"))
-            cat = str(q.get("category", "")).lower()
-            set_cell_text(u_s[5], "✔" if "assign" in cat else "")
-            set_cell_text(u_s[6], "✔" if "other" in cat or "advanced" in cat else "")
-            set_cell_text(u_s[7], "✔" if "gate" in cat or "thought" in cat else "")
-            set_cell_text(u_s[8], str(q.get("marks", 5)))
-            set_cell_text(u_s[9], str(q.get("auditor_marks", q.get("marks", 5))))
+            for s_idx, q in enumerate(sub_qs):
+                t3._tbl.append(copy.deepcopy(tr_subq))
+                u_s = unique_cells(t3.rows[-1])
+                sub_letter = q.get("sub_letter") or chr(65 + s_idx)
+                set_cell_text(u_s[0], sub_letter)
+                set_cell_text(u_s[1], str(q.get("unit") or q.get("module_no") or "1"))
+                set_cell_text(u_s[2], q.get("question_text", ""))
+                set_cell_text(u_s[3], q.get("co_mapped", "CO1"))
+                set_cell_text(u_s[4], q.get("bloom_level", "Understand"))
+                cat = str(q.get("category", "")).lower()
+                set_cell_text(u_s[5], "✔" if "assign" in cat else "")
+                set_cell_text(u_s[6], "✔" if "other" in cat or "advanced" in cat else "")
+                set_cell_text(u_s[7], "✔" if "gate" in cat or "thought" in cat else "")
+                set_cell_text(u_s[8], str(q.get("marks", 5)))
+                set_cell_text(u_s[9], str(q.get("auditor_marks", q.get("marks", 5))))
+    else:
+        # If no approved paper, remove row 4 as well so Part B is completely blank
+        if len(t3.rows) > 4:
+            remove_row(t3, 4)
 
     # ==========================================
     # Part C: Compliance Remarks (Table 4)
     # ==========================================
     t4 = doc.tables[4]
     compliance_remarks = aud_secs.get("part_c_remarks_checklist") or audit_data.get("compliance_remarks", [])
-    for idx, c in enumerate(compliance_remarks[:9]):
+    for idx in range(9):
         r_idx = idx + 2
         if r_idx < len(t4.rows):
-            is_yes = c.get("compliant", True)
-            set_cell_text(t4.rows[r_idx].cells[1], "✔" if is_yes else "")
-            set_cell_text(t4.rows[r_idx].cells[2], "✔" if not is_yes else "")
-            set_cell_text(t4.rows[r_idx].cells[3], c.get("remarks", ""))
+            if has_approved_paper and idx < len(compliance_remarks):
+                c = compliance_remarks[idx]
+                is_yes = c.get("compliant", True)
+                set_cell_text(t4.rows[r_idx].cells[1], "✔" if is_yes else "")
+                set_cell_text(t4.rows[r_idx].cells[2], "✔" if not is_yes else "")
+                set_cell_text(t4.rows[r_idx].cells[3], c.get("remarks", ""))
+            else:
+                set_cell_text(t4.rows[r_idx].cells[1], "")
+                set_cell_text(t4.rows[r_idx].cells[2], "")
+                set_cell_text(t4.rows[r_idx].cells[3], "")
 
     # ==========================================
     # Modification Table (Table 5)
     # ==========================================
     t5 = doc.tables[5]
     mod_rows = aud_secs.get("modification_table") or audit_data.get("modification_table", [])
-    if mod_rows:
+    if has_approved_paper and mod_rows:
         target_mod = len(mod_rows)
         while (len(t5.rows) - 1) < target_mod:
             clone_table_row(t5, len(t5.rows) - 1)
@@ -211,6 +386,14 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(t5.rows[r_idx].cells[0], str(m.get("question_number", "")))
                 set_cell_text(t5.rows[r_idx].cells[1], str(m.get("reason", "")))
                 set_cell_text(t5.rows[r_idx].cells[2], str(m.get("modified_question", "")))
+    else:
+        # Clear modification table rows
+        while len(t5.rows) > 2:
+            remove_row(t5, len(t5.rows) - 1)
+        if len(t5.rows) > 1:
+            set_cell_text(t5.rows[1].cells[0], "")
+            set_cell_text(t5.rows[1].cells[1], "")
+            set_cell_text(t5.rows[1].cells[2], "")
 
     # Final Remarks Paragraph
     if "final_remarks" in aud_secs and isinstance(aud_secs["final_remarks"], dict):
@@ -218,9 +401,11 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
         remarks_txt = fr.get("general_remarks") or fr.get("compliance_summary") or ""
         if remarks_txt and len(doc.paragraphs) > 19:
             doc.paragraphs[19].text = f"Final Remarks: {remarks_txt}"
+    elif not has_approved_paper and len(doc.paragraphs) > 19:
+        doc.paragraphs[19].text = "Final Remarks: "
 
     # ==========================================
-    # Signatures (Table 6)
+    # Signatures (Table 6) - Blank unless faculty entered
     # ==========================================
     t6 = doc.tables[6]
     set_cell_text(t6.rows[0].cells[1], setter_name)
@@ -230,20 +415,27 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Course Outcomes (Table 7) - Dynamic All Rows Overwrite
     # ==========================================
     t7 = doc.tables[7]
-    cos = audit_data.get("course_outcomes", [])
-    if not cos:
-        cos = [
-            {"co_id": f"CO{i}", "statement": f"Demonstrate mastery of core theoretical concepts and applied methods for {course_name}."}
-            for i in range(1, 4)
-        ]
-    target_count = len(cos)
-    while len(t7.rows) < target_count:
+    target_cos = []
+    if has_approved_paper and question_rows:
+        used_cos = sorted(list({str(q.get("co_mapped") or "").strip().upper() for q in question_rows if q.get("co_mapped")}))
+        cos_map = {}
+        for co in audit_data.get("course_outcomes", []):
+            cid = str(co.get("co_id") or co.get("no") or "").strip().upper()
+            if cid:
+                cos_map[cid] = co.get("statement") or co.get("text") or ""
+        target_cos = [{"co_id": cid, "statement": cos_map.get(cid) or f"Course Outcome {cid} for {course_name}"} for cid in used_cos]
+
+    if not target_cos:
+        target_cos = [{"co_id": "", "statement": ""}]
+
+    while len(t7.rows) < len(target_cos):
         clone_table_row(t7, len(t7.rows) - 1)
-    while len(t7.rows) > target_count and len(t7.rows) > 1:
+    while len(t7.rows) > len(target_cos) and len(t7.rows) > 1:
         remove_row(t7, len(t7.rows) - 1)
-    for idx, co in enumerate(cos):
-        set_cell_text(t7.rows[idx].cells[0], co.get("co_id", f"CO{idx+1}"))
-        set_cell_text(t7.rows[idx].cells[1], co.get("statement", f"Course Outcome {idx+1} for {course_name}"))
+
+    for idx, co in enumerate(target_cos):
+        set_cell_text(t7.rows[idx].cells[0], co.get("co_id", ""))
+        set_cell_text(t7.rows[idx].cells[1], co.get("statement", ""))
 
     # Scrub residual template strings
     scrub_template_residuals(doc, course_name, course_code, setter_name)

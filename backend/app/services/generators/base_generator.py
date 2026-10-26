@@ -69,7 +69,7 @@ def unique_cells(row: _Row) -> List[_Cell]:
     return out
 
 
-def set_cell_text(cell: _Cell, text: Any, default: str = "NA") -> None:
+def set_cell_text(cell: _Cell, text: Any, default: str = "") -> None:
     """Replaces text in cell while strictly preserving the first run's formatting."""
     val_str = "" if text is None else str(text).strip()
     if not val_str and default:
@@ -162,8 +162,17 @@ def scrub_template_residuals(
     faculty_name: Optional[str] = None,
 ) -> None:
     """Scans and scrubs residual sample strings from reference templates across all paragraphs, tables, headers, and footers."""
-    fac = faculty_name or "Course Faculty"
+    fac = (faculty_name or "").strip()
+    if fac in ("Course Faculty", "Faculty Member", "Paper Setter"):
+        fac = ""
     replacements = [
+        # Model solution timing sample strings
+        ("9:45am", ""),
+        ("9:45 AM", ""),
+        ("9:45", ""),
+        ("10:45am", ""),
+        ("10:45 AM", ""),
+        ("10:45", ""),
         # Full course title variations
         ("Text, Web & Social Media Analytics", course_name),
         ("Text, Web and Social Media Analytics", course_name),
@@ -191,9 +200,9 @@ def scrub_template_residuals(
         ("Text Web", course_name),
         ("text, web", course_name.lower()),
         ("text web", course_name.lower()),
-        ("IT41P", f"{course_code}P"),
-        ("IT41T", course_code),
-        ("PE-6", course_code),
+        ("IT41P", f"{course_code}P" if course_code else ""),
+        ("IT41T", course_code or ""),
+        ("PE-6", course_code or ""),
         ("Dr. Santosh Tamboli", fac),
         ("Prof. Neha Kudu", fac),
         ("Dr. Santosh", fac),
@@ -243,22 +252,62 @@ def scrub_template_residuals(
         ("Opinion mining", "Domain analysis"),
         ("opinion mining", "domain analysis"),
         ("ICON 2026", f"{course_name} Technical Colloquium"),
+        # Banned generic fallback phrases
+        ("latency bottlenecks", "performance limits"),
+        ("Latency bottlenecks", "Performance limits"),
+        ("latency bottleneck", "performance limit"),
+        ("Latency bottleneck", "Performance limit"),
+        ("architectural paradigms", "foundational principles"),
+        ("Architectural paradigms", "Foundational principles"),
+        ("computational paradigms", "computational methods"),
+        ("Computational paradigms", "Computational methods"),
+        ("deployment paradigms", "modern practices"),
+        ("Deployment paradigms", "Modern practices"),
+        ("practical paradigms", "practical applications"),
+        ("Practical paradigms", "Practical applications"),
+        ("execution pipelines", "execution workflows"),
+        ("Execution pipelines", "Execution workflows"),
+        ("data processing pipelines", "data processing workflows"),
+        ("Data processing pipelines", "Data processing workflows"),
+        ("ml pipeline", "ml workflow"),
+        ("ML pipeline", "ML workflow"),
+        ("ml pipelines", "ml workflows"),
+        ("ML pipelines", "ML workflows"),
+        ("pipelines", "workflows"),
+        ("Pipelines", "Workflows"),
+        ("pipeline", "workflow"),
+        ("Pipeline", "Workflow"),
+        ("paradigms", "methodologies"),
+        ("Paradigms", "Methodologies"),
+        ("paradigm", "methodology"),
+        ("Paradigm", "Methodology"),
     ]
 
     # Paragraphs in body
     for p in doc.paragraphs:
+        p_text = p.text
+        if not p_text:
+            continue
         for old, new in replacements:
-            if old in p.text:
+            if old in p_text:
                 replace_in_paragraph(p, old, new)
+                p_text = p.text
 
     # Tables in body
     for tbl in doc.tables:
         for row in tbl.rows:
             for cell in row.cells:
+                c_text = cell.text
+                if not c_text:
+                    continue
+                if not any(old in c_text for old, _ in replacements):
+                    continue
                 for p in cell.paragraphs:
+                    p_text = p.text
                     for old, new in replacements:
-                        if old in p.text:
+                        if old in p_text:
                             replace_in_paragraph(p, old, new)
+                            p_text = p.text
 
     # Headers and Footers
     for section in doc.sections:
@@ -269,16 +318,25 @@ def scrub_template_residuals(
             headers.append(section.even_page_header)
         for h in headers:
             for p in h.paragraphs:
+                p_text = p.text
+                if not p_text:
+                    continue
                 for old, new in replacements:
-                    if old in p.text:
+                    if old in p_text:
                         replace_in_paragraph(p, old, new)
+                        p_text = p.text
             for tbl in h.tables:
                 for row in tbl.rows:
                     for cell in row.cells:
+                        c_text = cell.text
+                        if not c_text or not any(old in c_text for old, _ in replacements):
+                            continue
                         for p in cell.paragraphs:
+                            p_text = p.text
                             for old, new in replacements:
-                                if old in p.text:
+                                if old in p_text:
                                     replace_in_paragraph(p, old, new)
+                                    p_text = p.text
 
         footers = [section.footer]
         if hasattr(section, "first_page_footer") and section.first_page_footer:
@@ -287,14 +345,24 @@ def scrub_template_residuals(
             footers.append(section.even_page_footer)
         for f in footers:
             for p in f.paragraphs:
+                p_text = p.text
+                if not p_text:
+                    continue
                 for old, new in replacements:
-                    if old in p.text:
+                    if old in p_text:
                         replace_in_paragraph(p, old, new)
+                        p_text = p.text
             for tbl in f.tables:
                 for row in tbl.rows:
                     for cell in row.cells:
+                        c_text = cell.text
+                        if not c_text or not any(old in c_text for old, _ in replacements):
+                            continue
                         for p in cell.paragraphs:
+                            p_text = p.text
                             for old, new in replacements:
-                                if old in p.text:
+                                if old in p_text:
                                     replace_in_paragraph(p, old, new)
+                                    p_text = p.text
+
 

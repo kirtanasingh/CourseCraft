@@ -75,6 +75,28 @@ def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
     return ctx
 
 
+def is_paper_approved(paper: Any) -> bool:
+    """Checks if a question paper is approved and has valid questions."""
+    if not paper:
+        return False
+    questions = getattr(paper, "questions", None) if hasattr(paper, "questions") else (paper.get("questions") if isinstance(paper, dict) else None)
+    if not questions:
+        return False
+    status = getattr(paper, "status", None) if hasattr(paper, "status") else (paper.get("status") if isinstance(paper, dict) else None)
+    if status in ("Approved", "Exported"):
+        return True
+    has_flagged = any(
+        q.get("needs_faculty_edit")
+        or q.get("status") == "flagged"
+        or "[Needs Faculty" in str(q.get("question_text", ""))
+        or "INSUFFICIENT" in str(q.get("question_text", "")).upper()
+        for q in questions if isinstance(q, dict)
+    )
+    if has_flagged:
+        return False
+    return all(q.get("status") == "approved" for q in questions if isinstance(q, dict))
+
+
 def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
     """Single place that builds (context, paper_dict, audit_dict) for the 5-document bundle,
     from the course record and the saved (approved) sections."""
@@ -84,29 +106,196 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
     context = build_context_from_db(course, sections)
     doc_sections = context.get("_document_sections") or {}
 
-    paper = (
+    papers = (
         db.query(QuestionPaper)
         .filter(QuestionPaper.course_id == course.id)
-        .order_by(QuestionPaper.updated_at.desc())
-        .first()
+        .order_by(QuestionPaper.version.desc(), QuestionPaper.updated_at.desc())
+        .all()
     )
-    paper_dict = {
-        "course_name": course.course_name,
-        "course_code": course.course_code or "course",
-        "semester": course.semester or "VII",
-        "department": course.department or "INFT",
-        "questions": (paper.questions if paper else None) or [],
-        "total_marks": paper.total_marks if paper else 20,
-        "course_outcomes": context.get("course_outcomes", []),
-    }
+    # Rule: use ONLY the approved paper for this course and version
+    approved_paper = papers[0] if (papers and is_paper_approved(papers[0])) else None
+
+    # Resolve header fields from course record (blank if unknown, never hardcoded)
+    course_dept = (course.department or course.program or "").strip()
+    course_sem = str(course.semester).strip() if course.semester is not None else ""
+
+    if approved_paper:
+        struct = approved_paper.structure_settings or {}
+        p_details = struct.get("paper_details") or {}
+        department = (p_details.get("department") or course_dept).strip()
+        semester = str(p_details.get("semester") or course_sem).strip()
+        exam_type = p_details.get("exam_type") or approved_paper.exam_type or ""
+        exam_date = p_details.get("exam_date") or approved_paper.exam_date or ""
+        duration = p_details.get("duration") or approved_paper.duration or ""
+        total_marks = approved_paper.total_marks or 20
+        raw_questions = approved_paper.questions or []
+
+        # 1. Used Course Outcomes
+        used_co_keys = set()
+        for q in raw_questions:
+            co_val = str(q.get("co_mapped") or "").strip().upper()
+            for part in co_val.replace(";", ",").split(","):
+                p = part.strip()
+                if p:
+                    used_co_keys.add(p)
+        all_cos = context.get("course_outcomes", [])
+        used_cos = [
+            co for co in all_cos
+            if str(co.get("code") or co.get("co_id") or co.get("no") or "").strip().upper() in used_co_keys
+        ]
+        if not used_cos and used_co_keys:
+            used_cos = [{"code": k, "description": f"Course Outcome {k}"} for k in sorted(used_co_keys)]
+
+        # 2. Module weights from studio weightage step & actual marks
+        mod_actual: dict[str, float] = {}
+        for q in raw_questions:
+            m = str(q.get("module_no") or q.get("unit") or "1")
+            mod_actual[m] = mod_actual.get(m, 0.0) + float(q.get("marks") or 0.0)
+        sum_actual = sum(mod_actual.values()) or float(total_marks)
+
+        modules_cfg = struct.get("modules_config") or struct.get("weightage_config") or []
+        module_weights = []
+        if modules_cfg:
+            for m_idx, mc in enumerate(modules_cfg, 1):
+                m_num = str(mc.get("module_no") or m_idx)
+                actual = mod_actual.get(m_num, 0.0)
+                mse_pct = round((actual / sum_actual) * 100.0, 1) if actual > 0 else 0.0
+                aap_pct = float(mc.get("aap_pct") or mc.get("target_pct") or 0.0)
+                equiv = float(mc.get("target_marks") or round((aap_pct / 100.0) * float(total_marks), 2)) if aap_pct else 0.0
+                module_weights.append({
+                    "module_no": m_num,
+                    "aap_pct": aap_pct,
+                    "mse_pct": mse_pct,
+                    "equiv_marks": equiv,
+                    "actual_marks": actual,
+                })
+        else:
+            for m_num in range(1, 7):
+                m_str = str(m_num)
+                actual = mod_actual.get(m_str, 0.0)
+                mse_pct = round((actual / sum_actual) * 100.0, 1) if actual > 0 else 0.0
+                module_weights.append({
+                    "module_no": m_num,
+                    "aap_pct": 0.0,
+                    "mse_pct": mse_pct,
+                    "equiv_marks": 0.0,
+                    "actual_marks": actual,
+                })
+
+        # 3. Bloom weights from question levels
+        bloom_marks: dict[str, float] = {}
+        for q in raw_questions:
+            b = str(q.get("bloom_level") or "").strip().lower()
+            bloom_marks[b] = bloom_marks.get(b, 0.0) + float(q.get("marks") or 0.0)
+        bloom_weights = {}
+        for b_key in ["remember", "understand", "apply", "analyze", "evaluate", "create"]:
+            act = bloom_marks.get(b_key, 0.0)
+            pct = round((act / sum_actual) * 100.0, 1) if act > 0 else 0.0
+            bloom_weights[b_key] = {"pct": pct, "marks": act}
+
+        # 4. 30/40/30 category counts
+        cat_counts = {"assign": 0.0, "other": 0.0, "gate": 0.0}
+        has_any_cat = False
+        for q in raw_questions:
+            cat = str(q.get("category") or "").strip().lower()
+            if cat:
+                has_any_cat = True
+                m = float(q.get("marks") or 0.0)
+                if "assign" in cat:
+                    cat_counts["assign"] += m
+                elif "other" in cat or "advanced" in cat:
+                    cat_counts["other"] += m
+                elif "gate" in cat or "thought" in cat:
+                    cat_counts["gate"] += m
+
+        # 5. Timing and signatures (blank unless faculty entered them)
+        aud_meta = dict(approved_paper.audit_data or {})
+        timing_in = aud_meta.get("model_solution_timing") or {}
+        f_time = timing_in.get("from_time", "")
+        if f_time in ("9:45am", "9:45 AM", "9:45"):
+            f_time = ""
+        t_time = timing_in.get("to_time", "")
+        if t_time in ("10:45am", "10:45 AM", "10:45"):
+            t_time = ""
+        tot_time = timing_in.get("total_time", "")
+        if tot_time in ("01:00", "1:00", "1 Hour"):
+            tot_time = ""
+        timing_clean = {
+            "from_time": f_time,
+            "to_time": t_time,
+            "total_time": tot_time,
+            "exam_duration": timing_in.get("exam_duration", ""),
+        }
+
+        paper_dict = {
+            "is_approved": True,
+            "course_name": p_details.get("subject") or course.course_name,
+            "course_code": p_details.get("course_code") or course.course_code or "",
+            "semester": semester,
+            "department": department,
+            "exam_type": exam_type,
+            "exam_date": exam_date,
+            "duration": duration,
+            "total_marks": total_marks,
+            "questions": raw_questions,
+            "structure_settings": struct,
+            "course_outcomes": used_cos,
+        }
+
+        audit_dict = {
+            "has_approved_paper": True,
+            "course": {
+                "course_name": p_details.get("subject") or course.course_name,
+                "course_code": p_details.get("course_code") or course.course_code or "",
+                "semester": semester,
+                "department": department,
+                "faculty_name": course.faculty_name or "",
+            },
+            "total_marks": total_marks,
+            "question_rows": raw_questions,
+            "module_weights": module_weights,
+            "bloom_weights": bloom_weights,
+            "category_counts": cat_counts if has_any_cat else None,
+            "model_solution_timing": timing_clean,
+            "paper_setter": course.faculty_name or "",
+            "cluster_mentor": "",
+            "hod_name": "",
+            "course_outcomes": used_cos,
+        }
+    else:
+        paper_dict = {
+            "is_approved": False,
+            "course_name": course.course_name,
+            "course_code": course.course_code or "",
+            "semester": course_sem,
+            "department": course_dept,
+            "questions": [],
+            "total_marks": "",
+            "course_outcomes": [],
+        }
+        audit_dict = {
+            "has_approved_paper": False,
+            "course": {
+                "course_name": course.course_name,
+                "course_code": course.course_code or "",
+                "semester": course_sem,
+                "department": course_dept,
+                "faculty_name": course.faculty_name or "",
+            },
+            "total_marks": "",
+            "question_rows": [],
+            "module_weights": [],
+            "bloom_weights": {},
+            "category_counts": None,
+            "model_solution_timing": {},
+            "paper_setter": course.faculty_name or "",
+            "cluster_mentor": "",
+            "hod_name": "",
+            "course_outcomes": [],
+        }
+
     if doc_sections.get("question_paper"):
         paper_dict["question_paper_sections"] = doc_sections["question_paper"]
-
-    audit_dict = dict(paper.audit_data) if (paper and paper.audit_data) else {
-        "course": {"course_name": course.course_name, "course_code": course.course_code},
-        "total_marks": paper.total_marks if paper else 20,
-        "course_outcomes": context.get("course_outcomes", []),
-    }
     if doc_sections.get("audit"):
         audit_dict["audit_sections"] = doc_sections["audit"]
 

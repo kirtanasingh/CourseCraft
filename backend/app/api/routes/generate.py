@@ -339,22 +339,42 @@ def download_single_document(
         elif doc_type == "detailed_syllabus":
             path_str = generate_detailed_syllabus_docx(context)
         elif doc_type == "audit":
-            audit_dict = paper.audit_data if (paper and paper.audit_data) else {
-                "course": {"course_name": course.course_name, "course_code": course.course_code},
-                "total_marks": paper.total_marks if paper else 20,
-                "course_outcomes": context.get("course_outcomes", []),
+            from app.services.assembly_service import is_paper_approved
+            has_appr = bool(paper and is_paper_approved(paper))
+            audit_dict = dict(paper.audit_data) if (has_appr and paper.audit_data) else {
+                "has_approved_paper": has_appr,
+                "course": {
+                    "course_name": course.course_name,
+                    "course_code": course.course_code or "",
+                    "semester": str(course.semester) if course.semester is not None else "",
+                    "department": course.department or course.program or "",
+                    "faculty_name": course.faculty_name or "",
+                },
+                "total_marks": paper.total_marks if has_appr else "",
+                "question_rows": paper.questions if has_appr else [],
+                "module_weights": [],
+                "bloom_weights": {},
+                "course_outcomes": context.get("course_outcomes", []) if has_appr else [],
             }
+            audit_dict["has_approved_paper"] = has_appr
             audit_dict["audit_sections"] = approved_content
             path_str = generate_audit_docx(audit_dict)
         elif doc_type == "question_paper":
+            from app.services.assembly_service import is_paper_approved
+            if not paper or not is_paper_approved(paper):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Not created: create and approve a paper in Question Paper Studio",
+                )
             paper_dict = {
                 "course_name": course.course_name,
-                "course_code": course.course_code or "course",
-                "semester": course.semester or "VII",
-                "department": course.department or "INFT",
+                "course_code": course.course_code or "",
+                "semester": str(course.semester) if course.semester is not None else "",
+                "department": (course.department or course.program) if course else "",
                 "questions": paper.questions if paper else [],
                 "total_marks": paper.total_marks if paper else 20,
                 "course_outcomes": context.get("course_outcomes", []),
+                "is_approved": True,
             }
             paper_dict["question_paper_sections"] = approved_content
             path_str = generate_question_paper_docx(paper_dict)

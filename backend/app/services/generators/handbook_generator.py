@@ -154,24 +154,24 @@ def get_module_data(
     p2 = practicals[m_idx * 2 + 1].get("title", f"Benchmarking and optimization for {m_title}") if (m_idx * 2 + 1) < len(practicals) and isinstance(practicals[m_idx * 2 + 1], dict) else (practicals[m_idx * 2 + 1] if (m_idx * 2 + 1) < len(practicals) else f"Performance profiling and validation of {m_title}")
 
     # Fallbacks
-    lo1 = f"Explain foundational theories, mathematical formulations, and architectural paradigms of {m_title}."
+    lo1 = f"Explain foundational concepts, core principles, and analytical methods of {m_title}."
     lo2 = f"Apply algorithmic procedures and engineering techniques to formulate solutions for {raw_topics[0]}."
     lo3 = f"Analyze design trade-offs, system constraints, and efficiency metrics in {course_name} applications."
     los = [lo1, lo2, lo3]
-    pedagogy = f"The module will consist of {m_hrs} lectures designed to maximize interactive learning and practical problem-solving. Delivery combines conceptual chalkboard demonstrations, slide walkthroughs of architectural diagrams, live coding demonstrations, and active discussion on real-world engineering constraints."
+    pedagogy = f"The module will consist of {m_hrs} lectures designed to maximize interactive learning and practical problem-solving. Delivery combines conceptual chalkboard demonstrations, slide walkthroughs of architectural diagrams, live demonstrations, and active discussion on real-world engineering constraints."
     guidance = [
         f"During the lecture period, the lecturer will show structured slides outlining key definitions and execution flows of {m_title}.",
         f"The lecturer will explain and elaborate concepts through chalkboard derivations, highlighting edge cases and architectural trade-offs.",
         f"Students are encouraged to actively annotate lecture notes and solve short checkpoint questions to verify comprehension before advancing.",
     ]
-    task_guidance = f"Students must ensure their development environment is properly initialized with required libraries and tools for {course_name}. Verify input schemas before program execution. Maintain structured code documentation and adhere to standard engineering guidelines."
+    task_guidance = f"Students must ensure their development environment is properly initialized with required libraries and tools for {course_name}. Verify input schemas before execution. Maintain structured documentation and adhere to standard engineering guidelines."
     private_study = [
-        f"Survey reference textbooks and contemporary research papers on {m_title} available in the university digital library.",
-        f"Develop individual synthesis notes summarizing architectural variations and algorithmic complexities in {m_title}.",
+        f"Survey reference textbooks and contemporary literature on {m_title} available in the university digital library.",
+        f"Develop individual synthesis notes summarizing architectural variations and core complexities in {m_title}.",
         f"Formulate and implement miniature case studies demonstrating real-world applications of {course_name} techniques.",
     ]
-    minute_paper_topic = f"Explain the underlying operational mechanics, performance bottlenecks, and primary architectural advantages of {subtopics[0]['title']}."
-    design_problem_topic = f"Formulate a detailed architectural design and pseudocode implementation addressing real-world constraints for {subtopics[min(1, len(subtopics)-1)]['title']}."
+    minute_paper_topic = f"Explain the underlying operational mechanics, performance characteristics, and primary functional advantages of {subtopics[0]['title']}."
+    design_problem_topic = f"Formulate a detailed design and pseudocode implementation addressing real-world constraints for {subtopics[min(1, len(subtopics)-1)]['title']}."
 
     # Enrich from LLM if available
     if llm_mod_data:
@@ -333,7 +333,7 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     elif len(doc.paragraphs) > 38:
         doc.paragraphs[38].text = (
             f"This course on {course_name} ({course_code}) provides comprehensive coverage of modern principles, "
-            f"architectural paradigms, algorithmic foundations, and applied system implementations. "
+            f"theoretical foundations, fundamental principles, and applied domain implementations. "
             f"The curriculum is designed to balance theoretical rigor with practical problem-solving skills."
         )
 

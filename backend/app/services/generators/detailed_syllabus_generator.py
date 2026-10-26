@@ -59,11 +59,11 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         if len(doc.paragraphs) > 11:
             doc.paragraphs[11].text = ds_secs["preamble"]["preamble_text"]
     elif len(doc.paragraphs) > 11:
-        doc.paragraphs[11].text = f"This course on {course_name} ({course_code}) provides comprehensive coverage of modern principles, architectural paradigms, and real-world applied problem-solving."
+        doc.paragraphs[11].text = f"This course on {course_name} ({course_code}) provides comprehensive coverage of modern principles, foundational theories, and real-world applied problem-solving."
 
     objectives = ds_secs.get("objectives") or context.get("course_objectives") or [
-        f"To introduce the foundational concepts, theoretical models, and practical paradigms of {course_name}.",
-        f"To develop analytical skills for designing, implementing, and optimizing algorithmic solutions in {course_name}.",
+        f"To introduce the foundational concepts, theoretical models, and practical applications of {course_name}.",
+        f"To develop analytical skills for designing, implementing, and optimizing solutions in {course_name}.",
         f"To enable students to evaluate complex trade-offs, architecture patterns, and real-world system deployments in {course_name}."
     ]
     if isinstance(objectives, list):
@@ -110,8 +110,8 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     t3 = doc.tables[3]
     modules = ds_secs.get("detailed_syllabus_table") or context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or [
         {"title": f"Fundamentals of {course_name}", "hours": 6, "content": f"Foundational concepts, models, and core algorithms of {course_name}"},
-        {"title": f"Architectures and Subsystems of {course_name}", "hours": 6, "content": f"Subsystem design, execution pipelines, and management routines"},
-        {"title": f"Algorithmic Problem Solving in {course_name}", "hours": 6, "content": f"Optimization techniques, computational paradigms, and performance bounds"},
+        {"title": f"Architectures and Subsystems of {course_name}", "hours": 6, "content": f"Subsystem design, operational workflows, and management routines"},
+        {"title": f"Algorithmic Problem Solving in {course_name}", "hours": 6, "content": f"Optimization techniques, computational methods, and performance bounds"},
         {"title": f"Concurrency, Reliability and Scalability", "hours": 6, "content": f"High availability, distributed coordination, and trade-off analysis"},
         {"title": f"Security and Protection in {course_name}", "hours": 6, "content": f"Protection domains, security policies, and fault isolation mechanisms"},
         {"title": f"Advanced Trends and Case Studies", "hours": 6, "content": f"Modern enterprise deployments, state-of-the-art architectures, and research frontiers"},
@@ -273,10 +273,10 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or [
         {"lo": f"1.1 Explain foundational concepts, models, and architectures of {course_name}.", "criteria": f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}.", "evaluated_in": "ISA, MSE"},
         {"lo": f"2.1 Apply algorithmic techniques and structured methods to solve problems in {course_name}.", "criteria": f"Design and implement appropriate data handling and computation routines for {course_name}.", "evaluated_in": "ISA, MSE"},
-        {"lo": f"3.1 Analyze subsystem performance, resource allocation, and trade-offs in {course_name}.", "criteria": f"Evaluate comparative execution characteristics, latency, and scalability bottlenecks.", "evaluated_in": "ISA, MSE, ESE"},
+        {"lo": f"3.1 Analyze subsystem performance, resource allocation, and trade-offs in {course_name}.", "criteria": f"Evaluate comparative execution characteristics, runtime trade-offs, and scalability limitations.", "evaluated_in": "ISA, MSE, ESE"},
         {"lo": f"4.1 Synthesize and design integrated architectures conforming to {course_name} standards.", "criteria": f"Formulate and develop modular, robust system components for complex specifications.", "evaluated_in": "ISA, MSE, ESE"},
         {"lo": f"5.1 Evaluate verification strategies, reliability metrics, and security mechanisms.", "criteria": f"Formulate assessment criteria, risk mitigations, and optimization protocols.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"6.1 Investigate contemporary tools, industry frameworks, and advanced trends in {course_name}.", "criteria": f"Review state-of-the-art implementations, literature, and deployment paradigms.", "evaluated_in": "ISA, ESE"},
+        {"lo": f"6.1 Investigate contemporary tools, industry frameworks, and advanced trends in {course_name}.", "criteria": f"Review state-of-the-art implementations, literature, and modern practices.", "evaluated_in": "ISA, ESE"},
     ]
     for idx, item in enumerate(annexure_data[:6]):
         r_idx = idx + 1
