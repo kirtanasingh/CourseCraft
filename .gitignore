@@ -16,3 +16,6 @@ backend/storage/
 debug_outputs/
 *.zip
 scratch/
+tests/*_ml/
+tests/test_scanner_output/
+tests/baseline_generators/

@@ -291,16 +291,19 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
 
 
-    # 1. Cover Page
+    # 1. Cover Page - Course Code shows only the real code(s) once
     if len(doc.paragraphs) > 3:
         doc.paragraphs[3].text = course_name
     if len(doc.paragraphs) > 4:
-        doc.paragraphs[4].text = f"Course Code : {course_code} and {course_code}P"
+        doc.paragraphs[4].text = f"Course Code : {course_code}"
 
-    # 2. Table 0: Table of Contents (71 rows)
+    # 2. Table 0: Table of Contents
+    # The TOC has exactly as many Topic blocks as modules (no blank Topic 6 unless the course has 6 modules)
     t0 = doc.tables[0]
-    for idx, m in enumerate(modules[:6]):
+    num_mods = min(len(modules), 6) if modules else 1
+    for idx in range(num_mods):
         k = idx + 1
+        m = modules[idx] if idx < len(modules) else {}
         m_title = m.get("title") or m.get("module_name") or f"Module {k}"
         title_row_idx = 12 + (k - 1) * 10
         if title_row_idx < len(t0.rows):
@@ -325,6 +328,11 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 sr = t0.rows[sub_row_idx]
                 set_cell_text(sr.cells[1], num_str)
                 set_cell_text(sr.cells[2], sub_name)
+
+    # Truncate TOC so it has exactly as many Topic blocks as modules
+    keep_rows_limit = 12 + (num_mods - 1) * 10 + 9
+    while len(t0.rows) > keep_rows_limit:
+        remove_row(t0, len(t0.rows) - 1)
 
     # 3. Section 1 Overview & Narrative
     if "overview" in hb_secs and isinstance(hb_secs["overview"], dict) and hb_secs["overview"].get("overview_text"):
@@ -369,16 +377,32 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Table 2: Syllabus Table
     t2 = doc.tables[2]
-    if "syllabus_table" in hb_secs and isinstance(hb_secs["syllabus_table"], list):
-        syl_rows = hb_secs["syllabus_table"]
-        target_syl = len(syl_rows)
-        curr_syl = len(t2.rows) - 1
-        while curr_syl < target_syl:
-            clone_table_row(t2, len(t2.rows) - 1)
-            curr_syl += 1
-        while curr_syl > target_syl and len(t2.rows) > 2:
-            remove_row(t2, len(t2.rows) - 1)
-            curr_syl -= 1
+    syl_rows = hb_secs.get("syllabus_table")
+    if not syl_rows or not isinstance(syl_rows, list) or len(syl_rows) == 0:
+        syl_rows = []
+        if modules:
+            for idx, m in enumerate(modules):
+                m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
+                m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
+                pct = round(100.0 / max(len(modules), 1))
+                m_content = m.get("content") or m.get("topics") or f"Topics and lecture coverage of {m_title}"
+                syl_rows.append({
+                    "topic_no": idx + 1,
+                    "title": m_title,
+                    "proportion": f"{pct}% {m_hrs} hours of Lectures",
+                    "content": m_content,
+                })
+
+    target_syl = len(syl_rows) if syl_rows else 1
+    curr_syl = len(t2.rows) - 1
+    while curr_syl < target_syl:
+        clone_table_row(t2, len(t2.rows) - 1)
+        curr_syl += 1
+    while curr_syl > target_syl and len(t2.rows) > 2:
+        remove_row(t2, len(t2.rows) - 1)
+        curr_syl -= 1
+
+    if syl_rows:
         for idx, item in enumerate(syl_rows):
             r_idx = idx + 1
             if r_idx < len(t2.rows):
@@ -386,26 +410,12 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(t2.rows[r_idx].cells[1], str(item.get("title", "")))
                 set_cell_text(t2.rows[r_idx].cells[2], str(item.get("proportion", "")))
                 set_cell_text(t2.rows[r_idx].cells[3], str(item.get("content", "")))
-    elif modules:
-        target_count = len(modules)
-        current_rows = len(t2.rows) - 1
-        while current_rows < target_count:
-            clone_table_row(t2, len(t2.rows) - 1)
-            current_rows += 1
-        while current_rows > target_count and len(t2.rows) > 2:
-            remove_row(t2, len(t2.rows) - 1)
-            current_rows -= 1
-        for idx, m in enumerate(modules):
-            r_idx = idx + 1
-            if r_idx < len(t2.rows):
-                m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
-                m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
-                pct = round(100.0 / max(len(modules), 1))
-                m_content = m.get("content") or m.get("topics") or f"Topics and lecture coverage of {m_title}"
-                set_cell_text(t2.rows[r_idx].cells[0], str(idx + 1))
-                set_cell_text(t2.rows[r_idx].cells[1], m_title)
-                set_cell_text(t2.rows[r_idx].cells[2], f"{pct}% {m_hrs} hours of Lectures")
-                set_cell_text(t2.rows[r_idx].cells[3], m_content)
+    else:
+        if len(t2.rows) > 1:
+            set_cell_text(t2.rows[1].cells[0], "1")
+            set_cell_text(t2.rows[1].cells[1], "NA")
+            set_cell_text(t2.rows[1].cells[2], "NA")
+            set_cell_text(t2.rows[1].cells[3], "NA")
 
     # Section 1 Resources
     if "resources" in hb_secs and isinstance(hb_secs["resources"], dict):
@@ -503,9 +513,10 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
             else:
                 doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not ref_list) else ""
 
-    # 4. Update Topic Tables 5 to 10
+    # 4. Update Topic Tables
     tbl_map = [doc.tables[4 + k] for k in range(1, 7)]
-    for idx, t_timing in enumerate(tbl_map):
+    for idx in range(num_mods):
+        t_timing = tbl_map[idx]
         k = idx + 1
         m_info = modules[idx] if idx < len(modules) else {}
         m_hrs = int(m_info.get("hours") or m_info.get("teaching_hrs") or 6)
@@ -517,7 +528,7 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     llm_modules = _generate_module_narratives_llm(course_name, course_code, modules)
     llm_map = {m.get("module_number", i+1): m for i, m in enumerate(llm_modules)} if llm_modules else {}
 
-    # Prepare module datasets
+    # Prepare module datasets for only num_mods
     mod_data = [
         get_module_data(
             idx,
@@ -528,11 +539,11 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
             cos,
             llm_map.get(idx + 1),
         )
-        for idx in range(6)
+        for idx in range(num_mods)
     ]
 
     if "module_topic_blocks" in hb_secs and isinstance(hb_secs["module_topic_blocks"], list) and len(hb_secs["module_topic_blocks"]) > 0:
-        for i, blk in enumerate(hb_secs["module_topic_blocks"][:6]):
+        for i, blk in enumerate(hb_secs["module_topic_blocks"][:num_mods]):
             if i < len(mod_data):
                 if blk.get("module_title"):
                     mod_data[i]["title"] = blk["module_title"]
@@ -563,38 +574,24 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     p100_elem = doc.paragraphs[100]._element
     sectPr_elem = body[-1] if body[-1].tag.endswith("sectPr") else [c for c in body if c.tag.endswith("sectPr")][0]
 
-    # Clean replacement across the 6 topic intervals
+    # Clean replacement across the num_mods topic intervals
     remove_elements_between(p100_elem, tbl_map[0]._element, body)
     insert_topic_part1(doc, mod_data[0], tbl_map[0]._element)
 
-    remove_elements_between(tbl_map[0]._element, tbl_map[1]._element, body)
-    insert_topic_part2(doc, mod_data[0], course_name, tbl_map[1]._element)
-    insert_topic_part1(doc, mod_data[1], tbl_map[1]._element)
+    for i in range(num_mods - 1):
+        remove_elements_between(tbl_map[i]._element, tbl_map[i+1]._element, body)
+        insert_topic_part2(doc, mod_data[i], course_name, tbl_map[i+1]._element)
+        insert_topic_part1(doc, mod_data[i+1], tbl_map[i+1]._element)
 
-    remove_elements_between(tbl_map[1]._element, tbl_map[2]._element, body)
-    insert_topic_part2(doc, mod_data[1], course_name, tbl_map[2]._element)
-    insert_topic_part1(doc, mod_data[2], tbl_map[2]._element)
-
-    remove_elements_between(tbl_map[2]._element, tbl_map[3]._element, body)
-    insert_topic_part2(doc, mod_data[2], course_name, tbl_map[3]._element)
-    insert_topic_part1(doc, mod_data[3], tbl_map[3]._element)
-
-    remove_elements_between(tbl_map[3]._element, tbl_map[4]._element, body)
-    insert_topic_part2(doc, mod_data[3], course_name, tbl_map[4]._element)
-    insert_topic_part1(doc, mod_data[4], tbl_map[4]._element)
-
-    remove_elements_between(tbl_map[4]._element, tbl_map[5]._element, body)
-    insert_topic_part2(doc, mod_data[4], course_name, tbl_map[5]._element)
-    insert_topic_part1(doc, mod_data[5], tbl_map[5]._element)
-
-    remove_elements_between(tbl_map[5]._element, sectPr_elem, body)
-    insert_topic_part2(doc, mod_data[5], course_name, sectPr_elem)
+    # For the last module: remove everything between its timing table and sectPr (which also removes any unused tbl_map tables!)
+    remove_elements_between(tbl_map[num_mods - 1]._element, sectPr_elem, body)
+    insert_topic_part2(doc, mod_data[num_mods - 1], course_name, sectPr_elem)
 
     if p100_elem.getparent() is not None:
         p100_elem.getparent().remove(p100_elem)
 
     # Final scrub of residual template markers
-    scrub_template_residuals(doc, course_name, course_code, faculty_name)
+    scrub_template_residuals(doc, course_name, course_code, faculty_name, semester=course.get("semester") or "", department=course.get("department") or "")
 
     doc.save(str(output_path))
     return output_path

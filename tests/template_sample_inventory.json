@@ -1,0 +1,4288 @@
+{
+  "metadata": {
+    "description": "Inventory of course-specific sample text in original ./templates/*.docx",
+    "total_templates": 5
+  },
+  "banned_sample_strings": [
+    "01:00",
+    "05/10/2026",
+    "1/45",
+    "10/45",
+    "10:45",
+    "10:45am",
+    "11/45",
+    "12/45",
+    "2/45",
+    "23/10/2026",
+    "3/45",
+    "33 students",
+    "4/45",
+    "5/45",
+    "6/07/2026",
+    "7/45",
+    "9:45",
+    "9:45am",
+    "abhishek thakur",
+    "alex gon",
+    "alex gonçalves",
+    "alison.com",
+    "boost.ai",
+    "classical recommendation",
+    "clustering and classification",
+    "colgate",
+    "colgate-palmolive",
+    "coursera.org/specializations/data-mining",
+    "coursera.org/specializations/social-media-analytics",
+    "databases and data models",
+    "datasciencedojo.com",
+    "dec 2024",
+    "document sentiment",
+    "e 105",
+    "engineering chemistry laboratory",
+    "engineering.purdue.edu",
+    "factor graphs",
+    "geeksforgeeks.org/data-science",
+    "homophily",
+    "icon 2026",
+    "iiit delhi",
+    "iit delhi",
+    "iit kharagpur",
+    "iit madras",
+    "inft staffroom",
+    "inft staffroom (e 105)",
+    "intechopen.com",
+    "introduction to databases and data models",
+    "it41p",
+    "it41t",
+    "jurafsky",
+    "kharagpur",
+    "latent semantic indexing",
+    "markov random fields",
+    "may 2024",
+    "may 2025",
+    "movie recommendations on netflix",
+    "munich",
+    "named entity recognition",
+    "neha kudu",
+    "nkr",
+    "opinion mining",
+    "opinion spam",
+    "pe-6",
+    "peit33t&p",
+    "pgms",
+    "prapti",
+    "prasad shetty",
+    "probabilistic graphical models",
+    "santosh tamboli",
+    "satisfies all academic rigor",
+    "search engine",
+    "sem vii division a and b (33 students)",
+    "sentiment classification",
+    "session and visitor",
+    "simplilearn.com",
+    "social media",
+    "social media mining",
+    "szabo",
+    "tanmoy chakraborty",
+    "text web",
+    "text, web",
+    "the question paper does not need any modifications",
+    "twsma",
+    "university of munich",
+    "web minning",
+    "web usage mining",
+    "web-minning",
+    "ws.engr.illinois.edu",
+    "yes  i shall upload the solution on vrefer",
+    "yes  the above details are verified"
+  ],
+  "templates": {
+    "AAP template.docx": {
+      "file_name": "AAP template.docx",
+      "sample_elements_count": 224,
+      "elements": [
+        {
+          "element_type": "footer_paragraph",
+          "section_index": 0,
+          "paragraph_index": 0,
+          "text": "Course Academic Administration Plan – Course Text, Web & Social Media Analytics – Semester VII- Program INFT\tPage | 3",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 7,
+          "text": "Creation of microsite or teams link – (Division wise): General | TWSMA odd 2026-2027 Division A,B,C Sem VII",
+          "detected_samples": [
+            "twsma"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 0,
+          "col_index": 1,
+          "text": "Consolidated Academic Administration Plan for the Course\nText, Web & Social Media Analytics (Professional Elective) \nSem. VII – Program INFT  2026-27 Odd Semester\nFaculty - Dr. Santosh Tamboli (Cluster Mentor) & Dr. Neha Kudu",
+          "detected_samples": [
+            "neha kudu",
+            "social media",
+            "text, web",
+            "santosh tamboli"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 0,
+          "col_index": 2,
+          "text": "Basics of text, web and social media analytics.",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 5,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Understand the core concepts, terminologies, and real-world applications of text mining, web mining, and social media analytics.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 5,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Evaluate social network structures, user influence, and recommendation strategies by mining and interpreting social media data.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "10/45",
+          "detected_samples": [
+            "10/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 2,
+          "col_index": 5,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "10/45",
+          "detected_samples": [
+            "10/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "4/45",
+          "detected_samples": [
+            "4/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 4,
+          "col_index": 2,
+          "text": "7/45",
+          "detected_samples": [
+            "7/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 4,
+          "col_index": 5,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 5,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 5,
+          "col_index": 4,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 6,
+          "col_index": 3,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 6,
+          "col_index": 4,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 6,
+          "col_index": 5,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 7,
+          "col_index": 1,
+          "text": "3/45",
+          "detected_samples": [
+            "3/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 9,
+          "row_index": 7,
+          "col_index": 2,
+          "text": "10/45",
+          "detected_samples": [
+            "10/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "11/45",
+          "detected_samples": [
+            "11/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "12/45",
+          "detected_samples": [
+            "12/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "11/45",
+          "detected_samples": [
+            "11/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "5/45",
+          "detected_samples": [
+            "5/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 5,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "4/45",
+          "detected_samples": [
+            "4/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 11,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 14,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "IT41T",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 14,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Text, web and Social Media Analytics",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 14,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "IT41P",
+          "detected_samples": [
+            "it41p"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 14,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Text, web and Social Media Analytics lab",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 15,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "IT41T",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 15,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Text, web and Social Media Analytics",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 15,
+          "row_index": 4,
+          "col_index": 0,
+          "text": "IT41P",
+          "detected_samples": [
+            "it41p"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 15,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Text, web and Social Media Analytics lab",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 16,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "IT41T",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 16,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Text,web, social media analytics",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 17,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "IT41T",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 17,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Text,web, social media analytics",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 18,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "IT41T",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 18,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Text,web, social media analytics",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 22,
+          "row_index": 1,
+          "col_index": 3,
+          "text": "INFT staffroom (E 105)",
+          "detected_samples": [
+            "inft staffroom",
+            "e 105",
+            "inft staffroom (e 105)"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Introduction to Databases and Data Models: 1.1 Introduction to Text Mining: Introduction, Algorithms for Text Mining: Topic Modelling, Sentiment analysis, Future Directions\n1.2 Information Extraction from Text: Named Entity Recognition, Relation Extraction, Unsupervised Information Extraction\n1.3 Text Representation: tokenization, stemming & Lemmatization, stop words, N- gram modelling, Vectorization",
+          "detected_samples": [
+            "introduction to databases and data models",
+            "databases and data models",
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 4,
+          "col_index": 2,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 4,
+          "col_index": 3,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 4,
+          "col_index": 4,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 4,
+          "col_index": 5,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 4,
+          "col_index": 6,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "Clustering and Classification: 2.1\tText Clustering: Feature Selection and Transformation Methods, distance-based Clustering Algorithms, Word and Phrase based Clustering, Probabilistic document Clustering\n2.2\tText Classification: Feature Selection, Decision tree Classifiers, Rule- based Classifiers, Probabilistic based Classifiers, Proximity based Classifiers.\n2.3\tText Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fields, Conditional Random Fields",
+          "detected_samples": [
+            "clustering and classification",
+            "markov random fields"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 7,
+          "col_index": 1,
+          "text": "Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 7,
+          "col_index": 2,
+          "text": "Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 7,
+          "col_index": 3,
+          "text": "Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 7,
+          "col_index": 4,
+          "text": "Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 7,
+          "col_index": 5,
+          "text": "Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 7,
+          "col_index": 6,
+          "text": "Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 11,
+          "col_index": 1,
+          "text": "Web-Minning: 3.1 Introduction to Web-Mining : Web Structure mining, web content mining and web usage mining, Inverted indices and Compression, Latent Semantic Indexing, Web Search\n3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Scores, Rank Positions\n3.3 Web Spamming : Content Spamming, Link Spamming, hiding Techniques, and Combating Spam",
+          "detected_samples": [
+            "web-minning",
+            "web usage mining",
+            "latent semantic indexing",
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 12,
+          "col_index": 1,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 12,
+          "col_index": 2,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 12,
+          "col_index": 3,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 12,
+          "col_index": 4,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 12,
+          "col_index": 5,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 12,
+          "col_index": 6,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 13,
+          "col_index": 1,
+          "text": "Apply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 13,
+          "col_index": 2,
+          "text": "Apply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 13,
+          "col_index": 3,
+          "text": "Apply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 13,
+          "col_index": 4,
+          "text": "Apply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 13,
+          "col_index": 5,
+          "text": "Apply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 13,
+          "col_index": 6,
+          "text": "Apply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 16,
+          "col_index": 1,
+          "text": "Web Usage Mining: Data Collection and Pre-processing, Sources and types of Data, Data Modelling, Session and Visitor Analysis, Cluster Analysis and Visitor segmentation, Association and Correlation Analysis, Analysis of Sequential and Navigational Patterns, Classification and Prediction based on Web User Transactions.",
+          "detected_samples": [
+            "web usage mining",
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 21,
+          "col_index": 1,
+          "text": "Social Media Mining: \n5.1 Introduction, Challenges, Types of social Network Graphs\n5.2\tMining Social Media: Influence and Homophily, Behaviour Analytics, Recommendation in Social Media: Challenges, Classical recommendation Algorithms, Recommendation using Social Context, Evaluating recommendations.",
+          "detected_samples": [
+            "social media",
+            "social media mining",
+            "homophily",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 23,
+          "col_index": 1,
+          "text": "Analyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 23,
+          "col_index": 2,
+          "text": "Analyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 23,
+          "col_index": 3,
+          "text": "Analyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 23,
+          "col_index": 4,
+          "text": "Analyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 23,
+          "col_index": 5,
+          "text": "Analyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 23,
+          "col_index": 6,
+          "text": "Analyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 25,
+          "col_index": 1,
+          "text": "Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 25,
+          "col_index": 2,
+          "text": "Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 25,
+          "col_index": 3,
+          "text": "Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 25,
+          "col_index": 4,
+          "text": "Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 25,
+          "col_index": 5,
+          "text": "Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 25,
+          "col_index": 6,
+          "text": "Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 26,
+          "col_index": 1,
+          "text": "The problem of opinion mining, Document Sentiment Classification: Supervised, Unsupervised, Opinion Lexicon Expansion: Dictionary based, Corpus based , Opinion Spam Detection: Supervised Learning, Abnormal Behaviours, Group Spam Detection.",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification",
+            "document sentiment"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 27,
+          "col_index": 1,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 27,
+          "col_index": 2,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 27,
+          "col_index": 3,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 27,
+          "col_index": 4,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 27,
+          "col_index": 5,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 27,
+          "col_index": 6,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 28,
+          "col_index": 1,
+          "text": "Apply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 28,
+          "col_index": 2,
+          "text": "Apply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 28,
+          "col_index": 3,
+          "text": "Apply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 28,
+          "col_index": 4,
+          "text": "Apply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 28,
+          "col_index": 5,
+          "text": "Apply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 28,
+          "col_index": 6,
+          "text": "Apply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 29,
+          "col_index": 1,
+          "text": "Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 29,
+          "col_index": 2,
+          "text": "Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 29,
+          "col_index": 3,
+          "text": "Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 29,
+          "col_index": 4,
+          "text": "Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 29,
+          "col_index": 5,
+          "text": "Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 29,
+          "col_index": 6,
+          "text": "Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 30,
+          "col_index": 3,
+          "text": "100%",
+          "detected_samples": [
+            "100%"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 24,
+          "row_index": 30,
+          "col_index": 5,
+          "text": "100%",
+          "detected_samples": [
+            "100%"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 30,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "Movie recommendations on Netflix",
+          "detected_samples": [
+            "movie recommendations on netflix"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 30,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Classical recommendation algorithms",
+          "detected_samples": [
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 30,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Brands identify influential users on Instagram/Twitter by analyzing network structures, homophily, and user influence.",
+          "detected_samples": [
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 32,
+          "row_index": 0,
+          "col_index": 2,
+          "text": "MAY 2025",
+          "detected_samples": [
+            "may 2025"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 32,
+          "row_index": 0,
+          "col_index": 3,
+          "text": "DEC 2024",
+          "detected_samples": [
+            "dec 2024"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 32,
+          "row_index": 0,
+          "col_index": 4,
+          "text": "MAY 2024",
+          "detected_samples": [
+            "may 2024"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 32,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "100%",
+          "detected_samples": [
+            "100%"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 32,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "72",
+          "detected_samples": [
+            "72"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "May 2025",
+          "detected_samples": [
+            "may 2025"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "NKR",
+          "detected_samples": [
+            "nkr"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "100%",
+          "detected_samples": [
+            "100%"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 3,
+          "text": "NKR",
+          "detected_samples": [
+            "nkr"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 4,
+          "text": "100%",
+          "detected_samples": [
+            "100%"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 5,
+          "text": "NKR",
+          "detected_samples": [
+            "nkr"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 2,
+          "col_index": 6,
+          "text": "100%",
+          "detected_samples": [
+            "100%"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 33,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "May 2024",
+          "detected_samples": [
+            "may 2024"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 36,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "Daniel Jurafsky and James H. Martin",
+          "detected_samples": [
+            "jurafsky"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 36,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Social Media Mining – An Introduction",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 38,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Social Media Data Mining and Analytics",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 38,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "Szabo, G., G. Polatkan, O. Boykin & A. Chalkiopoulus",
+          "detected_samples": [
+            "szabo"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 38,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Sentiment Analysis and Opinion Mining",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 40,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Social Media Analytics Strategy: https://link.springer.com/book/10.1007/978-1-4842-3102-9",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 40,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "Alex Gonçalves",
+          "detected_samples": [
+            "alex gon",
+            "alex gonçalves"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 40,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Social Media Mining: An Introduction \nhttps://www.socialmediamining.info/SMM.pdf",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "Heterogenous Social Media Analysis for Efficient\nDeep Learning Fake-Profile Identification",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 2,
+          "col_index": 4,
+          "text": "The proliferation of fake profiles on social media platforms poses a significant challenge to the integrity and trustworthiness of online interactions. Conventional methods for identifying fake profiles often rely on shallow features and lack the robustness to effectively detect sophisticated fake accounts. Additionally, the heterogeneity of social media data, including textual, visual, and behavioral cues, further complicates the task of accurate fake-profile identification.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "A Deep Learning-Based Framework for Offensive Text Detection in Unstructured Data for Heterogeneous Social Media",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 3,
+          "col_index": 4,
+          "text": "In the era of pervasive social media usage, the unfiltered and heterogeneous nature of user-generated content has led to the proliferation of offensive language, hate speech, and other forms of harmful communication. Traditional methods of offensive text detection often fall short when confronted with the nuances and evolving nature of online language. Hence, there is a critical need for a robust and adaptive framework that utilizes deep learning techniques to effectively detect offensive text in unstructured data across diverse social media platforms.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 4,
+          "col_index": 0,
+          "text": "Market prediction using machine learning based on social media specific features",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 4,
+          "col_index": 4,
+          "text": "Develop a machine learning model to predict market trends and stock prices based on social media-specific features. The model should analyze data from various social media platforms, such as Twitter, Reddit, and financial forums, to identify patterns, sentiments, and trends that correlate with market movements. The goal is to leverage the vast amount of unstructured data available on social media to improve the accuracy of market predictions and provide valuable insights for investors and financial institutions. Key challenges include feature selection from social media data, sentiment analysis, handling noisy and unreliable information, and building a robust predictive model capable of capturing complex market dynamics.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 5,
+          "col_index": 0,
+          "text": "Identifying suicidal emotions on social media through transformer-based deep learning",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 5,
+          "col_index": 4,
+          "text": "In today's digital age, social media platforms serve as significant avenues for individuals to express their thoughts, emotions, and struggles. However, amidst the vast amount of content generated daily, identifying individuals exhibiting signs of suicidal ideation becomes a daunting task. Traditional methods of manual monitoring are inefficient, time-consuming, and often miss crucial signals. Therefore, there is a critical need to develop automated systems capable of detecting and flagging suicidal emotions in real-time to facilitate timely intervention and support.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 6,
+          "col_index": 0,
+          "text": "Rumor detection on social media using hierarchically aggregated feature via graph neural networks",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 6,
+          "col_index": 4,
+          "text": "In the era of digital communication, social media platforms have become primary channels for disseminating information, but they also serve as fertile ground for the propagation of rumors and misinformation. Detecting and mitigating the spread of rumors on these platforms is crucial for maintaining trust and ensuring the accuracy of information. Traditional rumor detection methods often struggle to capture the complex dynamics and evolving nature of rumors in large-scale social networks.\nTo address this challenge, this research aims to develop a novel approach leveraging graph neural networks (GNNs) for rumours detection on social media. The proposed method seeks to hierarchically aggregate features from the social network graph to effectively capture the intricate relationships and propagation patterns associated with rumors.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 7,
+          "col_index": 0,
+          "text": "Augmented Web Usage Mining and User Experience Optimization with CAWAL’s Enriched Analytics Data",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 7,
+          "col_index": 2,
+          "text": "08 May 2025",
+          "detected_samples": [
+            "may 2025"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 7,
+          "col_index": 4,
+          "text": "Web usage mining often depends on limited or noisy logs, which weakens session analysis, service interaction modeling, and UX optimization. This paper proposes enriched analytics data for analyzing session structures, page requests, service interactions, and exit patterns more effectively.",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 8,
+          "col_index": 0,
+          "text": "An innovative data collection method to eliminate the preprocessing phase in web usage mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 8,
+          "col_index": 4,
+          "text": "Conventional web usage mining depends heavily on messy server logs, making session identification and preprocessing difficult and unreliable. This paper proposes an application-based API method for structured user tracking and session management so that the collected data can directly support high-performance web usage mining, analytics, and recommendation",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 9,
+          "col_index": 0,
+          "text": "Research on Social Media Recommendation Based on Heterogeneous Information and Large Language Models",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 9,
+          "col_index": 4,
+          "text": "Social media recommendation methods struggle to deeply mine latent connections between users and items in heterogeneous networks. This paper studies recommendation using heterogeneous information and large language models, making it strongly relevant to the syllabus section on recommendation using social context and evaluation of recommendations.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 10,
+          "col_index": 0,
+          "text": "An Empirical Investigation of AI-based Recommendations on Social Media",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 10,
+          "col_index": 4,
+          "text": "AI-driven social media recommendations can improve user experience, but users often find them misaligned, opaque, or hard to trust. This paper investigates explainability, transparency, privacy, and user perception in social-media recommendation, which fits the syllabus topics of recommendation challenges and evaluation.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 42,
+          "row_index": 11,
+          "col_index": 4,
+          "text": "Short, noisy, emotionally rich user-generated text is difficult to summarize with standard methods. This paper combines extractive and abstractive summarization with sentiment signals to better preserve emotional nuances and thematic relevance, which matches the syllabus focus on sentiment analysis and opinion mining over unstructured text.",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 44,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "Heterogenous Social Media Analysis for Efficient\nDeep Learning Fake-Profile Identification",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 44,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "A Deep Learning-Based Framework for Offensive Text Detection in Unstructured Data for Heterogeneous Social Media",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 44,
+          "row_index": 4,
+          "col_index": 0,
+          "text": "Market prediction using machine learning based on social media specific features",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 44,
+          "row_index": 5,
+          "col_index": 0,
+          "text": "Identifying suicidal emotions on social media through transformer-based deep learning",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 44,
+          "row_index": 6,
+          "col_index": 0,
+          "text": "Rumor detection on social media using hierarchically aggregated feature via graph neural networks",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 46,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "Social Media Marketing Internship\nDelhi, Investflow\nContent Writing- Social Media Marketing \nhttps://unstop.com/internships/social-media-marketing-internship-investflow-1701855",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 48,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "Abhishek Thakur",
+          "detected_samples": [
+            "abhishek thakur"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 48,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "boost.ai",
+          "detected_samples": [
+            "boost.ai"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 48,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "How Social Media is Changing the Way We Do Business | Austin Falter | TEDxBountiful\nhttps://www.youtube.com/watch?v=GFgFhsfKc_0",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 50,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "ICON 2026",
+          "detected_samples": [
+            "icon 2026"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 52,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "IIT Delhi",
+          "detected_samples": [
+            "iit delhi"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 52,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "Prof. Tanmoy Chakraborty",
+          "detected_samples": [
+            "tanmoy chakraborty"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 52,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Social Media Analytics (API, networks, NLP)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 52,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Digital Marketing & Social Media Analytics",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 54,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Clustering and Classification",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 54,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Web Usage Mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 54,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "Social Media Mining",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 54,
+          "row_index": 7,
+          "col_index": 1,
+          "text": "Opinion Mining and Sentiment Analysis",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 56,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "IIT Delhi",
+          "detected_samples": [
+            "iit delhi"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 56,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "Prof. Tanmoy Chakraborty",
+          "detected_samples": [
+            "tanmoy chakraborty"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 56,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Social Media & Web Analytics",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 56,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Social Media Analytics Specialization",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 56,
+          "row_index": 3,
+          "col_index": 4,
+          "text": "Link for course: https://www.coursera.org/specializations/social-media-analytics?utm_source=chatgpt.com",
+          "detected_samples": [
+            "coursera.org/specializations/social-media-analytics"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 58,
+          "row_index": 4,
+          "col_index": 0,
+          "text": "Social Media Analytics Specialization",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 58,
+          "row_index": 4,
+          "col_index": 7,
+          "text": "Link for course: https://www.coursera.org/specializations/social-media-analytics?utm_source=chatgpt.com",
+          "detected_samples": [
+            "coursera.org/specializations/social-media-analytics"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 62,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "IIT Kharagpur",
+          "detected_samples": [
+            "iit kharagpur",
+            "kharagpur"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 62,
+          "row_index": 1,
+          "col_index": 3,
+          "text": "University of Munich",
+          "detected_samples": [
+            "university of munich",
+            "munich"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 62,
+          "row_index": 1,
+          "col_index": 4,
+          "text": "IIT Madras",
+          "detected_samples": [
+            "iit madras"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 66,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "IIIT Delhi",
+          "detected_samples": [
+            "iit delhi",
+            "iiit delhi"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 68,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "6/07/2026",
+          "detected_samples": [
+            "6/07/2026"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 68,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "23/10/2026",
+          "detected_samples": [
+            "23/10/2026"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 2,
+          "col_index": 3,
+          "text": "1.1 Introduction to Text Mining: Introduction, Algorithms for Text Mining: Topic Modelling, Sentiment analysis, Future Directions, 1.2 Information Extraction from Text: Named Entity Recognition",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 7,
+          "col_index": 3,
+          "text": "2.3\tText Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fields, Conditional Random Fields",
+          "detected_samples": [
+            "markov random fields"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 8,
+          "col_index": 3,
+          "text": "3.1 Introduction to Web-Mining : Web Structure mining, web content mining and web usage mining, Inverted indices and Compression, Latent Semantic Indexing, Web Search",
+          "detected_samples": [
+            "web usage mining",
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 9,
+          "col_index": 3,
+          "text": "3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Scores, Rank Positions",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 11,
+          "col_index": 3,
+          "text": "Data Collection and Pre-processing, Sources and types of Data, Data Modelling, Session and Visitor Analysis, Cluster Analysis and Visitor segmentation",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 13,
+          "col_index": 3,
+          "text": "5.1\tIntroduction, Challenges, Types of social Network Graphs\n5.2\tMining Social Media: Influence and Homophily, Behaviour Analytics",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 14,
+          "col_index": 3,
+          "text": "Recommendation in Social Media: Challenges, Classical recommendation Algorithms, Recommendation using Social Context, Evaluating recommendations.",
+          "detected_samples": [
+            "social media",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 15,
+          "col_index": 3,
+          "text": "The problem of opinion mining, Document Sentiment Classification: Supervised, Unsupervised,",
+          "detected_samples": [
+            "opinion mining",
+            "sentiment classification",
+            "document sentiment"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 69,
+          "row_index": 16,
+          "col_index": 3,
+          "text": "Opinion Lexicon Expansion: Dictionary based, Corpus based , Opinion Spam Detection: Supervised Learning, Abnormal Behaviours, Group Spam Detection.",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 73,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "Sem VII Division A and B (33 Students) \n15 Marks",
+          "detected_samples": [
+            "sem vii division a and b (33 students)",
+            "33 students"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 73,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Sem VII Division A and B (33 Students)\n20 Marks",
+          "detected_samples": [
+            "sem vii division a and b (33 students)",
+            "33 students"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 73,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "Sem VII Division A and B (33 Students)\n20 Marks",
+          "detected_samples": [
+            "sem vii division a and b (33 students)",
+            "33 students"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 73,
+          "row_index": 1,
+          "col_index": 3,
+          "text": "Sem VII Division A and B (33 Students)\n40 Marks",
+          "detected_samples": [
+            "sem vii division a and b (33 students)",
+            "33 students"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 73,
+          "row_index": 1,
+          "col_index": 4,
+          "text": "Sem VII Division A and B (33 Students)\n75 Marks",
+          "detected_samples": [
+            "sem vii division a and b (33 students)",
+            "33 students"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 75,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Assignment based on Named Entity Recognition (NER) (Minute Paper)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 75,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Assignment based on Web Structure Mining and Latent Semantic Indexing (Pop Quiz)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 75,
+          "row_index": 11,
+          "col_index": 1,
+          "text": "Assignment based on Detecting Opinion Spam and Abnormal Online Behavior (Group Discussion)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "Named Entity Recognition and Topic Modelling",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "Implement a Mini Search Engine with Ranking and Similarity Scoring",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 6,
+          "col_index": 5,
+          "text": "Search Engine",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 8,
+          "col_index": 2,
+          "text": "Session and Visitor Behavior Analysis for an E-Commerce Website",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 8,
+          "col_index": 5,
+          "text": "Session and Visitor Analysis",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 10,
+          "col_index": 2,
+          "text": "Analyzing Influence and Homophily in a Twitter Network",
+          "detected_samples": [
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 10,
+          "col_index": 5,
+          "text": "Influence and Homophily",
+          "detected_samples": [
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 11,
+          "col_index": 2,
+          "text": "Building a Social Media Recommendation System",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 11,
+          "col_index": 5,
+          "text": "Recommendation in Social Media",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 12,
+          "col_index": 2,
+          "text": "Sentiment Classification of Product Reviews",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 12,
+          "col_index": 5,
+          "text": "Document Sentiment Classification",
+          "detected_samples": [
+            "sentiment classification",
+            "document sentiment"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 13,
+          "col_index": 2,
+          "text": "Opinion Spam Detection in Online Reviews",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 80,
+          "row_index": 13,
+          "col_index": 5,
+          "text": "Document Sentiment Classification",
+          "detected_samples": [
+            "sentiment classification",
+            "document sentiment"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 82,
+          "row_index": 1,
+          "col_index": 4,
+          "text": "Mr. Prasad Shetty – Assistant Manager, Digital Marketing & Social Media Analytics at Colgate-Palmolive (India) Ltd\nhttps://www.linkedin.com/in/prasad-shetty-6716b6130/?utm_source=chatgpt%2Ecom&originalSubdomain=in",
+          "detected_samples": [
+            "colgate",
+            "social media",
+            "prasad shetty",
+            "colgate-palmolive"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 82,
+          "row_index": 1,
+          "col_index": 5,
+          "text": "33 Students",
+          "detected_samples": [
+            "33 students"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "1.1\tExplain the fundamental concepts and algorithms of text mining, including topic modelling and sentiment analysis, along with emerging trends in the field. \n1.2\tIdentify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. \n1.3\tPerform basic text preprocessing operations including tokenization, stop-word removal, stemming, and N-gram modelling for effective text representation.",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "2.1 Apply feature selection and transformation methods to prepare text data for clustering and classification. \n2.2\tImplement and compare distance-based, word/phrase-based, and probabilistic clustering algorithms for text grouping. \n2.3 Classify textual data using decision trees, rule-based, probabilistic, and proximity-based classifiers.\n2.4 Model sequential and structured text data using probabilistic models such as Bayesian Networks, HMMs, MRFs, and CRFs.",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. \nApply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. \nAnalyse meta search strategies using similarity scores and rank aggregation to improve search result relevance.\n3.4 Identify various web spamming     techniques and propose strategies to detect and mitigate spam content and links.",
+          "detected_samples": [
+            "web usage mining",
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Explanation of types of web mining\nDifferentiation between web structure, content, and usage mining\nDescription and application of inverted indices\nUnderstanding and application of compression techniques in web mining\nUse of Latent Semantic Indexing for dimensionality reduction\nExplanation of web search architecture and functioning\nClassification and comparison of search engine types\nApplication of similarity scoring and rank position techniques\nIdentification of content and link spamming techniques\n Description of methods to detect and combat web spam",
+          "detected_samples": [
+            "latent semantic indexing",
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 5,
+          "col_index": 0,
+          "text": "Describe the fundamental concepts, types, and challenges of social network graphs \nAnalyze social media data to identify user influence, homophily, and behavior patterns. \nApply classical and social context-based recommendation algorithms to generate personalized recommendations.      \n5.4 Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Explanation of social network graph concepts and structures\nIdentification of different types of social network graphs\nDescription of key challenges in analyzing social networks\nAnalysis of user influence in social media data\nDetection of homophily and behavioral patterns among users\nImplementation of classical recommendation algorithms\nApplication of social context-based recommendation techniques\nGeneration of personalized recommendations from social interactions\nEvaluation of recommendation system accuracy and relevance\nUse of performance metrics to assess recommender effectiveness in social platforms",
+          "detected_samples": [
+            "social media",
+            "homophily",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 6,
+          "col_index": 0,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions.        \nApply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. \nDetect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 88,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "Explanation of core challenges in opinion mining\nDescription of sentiment analysis and its role in opinion understanding\nApplication of supervised learning techniques for sentiment classification\nImplementation of unsupervised methods for sentiment analysis\nConstruction and expansion of opinion lexicons\nComparison of document-level sentiment analysis approaches\nIdentification of opinion spam in user-generated content\nDetection of abnormal behavior in textual reviews\nAnalysis of group spam patterns in social platforms\nUse of machine learning methods for spam classification and detection",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification"
+          ]
+        }
+      ]
+    },
+    "audit.docx": {
+      "file_name": "audit.docx",
+      "sample_elements_count": 16,
+      "elements": [
+        {
+          "element_type": "header_table_cell",
+          "section_index": 0,
+          "table_index": 0,
+          "row_index": 0,
+          "col_index": 1,
+          "text": "Text, Web & Social Media Analytics",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 19,
+          "text": "Final Remarks: The question paper does not need any modifications / The question paper is modified as per the suggestion given above and the modified question paper along with paper solutions is attached herewith.",
+          "detected_samples": [
+            "the question paper does not need any modifications"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 8,
+          "col_index": 2,
+          "text": "35",
+          "detected_samples": [
+            "35"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 8,
+          "col_index": 3,
+          "text": "35",
+          "detected_samples": [
+            "35"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 8,
+          "col_index": 4,
+          "text": "35",
+          "detected_samples": [
+            "35"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 3,
+          "col_index": 7,
+          "text": "35",
+          "detected_samples": [
+            "35"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "9:45am",
+          "detected_samples": [
+            "9:45",
+            "9:45am"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "10:45am",
+          "detected_samples": [
+            "10:45am",
+            "10:45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "01:00",
+          "detected_samples": [
+            "01:00"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 5,
+          "col_index": 2,
+          "text": "An online shopping platform analyzes (i) links between its webpages, (ii) product descriptions and customer reviews, and (iii) users’ browsing and purchase history to improve its services. Identify the type of Web Mining used in each case. Differentiate Web Structure Mining, Web Content Mining, and Web Usage Mining, and give one real-world application for each.",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "Explain the use of Latent Semantic Indexing (LSI) in web search. Why is dimensionality reduction important in this context?",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 7,
+          "col_index": 2,
+          "text": "An online learning platform observes that some students complete multiple video lessons in one visit, while others return to the platform repeatedly over several days before completing a course. As a Web Usage Mining analyst, analyze how you would use Session Analysis and Visitor Analysis to understand these behaviors. Explain the type of insights that can be derived from each analysis and how they could help improve the platform.",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 10,
+          "col_index": 2,
+          "text": "A search engine observes that a newly created website has rapidly gained a high ranking for several popular keywords. On investigation, the website is found to contain excessive and irrelevant keywords, hidden text, and thousands of artificial backlinks from unrelated websites. As a Web Mining analyst, analyze the spamming techniques used in this case and evaluate how they could affect search-result quality. Propose suitable techniques that the search engine should implement to detect, penalize, and mitigate such spam",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 0,
+          "col_index": 1,
+          "text": "Prof. Neha Kudu",
+          "detected_samples": [
+            "neha kudu"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Dr. Santosh Tamboli",
+          "detected_samples": [
+            "santosh tamboli"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 0,
+          "col_index": 1,
+          "text": "Understand the core concepts, terminologies, and real-world applications of text mining, web mining, and social media analytics.",
+          "detected_samples": [
+            "social media"
+          ]
+        }
+      ]
+    },
+    "detailed syllabus.docx": {
+      "file_name": "detailed syllabus.docx",
+      "sample_elements_count": 73,
+      "elements": [
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 11,
+          "text": "This course on Text, Web & Social Media Analytics introduces the fundamental techniques and tools for analyzing unstructured textual data from web and social media sources. Students will learn methods in text mining, natural language processing, sentiment analysis, and web analytics, combined with practical applications using real-world datasets. The course aims to develop skills necessary for extracting actionable insights and making data-driven decisions in diverse fields.",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 14,
+          "text": "To develop analytical skills for mining structured and unstructured data from web and social media platforms, focusing on user behavior, influence, and recommendation systems.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 15,
+          "text": "To enable students to perform sentiment analysis and opinion mining using supervised and unsupervised learning methods, and to detect and handle opinion spam effectively.",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 44,
+          "text": "R. Zafarani, M. A. Abbasi, and H. Liu, Social Media Mining: An Introduction, 1st ed. Cambridge, UK: Cambridge University Press, 2014.",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 46,
+          "text": "M. Srivastava and S. T. P. Ramesh, Opinion Mining and Sentiment Analysis, 1st ed. Cham, Switzerland: Springer, 2018.",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 52,
+          "text": "Coursera, “Data Mining Specialization.” Available: https://www.coursera.org/specializations/data-mining.",
+          "detected_samples": [
+            "coursera.org/specializations/data-mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 53,
+          "text": "GeeksforGeeks, “Data Mining Tutorial.” Available: https://www.geeksforgeeks.org/data-science/data-mining/.",
+          "detected_samples": [
+            "geeksforgeeks.org/data-science"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 54,
+          "text": "University of Illinois, “CS 412 Introduction to Data Mining.” Available: https://ws.engr.illinois.edu/sitemanager/getfile.asp?id=511.",
+          "detected_samples": [
+            "ws.engr.illinois.edu"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 55,
+          "text": "Purdue Engineering, “Intro to Data Mining.” Available: https://engineering.purdue.edu/online/courses/data-mining.",
+          "detected_samples": [
+            "engineering.purdue.edu"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 56,
+          "text": "Data Science Dojo, “Data Mining Fundamentals Course.” Available: https://datasciencedojo.com/free-courses/data-mining-fundamentals/.",
+          "detected_samples": [
+            "datasciencedojo.com"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 57,
+          "text": "Simplilearn, “Free Data Mining Course with Certificate.” Available: https://www.simplilearn.com/free-introduction-to-data-mining-course-skillup.",
+          "detected_samples": [
+            "simplilearn.com"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 58,
+          "text": "IntechOpen, “Data Mining - Methods, Applications and Systems.” Available: https://www.intechopen.com/books/9961.",
+          "detected_samples": [
+            "intechopen.com"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 59,
+          "text": "Alison, “Free Online Data Mining Courses.” Available: https://alison.com/tag/data-mining.",
+          "detected_samples": [
+            "alison.com"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "IT41T",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "IT41P",
+          "detected_samples": [
+            "it41p"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "Theory (IT41T)",
+          "detected_samples": [
+            "it41t"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "Practical (IT41P)",
+          "detected_samples": [
+            "it41p"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Understand the core concepts, terminologies, and real-world applications of text mining, web mining, and social media analytics.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Evaluate social network structures, user influence, and recommendation strategies by mining and interpreting social media data.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Introduction to Databases and Data Models",
+          "detected_samples": [
+            "introduction to databases and data models",
+            "databases and data models"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "Learning Objective: To introduce students to the fundamentals of text mining, including key algorithms, information extraction techniques, and text preprocessing methods for effective representation and analysis of unstructured text data.\n\nContents:\n1.1 Introduction to Text Mining: Introduction, Algorithms for Text Mining: Topic Modelling, Sentiment analysis, Future Directions\n1.2 Information Extraction from Text: Named Entity Recognition, Relation Extraction, Unsupervised Information Extraction\n1.3 Text Representation: tokenization, stemming & Lemmatization, stop words, NER, N- gram modelling, Vectorization\nSelf-Learning Topics: NA \nLearning Outcomes:\nA learner will be able to:\nExplain the fundamental concepts and algorithms of text mining, including topic modelling and sentiment analysis, along with emerging trends in the field. (PI 1.4.2) (CO1)\nIdentify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)\nPerform basic text preprocessing operations including tokenization, stop-word removal, stemming, and N-gram modelling for effective text representation. (PI 5.2.3) (CO2)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Clustering and Classification",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "Learning Objective: To enable students to apply clustering, classification, and probabilistic modeling techniques for discovering patterns and structure in textual data.\n\nContents:\n2.1\tText Clustering: Feature Selection and Transformation Methods, distance-based Clustering Algorithms, Word and Phrase based Clustering, Probabilistic document Clustering\n2.2\tText Classification: Feature Selection, Decision tree Classifiers, Rule- based Classifiers, Probabilistic based Classifiers, Proximity based Classifiers.\n2.3\tText Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fields, Conditional Random Fields\n\nLearning Outcomes:\nA learner will be able to:\n Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2) \nImplement and compare distance-based, word/phrase-based, and probabilistic clustering algorithms for text grouping. (PI 2.4.4) (CO3) \nClassify textual data using decision trees, rule-based, probabilistic, and proximity-based classifiers. (PI1.4.3,         PI 2.4.3) (CO3) \nModel sequential and structured text data using probabilistic models such as Bayesian Networks, HMMs, MRFs, and CRFs. (PI 2.3.3, PI 2.3.6)  (CO6)",
+          "detected_samples": [
+            "clustering and classification",
+            "markov random fields"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Web-Minning",
+          "detected_samples": [
+            "web-minning"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "Learning Objective: To introduce students to web mining techniques, including structure, content, and usage mining, along with meta search strategies and methods to detect and prevent web spamming.\n\nContents:\n3.1 Introduction to Web-Mining : Web Structure mining, web content mining and web usage mining, Inverted indices and Compression, Latent Semantic Indexing, Web Search\n3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Scores, Rank Positions\n3.3 Web Spamming : Content Spamming, Link Spamming, hiding Techniques, and Combating Spam\nLearning Outcomes:\nA learner will be able to:\nDifferentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. (PI 1.4.2) (CO1) \nApply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. (PI 5.2.3) (CO4) \nAnalyse meta search strategies using similarity scores and rank aggregation to improve search result relevance. \n(PI 2.4.4) (CO4)\nIdentify various web spamming techniques and propose strategies to detect and mitigate spam content and links. \n(PI 6.1.2 ) (CO6)",
+          "detected_samples": [
+            "web usage mining",
+            "latent semantic indexing",
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Web Usage Mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 4,
+          "col_index": 2,
+          "text": "Learning Objective: To equip students with the ability to collect, preprocess, and analyze web usage data for modeling user behavior, identifying patterns, and performing classification and prediction based on user transactions.\n\nContent:\nData Collection and Pre-processing, Sources and types of Data, Data Modelling, Session and Visitor Analysis, Cluster Analysis and Visitor segmentation, Association and Correlation Analysis, Analysis of Sequential and Navigational Patterns, Classification and Prediction based on Web User Transactions.\n\nLearning Outcomes:\nA learner will be able to:\nCollect and preprocess web usage data from various sources for analysis. (PI 5.2.3) (CO2) \nPerform session identification, visitor analysis, and data modeling to understand user behavior on websites. \n(PI 2.4.4) (CO4) \nApply clustering and segmentation techniques to group visitors based on navigation and usage patterns. (PI 2.4.4, PI 3.1.3) (CO4,CO3) \nUse association, correlation, and classification methods to extract patterns and make predictions from web user transaction data.(PI 2.3.3, PI 2.4.4)  (CO4,CO6)",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Social Media Mining",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 5,
+          "col_index": 2,
+          "text": "Learning Objective: To introduce students to the structure and challenges of social networks and equip them with techniques for mining social media data to analyze user behavior, influence, and build context-aware recommendation systems.\n\nContent:\n5.1\tIntroduction, Challenges, Types of social Network Graphs\n5.2\tMining Social Media: Influence and Homophily, Behaviour Analytics, Recommendation in Social Media: Challenges, Classical recommendation Algorithms, Recommendation using Social Context, Evaluating recommendations.\n\nLearning Outcomes:\nA learner will be able to:\nDescribe the fundamental concepts, types, and challenges of social network graphs. (PI 1.4.2) (CO1) \nAnalyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5) \nApply classical and social context-based recommendation algorithms to generate personalized recommendations.      (PI 3.1.3) (CO5) \nEvaluate the effectiveness of recommendation systems in social media environments using appropriate metrics.          (PI 5.3.5) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 3,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "Learning Objective: To enable students to understand the challenges of opinion mining, perform sentiment classification using supervised and unsupervised methods, expand opinion lexicons, and detect opinion spam through advanced learning techniques.\n\nContents:\nThe problem of opinion mining, Document Sentiment Classification: Supervised, Unsupervised, Opinion Lexicon Expansion: Dictionary based, Corpus based , Opinion Spam Detection: Supervised Learning, Abnormal Behaviours, Group Spam Detection.\n\nLearning Outcomes:\nA learner will be able to:\nExplain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions.        (PI 1.4.2) (CO1)\nApply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. (PI 5.2.3) (CO6)\nDetect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data.        (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification",
+            "document sentiment"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Named Entity Recognition and Topic Modelling\nLearning Outcomes:\nA learner will be able to:\nIdentify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. (PI 2.1.3, PI 3.1.3)  (CO2, CO3)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "News Article Categorization using Text Classification \nLearning Outcomes:\nA learner will be able to: \n2.1 Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Clustering Customer Feedback for Service Improvement\nLearning Outcomes:\nA learner will be able to: \n2.1 Apply feature selection and transformation methods to prepare text data for clustering and classification. (PI 1.4.3) (CO2)",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Implement a Mini Search Engine with Ranking and Similarity Scoring\nLearning Outcomes:\nA learner will be able to: \nAnalyse meta search strategies using similarity scores and rank aggregation to improve search result relevance. (PI 2.4.4)  (CO4)",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 7,
+          "col_index": 1,
+          "text": "Session and Visitor Behavior Analysis for an E-Commerce Website\nLearning Outcomes:\nA learner will be able to: \nCollect and preprocess web usage data from various sources for analysis. (PI 5.2.3) (CO2) \nPerform session identification, visitor analysis, and data modeling to understand user behavior on websites. (PI 2.4.4) (CO4)",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 9,
+          "col_index": 1,
+          "text": "Analyzing Influence and Homophily in a Twitter Network\nLearning Outcomes:\nA learner will be able to: \nAnalyze social media data to identify user influence, homophily, and behavior patterns. (PI 2.4.4) (CO5)",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 10,
+          "col_index": 1,
+          "text": "Building a Social Media Recommendation System\nLearning Outcomes:\nA learner will be able to: \nApply classical and social context-based recommendation algorithms to generate personalized recommendations. (PI 3.1.3) (CO5) \n5.4 Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics. (PI 5.3.5)  (CO5)",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 11,
+          "col_index": 1,
+          "text": "Sentiment Classification of Product Reviews\nLearning Outcomes:\nA learner will be able to: \nExplain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions. (PI 1.4.2) (CO1)",
+          "detected_samples": [
+            "opinion mining",
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 4,
+          "row_index": 12,
+          "col_index": 1,
+          "text": "Opinion Spam Detection in Online Reviews\nLearning Outcomes:\nA learner will be able to: \n6.3 Detect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data. (PI 2.4.4) (CO6)",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "10/45",
+          "detected_samples": [
+            "10/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 2,
+          "col_index": 5,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "10/45",
+          "detected_samples": [
+            "10/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "4/45",
+          "detected_samples": [
+            "4/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 4,
+          "col_index": 2,
+          "text": "7/45",
+          "detected_samples": [
+            "7/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 4,
+          "col_index": 5,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 5,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 5,
+          "col_index": 4,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 6,
+          "col_index": 3,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 6,
+          "col_index": 4,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 6,
+          "col_index": 5,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 7,
+          "col_index": 1,
+          "text": "3/45",
+          "detected_samples": [
+            "3/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 6,
+          "row_index": 7,
+          "col_index": 2,
+          "text": "10/45",
+          "detected_samples": [
+            "10/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "11/45",
+          "detected_samples": [
+            "11/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "12/45",
+          "detected_samples": [
+            "12/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "11/45",
+          "detected_samples": [
+            "11/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "2/45",
+          "detected_samples": [
+            "2/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "5/45",
+          "detected_samples": [
+            "5/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 5,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "4/45",
+          "detected_samples": [
+            "4/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 7,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "1/45",
+          "detected_samples": [
+            "1/45"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "1.1\tExplain the fundamental concepts and algorithms of text mining, including topic modelling and sentiment analysis, along with emerging trends in the field. \n1.2\tIdentify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. \n1.3\tPerform basic text preprocessing operations including tokenization, stop-word removal, stemming, and N-gram modelling for effective text representation.",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "2.1 Apply feature selection and transformation methods to prepare text data for clustering and classification. \n2.2\tImplement and compare distance-based, word/phrase-based, and probabilistic clustering algorithms for text grouping. \n2.3 Classify textual data using decision trees, rule-based, probabilistic, and proximity-based classifiers.\n2.4 Model sequential and structured text data using probabilistic models such as Bayesian Networks, HMMs, MRFs, and CRFs.",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. \nApply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. \nAnalyse meta search strategies using similarity scores and rank aggregation to improve search result relevance.\n3.4 Identify various web spamming     techniques and propose strategies to detect and mitigate spam content and links.",
+          "detected_samples": [
+            "web usage mining",
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Explanation of types of web mining\nDifferentiation between web structure, content, and usage mining\nDescription and application of inverted indices\nUnderstanding and application of compression techniques in web mining\nUse of Latent Semantic Indexing for dimensionality reduction\nExplanation of web search architecture and functioning\nClassification and comparison of search engine types\nApplication of similarity scoring and rank position techniques\nIdentification of content and link spamming techniques\n Description of methods to detect and combat web spam",
+          "detected_samples": [
+            "latent semantic indexing",
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 5,
+          "col_index": 0,
+          "text": "Describe the fundamental concepts, types, and challenges of social network graphs \nAnalyze social media data to identify user influence, homophily, and behavior patterns. \nApply classical and social context-based recommendation algorithms to generate personalized recommendations.      \n5.4 Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Explanation of social network graph concepts and structures\nIdentification of different types of social network graphs\nDescription of key challenges in analyzing social networks\nAnalysis of user influence in social media data\nDetection of homophily and behavioral patterns among users\nImplementation of classical recommendation algorithms\nApplication of social context-based recommendation techniques\nGeneration of personalized recommendations from social interactions\nEvaluation of recommendation system accuracy and relevance\nUse of performance metrics to assess recommender effectiveness in social platforms",
+          "detected_samples": [
+            "social media",
+            "homophily",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 6,
+          "col_index": 0,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions.        \nApply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. \nDetect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 8,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "Explanation of core challenges in opinion mining\nDescription of sentiment analysis and its role in opinion understanding\nApplication of supervised learning techniques for sentiment classification\nImplementation of unsupervised methods for sentiment analysis\nConstruction and expansion of opinion lexicons\nComparison of document-level sentiment analysis approaches\nIdentification of opinion spam in user-generated content\nDetection of abnormal behavior in textual reviews\nAnalysis of group spam patterns in social platforms\nUse of machine learning methods for spam classification and detection",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification"
+          ]
+        }
+      ]
+    },
+    "hand book.docx": {
+      "file_name": "hand book.docx",
+      "sample_elements_count": 101,
+      "elements": [
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 3,
+          "text": "Text, Web and Social Media Analytics",
+          "detected_samples": [
+            "social media",
+            "text, web"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 4,
+          "text": "Course Code : IT41T and IT41P",
+          "detected_samples": [
+            "it41t",
+            "it41p"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 38,
+          "text": "This course introduces Probabilistic Graphical Models (PGMs), a framework that integrates probability theory and graph theory to represent and analyse uncertainties in complex systems. It explores key models such as Bayesian networks and Markov networks, highlighting their applications in fields like machine learning, artificial intelligence, and bioinformatics",
+          "detected_samples": [
+            "probabilistic graphical models",
+            "pgms"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 66,
+          "text": "During these sessions, students are required to work through practical sessions and various exercises. The approach of the Engineering chemistry Laboratory is Problem based learning. So, students will be doing experimentation, survey, mini project, posters etc., on the same to solve the problems related to the Engineering Materials. The details of these are provided in this guide and in the Student Laboratory manual.",
+          "detected_samples": [
+            "engineering chemistry laboratory"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 86,
+          "text": "Speech and Language Processing, Daniel Jurafsky and James H. Martin, 3rd Edition",
+          "detected_samples": [
+            "jurafsky"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 89,
+          "text": "Social Media Mining – An Introduction, Reza Zafarani, Mohammad Ali Abbasi and Huan Liu, Cambridge University Press, 2014",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 93,
+          "text": "Social Media Data Mining and Analytics, Szabo, G., G. Polatkan, O. Boykin & A. Chalkiopoulus, Wiley Publication",
+          "detected_samples": [
+            "social media",
+            "szabo"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 96,
+          "text": "Sentiment Analysis and Opinion Mining, Bing Liu,  Morgan & Claypool Publishers",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 110,
+          "text": "Topic 1 : Introduction to Databases and Data Models",
+          "detected_samples": [
+            "introduction to databases and data models",
+            "databases and data models"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 116,
+          "text": "Identify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction.",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 143,
+          "text": "Named Entity Recognition (NER)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 160,
+          "text": "Named Entity Recognition (as representation feature)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 198,
+          "text": "Assignment based on Named Entity Recognition (NER) (Minute Paper)",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 200,
+          "text": "Topic: Explain in your own words how Named Entity Recognition (NER) works and its real-world applications.",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 213,
+          "text": "Topic 2 : Clustering and Classification",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 218,
+          "text": "Apply feature selection and transformation techniques to prepare text data for clustering and classification tasks.",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 225,
+          "text": "The module on clustering and classification will be structured over 6 interactive lectures, emphasizing a blend of theoretical concepts and practical applications. The approach will focus on interactive learning, hands-on practice and private study.",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 272,
+          "text": "Probabilistic graphical models representing dependencies among words or documents",
+          "detected_samples": [
+            "probabilistic graphical models"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 275,
+          "text": "Markov Random Fields (MRFs)",
+          "detected_samples": [
+            "markov random fields"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 395,
+          "text": "Topic 3: Web-Minning",
+          "detected_samples": [
+            "web-minning"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 399,
+          "text": "This chapter provides insights into web mining techniques, search engine mechanisms, and spam detection methods for analyzing and improving web-based information retrieval.. On completion of the topic, students will be able to:",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 402,
+          "text": "Explain and differentiate between types of search engines and meta search functionalities.",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 425,
+          "text": "Web Usage Mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 432,
+          "text": "Latent Semantic Indexing (LSI)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 442,
+          "text": "Search Engine Basics",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 443,
+          "text": "Components of a search engine: crawler, indexer, query engine",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 444,
+          "text": "Popular search engines and how they differ",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 445,
+          "text": "Types of Search Engines",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 449,
+          "text": "Meta Search Engines",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 450,
+          "text": "Aggregating results from multiple search engines",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 486,
+          "text": "To build a mini search engine that retrieves relevant documents based on user queries using indexing, similarity scoring, and ranking techniques.",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 488,
+          "text": "You are tasked with designing a basic search engine for a collection of documents (e.g., news articles, product descriptions, blog posts). The engine should accept a query, compute similarity scores, and return the top-matching documents ranked by relevance.",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 494,
+          "text": "You are working as a search quality analyst. A list of search results contains both legitimate and spammy web pages. Your task is to detect spam using a combination of text analysis, metadata, and link features to improve the relevance and trustworthiness of the search engine.",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 501,
+          "text": "Topic: Web Structure Mining and Latent Semantic Indexing (LSI)",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 503,
+          "text": "To test students’ quick recall and conceptual understanding of foundational topics like web structure mining, inverted indices, and latent semantic indexing through a time-bound pop quiz.",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 511,
+          "text": "3 MCQs or fill-in-the-blanks on latent semantic indexing and applications",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 515,
+          "text": "Topic: Design a Spam Detection Strategy for a Search Engine",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 517,
+          "text": "To apply theoretical knowledge of web spamming (3.3) into designing a real-world spam detection and mitigation plan for a modern search engine.",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 519,
+          "text": "Assume you're working at a search engine company (e.g., Google or Bing). You are part of the team responsible for reducing content and link spamming in search results.",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 544,
+          "text": "Topic 4: Web Usage Mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 550,
+          "text": "Perform session and visitor analysis to understand browsing behavior.",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 598,
+          "text": "4. Session and Visitor Analysis",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 646,
+          "text": "To analyze session and visitor behavior from e-commerce web log data in order to uncover user navigation patterns, identify frequent visitors, and suggest insights for improving site structure and user experience.",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 649,
+          "text": "You are working as a web analyst for an e-commerce company. The company wants to understand how users interact with their website—how long they stay, what paths they take, how frequently they return, and where they drop off. Your task is to analyze web usage logs to extract meaningful session and visitor behavior metrics that can support business decisions.",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 666,
+          "text": "Topic: Session and Visitor Behaviour Analysis",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 671,
+          "text": "Define and explain the importance of session identification in web usage mining.",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 723,
+          "text": "This chapter explores the structure and challenges of social network graphs, techniques for mining social media data, and methods for building and evaluating recommendation systems using social context.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 726,
+          "text": "Analyze social media data to identify user influence, homophily, and behavioral patterns.",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 728,
+          "text": "Evaluate the effectiveness of social media recommendation systems using appropriate performance metrics.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 757,
+          "text": "5.2 Mining Social Media Data",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 758,
+          "text": "Influence and Homophily",
+          "detected_samples": [
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 760,
+          "text": "Homophily: Concept that similar people tend to connect and form groups (e.g., like-minded communities)",
+          "detected_samples": [
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 764,
+          "text": "Recommendation in Social Media",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 765,
+          "text": "Challenges in Social Media Recommendation: Handling noisy data, scalability, and cold-start problems",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 766,
+          "text": "Classical Recommendation Algorithms:",
+          "detected_samples": [
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 792,
+          "text": "To explore user influence and homophily in a Twitter social graph by analyzing interactions, follower/following patterns, and shared interests or sentiments.",
+          "detected_samples": [
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 794,
+          "text": "You are a data scientist working for a social media insights company. Your goal is to analyze a subset of Twitter data to identify influential users and observe the principle of homophily — the tendency of users with similar interests or sentiments to connect. You are expected to model the network, compute influence metrics, and examine similarities in user behavior or content.",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 798,
+          "text": "To design and implement a recommendation system that suggests users, posts, or hashtags to social media users based on their interactions, preferences, and social context.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 800,
+          "text": "You are working as a data engineer for a startup building a personalized social media app. Your task is to develop a recommendation system that uses user behavior (likes, follows, comments), content preferences (hashtags, topics), and social connections to generate relevant suggestions for users. The system should explore classical recommendation techniques as well as enhancements using social network features.",
+          "detected_samples": [
+            "social media",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 830,
+          "text": "To enable students to communicate key insights into how social media platforms use social context (e.g., likes, follows, group behavior) to recommend content, products, or friends—and what challenges arise from doing so.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 892,
+          "text": "This chapter introduces techniques for extracting opinions from text, performing sentiment classification, expanding sentiment lexicons, and detecting opinion spam using supervised and behavioral analysis methods. On completion of the topic, students will be able to:",
+          "detected_samples": [
+            "opinion spam",
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 893,
+          "text": "Explain the fundamental challenges and significance of opinion mining in analyzing textual opinions.",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 894,
+          "text": "Perform document-level sentiment classification using supervised and unsupervised learning techniques.",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 896,
+          "text": "Detect opinion spam through machine learning models and behavioral analysis.",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 916,
+          "text": "6.1 The Problem of Opinion Mining",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 919,
+          "text": "Applications: product reviews, political analysis, social media monitoring",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 920,
+          "text": "Challenges in Opinion Mining",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 926,
+          "text": "6.2 Document Sentiment Classification",
+          "detected_samples": [
+            "sentiment classification",
+            "document sentiment"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 945,
+          "text": "6.4 Opinion Spam Detection",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 974,
+          "text": "To design and implement a recommendation system that suggests users, posts, or hashtags to social media users based on their interactions, preferences, and social context.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 977,
+          "text": "You are working as a data engineer for a startup building a personalized social media app. Your task is to develop a recommendation system that uses user behavior (likes, follows, comments), content preferences (hashtags, topics), and social connections to generate relevant suggestions for users. The system should explore classical recommendation techniques as well as enhancements using social network features.",
+          "detected_samples": [
+            "social media",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 984,
+          "text": "You are working as a data analyst for an e-commerce company. The company receives thousands of product reviews daily and wants to automatically detect the sentiment of each review to monitor customer satisfaction and flag negative feedback. Your task is to build a sentiment classification system using product review data.",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 1000,
+          "text": "Topic: Challenges in Detecting Opinion Spam and Abnormal Online Behavior",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 1006,
+          "text": "What are common types of opinion spam?",
+          "detected_samples": [
+            "opinion spam"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 1019,
+          "text": "To help students critically evaluate approaches for building sentiment lexicons, and understand the trade-offs between dictionary-based and corpus-based opinion mining techniques.",
+          "detected_samples": [
+            "opinion mining"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 1027,
+          "text": "A foundational tutorial on CRFs for sequence labeling and sentiment classification. Builds conceptual understanding essential to supervised learning in sentiment mining.",
+          "detected_samples": [
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "paragraph",
+          "paragraph_index": 1031,
+          "text": "Explores corpus-based methods for lexicon expansion, especially suited for domain-specific social media sentiment analysis.",
+          "detected_samples": [
+            "social media"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 12,
+          "col_index": 2,
+          "text": "Introduction to Databases and Data Models",
+          "detected_samples": [
+            "introduction to databases and data models",
+            "databases and data models"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 22,
+          "col_index": 2,
+          "text": "Clustering and Classification",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 32,
+          "col_index": 2,
+          "text": "Web-Minning",
+          "detected_samples": [
+            "web-minning"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 42,
+          "col_index": 2,
+          "text": "Web Usage Mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 52,
+          "col_index": 2,
+          "text": "Social Media Mining",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 1,
+          "col_index": 0,
+          "text": "1.1\tExplain the fundamental concepts and algorithms of text mining, including topic modelling and sentiment analysis, along with emerging trends in the field. \n1.2\tIdentify and apply techniques for extracting structured information from unstructured text, such as Named Entity Recognition and Relation Extraction. \n1.3\tPerform basic text preprocessing operations including tokenization, stop-word removal, stemming, and N-gram modelling for effective text representation.",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 2,
+          "col_index": 0,
+          "text": "2.1 Apply feature selection and transformation methods to prepare text data for clustering and classification. \n2.2\tImplement and compare distance-based, word/phrase-based, and probabilistic clustering algorithms for text grouping. \n2.3 Classify textual data using decision trees, rule-based, probabilistic, and proximity-based classifiers.\n2.4 Model sequential and structured text data using probabilistic models such as Bayesian Networks, HMMs, MRFs, and CRFs.",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 3,
+          "col_index": 0,
+          "text": "Differentiate between web structure mining, web content mining, and web usage mining with their respective techniques and applications. \nApply indexing and dimensionality reduction techniques such as inverted indices and Latent Semantic Indexing for efficient web search. \nAnalyse meta search strategies using similarity scores and rank aggregation to improve search result relevance.\n3.4 Identify various web spamming     techniques and propose strategies to detect and mitigate spam content and links.",
+          "detected_samples": [
+            "web usage mining",
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Explanation of types of web mining\nDifferentiation between web structure, content, and usage mining\nDescription and application of inverted indices\nUnderstanding and application of compression techniques in web mining\nUse of Latent Semantic Indexing for dimensionality reduction\nExplanation of web search architecture and functioning\nClassification and comparison of search engine types\nApplication of similarity scoring and rank position techniques\nIdentification of content and link spamming techniques\n Description of methods to detect and combat web spam",
+          "detected_samples": [
+            "latent semantic indexing",
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 5,
+          "col_index": 0,
+          "text": "Describe the fundamental concepts, types, and challenges of social network graphs \nAnalyze social media data to identify user influence, homophily, and behavior patterns. \nApply classical and social context-based recommendation algorithms to generate personalized recommendations.      \n5.4 Evaluate the effectiveness of recommendation systems in social media environments using appropriate metrics",
+          "detected_samples": [
+            "social media",
+            "homophily"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Explanation of social network graph concepts and structures\nIdentification of different types of social network graphs\nDescription of key challenges in analyzing social networks\nAnalysis of user influence in social media data\nDetection of homophily and behavioral patterns among users\nImplementation of classical recommendation algorithms\nApplication of social context-based recommendation techniques\nGeneration of personalized recommendations from social interactions\nEvaluation of recommendation system accuracy and relevance\nUse of performance metrics to assess recommender effectiveness in social platforms",
+          "detected_samples": [
+            "social media",
+            "homophily",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 6,
+          "col_index": 0,
+          "text": "Explain the core challenges of opinion mining and the role of sentiment analysis in understanding textual opinions.        \nApply supervised and unsupervised methods for document-level sentiment classification and opinion lexicon expansion. \nDetect opinion spam using learning-based techniques by identifying abnormal and group behavior in text data",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 6,
+          "col_index": 1,
+          "text": "Explanation of core challenges in opinion mining\nDescription of sentiment analysis and its role in opinion understanding\nApplication of supervised learning techniques for sentiment classification\nImplementation of unsupervised methods for sentiment analysis\nConstruction and expansion of opinion lexicons\nComparison of document-level sentiment analysis approaches\nIdentification of opinion spam in user-generated content\nDetection of abnormal behavior in textual reviews\nAnalysis of group spam patterns in social platforms\nUse of machine learning methods for spam classification and detection",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 1,
+          "col_index": 1,
+          "text": "Introduction to databases and data models",
+          "detected_samples": [
+            "introduction to databases and data models",
+            "databases and data models"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 1,
+          "col_index": 3,
+          "text": "1.1 Introduction to Text Mining: Introduction, Algorithms for Text Mining: Topic Modelling, Sentiment analysis, Future Directions\n1.2 Information Extraction from Text: Named Entity Recognition, Relation Extraction, Unsupervised Information Extraction\n1.3 Text Representation: tokenization, stemming & Lemmatization, stop words, NER, N- gram modelling, Vectorization\nSelf-Learning Topics: NA \nLearning Outcomes: 3",
+          "detected_samples": [
+            "named entity recognition"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 2,
+          "col_index": 1,
+          "text": "Clustering and Classification",
+          "detected_samples": [
+            "clustering and classification"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 2,
+          "col_index": 3,
+          "text": "2.1\tText Clustering: Feature Selection and Transformation Methods, distance-based Clustering Algorithms, Word and Phrase based Clustering, Probabilistic document Clustering\n2.2\tText Classification: Feature Selection, Decision tree Classifiers, Rule- based Classifiers, Probabilistic based Classifiers, Proximity based Classifiers.\n2.3\tText Modelling: Bayesian Networks, Hidden Markovian Models, Markov random Fields, Conditional Random Fields\nLearning Outcomes: 4",
+          "detected_samples": [
+            "markov random fields"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 3,
+          "col_index": 1,
+          "text": "Web Minning",
+          "detected_samples": [
+            "web minning"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 3,
+          "col_index": 3,
+          "text": "3.1 Introduction to Web-Mining : Web Structure mining, web content mining and web usage mining, Inverted indices and Compression, Latent Semantic Indexing, Web Search\n3.2 Meta Search: Search Engine and types of search engine,  Using Similarity Scores, Rank Positions\n3.3 Web Spamming : Content Spamming, Link Spamming, hiding Techniques, and Combating Spam\nLearning Outcomes: 4",
+          "detected_samples": [
+            "web usage mining",
+            "latent semantic indexing",
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 4,
+          "col_index": 1,
+          "text": "Web Usage Mining",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 4,
+          "col_index": 3,
+          "text": "Data Collection and Pre-processing, Sources and types of Data, Data Modelling, Session and Visitor Analysis, Cluster Analysis and Visitor segmentation, Association and Correlation Analysis, Analysis of Sequential and Navigational Patterns, Classification and Prediction based on Web User Transactions.\nLearning Outcomes: 4",
+          "detected_samples": [
+            "session and visitor"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 5,
+          "col_index": 1,
+          "text": "Social Media Mining",
+          "detected_samples": [
+            "social media",
+            "social media mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 5,
+          "col_index": 3,
+          "text": "5.1\tIntroduction, Challenges, Types of social Network Graphs\n5.2\tMining Social Media: Influence and Homophily, Behaviour Analytics, Recommendation in Social Media: Challenges, Classical recommendation Algorithms, Recommendation using Social Context, Evaluating recommendations.\nLearning Outcomes: 4",
+          "detected_samples": [
+            "social media",
+            "homophily",
+            "classical recommendation"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 6,
+          "col_index": 3,
+          "text": "The problem of opinion mining, Document Sentiment Classification: Supervised, Unsupervised, Opinion Lexicon Expansion: Dictionary based, Corpus based , Opinion Spam Detection: Supervised Learning, Abnormal Behaviours, Group Spam Detection.\nLearning Outcomes: 3",
+          "detected_samples": [
+            "opinion spam",
+            "opinion mining",
+            "sentiment classification",
+            "document sentiment"
+          ]
+        }
+      ]
+    },
+    "question paper format.docx": {
+      "file_name": "question paper format.docx",
+      "sample_elements_count": 8,
+      "elements": [
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 0,
+          "col_index": 0,
+          "text": "Date: 05/10/2026",
+          "detected_samples": [
+            "05/10/2026"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 0,
+          "col_index": 1,
+          "text": "Text Web, Social Media Analytics",
+          "detected_samples": [
+            "social media",
+            "text web"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 0,
+          "row_index": 0,
+          "col_index": 2,
+          "text": "PE-6",
+          "detected_samples": [
+            "pe-6"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 1,
+          "col_index": 2,
+          "text": "An online shopping platform analyzes (i) links between its webpages, (ii) product descriptions and customer reviews, and (iii) users’ browsing and purchase history to improve its services. Identify the type of Web Mining used in each case. Differentiate Web Structure Mining, Web Content Mining, and Web Usage Mining, and give one real-world application for each.",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 2,
+          "col_index": 2,
+          "text": "Explain the use of Latent Semantic Indexing (LSI) in web search. Why is dimensionality reduction important in this context?",
+          "detected_samples": [
+            "latent semantic indexing"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 3,
+          "col_index": 2,
+          "text": "An online learning platform observes that some students complete multiple video lessons in one visit, while others return to the platform repeatedly over several days before completing a course. As a Web Usage Mining analyst, analyze how you would use Session Analysis and Visitor Analysis to understand these behaviors. Explain the type of insights that can be derived from each analysis and how they could help improve the platform.",
+          "detected_samples": [
+            "web usage mining"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 1,
+          "row_index": 6,
+          "col_index": 2,
+          "text": "A search engine observes that a newly created website has rapidly gained a high ranking for several popular keywords. On investigation, the website is found to contain excessive and irrelevant keywords, hidden text, and thousands of artificial backlinks from unrelated websites. As a Web Mining analyst, analyze the spamming techniques used in this case and evaluate how they could affect search-result quality. Propose suitable techniques that the search engine should implement to detect, penalize, and mitigate such spam",
+          "detected_samples": [
+            "search engine"
+          ]
+        },
+        {
+          "element_type": "table_cell",
+          "table_index": 2,
+          "row_index": 0,
+          "col_index": 1,
+          "text": "Understand the core concepts, terminologies, and real-world applications of text mining, web mining, and social media analytics.",
+          "detected_samples": [
+            "social media"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -525,18 +525,16 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
         {"question_number": "Q. 1B", "reason": "Clarified technical terminology for consistency with syllabus", "modified_question": part_b_rows[1]["question_text"] if len(part_b_rows) > 1 else "NA"}
     ]
 
-    # 7. Final Remarks
+    # 7. Final Remarks (blank unless entered by faculty - no pre-written conclusion)
     final_remarks = {
-        "general_remarks": f"The question paper for {c_name} ({c_code}) satisfies all academic rigor, bloom level distribution, and syllabus coverage criteria.",
+        "general_remarks": "",
         "modifications_needed": False,
-        "compliance_summary": "All compliance checklist items successfully verified without deviations.",
+        "compliance_summary": "",
     }
-
-    from app.services.assembly_service import get_faculty_name
 
     # 8. Signatures (blank unless entered by faculty)
     signatures = {
-        "paper_setter_name": get_faculty_name(course, db),
+        "paper_setter_name": "",
         "dated_signature_date": "",
         "cluster_mentor_name": "",
         "hod_name": "",

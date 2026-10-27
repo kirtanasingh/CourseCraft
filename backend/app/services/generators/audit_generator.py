@@ -41,46 +41,32 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     )
     exam_name = _safe_str(audit_data.get("exam_name"), "Mid Semester Assessment – 2")
 
-    # Signatures stay blank unless explicitly entered by faculty
-    setter_name = ""
-    mentor_name = ""
-
-    cand_setter = audit_data.get("paper_setter") or course.get("faculty_name")
-    if cand_setter and cand_setter not in ("Paper Setter", "Course Faculty", "Faculty Member", "NA"):
-        setter_name = str(cand_setter).strip()
-    cand_mentor = audit_data.get("cluster_mentor")
-    if cand_mentor and cand_mentor not in ("Cluster Mentor", "NA"):
-        mentor_name = str(cand_mentor).strip()
-
-    if "signatures" in aud_secs and isinstance(aud_secs["signatures"], dict):
-        s_val = aud_secs["signatures"].get("paper_setter_name")
-        if s_val and s_val not in ("Paper Setter", "Course Faculty", "Faculty Member", "NA"):
-            setter_name = str(s_val).strip()
-        m_val = aud_secs["signatures"].get("cluster_mentor_name")
-        if m_val and m_val not in ("Cluster Mentor", "NA"):
-            mentor_name = str(m_val).strip()
-
-    # Update section headers: Semester {sem_roman} – {department} - {exam_name}
-    roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
-    sem_roman = roman_map.get(str(semester).strip(), str(semester)) if semester else ""
-    header_parts = []
-    if sem_roman:
-        header_parts.append(f"Semester {sem_roman}")
-    if department:
-        header_parts.append(department)
-    if exam_name:
-        header_parts.append(exam_name)
-    header_text = " – ".join(header_parts) if header_parts else exam_name
-
-    for sec in doc.sections:
-        if len(sec.header.paragraphs) > 1:
-            sec.header.paragraphs[1].text = header_text
-
     # Determine whether an approved paper is feeding this audit
     has_approved_paper = bool(audit_data.get("has_approved_paper") or audit_data.get("is_approved"))
     question_rows = aud_secs.get("part_b_question_rows") or audit_data.get("question_rows", [])
     if question_rows:
         has_approved_paper = True
+
+    # Signatures stay blank unless explicitly entered by faculty
+    setter_name = ""
+    mentor_name = ""
+    dated_setter = ""
+    dated_mentor = ""
+
+    if has_approved_paper:
+        if "signatures" in aud_secs and isinstance(aud_secs["signatures"], dict):
+            s_val = aud_secs["signatures"].get("paper_setter_name")
+            if s_val and s_val not in ("Paper Setter", "Course Faculty", "Faculty Member", "NA", "Prapti"):
+                setter_name = str(s_val).strip()
+            m_val = aud_secs["signatures"].get("cluster_mentor_name")
+            if m_val and m_val not in ("Cluster Mentor", "NA"):
+                mentor_name = str(m_val).strip()
+            d_s = aud_secs["signatures"].get("dated_signature_setter") or aud_secs["signatures"].get("dated_signature_date")
+            if d_s:
+                dated_setter = str(d_s).strip()
+            d_m = aud_secs["signatures"].get("dated_signature_mentor")
+            if d_m:
+                dated_mentor = str(d_m).strip()
 
     total_paper_marks = float(audit_data.get("total_marks") or 0.0) if audit_data.get("total_marks") else 0.0
 
@@ -395,26 +381,38 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t5.rows[1].cells[1], "")
             set_cell_text(t5.rows[1].cells[2], "")
 
-    # Final Remarks Paragraph
-    if "final_remarks" in aud_secs and isinstance(aud_secs["final_remarks"], dict):
-        fr = aud_secs["final_remarks"]
-        remarks_txt = fr.get("general_remarks") or fr.get("compliance_summary") or ""
-        if remarks_txt and len(doc.paragraphs) > 19:
-            doc.paragraphs[19].text = f"Final Remarks: {remarks_txt}"
-    elif not has_approved_paper and len(doc.paragraphs) > 19:
-        doc.paragraphs[19].text = "Final Remarks: "
+    # Final Remarks Paragraph - blank unless faculty entered, no pre-written conclusion
+    remarks_txt = ""
+    if has_approved_paper:
+        if "final_remarks" in aud_secs and isinstance(aud_secs["final_remarks"], dict):
+            fr = aud_secs["final_remarks"]
+            remarks_txt = str(fr.get("general_remarks") or fr.get("compliance_summary") or "").strip()
+        elif audit_data.get("final_remarks"):
+            remarks_txt = str(audit_data.get("final_remarks")).strip()
+
+    if "satisfies all academic rigor" in remarks_txt.lower():
+        remarks_txt = ""
+
+    found_fr = False
+    for p in doc.paragraphs:
+        if "Final Remarks" in p.text:
+            p.text = f"Final Remarks: {remarks_txt}" if remarks_txt else "Final Remarks: "
+            found_fr = True
+    if not found_fr and len(doc.paragraphs) > 19:
+        doc.paragraphs[19].text = f"Final Remarks: {remarks_txt}" if remarks_txt else "Final Remarks: "
 
     # ==========================================
     # Signatures (Table 6) - Blank unless faculty entered
     # ==========================================
     t6 = doc.tables[6]
     set_cell_text(t6.rows[0].cells[1], setter_name)
+    set_cell_text(t6.rows[0].cells[3], dated_setter)
     set_cell_text(t6.rows[1].cells[1], mentor_name)
+    set_cell_text(t6.rows[1].cells[3], dated_mentor)
 
     # ==========================================
     # Course Outcomes (Table 7) - Dynamic All Rows Overwrite
     # ==========================================
-    t7 = doc.tables[7]
     target_cos = []
     if has_approved_paper and question_rows:
         used_cos = sorted(list({str(q.get("co_mapped") or "").strip().upper() for q in question_rows if q.get("co_mapped")}))
@@ -428,6 +426,7 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     if not target_cos:
         target_cos = [{"co_id": "", "statement": ""}]
 
+    t7 = doc.tables[7]
     while len(t7.rows) < len(target_cos):
         clone_table_row(t7, len(t7.rows) - 1)
     while len(t7.rows) > len(target_cos) and len(t7.rows) > 1:
@@ -438,7 +437,7 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t7.rows[idx].cells[1], co.get("statement", ""))
 
     # Scrub residual template strings
-    scrub_template_residuals(doc, course_name, course_code, setter_name)
+    scrub_template_residuals(doc, course_name, course_code, setter_name, semester=semester, department=department)
 
     doc.save(str(output_path))
     return output_path

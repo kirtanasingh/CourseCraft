@@ -363,8 +363,35 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
   if (isMappingArray(draft)) {
     const rows = draft as Array<Record<string, any>>;
     const cols = mappingColumns(rows);
+    const hasMissingData =
+      rows.length === 0 ||
+      rows.some(
+        (r) =>
+          !r.mappings ||
+          Object.keys(r.mappings).length === 0 ||
+          cols.some(
+            (c) =>
+              r.mappings[c] === undefined ||
+              r.mappings[c] === null ||
+              r.mappings[c] === "" ||
+              r.mappings[c] === "-"
+          )
+      );
     return (
       <div className="flex-1 flex flex-col overflow-auto">
+        {hasMissingData && (
+          <div
+            className="flex items-center gap-2 p-3 mb-3 rounded-lg border text-xs font-medium"
+            style={{
+              background: T.status.warning.bg,
+              color: T.status.warning.text,
+              borderColor: T.status.warning.border,
+            }}
+          >
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>Missing data: Unmapped cells will output as &quot;-&quot; in generated documents. Fill values or leave unmapped.</span>
+          </div>
+        )}
         <table className="w-full border-collapse text-sm" style={{ border: `1px solid ${T.divider}` }}>
           <thead>
             <tr>

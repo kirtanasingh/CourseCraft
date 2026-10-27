@@ -164,7 +164,7 @@ def fill_question_paper_template(paper_data: Dict[str, Any], output_path: Path) 
         set_cell_text(u_co[1], stmt)
 
     # Scrub residual template strings
-    scrub_template_residuals(doc, course_name, course_code, faculty_name)
+    scrub_template_residuals(doc, course_name, course_code, faculty_name, semester=semester, department=department)
 
     doc.save(str(output_path))
     return output_path

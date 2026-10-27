@@ -160,11 +160,19 @@ def scrub_template_residuals(
     course_name: str,
     course_code: str,
     faculty_name: Optional[str] = None,
+    semester: Optional[str] = None,
+    department: Optional[str] = None,
 ) -> None:
     """Scans and scrubs residual sample strings from reference templates across all paragraphs, tables, headers, and footers."""
     fac = (faculty_name or "").strip()
-    if fac in ("Course Faculty", "Faculty Member", "Paper Setter"):
+    if fac in ("Course Faculty", "Faculty Member", "Paper Setter", "NA"):
         fac = ""
+
+    roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
+    sem_str = str(semester).strip() if semester else ""
+    sem_roman = roman_map.get(sem_str, sem_str)
+    dept_str = (department or "").strip()
+
     replacements = [
         # Model solution timing sample strings
         ("9:45am", ""),
@@ -173,6 +181,15 @@ def scrub_template_residuals(
         ("10:45am", ""),
         ("10:45 AM", ""),
         ("10:45", ""),
+        ("01:00", ""),
+        # Signatures and pre-written remarks
+        ("Prapti", fac),
+        ("The question paper does not need any modifications / The question paper is modified as per the suggestion given above and the modified question paper along with paper solutions is attached herewith.", ""),
+        ("The question paper does not need any modifications", ""),
+        ("satisfies all academic rigor and coverage requirements as per VIT guidelines", ""),
+        ("satisfies all academic rigor", ""),
+        ("Yes  I shall upload the solution on vRefer", ""),
+        ("Yes  The above details are verified and found correct", ""),
         # Full course title variations
         ("Text, Web & Social Media Analytics", course_name),
         ("Text, Web and Social Media Analytics", course_name),
@@ -186,8 +203,8 @@ def scrub_template_residuals(
         ("Social Media Analytics Specialization", f"{course_name} Specialization"),
         ("Social Media Analytics", f"{course_name} Systems"),
         ("Social media analytics", f"{course_name} systems"),
-        ("Social Media", course_name),
-        ("social media", course_name.lower()),
+        ("Social Media", course_name if "social media" not in course_name.lower() else "Social Media"),
+        ("social media", course_name.lower() if "social media" not in course_name.lower() else "social media"),
         ("Web Structure Mining", f"{course_name} Structure Analysis"),
         ("Web Content Mining", f"{course_name} Content Analysis"),
         ("Web Usage Mining", f"{course_name} Usage Analysis"),
@@ -200,9 +217,13 @@ def scrub_template_residuals(
         ("Text Web", course_name),
         ("text, web", course_name.lower()),
         ("text web", course_name.lower()),
+        ("TWSMA", course_code or course_name),
         ("IT41P", f"{course_code}P" if course_code else ""),
         ("IT41T", course_code or ""),
         ("PE-6", course_code or ""),
+        ("PEIT33T&P", course_code or ""),
+        ("DAV(PEIT33T&P)", course_code or ""),
+        # Sample people & speakers
         ("Dr. Santosh Tamboli", fac),
         ("Prof. Neha Kudu", fac),
         ("Dr. Santosh", fac),
@@ -211,6 +232,44 @@ def scrub_template_residuals(
         ("Neha Kudu", fac),
         ("Santosh", fac),
         ("Neha", fac),
+        ("NKR", (fac[:3].upper() if fac else "")),
+        ("Mr. Prasad Shetty – Colgate-Palmolive", "NA"),
+        ("Prasad Shetty – Colgate-Palmolive", "NA"),
+        ("Prasad Shetty", "NA"),
+        ("Abhishek Thakur", "NA"),
+        ("Tanmoy Chakraborty", "NA"),
+        ("Colgate-Palmolive", "NA"),
+        ("Colgate", "NA"),
+        ("boost.ai", "NA"),
+        # Venues & Universities
+        ("INFT staffroom (E 105)", "NA"),
+        ("INFT staffroom", "NA"),
+        ("E 105", "NA"),
+        ("IIT Kharagpur", "NA"),
+        ("University of Munich", "NA"),
+        ("IIT Madras", "NA"),
+        ("IIT Delhi", "NA"),
+        ("IIIT Delhi", "NA"),
+        ("Kharagpur", "NA"),
+        ("Munich", "NA"),
+        # Sample test strings & divisions
+        ("Sem VII Division A and B (33 Students)", "Division A"),
+        ("Division A and B (33 Students)", "Division A"),
+        ("33 Students", ""),
+        ("Q1 – 8 Sub Questions of 2 marks", "NA"),
+        ("Q1 - 8 Sub Questions of 2 marks", "NA"),
+        # Dates
+        ("May 2025", "NA"),
+        ("MAY 2025", "NA"),
+        ("DEC 2024", "NA"),
+        ("MAY 2024", "NA"),
+        ("05/10/2026", ""),
+        ("6/07/2026", "NA"),
+        ("23/10/2026", "NA"),
+        ("ICON 2026", f"{course_name} Colloquium"),
+        # Specific textbook & syllabus samples
+        ("Introduction to Databases and Data Models", f"Foundations of {course_name}"),
+        ("Introduction to databases and data model", f"Foundations of {course_name}"),
         ("Probabilistic Graphical Models", course_name),
         ("Probabilistic Graphical Model", course_name),
         ("probabilistic graphical models", course_name.lower()),
@@ -245,13 +304,43 @@ def scrub_template_residuals(
         ("Topic Modeling", "Topic Analysis"),
         ("topic modelling", "topic analysis"),
         ("topic modeling", "topic analysis"),
-        ("Sentiment analysis", "Evaluation analysis"),
-        ("Sentiment Analysis", "Evaluation Analysis"),
-        ("sentiment analysis", "evaluation analysis"),
+        ("Sentiment analysis", "Evaluation analysis" if "sentiment" not in course_name.lower() else "Sentiment analysis"),
+        ("Sentiment Analysis", "Evaluation Analysis" if "sentiment" not in course_name.lower() else "Sentiment Analysis"),
+        ("sentiment analysis", "evaluation analysis" if "sentiment" not in course_name.lower() else "sentiment analysis"),
+        ("Sentiment Classification", "Performance Classification" if "sentiment" not in course_name.lower() else "Sentiment Classification"),
+        ("sentiment classification", "performance classification" if "sentiment" not in course_name.lower() else "sentiment classification"),
+        ("Sentiment", "Evaluation" if "sentiment" not in course_name.lower() else "Sentiment"),
+        ("sentiment", "evaluation" if "sentiment" not in course_name.lower() else "sentiment"),
         ("Opinion Mining", "Domain Analysis"),
         ("Opinion mining", "Domain analysis"),
         ("opinion mining", "domain analysis"),
-        ("ICON 2026", f"{course_name} Technical Colloquium"),
+        ("Influence and Homophily", "Performance and Correlation"),
+        ("influence and homophily", "performance and correlation"),
+        ("Homophily", "Correlation"),
+        ("homophily", "correlation"),
+        ("Session and Visitor Analysis", "Resource and Workflow Analysis"),
+        ("session and visitor analysis", "resource and workflow analysis"),
+        ("Visitor Behavior Analysis", "Runtime Behavior Analysis"),
+        ("visitor behavior analysis", "runtime behavior analysis"),
+        ("Mini Search Engine", f"{course_name} Application Engine"),
+        ("mini search engine", f"{course_name.lower()} application engine"),
+        ("Search Engine", f"{course_name} Engine"),
+        ("search engine", f"{course_name.lower()} engine"),
+        ("Movie recommendations on Netflix", "Practical real-world case study"),
+        ("movie recommendations on netflix", "practical real-world case study"),
+        ("Classical recommendation algorithms", "Foundational algorithmic models"),
+        ("classical recommendation algorithms", "foundational algorithmic models"),
+        ("Netflix", "Case study platform"),
+        # Sample numbers in matrices
+        ("11/45", "-"),
+        ("12/45", "-"),
+        ("10/45", "-"),
+        ("7/45", "-"),
+        ("4/45", "-"),
+        ("3/45", "-"),
+        ("2/45", "-"),
+        ("1/45", "-"),
+        ("5/45", "-"),
         # Banned generic fallback phrases
         ("latency bottlenecks", "performance limits"),
         ("Latency bottlenecks", "Performance limits"),
@@ -282,6 +371,21 @@ def scrub_template_residuals(
         ("paradigm", "methodology"),
         ("Paradigm", "Methodology"),
     ]
+
+    # Semester and department replacements if differing from sample Sem VII INFT
+    if sem_roman and sem_roman not in ("VII", "7"):
+        replacements.extend([
+            ("Semester VII", f"Semester {sem_roman}"),
+            ("Semester-VII", f"Semester-{sem_roman}"),
+            ("Sem. VII", f"Sem. {sem_roman}"),
+            ("Sem VII", f"Sem {sem_roman}"),
+            ("Sem-VII", f"Sem-{sem_roman}"),
+            ("SEM VII", f"SEM {sem_roman}"),
+        ])
+    if dept_str and dept_str.upper() not in ("INFT", "INFORMATION TECHNOLOGY"):
+        if "information technology" not in dept_str.lower():
+            replacements.append(("Information Technology", dept_str))
+        replacements.append(("INFT", dept_str))
 
     # Paragraphs in body
     for p in doc.paragraphs:

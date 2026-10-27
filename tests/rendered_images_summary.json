@@ -1,0 +1,38 @@
+{
+  "1.a": {
+    "before_page": 1,
+    "after_page": 1,
+    "before_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_1_a_before.png",
+    "after_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_1_a_after.png"
+  },
+  "1.h": {
+    "before_page": 6,
+    "after_page": 6,
+    "before_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_1_h_before.png",
+    "after_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_1_h_after.png"
+  },
+  "3": {
+    "before_page": 9,
+    "after_page": 9,
+    "before_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_3_before.png",
+    "after_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_3_after.png"
+  },
+  "4.n": {
+    "before_page": 14,
+    "after_page": 14,
+    "before_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_4_n_before.png",
+    "after_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_4_n_after.png"
+  },
+  "9": {
+    "before_page": 22,
+    "after_page": 22,
+    "before_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_9_before.png",
+    "after_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_9_after.png"
+  },
+  "10": {
+    "before_page": 24,
+    "after_page": 23,
+    "before_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_10_before.png",
+    "after_png": "C:\\Users\\Kirtana Singh\\.gemini\\antigravity-ide\\brain\\c27551d9-eeb2-424b-9e63-7434b10165b9\\images\\aap_sec_10_after.png"
+  }
+}

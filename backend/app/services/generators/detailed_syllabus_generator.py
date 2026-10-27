@@ -147,65 +147,100 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
 
     # Table 4: Suggested List of Practicals (Dynamic rows)
     t4 = doc.tables[4]
-    practicals = ds_secs.get("practicals") or context.get("lab_practicals") or context.get("practicals") or [
-        f"Implementation and environment setup for {course_name} workflows",
-        f"Core data structures and algorithmic implementations in {course_name}",
-        f"Process lifecycle and execution control simulation in {course_name}",
-        f"Inter-process communication and synchronization primitives in {course_name}",
-    ]
-    target_p = len(practicals)
-    current_p = len(t4.rows) - 1
-    while current_p < target_p:
-        clone_table_row(t4, len(t4.rows) - 1)
-        current_p += 1
-    while current_p > target_p and len(t4.rows) > 2:
-        remove_row(t4, len(t4.rows) - 1)
-        current_p -= 1
+    practicals = ds_secs.get("practicals") or context.get("lab_practicals") or context.get("practicals")
+    if practicals and isinstance(practicals, list):
+        target_p = len(practicals)
+        current_p = len(t4.rows) - 1
+        while current_p < target_p:
+            clone_table_row(t4, len(t4.rows) - 1)
+            current_p += 1
+        while current_p > target_p and len(t4.rows) > 2:
+            remove_row(t4, len(t4.rows) - 1)
+            current_p -= 1
 
-    for idx, p in enumerate(practicals):
-        r_idx = idx + 1
-        if r_idx < len(t4.rows):
-            p_title = p.get("title") or p.get("topic") or p.get("experiment_name") if isinstance(p, dict) else str(p)
-            set_cell_text(t4.rows[r_idx].cells[0], f"{idx+1}.")
-            set_cell_text(t4.rows[r_idx].cells[1], p_title)
+        for idx, p in enumerate(practicals):
+            r_idx = idx + 1
+            if r_idx < len(t4.rows):
+                p_title = p.get("title") or p.get("topic") or p.get("experiment_name") if isinstance(p, dict) else str(p)
+                set_cell_text(t4.rows[r_idx].cells[0], f"{idx+1}.")
+                set_cell_text(t4.rows[r_idx].cells[1], p_title)
+    else:
+        # Clear unused practical rows; keep single row as NA
+        while len(t4.rows) > 2:
+            remove_row(t4, len(t4.rows) - 1)
+        if len(t4.rows) > 1:
+            set_cell_text(t4.rows[1].cells[0], "1.")
+            set_cell_text(t4.rows[1].cells[1], "NA - Not specified in uploaded syllabus")
 
+    # Performance Indicators: paragraphs 22-32 - Blank / NA unless faculty entered
+    pi_data = ds_secs.get("performance_indicators") or context.get("performance_indicators")
+    if isinstance(pi_data, list) and pi_data:
+        for idx in range(11):
+            p_idx = 22 + idx
+            if p_idx < len(doc.paragraphs):
+                if idx < len(pi_data):
+                    pi_item = pi_data[idx]
+                    pi_str = str(pi_item.get("text") or pi_item.get("description") or pi_item) if isinstance(pi_item, dict) else str(pi_item)
+                    doc.paragraphs[p_idx].text = pi_str
+                else:
+                    doc.paragraphs[p_idx].text = ""
+    else:
+        for idx in range(11):
+            p_idx = 22 + idx
+            if p_idx < len(doc.paragraphs):
+                if idx == 0:
+                    doc.paragraphs[p_idx].text = "NA - Not specified"
+                else:
+                    doc.paragraphs[p_idx].text = ""
 
     # Table 5: CO to LO mapping
     t5 = doc.tables[5]
-    for idx, co in enumerate(cos[:6]):
+    for idx in range(6):
         r_idx = idx + 1
         if r_idx < len(t5.rows):
-            set_cell_text(t5.rows[r_idx].cells[0], co.get("co_id", f"CO{idx+1}"))
-            los = co.get("mapped_los") or f"{idx+1}.1, {idx+1}.2, {idx+1}.3"
-            if isinstance(los, list):
-                los = ", ".join(str(x) for x in los)
-            set_cell_text(t5.rows[r_idx].cells[1], str(los))
+            if idx < len(cos):
+                co = cos[idx]
+                set_cell_text(t5.rows[r_idx].cells[0], co.get("co_id", f"CO{idx+1}"))
+                los = co.get("mapped_los")
+                if los:
+                    if isinstance(los, list):
+                        los = ", ".join(str(x) for x in los)
+                    set_cell_text(t5.rows[r_idx].cells[1], str(los))
+                else:
+                    set_cell_text(t5.rows[r_idx].cells[1], "-")
+            else:
+                set_cell_text(t5.rows[r_idx].cells[0], f"CO{idx+1}")
+                set_cell_text(t5.rows[r_idx].cells[1], "-")
 
-    # Table 6: CO to PO Matrix
+    # Table 6: CO to PO Matrix - strictly fill from faculty/syllabus, else "-"
     t6 = doc.tables[6]
-    co_po = context.get("co_po_mapping", []) or []
+    co_po = ds_secs.get("co_po_matrix") or context.get("co_po_mapping", []) or []
     po_map_dict = {item.get("co_id", f"CO{idx+1}"): item.get("mappings", {}) for idx, item in enumerate(co_po)}
     for r_idx in range(2, 8):
         co_key = f"CO{r_idx - 1}"
         m = po_map_dict.get(co_key, {})
         for po_num in range(1, 13):
-            val = m.get(f"PO{po_num}") or m.get(f"po{po_num}")
-            if val is not None and str(val).strip() != "":
-                val_str = f"{val}/45" if "/" not in str(val) and str(val) != "-" else str(val)
+            val = m.get(f"PO{po_num}") or m.get(f"po{po_num}") or m.get(f"PO {po_num}")
+            if val is not None and str(val).strip() not in ("", "None"):
+                val_str = f"{val}/45" if ("/" not in str(val) and str(val) != "-") else str(val)
                 set_cell_text(t6.rows[r_idx].cells[po_num], val_str)
+            else:
+                set_cell_text(t6.rows[r_idx].cells[po_num], "-")
 
-    # Table 7: CO to PSO Matrix
+    # Table 7: CO to PSO Matrix - strictly fill from faculty/syllabus, else "-"
     t7 = doc.tables[7]
-    co_pso = context.get("co_pso_mapping", []) or []
+    co_pso = ds_secs.get("co_pso_matrix") or context.get("co_pso_mapping", []) or []
     pso_map_dict = {item.get("co_id", f"CO{idx+1}"): item.get("mappings", {}) for idx, item in enumerate(co_pso)}
     for r_idx in range(1, 7):
         co_key = f"CO{r_idx}"
         m = pso_map_dict.get(co_key, {})
         for pso_num in range(1, 5):
-            val = m.get(f"PSO{pso_num}") or m.get(f"pso{pso_num}")
-            if val is not None and str(val).strip() != "":
-                val_str = f"{val}/45" if "/" not in str(val) and str(val) != "-" else str(val)
+            val = m.get(f"PSO{pso_num}") or m.get(f"pso{pso_num}") or m.get(f"PSO {pso_num}")
+            if val is not None and str(val).strip() not in ("", "None"):
+                val_str = f"{val}/45" if ("/" not in str(val) and str(val) != "-") else str(val)
                 set_cell_text(t7.rows[r_idx].cells[pso_num], val_str)
+            else:
+                set_cell_text(t7.rows[r_idx].cells[pso_num], "-")
 
     # Textbooks & References in body paragraphs (STRICT GROUNDING: only from uploaded syllabus)
     tb_data = ds_secs.get("textbooks")
@@ -270,24 +305,28 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
 
     # Table 8: Annexure Assessment Criteria
     t8 = doc.tables[8]
-    annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or [
-        {"lo": f"1.1 Explain foundational concepts, models, and architectures of {course_name}.", "criteria": f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}.", "evaluated_in": "ISA, MSE"},
-        {"lo": f"2.1 Apply algorithmic techniques and structured methods to solve problems in {course_name}.", "criteria": f"Design and implement appropriate data handling and computation routines for {course_name}.", "evaluated_in": "ISA, MSE"},
-        {"lo": f"3.1 Analyze subsystem performance, resource allocation, and trade-offs in {course_name}.", "criteria": f"Evaluate comparative execution characteristics, runtime trade-offs, and scalability limitations.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"4.1 Synthesize and design integrated architectures conforming to {course_name} standards.", "criteria": f"Formulate and develop modular, robust system components for complex specifications.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"5.1 Evaluate verification strategies, reliability metrics, and security mechanisms.", "criteria": f"Formulate assessment criteria, risk mitigations, and optimization protocols.", "evaluated_in": "ISA, MSE, ESE"},
-        {"lo": f"6.1 Investigate contemporary tools, industry frameworks, and advanced trends in {course_name}.", "criteria": f"Review state-of-the-art implementations, literature, and modern practices.", "evaluated_in": "ISA, ESE"},
-    ]
-    for idx, item in enumerate(annexure_data[:6]):
+    annexure_data = ds_secs.get("annexure") or context.get("annexure") or context.get("learning_outcomes_criteria") or []
+    for idx in range(6):
         r_idx = idx + 1
         if r_idx < len(t8.rows):
-            if isinstance(item, dict):
-                set_cell_text(t8.rows[r_idx].cells[0], _safe_str(item.get("lo"), f"LO {idx+1}"))
-                set_cell_text(t8.rows[r_idx].cells[1], _safe_str(item.get("criteria"), "Criteria details"))
-                set_cell_text(t8.rows[r_idx].cells[2], _safe_str(item.get("evaluated_in"), "ISA, MSE, ESE"))
+            if idx < len(annexure_data):
+                item = annexure_data[idx]
+                if isinstance(item, dict):
+                    set_cell_text(t8.rows[r_idx].cells[0], _safe_str(item.get("lo"), f"LO {idx+1}"))
+                    set_cell_text(t8.rows[r_idx].cells[1], _safe_str(item.get("criteria"), "NA"))
+                    set_cell_text(t8.rows[r_idx].cells[2], _safe_str(item.get("evaluated_in"), "ISA, MSE, ESE"))
+                else:
+                    set_cell_text(t8.rows[r_idx].cells[0], f"LO {idx+1}")
+                    set_cell_text(t8.rows[r_idx].cells[1], str(item))
+                    set_cell_text(t8.rows[r_idx].cells[2], "ISA, MSE, ESE")
+            else:
+                set_cell_text(t8.rows[r_idx].cells[0], "NA")
+                set_cell_text(t8.rows[r_idx].cells[1], "NA")
+                set_cell_text(t8.rows[r_idx].cells[2], "NA")
 
     # Scrub residual template strings
-    scrub_template_residuals(doc, course_name, course_code, faculty_name)
+    dept = course.get("department") or course.get("program") or course.get("branch") or ""
+    scrub_template_residuals(doc, course_name, course_code, faculty_name, semester=semester, department=dept)
 
     doc.save(str(output_path))
     return output_path
