@@ -12,7 +12,13 @@ from app.services.generators.base_generator import (
     remove_row,
     unique_cells,
     scrub_template_residuals,
+    get_canonical_modules,
+    parse_textbook_citation,
+    is_uploaded_notes_or_test_file,
+    deduplicate_course_code,
+    sanitize_document_text,
 )
+
 
 
 def _safe_str(val: Any, default: str = "NA") -> str:
@@ -128,16 +134,16 @@ def get_module_data(
     k = m_idx + 1
     m_title = module_info.get("title") or module_info.get("module_name") or f"Module {k}"
     m_hrs = int(module_info.get("hours") or module_info.get("teaching_hrs") or 6)
-    m_content = module_info.get("content") or module_info.get("topics") or f"Core principles and methods of {m_title}"
+    m_content = module_info.get("content") or (", ".join(module_info.get("topics", [])) if module_info.get("topics") else f"Core principles of {m_title}")
 
-    raw_topics = [t.strip() for t in re.split(r"[,;]\s*", m_content) if t.strip()]
+    topics_cand = module_info.get("topics")
+    if isinstance(topics_cand, list) and topics_cand:
+        raw_topics = [str(t).strip() for t in topics_cand if str(t).strip()]
+    else:
+        raw_topics = [t.strip() for t in re.split(r"[,;\n]\s*", m_content) if t.strip()]
+
     if not raw_topics:
-        raw_topics = [
-            f"Foundations of {m_title}",
-            f"Core Methods and Algorithms of {m_title}",
-            f"Implementation and Performance of {m_title}",
-            f"Advanced Applications in {course_name}",
-        ]
+        raw_topics = [m_title]
 
     subtopics = []
     for s_i, st in enumerate(raw_topics[:4]):
@@ -145,37 +151,49 @@ def get_module_data(
             "title": st,
             "concepts": [
                 f"Theoretical framework and key definitions of {st}",
-                f"Algorithmic structure, computational complexity, and execution model",
-                f"Comparative trade-offs and deployment best practices in {course_name}",
+                f"Computational complexity, implementation details, and workflow",
+                f"Engineering trade-offs and deployment considerations in {course_name}",
             ],
         })
 
-    p1 = practicals[m_idx * 2].get("title", f"Implementation of {m_title} algorithms") if (m_idx * 2) < len(practicals) and isinstance(practicals[m_idx * 2], dict) else (practicals[m_idx * 2] if (m_idx * 2) < len(practicals) else f"Implementation and empirical evaluation of {m_title} methods")
-    p2 = practicals[m_idx * 2 + 1].get("title", f"Benchmarking and optimization for {m_title}") if (m_idx * 2 + 1) < len(practicals) and isinstance(practicals[m_idx * 2 + 1], dict) else (practicals[m_idx * 2 + 1] if (m_idx * 2 + 1) < len(practicals) else f"Performance profiling and validation of {m_title}")
+    # Grounded practicals: only from course practicals, else NA
+    p1 = "NA - Not specified in syllabus"
+    p2 = "NA - Not specified in syllabus"
+    if practicals:
+        if (m_idx * 2) < len(practicals):
+            p1_item = practicals[m_idx * 2]
+            p1 = p1_item.get("title", str(p1_item)) if isinstance(p1_item, dict) else str(p1_item)
+        if (m_idx * 2 + 1) < len(practicals):
+            p2_item = practicals[m_idx * 2 + 1]
+            p2 = p2_item.get("title", str(p2_item)) if isinstance(p2_item, dict) else str(p2_item)
 
-    # Fallbacks
-    lo1 = f"Explain foundational concepts, core principles, and analytical methods of {m_title}."
-    lo2 = f"Apply algorithmic procedures and engineering techniques to formulate solutions for {raw_topics[0]}."
-    lo3 = f"Analyze design trade-offs, system constraints, and efficiency metrics in {course_name} applications."
-    los = [lo1, lo2, lo3]
-    pedagogy = f"The module will consist of {m_hrs} lectures designed to maximize interactive learning and practical problem-solving. Delivery combines conceptual chalkboard demonstrations, slide walkthroughs of architectural diagrams, live demonstrations, and active discussion on real-world engineering constraints."
+    # Learning outcomes: grounded in course outcome or NA (never generic sentences)
+    if m_idx < len(cos) and isinstance(cos[m_idx], dict) and cos[m_idx].get("statement"):
+        co_stmt = cos[m_idx]["statement"].strip()
+        los = [f"CO{m_idx+1}: {co_stmt}"]
+    elif module_info.get("outcomes") and isinstance(module_info["outcomes"], list):
+        los = [str(o).strip() for o in module_info["outcomes"] if str(o).strip()]
+    else:
+        los = ["NA"]
+
+    pedagogy = f"The module will consist of {m_hrs} lectures combining conceptual chalkboard walkthroughs, algorithmic analysis, live demonstrations, and active discussion on real-world engineering constraints."
     guidance = [
-        f"During the lecture period, the lecturer will show structured slides outlining key definitions and execution flows of {m_title}.",
-        f"The lecturer will explain and elaborate concepts through chalkboard derivations, highlighting edge cases and architectural trade-offs.",
-        f"Students are encouraged to actively annotate lecture notes and solve short checkpoint questions to verify comprehension before advancing.",
+        f"During lecture sessions, examine core definitions, architecture workflows, and mathematical foundations of {m_title}.",
+        f"Work through algorithmic derivations, error handling, and performance metrics.",
+        f"Engage in checkpoint evaluations to verify theoretical comprehension before moving to subsequent topics.",
     ]
-    task_guidance = f"Students must ensure their development environment is properly initialized with required libraries and tools for {course_name}. Verify input schemas before execution. Maintain structured documentation and adhere to standard engineering guidelines."
+    task_guidance = f"Students must initialize standard development tools for {course_name}, verify schema inputs, and maintain structured engineering documentation."
     private_study = [
-        f"Survey reference textbooks and contemporary literature on {m_title} available in the university digital library.",
-        f"Develop individual synthesis notes summarizing architectural variations and core complexities in {m_title}.",
-        f"Formulate and implement miniature case studies demonstrating real-world applications of {course_name} techniques.",
+        f"Review reference literature and relevant sections of recommended textbooks on {m_title}.",
+        f"Formulate synthesis notes analyzing algorithmic trade-offs and edge cases.",
+        f"Implement exercises to evaluate empirical behavior on test datasets.",
     ]
-    minute_paper_topic = f"Explain the underlying operational mechanics, performance characteristics, and primary functional advantages of {subtopics[0]['title']}."
-    design_problem_topic = f"Formulate a detailed design and pseudocode implementation addressing real-world constraints for {subtopics[min(1, len(subtopics)-1)]['title']}."
+    minute_paper_topic = f"Explain the underlying mechanics and functional trade-offs of {subtopics[0]['title']}."
+    design_problem_topic = f"Formulate pseudocode and an architectural design addressing real-world constraints for {subtopics[min(1, len(subtopics)-1)]['title']}."
 
     # Enrich from LLM if available
     if llm_mod_data:
-        if llm_mod_data.get("learning_objectives") and len(llm_mod_data["learning_objectives"]) >= 2:
+        if llm_mod_data.get("learning_objectives") and len(llm_mod_data["learning_objectives"]) >= 1:
             los = llm_mod_data["learning_objectives"][:3]
         if llm_mod_data.get("pedagogic_approach"):
             pedagogy = llm_mod_data["pedagogic_approach"]
@@ -206,6 +224,7 @@ def get_module_data(
         "minute_paper_topic": minute_paper_topic,
         "design_problem_topic": design_problem_topic,
     }
+
 
 
 def insert_topic_part1(doc: docx.Document, m_data: Dict[str, Any], before_elem: Any) -> None:
@@ -278,17 +297,18 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")
-    course_code = _safe_str(course.get("course_code"), "CS101")
+    course_code = deduplicate_course_code(_safe_str(course.get("course_code"), "CS101"))
     if "cover" in hb_secs and isinstance(hb_secs["cover"], dict):
         course_name = _safe_str(hb_secs["cover"].get("course_name"), course_name)
-        course_code = _safe_str(hb_secs["cover"].get("course_code"), course_code)
+        course_code = deduplicate_course_code(_safe_str(hb_secs["cover"].get("course_code"), course_code))
 
     faculty_name = _safe_str(course.get("faculty_list") or course.get("faculty_name"), "Course Faculty")
-    modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
+    modules = get_canonical_modules(context)
     cos = context.get("course_outcomes") or []
     practicals = context.get("lab_practicals") or context.get("practicals") or []
     textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
     references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+
 
 
     # 1. Cover Page - Course Code shows only the real code(s) once
@@ -366,14 +386,23 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(t1.rows[r_idx].cells[1], _safe_str(cr))
     else:
         annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
-        for idx in range(min(max(len(cos), len(annexure_data), 6), len(t1.rows) - 1)):
+        target_loc = len(cos) if cos else (len(annexure_data) if annexure_data else 6)
+        curr_loc = len(t1.rows) - 1
+        while curr_loc < target_loc:
+            clone_table_row(t1, len(t1.rows) - 1)
+            curr_loc += 1
+        while curr_loc > target_loc and len(t1.rows) > 2:
+            remove_row(t1, len(t1.rows) - 1)
+            curr_loc -= 1
+        for idx in range(target_loc):
             r_idx = idx + 1
-            co_stmt = cos[idx].get("statement") if idx < len(cos) else None
-            an_item = annexure_data[idx] if idx < len(annexure_data) else None
-            lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {course_name}")
-            crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}."
-            set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
-            set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
+            if r_idx < len(t1.rows):
+                co_stmt = cos[idx].get("statement") if idx < len(cos) else None
+                an_item = annexure_data[idx] if idx < len(annexure_data) else None
+                lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {course_name}")
+                crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}."
+                set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
+                set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
 
     # Table 2: Syllabus Table
     t2 = doc.tables[2]
@@ -381,11 +410,12 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     if not syl_rows or not isinstance(syl_rows, list) or len(syl_rows) == 0:
         syl_rows = []
         if modules:
+            total_mod_hrs = sum(int(m.get("hours") or 0) for m in modules) or 45
             for idx, m in enumerate(modules):
-                m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
-                m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
-                pct = round(100.0 / max(len(modules), 1))
-                m_content = m.get("content") or m.get("topics") or f"Topics and lecture coverage of {m_title}"
+                m_title = m.get("title") or f"Module {idx+1}"
+                m_hrs = int(m.get("hours") or 0)
+                pct = round((m_hrs / total_mod_hrs) * 100.0) if total_mod_hrs > 0 else round(100.0 / len(modules))
+                m_content = m.get("content") or (", ".join(m.get("topics", [])) if m.get("topics") else f"Topics and lecture coverage of {m_title}")
                 syl_rows.append({
                     "topic_no": idx + 1,
                     "title": m_title,
@@ -441,7 +471,7 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Table 3: Suggested Learning Hours
     t3 = doc.tables[3]
-    tot_lect = sum(int(m.get("hours") or m.get("teaching_hrs") or 6) for m in modules) or 36
+    tot_lect = sum(int(m.get("hours") or 0) for m in modules) or 45
     tot_lab = len(practicals) * 2 if practicals else 24
     tot_priv = tot_lect
     grand_tot = tot_lect + tot_lab + 10 + tot_priv
@@ -474,7 +504,7 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t4.rows[2].cells[3], "20")
         set_cell_text(t4.rows[3].cells[3], "40")
 
-    # Further Reading List (Paras 86..96)
+    # Further Reading List (Paras 86..96) - clean parsed citations, never append 'NA, NA'
     if "further_reading" in hb_secs and isinstance(hb_secs["further_reading"], list) and len(hb_secs["further_reading"]) > 0:
         tb_list = hb_secs["further_reading"]
         ref_list = []
@@ -485,33 +515,46 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         tb_list = textbooks or []
         ref_list = references or []
 
+    draft_files = [f.get("filename") for f in (context.get("uploaded_files") or []) if isinstance(f, dict)]
+    clean_tb_list = [t for t in tb_list if not is_uploaded_notes_or_test_file(t, draft_files)]
+    clean_ref_list = [r for r in ref_list if not is_uploaded_notes_or_test_file(r, draft_files)]
+
     for i in range(4):
         p_idx = 86 + i
         if p_idx < len(doc.paragraphs):
-            if i < len(tb_list):
-                tb = tb_list[i]
-                if isinstance(tb, dict):
-                    pub = tb.get("publisher", "") or tb.get("edition", "")
-                    t_str = f"{tb.get('title', 'Textbook')}, {tb.get('author', 'Author')}" + (f", {pub}" if pub else "")
-                else:
-                    t_str = str(tb).strip()
-                doc.paragraphs[p_idx].text = f"{i+1}. {t_str}"
+            if i < len(clean_tb_list):
+                parsed = parse_textbook_citation(clean_tb_list[i])
+                parts = [parsed["title"]]
+                if parsed["authors"] != "NA":
+                    parts.append(parsed["authors"])
+                if parsed["publisher"] != "NA":
+                    parts.append(parsed["publisher"])
+                if parsed["edition"] != "NA":
+                    parts.append(parsed["edition"])
+                if parsed["year"] != "NA":
+                    parts.append(parsed["year"])
+                doc.paragraphs[p_idx].text = f"{i+1}. {', '.join(parts)}"
             else:
-                doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not tb_list) else ""
+                doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not clean_tb_list) else ""
 
     for i in range(4):
         p_idx = 93 + i
         if p_idx < len(doc.paragraphs):
-            if i < len(ref_list):
-                ref = ref_list[i]
-                if isinstance(ref, dict):
-                    pub = ref.get("publisher", "") or ref.get("edition", "")
-                    r_str = f"{ref.get('title', 'Reference Book')}, {ref.get('author', 'Author')}" + (f", {pub}" if pub else "")
-                else:
-                    r_str = str(ref).strip()
-                doc.paragraphs[p_idx].text = f"{i+1}. {r_str}"
+            if i < len(clean_ref_list):
+                parsed = parse_textbook_citation(clean_ref_list[i])
+                parts = [parsed["title"]]
+                if parsed["authors"] != "NA":
+                    parts.append(parsed["authors"])
+                if parsed["publisher"] != "NA":
+                    parts.append(parsed["publisher"])
+                if parsed["edition"] != "NA":
+                    parts.append(parsed["edition"])
+                if parsed["year"] != "NA":
+                    parts.append(parsed["year"])
+                doc.paragraphs[p_idx].text = f"{i+1}. {', '.join(parts)}"
             else:
-                doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not ref_list) else ""
+                doc.paragraphs[p_idx].text = f"{i+1}. NA" if (i == 0 and not clean_ref_list) else ""
+
 
     # 4. Update Topic Tables
     tbl_map = [doc.tables[4 + k] for k in range(1, 7)]
@@ -593,6 +636,10 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     # Final scrub of residual template markers
     scrub_template_residuals(doc, course_name, course_code, faculty_name, semester=course.get("semester") or "", department=course.get("department") or "")
 
+    # Universal anti-leak sanitizer
+    sanitize_document_text(doc)
+
     doc.save(str(output_path))
     return output_path
+
 

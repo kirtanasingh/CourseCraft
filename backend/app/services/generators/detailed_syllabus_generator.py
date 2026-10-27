@@ -10,7 +10,14 @@ from app.services.generators.base_generator import (
     unique_cells,
     replace_in_paragraph,
     scrub_template_residuals,
+    get_canonical_modules,
+    parse_textbook_citation,
+    is_uploaded_notes_or_test_file,
+    deduplicate_course_code,
+    get_shared_co_matrices,
+    sanitize_document_text,
 )
+
 
 
 def _safe_str(val: Any, default: str = "NA") -> str:
@@ -28,7 +35,7 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
 
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")
-    course_code = _safe_str(course.get("course_code"), "CS101")
+    course_code = deduplicate_course_code(_safe_str(course.get("course_code"), "CS101"))
     semester = _safe_str(course.get("semester"), "V")
     vertical = _safe_str(course.get("vertical"), "Program Core")
     prereqs = _safe_str(course.get("prerequisites"), "Basic Programming, Data Structures and Algorithms")
@@ -37,7 +44,7 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     if "course_info" in ds_secs and isinstance(ds_secs["course_info"], dict):
         ci = ds_secs["course_info"]
         course_name = _safe_str(ci.get("course_name"), course_name)
-        course_code = _safe_str(ci.get("course_code"), course_code)
+        course_code = deduplicate_course_code(_safe_str(ci.get("course_code"), course_code))
         semester = _safe_str(ci.get("recommended_semester"), semester)
         vertical = _safe_str(ci.get("vertical"), vertical)
         prereqs = _safe_str(ci.get("prerequisites"), prereqs)
@@ -108,42 +115,45 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
 
     # Table 3: Detailed Syllabus Table (Dynamic module rows before Total row)
     t3 = doc.tables[3]
-    modules = ds_secs.get("detailed_syllabus_table") or context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or [
-        {"title": f"Fundamentals of {course_name}", "hours": 6, "content": f"Foundational concepts, models, and core algorithms of {course_name}"},
-        {"title": f"Architectures and Subsystems of {course_name}", "hours": 6, "content": f"Subsystem design, operational workflows, and management routines"},
-        {"title": f"Algorithmic Problem Solving in {course_name}", "hours": 6, "content": f"Optimization techniques, computational methods, and performance bounds"},
-        {"title": f"Concurrency, Reliability and Scalability", "hours": 6, "content": f"High availability, distributed coordination, and trade-off analysis"},
-        {"title": f"Security and Protection in {course_name}", "hours": 6, "content": f"Protection domains, security policies, and fault isolation mechanisms"},
-        {"title": f"Advanced Trends and Case Studies", "hours": 6, "content": f"Modern enterprise deployments, state-of-the-art architectures, and research frontiers"},
-    ]
-    target_mod = len(modules)
+    canonical_modules = get_canonical_modules(context)
+    if not canonical_modules:
+        import logging
+        logging.getLogger(__name__).warning("Missing data: no modules found for %s (%s)", course_name, course_code)
+        canonical_modules = []
+
+    target_mod = len(canonical_modules) if canonical_modules else 1
     current_mod = len(t3.rows) - 2  # excludes header (0) and total row (-1)
     while current_mod < target_mod:
-        # Clone row right before total row
         clone_table_row(t3, len(t3.rows) - 2)
-        # Move cloned row above total row if needed
         current_mod += 1
     while current_mod > target_mod and len(t3.rows) > 3:
         remove_row(t3, len(t3.rows) - 2)
         current_mod -= 1
 
     tot_hours = 0
-    for idx, m in enumerate(modules):
-        r_idx = idx + 1
-        if r_idx < len(t3.rows) - 1:
-            m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
-            try:
-                m_hrs = int(m.get("hours") or m.get("no_of_hours") or m.get("teaching_hrs") or 5)
-            except Exception:
-                m_hrs = 5
-            tot_hours += m_hrs
-            content_desc = m.get("content") or m.get("topics") or f"Topics and practical techniques of {m_title}"
-            set_cell_text(t3.rows[r_idx].cells[0], str(idx + 1))
-            set_cell_text(t3.rows[r_idx].cells[1], m_title)
-            set_cell_text(t3.rows[r_idx].cells[2], content_desc)
-            set_cell_text(t3.rows[r_idx].cells[3], str(m_hrs))
+    if canonical_modules:
+        for idx, m in enumerate(canonical_modules):
+            r_idx = idx + 1
+            if r_idx < len(t3.rows) - 1:
+                m_title = m.get("title") or f"Module {idx+1}"
+                m_hrs = int(m.get("hours") or 0)
+                tot_hours += m_hrs
+                topics_list = m.get("topics") or []
+                content_desc = m.get("content") or (", ".join(topics_list) if topics_list else "NA")
+                set_cell_text(t3.rows[r_idx].cells[0], str(idx + 1))
+                set_cell_text(t3.rows[r_idx].cells[1], m_title)
+                set_cell_text(t3.rows[r_idx].cells[2], content_desc)
+                set_cell_text(t3.rows[r_idx].cells[3], str(m_hrs))
+    else:
+        if len(t3.rows) > 2:
+            set_cell_text(t3.rows[1].cells[0], "1")
+            set_cell_text(t3.rows[1].cells[1], "NA")
+            set_cell_text(t3.rows[1].cells[2], "NA")
+            set_cell_text(t3.rows[1].cells[3], "NA")
+
     if len(t3.rows) > 1:
-        set_cell_text(t3.rows[-1].cells[3], str(tot_hours or 36))
+        set_cell_text(t3.rows[-1].cells[3], str(tot_hours) if tot_hours > 0 else "NA")
+
 
     # Table 4: Suggested List of Practicals (Dynamic rows)
     t4 = doc.tables[4]
@@ -212,31 +222,28 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
                 set_cell_text(t5.rows[r_idx].cells[0], f"CO{idx+1}")
                 set_cell_text(t5.rows[r_idx].cells[1], "-")
 
-    # Table 6: CO to PO Matrix - strictly fill from faculty/syllabus, else "-"
+    # Table 6: CO to PO Matrix - single shared function with AAP
     t6 = doc.tables[6]
-    co_po = ds_secs.get("co_po_matrix") or context.get("co_po_mapping", []) or []
-    po_map_dict = {item.get("co_id", f"CO{idx+1}"): item.get("mappings", {}) for idx, item in enumerate(co_po)}
+    po_dict, pso_dict = get_shared_co_matrices(context)
     for r_idx in range(2, 8):
         co_key = f"CO{r_idx - 1}"
-        m = po_map_dict.get(co_key, {})
+        m = po_dict.get(co_key, {})
         for po_num in range(1, 13):
-            val = m.get(f"PO{po_num}") or m.get(f"po{po_num}") or m.get(f"PO {po_num}")
-            if val is not None and str(val).strip() not in ("", "None"):
+            val = m.get(f"PO{po_num}")
+            if val is not None and str(val).strip() not in ("", "None", "-", "NA"):
                 val_str = f"{val}/45" if ("/" not in str(val) and str(val) != "-") else str(val)
                 set_cell_text(t6.rows[r_idx].cells[po_num], val_str)
             else:
                 set_cell_text(t6.rows[r_idx].cells[po_num], "-")
 
-    # Table 7: CO to PSO Matrix - strictly fill from faculty/syllabus, else "-"
+    # Table 7: CO to PSO Matrix - single shared function with AAP
     t7 = doc.tables[7]
-    co_pso = ds_secs.get("co_pso_matrix") or context.get("co_pso_mapping", []) or []
-    pso_map_dict = {item.get("co_id", f"CO{idx+1}"): item.get("mappings", {}) for idx, item in enumerate(co_pso)}
     for r_idx in range(1, 7):
         co_key = f"CO{r_idx}"
-        m = pso_map_dict.get(co_key, {})
+        m = pso_dict.get(co_key, {})
         for pso_num in range(1, 5):
-            val = m.get(f"PSO{pso_num}") or m.get(f"pso{pso_num}") or m.get(f"PSO {pso_num}")
-            if val is not None and str(val).strip() not in ("", "None"):
+            val = m.get(f"PSO{pso_num}")
+            if val is not None and str(val).strip() not in ("", "None", "-", "NA"):
                 val_str = f"{val}/45" if ("/" not in str(val) and str(val) != "-") else str(val)
                 set_cell_text(t7.rows[r_idx].cells[pso_num], val_str)
             else:
@@ -264,42 +271,78 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     if not isinstance(references, list):
         references = []
 
+    # Clean & filter notes/test files
+    draft_files = [f.get("filename") for f in (context.get("uploaded_files") or []) if isinstance(f, dict)]
+    clean_textbooks = [t for t in textbooks if not is_uploaded_notes_or_test_file(t, draft_files)]
+    clean_references = [r for r in references if not is_uploaded_notes_or_test_file(r, draft_files)]
+
     for idx in range(6):
         p_idx = 41 + idx
         if p_idx < len(doc.paragraphs):
-            if idx < len(textbooks):
-                tb = textbooks[idx]
-                tb_title = tb.get("title", str(tb)) if isinstance(tb, dict) else str(tb)
-                doc.paragraphs[p_idx].text = f"{idx+1}. {tb_title}"
-            elif idx == 0 and not textbooks:
-                doc.paragraphs[p_idx].text = "1. NA - Not specified in uploaded syllabus"
+            if idx < len(clean_textbooks):
+                parsed = parse_textbook_citation(clean_textbooks[idx])
+                parts = [parsed["title"]]
+                if parsed["authors"] != "NA":
+                    parts.append(parsed["authors"])
+                if parsed["publisher"] != "NA":
+                    parts.append(parsed["publisher"])
+                if parsed["edition"] != "NA":
+                    parts.append(parsed["edition"])
+                if parsed["year"] != "NA":
+                    parts.append(parsed["year"])
+                doc.paragraphs[p_idx].text = f"{idx+1}. {', '.join(parts)}"
+            elif idx == 0 and not clean_textbooks:
+                doc.paragraphs[p_idx].text = "1. NA"
             else:
                 doc.paragraphs[p_idx].text = ""
 
     for idx in range(3):
         p_idx = 48 + idx
         if p_idx < len(doc.paragraphs):
-            if idx < len(references):
-                ref = references[idx]
-                ref_title = ref.get("title", str(ref)) if isinstance(ref, dict) else str(ref)
-                doc.paragraphs[p_idx].text = f"{idx+1}. {ref_title}"
-            elif idx == 0 and not references:
-                doc.paragraphs[p_idx].text = "1. NA - Not specified in uploaded syllabus"
+            if idx < len(clean_references):
+                parsed = parse_textbook_citation(clean_references[idx])
+                parts = [parsed["title"]]
+                if parsed["authors"] != "NA":
+                    parts.append(parsed["authors"])
+                if parsed["publisher"] != "NA":
+                    parts.append(parsed["publisher"])
+                if parsed["edition"] != "NA":
+                    parts.append(parsed["edition"])
+                if parsed["year"] != "NA":
+                    parts.append(parsed["year"])
+                doc.paragraphs[p_idx].text = f"{idx+1}. {', '.join(parts)}"
+            elif idx == 0 and not clean_references:
+                doc.paragraphs[p_idx].text = "1. NA"
             else:
                 doc.paragraphs[p_idx].text = ""
 
-    # Online references: only if present in uploaded references (e.g. RFC, geeksforgeeks) or context
-    online_candidates = [
-        str(r) for r in references
-        if any(kw in str(r).lower() for kw in ("http", "www", ".org", ".com", ".in", ".edu", "rfc", "ietf", "geeksforgeeks"))
-    ]
+    # Online references: strictly legitimate links or explicit online resources (never raw dicts or uploaded notes!)
+    raw_online = ds_secs.get("online_resources") or context.get("online_references") or []
+    online_candidates = []
+    if isinstance(raw_online, list):
+        for r in raw_online:
+            if isinstance(r, dict):
+                r_title = r.get("title") or r.get("url") or ""
+                r_url = r.get("url") or ""
+                r_disp = f"{r_title} - {r_url}".strip(" -")
+            else:
+                r_disp = str(r).strip()
+            if r_disp and not is_uploaded_notes_or_test_file(r_disp, draft_files):
+                online_candidates.append(r_disp)
+
+    for r in clean_references:
+        r_str = r.get("title", "") if isinstance(r, dict) else str(r)
+        if any(kw in r_str.lower() for kw in ("http://", "https://", "www.", "nptel", "coursera")):
+            if not is_uploaded_notes_or_test_file(r_str, draft_files) and r_str not in online_candidates:
+                online_candidates.append(r_str)
+
     for idx in range(8):
         p_idx = 52 + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(online_candidates):
                 doc.paragraphs[p_idx].text = f"{idx+1}. {online_candidates[idx]}"
             elif idx == 0 and not online_candidates:
-                doc.paragraphs[p_idx].text = "1. NA - Not specified in uploaded syllabus"
+                doc.paragraphs[p_idx].text = "1. NA"
             else:
                 doc.paragraphs[p_idx].text = ""
 
@@ -327,6 +370,9 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     # Scrub residual template strings
     dept = course.get("department") or course.get("program") or course.get("branch") or ""
     scrub_template_residuals(doc, course_name, course_code, faculty_name, semester=semester, department=dept)
+
+    # Universal anti-leak sanitizer
+    sanitize_document_text(doc)
 
     doc.save(str(output_path))
     return output_path

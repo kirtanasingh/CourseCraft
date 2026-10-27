@@ -10,7 +10,9 @@ from app.services.generators.base_generator import (
     remove_row,
     unique_cells,
     scrub_template_residuals,
+    sanitize_document_text,
 )
+
 
 
 def _safe_str(val: Any, default: str = "NA") -> str:
@@ -383,15 +385,18 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
 
     # Final Remarks Paragraph - blank unless faculty entered, no pre-written conclusion
     remarks_txt = ""
-    if has_approved_paper:
-        if "final_remarks" in aud_secs and isinstance(aud_secs["final_remarks"], dict):
-            fr = aud_secs["final_remarks"]
-            remarks_txt = str(fr.get("general_remarks") or fr.get("compliance_summary") or "").strip()
-        elif audit_data.get("final_remarks"):
-            remarks_txt = str(audit_data.get("final_remarks")).strip()
+    if "final_remarks" in aud_secs:
+        fr = aud_secs["final_remarks"]
+        if isinstance(fr, dict):
+            remarks_txt = str(fr.get("general_remarks") or fr.get("compliance_summary") or fr.get("remarks") or "").strip()
+        else:
+            remarks_txt = str(fr).strip()
+    elif audit_data.get("final_remarks"):
+        remarks_txt = str(audit_data.get("final_remarks")).strip()
 
     if "satisfies all academic rigor" in remarks_txt.lower():
         remarks_txt = ""
+
 
     found_fr = False
     for p in doc.paragraphs:
@@ -439,5 +444,9 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Scrub residual template strings
     scrub_template_residuals(doc, course_name, course_code, setter_name, semester=semester, department=department)
 
+    # Universal anti-leak sanitizer
+    sanitize_document_text(doc)
+
     doc.save(str(output_path))
     return output_path
+

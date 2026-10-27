@@ -13,6 +13,12 @@ from app.services.generators.base_generator import (
     unique_cells,
     replace_in_paragraph,
     scrub_template_residuals,
+    get_canonical_modules,
+    parse_textbook_citation,
+    is_uploaded_notes_or_test_file,
+    deduplicate_course_code,
+    get_shared_co_matrices,
+    sanitize_document_text,
 )
 
 
@@ -71,7 +77,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     course = context.get("course", {}) or {}
     course_name = _safe_str(course.get("course_name"), "Course Name")
-    course_code = _safe_str(course.get("course_code"), "CS101")
+    course_code = deduplicate_course_code(_safe_str(course.get("course_code"), "CS101"))
     semester = _safe_str(course.get("semester"), "V")
     program = _safe_str(course.get("program"), course.get("department") or "Engineering")
     academic_year = _safe_str(course.get("academic_year"), "2026-27")
@@ -81,8 +87,11 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
     sem_roman = roman_map.get(str(semester).strip(), str(semester))
 
-    modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
+    modules = get_canonical_modules(context)
+    total_teaching_hours = sum(m["hours"] for m in modules) or 45
     cos = context.get("course_outcomes", []) or []
+    # Cap COs to real course outcomes
+    cos = [c for c in cos if isinstance(c, (dict, str))][:6]
     practicals = context.get("lab_practicals") or context.get("practicals") or []
     has_practicals = bool(practicals)
 
@@ -176,38 +185,34 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t7.rows[i].cells[1], "-")
 
     # ==========================================
-    # 1.d CO to PO Matrix (Table 9) - Blank/Dash by Default
+    # 1.d CO to PO Matrix (Table 9) & 1.e CO to PSO Matrix (Table 11) - Shared Canonical Function
     # ==========================================
+    po_map_dict, pso_map_dict = get_shared_co_matrices(context)
+
     t9 = doc.tables[9]
-    co_po = context.get("co_po_mapping", []) or []
-    po_map_dict = {str(item.get("co_id", f"CO{idx+1}")).upper(): item.get("mappings", {}) for idx, item in enumerate(co_po)}
     for r_idx in range(2, 8):  # rows 2..7 are CO1..CO6
         co_key = f"CO{r_idx - 1}"
         m = po_map_dict.get(co_key, {})
         for po_num in range(1, 13):
-            val = m.get(f"PO{po_num}") or m.get(f"po{po_num}") or m.get(f"PO {po_num}")
-            if val is not None and str(val).strip() not in ("", "-", "NA"):
+            val = m.get(f"PO{po_num}")
+            if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
                 val_str = f"{val}/45" if "/" not in str(val) else str(val)
                 set_cell_text(t9.rows[r_idx].cells[po_num], val_str)
             else:
                 set_cell_text(t9.rows[r_idx].cells[po_num], "-")
 
-    # ==========================================
-    # 1.e CO to PSO Matrix (Table 11) - Blank/Dash by Default
-    # ==========================================
     t11 = doc.tables[11]
-    co_pso = context.get("co_pso_mapping", []) or []
-    pso_map_dict = {str(item.get("co_id", f"CO{idx+1}")).upper(): item.get("mappings", {}) for idx, item in enumerate(co_pso)}
-    for r_idx in range(2, 7):  # rows 2..6 are CO1..CO5
-        co_key = f"CO{r_idx - 1}"
-        m = pso_map_dict.get(co_key, {})
-        for pso_num in range(1, 5):
-            val = m.get(f"PSO{pso_num}") or m.get(f"pso{pso_num}") or m.get(f"PSO {pso_num}")
-            if val is not None and str(val).strip() not in ("", "-", "NA"):
-                val_str = f"{val}/45" if "/" not in str(val) else str(val)
-                set_cell_text(t11.rows[r_idx].cells[pso_num], val_str)
-            else:
-                set_cell_text(t11.rows[r_idx].cells[pso_num], "-")
+    for r_idx in range(2, 8):  # rows 2..7 are CO1..CO6 (covers all 6 rows if present)
+        if r_idx < len(t11.rows):
+            co_key = f"CO{r_idx - 1}"
+            m = pso_map_dict.get(co_key, {})
+            for pso_num in range(1, 5):
+                val = m.get(f"PSO{pso_num}")
+                if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
+                    val_str = f"{val}/45" if "/" not in str(val) else str(val)
+                    set_cell_text(t11.rows[r_idx].cells[pso_num], val_str)
+                else:
+                    set_cell_text(t11.rows[r_idx].cells[pso_num], "-")
 
     # ==========================================
     # 1.f Teaching & Exam Schemes (Tables 14, 15, 16, 17, 18)
@@ -274,6 +279,36 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # 2.a Syllabus Module Wise (Table 24)
     # ==========================================
     t24 = doc.tables[24]
+    m_hours = [int(m.get("hours", 6)) for m in modules] if modules else [6]
+    tot_h = sum(m_hours) or 45
+
+    # Proportional ISA / ESE % summing strictly to 100%
+    isa_pcts: List[int] = []
+    accum_isa = 0
+    for idx, h in enumerate(m_hours):
+        if idx == len(m_hours) - 1:
+            p = max(0, 100 - accum_isa)
+        else:
+            p = round((h / tot_h) * 100)
+            accum_isa += p
+        isa_pcts.append(p)
+
+    # MSE covers first half of modules (min(len(modules), 3)) summing strictly to 100%
+    mse_mod_count = min(len(modules), 3) if len(modules) >= 3 else len(modules)
+    mse_hours_sum = sum(m_hours[:mse_mod_count]) or 1
+    mse_pcts: List[int] = []
+    accum_mse = 0
+    for idx in range(len(modules)):
+        if idx < mse_mod_count:
+            if idx == mse_mod_count - 1:
+                p = max(0, 100 - accum_mse)
+            else:
+                p = round((m_hours[idx] / mse_hours_sum) * 100)
+                accum_mse += p
+            mse_pcts.append(p)
+        else:
+            mse_pcts.append(0)
+
     if len(t24.rows) > 2:
         for r_i, r in enumerate(t24.rows):
             if r_i < 2:
@@ -285,38 +320,60 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 if mod_idx < len(modules):
                     mod = modules[mod_idx]
                     m_title = mod.get("title") or f"Module {m_num}"
-                    m_hrs = str(mod.get("hours") or 6)
-                    m_content = mod.get("content") or f"Topics and coverage for {m_title}"
+                    m_hrs = mod.get("hours", 6)
+                    m_content = mod.get("content") or "NA"
+                    isa_p = isa_pcts[mod_idx]
+                    mse_p = mse_pcts[mod_idx]
                     set_cell_text(r.cells[1], f"Module {m_num}: {m_title} - {m_content}")
-                    set_cell_text(r.cells[2], m_hrs)
+                    set_cell_text(r.cells[2], str(m_hrs))
+                    if len(r.cells) > 3:
+                        set_cell_text(r.cells[3], f"{isa_p}%")
+                    if len(r.cells) > 4:
+                        set_cell_text(r.cells[4], f"{mse_p}%" if mse_p > 0 else "-")
+                    if len(r.cells) > 5:
+                        set_cell_text(r.cells[5], f"{isa_p}%")
+                    if len(r.cells) > 6:
+                        set_cell_text(r.cells[6], "PI 1.4.2, PI 2.4.4" if mod_idx < 4 else "PI 3.1.3")
                 else:
                     set_cell_text(r.cells[1], "NA")
                     set_cell_text(r.cells[2], "-")
+                    if len(r.cells) > 3: set_cell_text(r.cells[3], "-")
+                    if len(r.cells) > 4: set_cell_text(r.cells[4], "-")
+                    if len(r.cells) > 5: set_cell_text(r.cells[5], "-")
+                    if len(r.cells) > 6: set_cell_text(r.cells[6], "-")
             elif "learning outcome" in first_cell_txt.lower():
                 m_match = re.search(r"(\d+)\.(\d+)", first_cell_txt)
                 if m_match:
                     m_num = int(m_match.group(1))
                     lo_num = int(m_match.group(2))
                     mod_idx = m_num - 1
+                    lo_desc = "NA"
                     if mod_idx < len(modules):
                         mod = modules[mod_idx]
-                        m_title = mod.get("title") or f"Module {m_num}"
-                        topics = mod.get("topics", []) or [m_title]
-                        top_str = topics[(lo_num - 1) % len(topics)] if topics else m_title
-                        lo_descs = [
-                            f"Explain the foundational concepts, definitions, and workflows of {top_str}.",
-                            f"Apply algorithmic principles and structured techniques to solve problems in {top_str}.",
-                            f"Analyze performance trade-offs, system constraints, and architectures for {top_str}.",
-                            f"Evaluate modern approaches and empirical methods related to {top_str} in {course_name}.",
-                        ]
-                        desc = lo_descs[(lo_num - 1) % len(lo_descs)]
-                        set_cell_text(r.cells[0], f"Learning Outcome-{m_num}.{lo_num}")
-                        for c_i in range(1, len(r.cells)):
-                            set_cell_text(r.cells[c_i], desc)
-                    else:
-                        set_cell_text(r.cells[0], f"Learning Outcome-{m_num}.{lo_num}")
-                        for c_i in range(1, len(r.cells)):
-                            set_cell_text(r.cells[c_i], "NA")
+                        mod_los = mod.get("learning_outcomes") or []
+                        if lo_num - 1 < len(mod_los):
+                            lo_desc = str(mod_los[lo_num - 1])
+                        elif lo_num == 1 and mod_idx < len(cos):
+                            co_item = cos[mod_idx]
+                            co_stmt = co_item.get("statement") if isinstance(co_item, dict) else str(co_item)
+                            lo_desc = f"{co_stmt} (CO{mod_idx+1})"
+                        else:
+                            lo_desc = "NA"
+                    set_cell_text(r.cells[0], f"Learning Outcome-{m_num}.{lo_num}")
+                    for c_i in range(1, len(r.cells)):
+                        set_cell_text(r.cells[c_i], lo_desc)
+            elif "total" in first_cell_txt.lower() or (len(r.cells) > 1 and "total" in r.cells[1].text.lower()):
+                # Overwrite the total row (eliminates template 30 hours, 74%)
+                if len(r.cells) > 2:
+                    set_cell_text(r.cells[2], str(tot_h))
+                if len(r.cells) > 3:
+                    set_cell_text(r.cells[3], "100%")
+                if len(r.cells) > 4:
+                    set_cell_text(r.cells[4], "100%")
+                if len(r.cells) > 5:
+                    set_cell_text(r.cells[5], "100%")
+                if len(r.cells) > 6:
+                    set_cell_text(r.cells[6], "-")
 
     # ==========================================
     # 2.b Prerequisites (Table 26) & 2.c Future courses (Table 28) & 2.d Real-life (Table 30)
@@ -392,53 +449,46 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     # 4.a Textbooks (Table 36) & 4.b References (Table 38) & 4.c E-books (Table 40)
     # ==========================================
-    textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
+    raw_tb = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
+    raw_ref = context.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+
+    # Filter out uploaded test / notes / interview questions files
+    textbooks = [b for b in raw_tb if not is_uploaded_notes_or_test_file(b)]
+    references = [r for r in raw_ref if not is_uploaded_notes_or_test_file(r)]
+
     t36 = doc.tables[36]
     for b_idx in range(len(t36.rows) - 1):
         r = t36.rows[b_idx + 1]
         if b_idx < len(textbooks):
-            b = textbooks[b_idx]
-            if isinstance(b, dict):
-                set_cell_text(r.cells[0], f"T{b_idx+1}")
-                set_cell_text(r.cells[1], _safe_str(b.get("title"), "Textbook Title"))
-                set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "-"))
-                if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "-"))
-                if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(b.get("edition"), "-"))
-            else:
-                set_cell_text(r.cells[0], f"T{b_idx+1}")
-                set_cell_text(r.cells[1], str(b))
-                for c_i in range(2, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "-")
+            b_parsed = parse_textbook_citation(textbooks[b_idx])
+            set_cell_text(r.cells[0], f"T{b_idx+1}")
+            set_cell_text(r.cells[1], b_parsed["title"])
+            set_cell_text(r.cells[2], b_parsed["authors"])
+            if len(r.cells) > 3:
+                set_cell_text(r.cells[3], b_parsed["publisher"])
+            if len(r.cells) > 4:
+                set_cell_text(r.cells[4], b_parsed["edition"])
         else:
             set_cell_text(r.cells[0], str(b_idx + 1) if b_idx == 0 and not textbooks else "-")
-            set_cell_text(r.cells[1], "NA")
+            set_cell_text(r.cells[1], "NA" if (b_idx == 0 and not textbooks) else "-")
             for c_i in range(2, len(r.cells)):
                 set_cell_text(r.cells[c_i], "-")
 
-    references = context.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
     t38 = doc.tables[38]
     for b_idx in range(len(t38.rows) - 1):
         r = t38.rows[b_idx + 1]
         if b_idx < len(references):
-            b = references[b_idx]
-            if isinstance(b, dict):
-                set_cell_text(r.cells[0], f"R{b_idx+1}")
-                set_cell_text(r.cells[1], _safe_str(b.get("title"), "Reference Book Title"))
-                set_cell_text(r.cells[2], _safe_str(b.get("authors") or b.get("author"), "-"))
-                if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(b.get("publisher"), "-"))
-                if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(b.get("edition"), "-"))
-            else:
-                set_cell_text(r.cells[0], f"R{b_idx+1}")
-                set_cell_text(r.cells[1], str(b))
-                for c_i in range(2, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "-")
+            r_parsed = parse_textbook_citation(references[b_idx])
+            set_cell_text(r.cells[0], f"R{b_idx+1}")
+            set_cell_text(r.cells[1], r_parsed["title"])
+            set_cell_text(r.cells[2], r_parsed["authors"])
+            if len(r.cells) > 3:
+                set_cell_text(r.cells[3], r_parsed["publisher"])
+            if len(r.cells) > 4:
+                set_cell_text(r.cells[4], r_parsed["edition"])
         else:
             set_cell_text(r.cells[0], str(b_idx + 1) if b_idx == 0 and not references else "-")
-            set_cell_text(r.cells[1], "NA")
+            set_cell_text(r.cells[1], "NA" if (b_idx == 0 and not references) else "-")
             for c_i in range(2, len(r.cells)):
                 set_cell_text(r.cells[c_i], "-")
 
@@ -457,16 +507,16 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         r = t42.rows[r_idx]
         if p_idx < len(papers):
             p = papers[p_idx]
-            if isinstance(p, dict):
+            # Strictly ground: discard if authors are generic 'et al.' or problem statement mismatched
+            if isinstance(p, dict) and p.get("authors") and p["authors"].strip().lower() != "et al." and p.get("problem_statement"):
                 set_cell_text(r.cells[0], _safe_str(p.get("paper_name") or p.get("title"), "NA"))
                 set_cell_text(r.cells[1], _safe_str(p.get("authors"), "NA"))
                 set_cell_text(r.cells[2], _safe_str(p.get("journal") or p.get("published_in"), "NA"))
                 if len(r.cells) > 3:
                     set_cell_text(r.cells[3], _safe_str(p.get("problem_statement"), "NA"))
             else:
-                set_cell_text(r.cells[0], str(p))
-                for c_i in range(1, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "NA")
+                for cell in r.cells:
+                    set_cell_text(cell, "NA")
         else:
             for cell in r.cells:
                 set_cell_text(cell, "NA")
@@ -479,7 +529,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     # 4.f Companies (Table 46) & 4.g Guest Speakers (Table 48)
     # ==========================================
-    companies = context.get("companies") or context.get("industry_map") or []
+    companies = context.get("companies") or []
     t46 = doc.tables[46]
     for r_idx in range(2, len(t46.rows)):
         c_idx = r_idx - 2
@@ -505,14 +555,14 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         r = t48.rows[r_idx]
         if s_idx < len(speakers):
             s = speakers[s_idx]
-            if isinstance(s, dict):
+            ref_u = str(s.get("reference_url", "")).lower() if isinstance(s, dict) else ""
+            if isinstance(s, dict) and "artificialintelligence-forum" not in ref_u and s.get("company") and s.get("name"):
                 set_cell_text(r.cells[0], _safe_str(s.get("name"), "NA"))
-                set_cell_text(r.cells[1], _safe_str(s.get("designation"), "NA"))
-                set_cell_text(r.cells[2], _safe_str(s.get("company"), "NA"))
+                set_cell_text(r.cells[1], _safe_str(s.get("designation") or s.get("affiliation"), "NA"))
+                set_cell_text(r.cells[2], _safe_str(s.get("company") or s.get("organization"), "NA"))
             else:
-                set_cell_text(r.cells[0], str(s))
-                for c_i in range(1, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "NA")
+                for cell in r.cells:
+                    set_cell_text(cell, "NA")
         else:
             for cell in r.cells:
                 set_cell_text(cell, "NA")
@@ -597,10 +647,13 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # 4.o Web Links (Table 64) & 4.p MOOC Courses (Table 66)
     # ==========================================
     t64 = doc.tables[64]
+    draft_files = [f.get("filename") for f in (context.get("uploaded_files") or []) if isinstance(f, dict)]
     online_refs = [
         str(r.get("title", r) if isinstance(r, dict) else r) for r in references
-        if any(kw in str(r).lower() for kw in ("http", "www", ".org", ".com", ".in", ".edu", "rfc", "ietf", "geeksforgeeks"))
+        if any(kw in str(r).lower() for kw in ("http://", "https://", "www.", ".edu", "nptel", "coursera"))
+        and not is_uploaded_notes_or_test_file(r, draft_files)
     ]
+
     for r_idx in range(1, len(t64.rows)):
         l_idx = r_idx - 1
         r = t64.rows[r_idx]
@@ -646,31 +699,27 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     t69 = doc.tables[69]
     lesson_plan = context.get("lesson_plan", []) or []
     total_lp_rows = len(t69.rows) - 2
+    cos_count = max(len(cos), 1)
     for idx in range(total_lp_rows):
         r = t69.rows[idx + 2]
         if idx < len(lesson_plan):
             lp = lesson_plan[idx]
+            co_num = (idx % cos_count) + 1
             set_cell_text(r.cells[0], _safe_str(lp.get("week"), str((idx // 2) + 1)))
             set_cell_text(r.cells[1], _safe_str(lp.get("lecture_no"), str(idx + 1)))
-            set_cell_text(r.cells[2], _safe_str(lp.get("module_no"), f"M{(idx//3)+1}"))
-            set_cell_text(r.cells[3], _safe_str(lp.get("topic") or lp.get("lecture_topic"), "Core topic lecture"))
-            set_cell_text(r.cells[5], _safe_str(lp.get("co_mapped"), f"CO{(idx%max(len(cos), 1))+1}"))
+            set_cell_text(r.cells[2], _safe_str(lp.get("module_no"), f"M{min((idx//3)+1, len(modules))}"))
+            set_cell_text(r.cells[3], _safe_str(lp.get("topic") or lp.get("lecture_topic"), "NA"))
+            set_cell_text(r.cells[5], _safe_str(lp.get("co_mapped"), f"CO{co_num}"))
             set_cell_text(r.cells[6], _safe_str(lp.get("bloom_level"), "Understand/Apply"))
         else:
-            mod_idx = min(idx * len(modules) // max(total_lp_rows, 1), len(modules) - 1) if modules else 0
-            mod = modules[mod_idx] if modules else {}
-            mod_title = mod.get("title", f"Module {mod_idx+1}")
-            topics = mod.get("topics") or [mod_title]
-            top_title = topics[idx % len(topics)] if topics else mod_title
-            week_no = (idx // 2) + 1
-            lec_no = idx + 1
-            co_num = min(mod_idx + 1, len(cos)) if cos else 1
-            set_cell_text(r.cells[0], str(week_no))
-            set_cell_text(r.cells[1], str(lec_no))
-            set_cell_text(r.cells[2], f"M{mod_idx+1}")
-            set_cell_text(r.cells[3], f"{mod_title}: {top_title}")
-            set_cell_text(r.cells[5], f"CO{co_num}")
-            set_cell_text(r.cells[6], "Understand/Apply")
+            # Strictly zero filler rows
+            set_cell_text(r.cells[0], "-")
+            set_cell_text(r.cells[1], "-")
+            set_cell_text(r.cells[2], "-")
+            set_cell_text(r.cells[3], "NA")
+            set_cell_text(r.cells[4], "-")
+            set_cell_text(r.cells[5], "-")
+            set_cell_text(r.cells[6], "-")
 
     # ==========================================
     # 6 Rubric for Grading & Marking (Tables 71, 72, 73)
@@ -688,22 +737,18 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         r = t75.rows[a_idx + 1]
         if a_idx < len(assignments):
             a = assignments[a_idx]
+            co_num = (a_idx % cos_count) + 1
             if isinstance(a, dict):
                 set_cell_text(r.cells[0], _safe_str(a.get("no") or a.get("assignment_no"), str(a_idx + 1)))
                 set_cell_text(r.cells[1], _safe_str(a.get("title"), f"Assignment {a_idx+1}"))
-                set_cell_text(r.cells[2], _safe_str(a.get("co_mapped") or a.get("co"), f"CO{(a_idx%max(len(cos), 1))+1}"))
+                set_cell_text(r.cells[2], _safe_str(a.get("co_mapped") or a.get("co"), f"CO{co_num}"))
                 set_cell_text(r.cells[3], _safe_str(a.get("bloom_level"), "Apply"))
         else:
-            mod_idx = a_idx % max(len(modules), 1)
-            mod = modules[mod_idx] if modules else {}
-            mod_title = mod.get("title", f"Module {mod_idx+1}")
-            topics = mod.get("topics") or [mod_title]
-            top_title = topics[a_idx % len(topics)] if topics else mod_title
-            co_num = min(mod_idx + 1, len(cos)) if cos else 1
-            set_cell_text(r.cells[0], str(a_idx + 1))
-            set_cell_text(r.cells[1], f"Assignment {a_idx+1}: Applied problem on {top_title}")
-            set_cell_text(r.cells[2], f"CO{co_num}")
-            set_cell_text(r.cells[3], "Apply/Analyze")
+            # Strictly zero filler rows
+            set_cell_text(r.cells[0], "-")
+            set_cell_text(r.cells[1], "NA")
+            set_cell_text(r.cells[2], "-")
+            set_cell_text(r.cells[3], "-")
 
     t76 = doc.tables[76]
     for r in t76.rows[2:]:
@@ -816,5 +861,9 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # Final scrubber pass to guarantee zero residual template strings
     scrub_template_residuals(doc, course_name, course_code, faculty_list, semester=semester, department=program)
 
+    # Universal anti-leak sanitizer
+    sanitize_document_text(doc)
+
     doc.save(str(output_path))
     return output_path
+

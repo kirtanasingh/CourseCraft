@@ -1,8 +1,9 @@
 import copy
 import os
+import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import docx
 from docx.table import Table, _Row, _Cell
@@ -468,5 +469,269 @@ def scrub_template_residuals(
                                 if old in p_text:
                                     replace_in_paragraph(p, old, new)
                                     p_text = p.text
+
+
+def get_canonical_modules(context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Single canonical source of truth for course modules built from uploaded syllabus.
+    Reads across context['modules'], parsed_syllabus (raw_units, modules), and document sections.
+    Zero generic fallbacks: if modules are absent, returns [] (rendering NA with warnings),
+    never synthetic OS titles or boilerplate sentences.
+    """
+    raw_candidates: List[Any] = []
+    if context.get("modules") and isinstance(context["modules"], list) and len(context["modules"]) > 0:
+        raw_candidates = context["modules"]
+    elif (context.get("parsed_syllabus") or {}).get("raw_units"):
+        raw_candidates = context["parsed_syllabus"]["raw_units"]
+    elif (context.get("parsed_syllabus") or {}).get("modules"):
+        raw_candidates = context["parsed_syllabus"]["modules"]
+    elif (context.get("detailed_syllabus_sections") or {}).get("detailed_syllabus_table"):
+        raw_candidates = context["detailed_syllabus_sections"]["detailed_syllabus_table"]
+    elif (context.get("handbook_sections") or {}).get("module_topic_blocks"):
+        raw_candidates = context["handbook_sections"]["module_topic_blocks"]
+
+    canonical: List[Dict[str, Any]] = []
+    for idx, item in enumerate(raw_candidates):
+        if not isinstance(item, dict):
+            continue
+        m_num = idx + 1
+        raw_title = item.get("unit_title") or item.get("module_name") or item.get("title") or item.get("name") or ""
+        raw_title = str(raw_title).strip()
+        # Clean redundant module prefix e.g. "Unit I: " or "Module 1 - "
+        clean_title = re.sub(r"^(?:Unit|Module)\s+[IVXLCDM\d]+[\s:\-\–\—]+", "", raw_title, flags=re.I).strip()
+        if not clean_title:
+            clean_title = raw_title if raw_title else "NA"
+
+        # Hours extraction
+        raw_hrs = item.get("hours") or item.get("no_of_hours") or item.get("teaching_hrs") or item.get("duration")
+        try:
+            hrs_match = re.search(r"\d+", str(raw_hrs)) if raw_hrs is not None else None
+            hrs = int(hrs_match.group(0)) if hrs_match else 6
+        except Exception:
+            hrs = 6
+
+        # Topics & content
+        topics_val = item.get("topics") or []
+        if isinstance(topics_val, list):
+            topics_list = [str(t).strip() for t in topics_val if str(t).strip()]
+        elif isinstance(topics_val, str) and topics_val.strip():
+            topics_list = [t.strip() for t in re.split(r"[,;\n]\s*", topics_val) if t.strip()]
+        else:
+            topics_list = []
+
+        content_val = item.get("content") or ""
+        if not content_val and topics_list:
+            content_val = ", ".join(topics_list)
+        elif not content_val:
+            content_val = "NA"
+
+        canonical.append({
+            "module_no": m_num,
+            "title": clean_title,
+            "raw_title": raw_title,
+            "hours": hrs,
+            "topics": topics_list,
+            "content": content_val,
+        })
+
+    return canonical
+
+
+def parse_textbook_citation(item: Any) -> Dict[str, str]:
+    """Parses any textbook or reference entry (string or dict) into:
+    title, authors, publisher, edition, year.
+    Defaults unknown or missing fields to 'NA' (never appends 'NA, NA' to text).
+    """
+    if isinstance(item, dict):
+        t = str(item.get("title") or item.get("book_name") or "NA").strip()
+        a = str(item.get("authors") or item.get("author") or "NA").strip()
+        p = str(item.get("publisher") or "NA").strip()
+        e = str(item.get("edition") or "NA").strip()
+        y = str(item.get("year") or item.get("publication_year") or "NA").strip()
+        return {
+            "title": t if t else "NA",
+            "authors": a if a else "NA",
+            "publisher": p if p else "NA",
+            "edition": e if e else "NA",
+            "year": y if y else "NA",
+        }
+
+    s = str(item or "").replace("\u2011", "-").strip()
+    if not s or s.lower() == "na":
+        return {"title": "NA", "authors": "NA", "publisher": "NA", "edition": "NA", "year": "NA"}
+
+    authors, title, publisher, edition, year = "NA", "NA", "NA", "NA", "NA"
+    if " — " in s or " -- " in s or " - " in s:
+        parts = re.split(r"\s+[\u2014\u2013\-]{1,2}\s+", s, maxsplit=1)
+        authors = parts[0].strip()
+        rem = parts[1].strip().rstrip(".")
+    else:
+        rem = s.rstrip(".")
+
+    # Year at end (4 digits 19xx or 20xx)
+    ym = re.search(r"[\s,]+(19\d\d|20\d\d)$", rem)
+    if ym:
+        year = ym.group(1)
+        rem = rem[:ym.start()].strip().rstrip(",")
+
+    # Edition (e.g. 2nd Ed., 3rd Edition)
+    em = re.search(r"[\s,]+(\d+(?:st|nd|rd|th)?\s+Ed(?:\.|ition)?)", rem, re.I)
+    if em:
+        edition = em.group(1)
+        rem = rem[:em.start()] + rem[em.end():]
+        rem = re.sub(r",\s*,", ",", rem).strip().rstrip(",")
+
+    if "," in rem:
+        sub_parts = [p.strip() for p in rem.split(",") if p.strip()]
+        if len(sub_parts) >= 2:
+            title = sub_parts[0]
+            publisher = sub_parts[-1]
+        else:
+            title = rem
+    else:
+        title = rem
+
+    return {
+        "title": title if title else "NA",
+        "authors": authors if authors else "NA",
+        "publisher": publisher if publisher else "NA",
+        "edition": edition if edition else "NA",
+        "year": year if year else "NA",
+    }
+
+
+def is_uploaded_notes_or_test_file(entry: Any, draft_files: Optional[List[str]] = None) -> bool:
+    """Detects whether an entry corresponds to an uploaded raw test/notes/interview PDF/URL
+    rather than a legitimate published textbook or reference book.
+    """
+    s = str(entry or "").lower()
+    if draft_files:
+        for df in draft_files:
+            if df and str(df).lower() in s:
+                return True
+    bad_tokens = (
+        "notes.pdf", "syllabus.pdf", "sample.pdf", "scanned_sample",
+        "interview questions", "interview-questions", "geeksforgeeks.org/machine-learning/machine-learning-interview",
+    )
+    return any(token in s for token in bad_tokens)
+
+
+def deduplicate_course_code(code_str: Any) -> str:
+    """Deduplicates course codes such as 'ML005 and ML005P and ML005 and ML005PP'
+    down to the primary code e.g. 'ML005'.
+    """
+    if not code_str:
+        return "NA"
+    tokens = re.split(r"[\s,;]+|(?:\s+and\s+)", str(code_str), flags=re.I)
+    cleaned: List[str] = []
+    seen: set = set()
+    for t in tokens:
+        clean_t = re.sub(r"[^A-Za-z0-9_-]", "", t).strip()
+        if clean_t and clean_t.upper() not in seen:
+            seen.add(clean_t.upper())
+            cleaned.append(clean_t)
+    if not cleaned:
+        return "NA"
+    base_codes = [c for c in cleaned if not re.search(r"P+$", c, re.I)]
+    if base_codes:
+        return base_codes[0]
+    return cleaned[0]
+
+
+def get_shared_co_matrices(context: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, str]], Dict[str, Dict[str, str]]]:
+    """Single canonical extractor for CO-PO and CO-PSO mappings shared by AAP and Detailed Syllabus.
+    Guarantees both documents output identical values or '-' for every CO/PO/PSO cell.
+    """
+    co_po_raw = context.get("co_po_mapping") or (context.get("detailed_syllabus_sections") or {}).get("co_po_matrix") or []
+    co_pso_raw = context.get("co_pso_mapping") or (context.get("detailed_syllabus_sections") or {}).get("co_pso_matrix") or []
+
+    if isinstance(co_po_raw, dict):
+        co_po_raw = co_po_raw.get("co_po_mapping") or []
+    if isinstance(co_pso_raw, dict):
+        co_pso_raw = co_pso_raw.get("co_pso_mapping") or []
+
+    po_dict: Dict[str, Dict[str, str]] = {}
+    if isinstance(co_po_raw, list):
+        for idx, item in enumerate(co_po_raw):
+            if isinstance(item, dict):
+                co_key = str(item.get("co_id") or item.get("co") or f"CO{idx+1}").strip().upper()
+                mappings = item.get("mappings") or item
+                po_dict[co_key] = {}
+                for p_num in range(1, 13):
+                    k = f"PO{p_num}"
+                    val = mappings.get(k) or mappings.get(k.lower()) or mappings.get(f"PO {p_num}")
+                    if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
+                        po_dict[co_key][k] = str(val).strip()
+
+    pso_dict: Dict[str, Dict[str, str]] = {}
+    if isinstance(co_pso_raw, list):
+        for idx, item in enumerate(co_pso_raw):
+            if isinstance(item, dict):
+                co_key = str(item.get("co_id") or item.get("co") or f"CO{idx+1}").strip().upper()
+                mappings = item.get("mappings") or item
+                pso_dict[co_key] = {}
+                for p_num in range(1, 5):
+                    k = f"PSO{p_num}"
+                    val = mappings.get(k) or mappings.get(k.lower()) or mappings.get(f"PSO {p_num}")
+                    if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
+                        pso_dict[co_key][k] = str(val).strip()
+
+    return po_dict, pso_dict
+
+
+def sanitize_document_text(doc: docx.Document) -> None:
+    """Universal anti-leak sanitizer: scans every paragraph, table cell, header, and footer.
+    Strips raw Python dicts/lists, {'...', [{...}], and stray 'None' tokens.
+    """
+    def _clean_paragraph(p: Paragraph) -> None:
+        txt = p.text
+        if not txt:
+            return
+        modified = False
+        # If paragraph text looks like a python dict e.g. "{'sr_no': ...}"
+        if "{'" in txt or "[{" in txt or "'sr_no'" in txt:
+            tm = re.search(r"'(?:title|url|statement)':\s*'([^']+)'", txt)
+            if tm:
+                txt = tm.group(1)
+            else:
+                txt = re.sub(r"\{'[^}]*'\}", "NA", txt)
+                txt = re.sub(r"\[\{.*?\}\]", "NA", txt)
+            modified = True
+
+        # Clean stray standalone 'None'
+        if re.search(r"\bNone\b", txt):
+            txt = re.sub(r"\bNone\b", "NA", txt)
+            modified = True
+
+        if modified:
+            if p.runs:
+                p.runs[0].text = txt
+                for r in p.runs[1:]:
+                    r._element.getparent().remove(r._element)
+            else:
+                p.text = txt
+
+    for p in doc.paragraphs:
+        _clean_paragraph(p)
+    for tbl in doc.tables:
+        for r in tbl.rows:
+            for c in r.cells:
+                for p in c.paragraphs:
+                    _clean_paragraph(p)
+
+    for sec in doc.sections:
+        for p in sec.header.paragraphs:
+            _clean_paragraph(p)
+        for tbl in sec.header.tables:
+            for r in tbl.rows:
+                for c in r.cells:
+                    for p in c.paragraphs:
+                        _clean_paragraph(p)
+        for p in sec.footer.paragraphs:
+            _clean_paragraph(p)
+        for tbl in sec.footer.tables:
+            for r in tbl.rows:
+                for c in r.cells:
+                    for p in c.paragraphs:
+                        _clean_paragraph(p)
 
 

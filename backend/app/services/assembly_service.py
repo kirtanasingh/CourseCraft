@@ -68,11 +68,20 @@ def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
             ctx[section.section_key] = value
 
     for doc_type, ctx_key in _DOC_SECTION_CONTEXT_KEYS.items():
-        if per_doc[doc_type] and doc_type in ("handbook", "detailed_syllabus"):
+        if per_doc[doc_type] and doc_type in ("handbook", "detailed_syllabus", "audit"):
             ctx[ctx_key] = per_doc[doc_type]
     ctx["_document_sections"] = per_doc
 
+
+    from app.services.generators.base_generator import get_canonical_modules
+    can_mods = get_canonical_modules(ctx)
+    if can_mods:
+        ctx["canonical_modules"] = can_mods
+        ctx["modules"] = can_mods
+        ctx["total_hours"] = sum(int(m.get("hours") or 0) for m in can_mods)
+
     return ctx
+
 
 
 def get_faculty_name(course: Any, db: Any = None) -> str:
