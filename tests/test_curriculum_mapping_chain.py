@@ -28,7 +28,22 @@ from app.services.mapping_engine import (
     drop_unverified_suggestions,
     verify_reason_quotes,
     normalize_text,
+    resolve_primary_po_for_lo,
+    check_bloom_alignment,
+    check_assessment_evidence,
+    check_po6_12_justifications,
+    compute_mapping_gaps,
+    suggest_two_pass_mapping_for_lo,
     BLOOM_VERBS,
+)
+from app.services.fixture_benchmark_service import (
+    get_fixture_paths,
+    parse_course_outcomes_from_text,
+    parse_published_colo_table,
+    parse_published_po_matrix,
+    parse_published_learning_outcomes,
+    execute_baseline_benchmark,
+    execute_improved_benchmark,
 )
 from app.services.section_service import (
     apply_document_faculty_edit,
@@ -126,47 +141,46 @@ def test_catalogue_provenance_and_fixtures():
 
 def test_vit_fixtures_matrix_validation():
     print("\n" + "=" * 80)
-    print("TEST 2: VIT SYLLABUS FIXTURES MATRIX VALIDATION (SP & OOP)")
+    print("TEST 2: VIT SYLLABUS FIXTURES MATRIX VALIDATION (PARSED FROM FIXTURES)")
     print("=" * 80)
 
-    # -------------------------------------------------------------------------
-    # Fixture 1: Structured Programming (VSEC01T / First-Year IT & CMPN R-2025)
-    # Published CO-LO counts: 5, 5, 3, 6, 2, 7
-    # Published PO matrix row sums:
-    #   CO1: PO1=4/28, PO2=1/28 -> sum 5
-    #   CO2: PO3=5/28 -> sum 5
-    #   CO3: PO4=3/28 -> sum 3
-    #   CO4: PO5=4/28, PO6=2/28 -> sum 6
-    #   CO5: PO6=2/28 -> sum 2
-    #   CO6: PO2=1/28, PO3=1/28, PO4=2/28, PO5=1/28, PO6=1/28 -> sum 6 (vs 7 LOs!)
-    # Total points = 28, N = 28.
-    # -------------------------------------------------------------------------
-    sp_lo_counts = {"CO1": 5, "CO2": 5, "CO3": 3, "CO4": 6, "CO5": 2, "CO6": 7}
-    sp_po_matrix = {
-        "CO1": {"PO1": "4/28", "PO2": "1/28", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO2": {"PO1": "-", "PO2": "-", "PO3": "5/28", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO3": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "3/28", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO4": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "-", "PO5": "4/28", "PO6": "2/28", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO5": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "2/28", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO6": {"PO1": "-", "PO2": "1/28", "PO3": "1/28", "PO4": "2/28", "PO5": "1/28", "PO6": "1/28", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-    }
-    sp_pso_matrix = {
-        "CO1": {"PSO1": "5/28", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
-        "CO2": {"PSO1": "5/28", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
-        "CO3": {"PSO1": "3/28", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
-        "CO4": {"PSO1": "-", "PSO2": "6/28", "PSO3": "-", "PSO4": "-"},
-        "CO5": {"PSO1": "-", "PSO2": "2/28", "PSO3": "-", "PSO4": "-"},
-        "CO6": {"PSO1": "4/28", "PSO2": "2/28", "PSO3": "-", "PSO4": "-"},
-    }
+    fpaths = get_fixture_paths()
+    with open(fpaths["ce"], "r", encoding="utf-8") as f:
+        text_ce = f.read()
 
-    sp_val = validate_matrix_consistency(sp_lo_counts, sp_po_matrix, sp_pso_matrix)
-    print("\nStructured Programming Matrix Validation:")
+    # -------------------------------------------------------------------------
+    # Fixture 1: Structured Programming (PARSED from First-Year CE/IT R-2025)
+    # -------------------------------------------------------------------------
+    sp_colo = parse_published_colo_table(text_ce, "Structured Programming")
+    sp_po_mat = parse_published_po_matrix(text_ce, "Structured Programming")
+
+    sp_lo_counts = {}
+    for co_id, lo_val in sp_colo.items():
+        m_count = re.search(r"\((\d+)\)", lo_val)
+        if m_count:
+            sp_lo_counts[co_id] = int(m_count.group(1))
+        else:
+            sp_lo_counts[co_id] = len(re.findall(r"LO\s*\d+\.\d+", lo_val))
+
+    print(f"Parsed Structured Programming CO-LO counts from fixture: {sp_lo_counts}")
+    assert sp_lo_counts["CO6"] == 7, f"Expected CO6 count to be 7 in parsed fixture, got {sp_lo_counts.get('CO6')}"
+
+    # Calculate row sum for CO6 in parsed PO matrix
+    co6_po_pts = 0
+    for cell in sp_po_mat["CO6"].values():
+        if "/" in str(cell):
+            co6_po_pts += int(cell.split("/")[0])
+    print(f"Parsed Structured Programming CO6 PO row sum from fixture: {co6_po_pts}")
+    assert co6_po_pts == 6, f"Expected CO6 PO row points sum to be 6 in parsed fixture, got {co6_po_pts}"
+
+    sp_val = validate_matrix_consistency(sp_lo_counts, sp_po_mat)
+    print("\nStructured Programming Matrix Validation (Parsed from Fixture):")
     print(f"  is_valid: {sp_val['is_valid']}")
     print(f"  row_errors: {sp_val['row_errors']}")
 
-    # Assertions for Structured Programming
-    assert sp_val["is_valid"] is False, "Structured Programming must fail validation due to CO6 mismatch in published syllabus"
-    assert "CO6" in sp_val["row_errors"], "CO6 must be flagged with a row error"
+    # Assertions for Structured Programming mismatch detected from PARSED fixture
+    assert sp_val["is_valid"] is False, "Structured Programming must fail validation due to CO6 mismatch in parsed fixture"
+    assert "CO6" in sp_val["row_errors"], "CO6 must be flagged with a row error in parsed fixture"
     co6_err = sp_val["row_errors"]["CO6"][0]
     assert "PO row total (6)" in co6_err and "mapped LOs (7)" in co6_err, f"Unexpected error message: {co6_err}"
     assert "CO1" not in sp_val["row_errors"], "CO1 should pass"
@@ -174,45 +188,241 @@ def test_vit_fixtures_matrix_validation():
     assert "CO3" not in sp_val["row_errors"], "CO3 should pass"
     assert "CO4" not in sp_val["row_errors"], "CO4 should pass"
     assert "CO5" not in sp_val["row_errors"], "CO5 should pass"
-    print("Verified: Structured Programming correctly flags CO6 row total 6 vs 7 mapped LOs.")
+    print("Verified: Structured Programming correctly detects CO6 mismatch (row total 6 vs 7 LOs) directly from PARSED fixture.")
 
     # -------------------------------------------------------------------------
-    # Fixture 2: Object Oriented Programming (VSEC02T / First-Year IT R-2025)
-    # Published CO-LO counts: 1, 3, 4, 3, 3, 8
-    # Published PO matrix row sums: 1, 3, 4, 3, 3, 8
-    # Total points = 22, N = 22.
+    # Fixture 2: Object Oriented Programming (PARSED from First-Year CE/IT R-2025)
     # -------------------------------------------------------------------------
-    oop_lo_counts = {"CO1": 1, "CO2": 3, "CO3": 4, "CO4": 3, "CO5": 3, "CO6": 8}
-    oop_po_matrix = {
-        "CO1": {"PO1": "1/22", "PO2": "-", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO2": {"PO1": "-", "PO2": "3/22", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO3": {"PO1": "-", "PO2": "4/22", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO4": {"PO1": "-", "PO2": "-", "PO3": "3/22", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO5": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "3/22", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-        "CO6": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "8/22", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
-    }
-    oop_pso_matrix = {
-        "CO1": {"PSO1": "1/22", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
-        "CO2": {"PSO1": "3/22", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
-        "CO3": {"PSO1": "4/22", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
-        "CO4": {"PSO1": "-", "PSO2": "3/22", "PSO3": "-", "PSO4": "-"},
-        "CO5": {"PSO1": "-", "PSO2": "3/22", "PSO3": "-", "PSO4": "-"},
-        "CO6": {"PSO1": "5/22", "PSO2": "3/22", "PSO3": "-", "PSO4": "-"},
-    }
+    oop_colo = parse_published_colo_table(text_ce, "Object Oriented Programming")
+    oop_po_mat = parse_published_po_matrix(text_ce, "Object Oriented Programming")
 
-    oop_val = validate_matrix_consistency(oop_lo_counts, oop_po_matrix, oop_pso_matrix)
-    print("\nObject Oriented Programming (OOP) Matrix Validation:")
+    oop_lo_counts = {}
+    for co_id, lo_val in oop_colo.items():
+        m_count = re.search(r"\((\d+)\)", lo_val)
+        if m_count:
+            oop_lo_counts[co_id] = int(m_count.group(1))
+        else:
+            oop_lo_counts[co_id] = len(re.findall(r"LO\s*\d+\.\d+", lo_val))
+
+    print(f"\nParsed Object Oriented Programming CO-LO counts from fixture: {oop_lo_counts}")
+    oop_val = validate_matrix_consistency(oop_lo_counts, oop_po_mat)
     print(f"  is_valid: {oop_val['is_valid']}")
     print(f"  errors: {oop_val['errors']}")
     print(f"  total points: {oop_val['total_po_points']} | N: {oop_val['N']}")
 
-    # Assertions for OOP
     assert oop_val["is_valid"] is True, "OOP matrix must pass validation completely"
     assert len(oop_val["errors"]) == 0, f"OOP should have 0 errors, got {oop_val['errors']}"
     assert len(oop_val["row_errors"]) == 0, f"OOP should have 0 row errors, got {oop_val['row_errors']}"
     assert oop_val["total_po_points"] == 22, f"OOP total points must be 22, got {oop_val['total_po_points']}"
     assert oop_val["N"] == 22, f"OOP N must be 22, got {oop_val['N']}"
-    print("Verified: Object Oriented Programming (1,3,4,3,3,8) passes all validation rules.")
+    print("Verified: Object Oriented Programming (1,3,4,3,3,8) passes all validation rules on PARSED fixture data.")
+
+
+def test_benchmark_metrics_computed_from_fixtures():
+    print("\n" + "=" * 80)
+    print("TEST 2B: BENCHMARK ACCURACY ON PARSED REAL FIXTURES (BEFORE VS AFTER)")
+    print("=" * 80)
+    baseline_path = Path("tests/benchmark_baseline.json")
+    if not baseline_path.exists():
+        execute_baseline_benchmark(baseline_path)
+    with open(baseline_path, "r", encoding="utf-8") as f:
+        baseline = json.load(f)
+
+    improved = execute_improved_benchmark()
+
+    print("\n--- Benchmark Accuracy Comparison ---")
+    for course_k, metrics in improved["comparison"].items():
+        print(f"\nCourse: {course_k.replace('_', ' ').title()}")
+        for m_name, val_str in metrics.items():
+            print(f"  {m_name:<25}: {val_str}")
+
+    # Assertions on metrics
+    sp_base = baseline["summary"]["structured_programming"]["diversity_off"]
+    sp_imp = improved["structured_programming"]["improved"]
+    assert sp_imp["po_set_agreement"] > sp_base["po_set_agreement"], "SP PO agreement must improve"
+    assert sp_imp["pi_exact_agreement"] > sp_base["pi_exact_agreement"], "SP PI exact agreement must improve"
+    assert sp_imp["co_agreement"] >= sp_base["co_agreement"], "SP CO agreement must be >= baseline"
+
+    oop_base = baseline["summary"]["object_oriented_programming"]["diversity_off"]
+    oop_imp = improved["object_oriented_programming"]["improved"]
+    assert oop_imp["po_set_agreement"] > oop_base["po_set_agreement"], "OOP PO agreement must improve"
+    assert oop_imp["co_agreement"] > oop_base["co_agreement"], "OOP CO agreement must improve"
+
+    # Assert diversity penalty term analysis
+    oop_div_on = baseline["summary"]["object_oriented_programming"]["diversity_on"]["po_set_agreement"]
+    oop_div_off = baseline["summary"]["object_oriented_programming"]["diversity_off"]["po_set_agreement"]
+    print(f"\nDiversity Penalty Analysis for OOP: ON={oop_div_on*100:.1f}% vs OFF={oop_div_off*100:.1f}%")
+    assert oop_div_on <= oop_div_off, "Diversity penalty degrades or matches OOP accuracy, justifying its removal"
+    print("Verified: Accuracy improves across both courses; diversity penalty removal justified.")
+
+
+def test_primary_po_rule():
+    print("\n" + "=" * 80)
+    print("TEST 2C: PRIMARY PO RULE (SINGLE POINT ATTRIBUTION & EXPLANATION)")
+    print("=" * 80)
+
+    # LO linking to PIs spanning multiple POs: PO1 (PI 1.4.1) and PO2 (PI 2.1.2)
+    multi_po_lo = {
+        "id": "1.1",
+        "lo_id": "LO 1.1",
+        "module_num": 1,
+        "text": "Apply basic data types and control logic.",
+        "co_tags": ["CO1"],
+        "co_ids": ["CO1"],
+        "pi_tags": ["1.4.1", "2.1.2"],
+        "pso_tags": ["PSO1"],
+    }
+
+    # Case 1: Faculty default (first tagged PI is primary -> PO1)
+    p_num, p_id, rule_exp = resolve_primary_po_for_lo(multi_po_lo)
+    assert p_num == 1, f"Expected Primary PO 1, got {p_num}"
+    assert p_id == "1.4.1", f"Expected Primary PI 1.4.1, got {p_id}"
+    assert "First tagged PI designated as Primary PO" in rule_exp
+
+    co_po, _, evidence = calculate_matrices(los=[multi_po_lo], co_keys=["CO1"])
+    # Exactly ONE point awarded to PO1
+    assert co_po["CO1"]["PO1"] == "1/1", f"PO1 should have 1 point, got {co_po['CO1']['PO1']}"
+    assert co_po["CO1"]["PO2"] == "-", f"PO2 should have 0 points, got {co_po['CO1']['PO2']}"
+    # Verify cell evidence
+    cell_ev = evidence["CO1_PO1"]
+    assert len(cell_ev) == 1
+    assert cell_ev[0]["primary_po"] == 1
+    assert cell_ev[0]["has_multiple_pos"] is True
+    assert "Primary PO" in cell_ev[0]["primary_po_rule"]
+
+    # Case 2: AI Suggestion rule (highest scoring PI selected)
+    scored_lo = dict(multi_po_lo)
+    scored_lo["pi_scores"] = {"1.4.1": 8.0, "2.1.2": 26.5}
+    p_num2, p_id2, rule_exp2 = resolve_primary_po_for_lo(scored_lo)
+    assert p_num2 == 2, f"Expected Primary PO 2 from highest score, got {p_num2}"
+    assert p_id2 == "2.1.2", f"Expected Primary PI 2.1.2 from highest score, got {p_id2}"
+    assert "Highest suggestion score" in rule_exp2
+
+    co_po2, _, _ = calculate_matrices(los=[scored_lo], co_keys=["CO1"])
+    assert co_po2["CO1"]["PO2"] == "1/1", "Point must be placed in PO2 for scored suggestion"
+    assert co_po2["CO1"]["PO1"] == "-", "PO1 must be empty when PO2 is primary"
+
+    # Case 3: Faculty explicit override
+    faculty_lo = dict(multi_po_lo)
+    faculty_lo["primary_pi_id"] = "2.1.2"
+    p_num3, p_id3, rule_exp3 = resolve_primary_po_for_lo(faculty_lo)
+    assert p_num3 == 2
+    assert "Primary PI 2.1.2 marked by faculty" in rule_exp3
+
+    print("Verified: Primary PO Rule correctly assigns exactly 1 point per LO and records explanation.")
+
+
+def test_bloom_alignment_check():
+    print("\n" + "=" * 80)
+    print("TEST 2D: BLOOM ALIGNMENT CHECK (PI 2+ LEVELS ABOVE CO)")
+    print("=" * 80)
+
+    cat_pis = {
+        "1.1.1": {"id": "1.1.1", "blooms_level": "remember"},
+        "1.2.1": {"id": "1.2.1", "blooms_level": "understand"},
+        "1.3.1": {"id": "1.3.1", "blooms_level": "apply"},
+        "1.4.1": {"id": "1.4.1", "blooms_level": "analyze"},
+        "1.5.1": {"id": "1.5.1", "blooms_level": "evaluate"},
+        "1.6.1": {"id": "1.6.1", "blooms_level": "create"},
+    }
+    raw_cos = [
+        {"co_id": "CO1", "blooms_level": "remember", "statement": "Recall basic concepts."},
+        {"co_id": "CO2", "blooms_level": "apply", "statement": "Apply algorithms."},
+    ]
+
+    # Mismatch Case: PI 1.3.1 (apply, rank 3) vs CO1 (remember, rank 1) -> diff 2 >= 2 -> warning
+    mismatch_lo = {
+        "id": "1.1",
+        "co_tags": ["CO1"],
+        "pi_tags": ["1.3.1"],
+    }
+    warns = check_bloom_alignment([mismatch_lo], cat_pis, raw_cos)
+    assert len(warns) == 1, f"Expected 1 Bloom warning, got {len(warns)}"
+    assert warns[0]["difference"] == 2
+    assert "level 3" in warns[0]["reason"] and "level 1" in warns[0]["reason"]
+
+    # Match Case: PI 1.2.1 (understand, rank 2) vs CO1 (remember, rank 1) -> diff 1 < 2 -> no warning
+    match_lo = {
+        "id": "1.2",
+        "co_tags": ["CO1"],
+        "pi_tags": ["1.2.1"],
+    }
+    warns_ok = check_bloom_alignment([match_lo], cat_pis, raw_cos)
+    assert len(warns_ok) == 0, f"Expected 0 Bloom warnings for 1 level diff, got {len(warns_ok)}"
+
+    print("Verified: Bloom alignment check flags PIs 2+ levels above CO Bloom level.")
+
+
+def test_assessment_evidence_check():
+    print("\n" + "=" * 80)
+    print("TEST 2E: ASSESSMENT EVIDENCE CHECK ((CO, PO) CELL REQUIRES QUESTION)")
+    print("=" * 80)
+
+    co_po = {
+        "CO1": {"PO1": "2/10", "PO2": "-"},
+        "CO2": {"PO1": "-", "PO2": "3/10"},
+    }
+
+    # Context without any question assessing CO2
+    ctx_without_co2 = {
+        "assignments": [
+            {"question": "Recall principles of syntax (CO1)", "co": "CO1"}
+        ]
+    }
+    warns = check_assessment_evidence(co_po, ctx_without_co2)
+    # CO1 has assessment question, CO2 does not
+    co2_warns = [w for w in warns if w["co_id"] == "CO2"]
+    co1_warns = [w for w in warns if w["co_id"] == "CO1"]
+    assert len(co2_warns) == 1, "CO2 must emit assessment evidence warning"
+    assert len(co1_warns) == 0, "CO1 must not emit assessment evidence warning"
+    assert "Assessment evidence missing: (CO2, PO2) carries 3/10 points" in co2_warns[0]["reason"]
+
+    # Context with CO2 question added
+    ctx_with_co2 = {
+        "assignments": [
+            {"question": "Recall principles of syntax (CO1)", "co": "CO1"},
+            {"question": "Apply control loops to solve matrix addition (CO2)", "co": "CO2"},
+        ]
+    }
+    warns_resolved = check_assessment_evidence(co_po, ctx_with_co2)
+    assert len(warns_resolved) == 0, f"Expected 0 warnings when both COs assessed, got {warns_resolved}"
+    print("Verified: Assessment evidence check alerts on active matrix cells lacking assessment questions.")
+
+
+def test_po6_12_justification_block():
+    print("\n" + "=" * 80)
+    print("TEST 2F: POS 6-12 FACULTY JUSTIFICATION BLOCKING REQUIREMENT")
+    print("=" * 80)
+
+    # Matrix with points mapped to PO6
+    co_po = {
+        "CO4": {"PO1": "-", "PO6": "2/28"},
+    }
+
+    # Case A: Missing justification
+    chain_unjustified = {
+        "approved": True, # Attempting to approve
+        "po6_12_justifications": {},
+    }
+    checks = check_po6_12_justifications(co_po, chain_unjustified)
+    assert len(checks) == 1
+    assert checks[0]["po_id"] == "PO6"
+    assert checks[0]["status"] == "missing"
+    assert checks[0]["has_justification"] is False
+
+    # Case B: Valid faculty justification provided
+    chain_justified = {
+        "approved": True,
+        "po6_12_justifications": {
+            "PO6": "Demonstrated through green computing and energy efficiency module project."
+        },
+    }
+    checks_valid = check_po6_12_justifications(co_po, chain_justified)
+    assert len(checks_valid) == 1
+    assert checks_valid[0]["status"] == "valid"
+    assert checks_valid[0]["has_justification"] is True
+
+    print("Verified: POs 6-12 require one-line faculty justification before approval.")
 
 
 def test_ml005_and_os003_evidence_chains():
@@ -371,6 +581,30 @@ def test_ml005_and_os003_evidence_chains():
             assert val["is_valid"] is True, f"Validation failed for {label}: {val['errors']}"
             assert len(val["row_errors"]) == 0, f"Expected 0 row errors, got: {val['row_errors']}"
 
+            # Assert Mapping Gaps Panel is computed and present
+            assert "mapping_gaps" in derived, f"{label} must include mapping_gaps in derived"
+            gaps = derived["mapping_gaps"]
+            print(f"\nMapping Gaps Panel for {course.course_code}:")
+            print(f"  COs with no PO: {len(gaps['cos_with_no_po'])}")
+            print(f"  POs with single/weak LO: {len(gaps['pos_with_single_or_weak_lo'])}")
+            print(f"  LOs with no PI: {len(gaps['los_with_no_pi'])}")
+            print(f"  Summary: {gaps['summary']}")
+            assert len(gaps["cos_with_no_po"]) == 0, f"Expected 0 unmapped COs in {label}"
+            assert len(gaps["los_with_no_pi"]) == 0, f"Expected 0 untagged LOs in {label}"
+
+            # Assert Two-Pass suggestion token logs recorded
+            assert "token_logs" in chain, f"{label} must have token_logs for two-pass suggestions"
+            t_logs = chain["token_logs"]
+            assert len(t_logs) > 0, f"{label} must record token logs"
+            pass1_logs = [log for log in t_logs if log.get("purpose") == "pass_1_proposal"]
+            pass2_logs = [log for log in t_logs if log.get("purpose") == "pass_2_verification"]
+            assert len(pass1_logs) > 0, "Must log Pass 1 proposal calls"
+            assert len(pass2_logs) > 0, "Must log Pass 2 verification calls"
+            for log in t_logs:
+                assert log.get("input_tokens", 0) > 0, "Input tokens must be > 0"
+                assert log.get("output_tokens", 0) > 0, "Output tokens must be > 0"
+            print(f"  Two-Pass Token Logs Verified: {len(pass1_logs)} Pass 1 proposals, {len(pass2_logs)} Pass 2 verifications logged with token counts.")
+
         # Requirement (g): ML005 matrices are not identical across COs
         ml_co_po = course_data["ML005"]["co_po_mat"]
         print("\nVerifying ML005 matrix rows are not identical across COs:")
@@ -418,6 +652,10 @@ def test_dynamic_tag_change_and_cascade_re_review():
         chain = draft_evidence_chain(ctx, cat)
         for lo in chain["learning_outcomes"]:
             lo["status"] = "approved"
+        chain["po6_12_justifications"] = {
+            f"PO{i}": f"Faculty justification for PO{i}: Essential course outcomes aligned with industry guidelines."
+            for i in range(6, 13)
+        }
 
         apply_document_faculty_edit(
             db=db,

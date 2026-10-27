@@ -26,9 +26,20 @@ interface LOItem {
   statement: string;
   co_tags: string[];
   pi_tags: string[];
+  primary_pi_id?: string;
+  primary_po?: number;
+  pi_scores?: Record<string, number>;
   pso_tags?: string[];
   assessment_criteria?: string;
-  status: "suggested" | "approved";
+  status: "suggested" | "approved" | "faculty_must_decide";
+  confidence_label?: "High confidence" | "Faculty must decide";
+  auto_applied?: boolean;
+  pass2_verification?: {
+    decision: string;
+    reason: string;
+    confidence_label: string;
+    auto_applied: boolean;
+  };
   suggestion_reason?: string;
   blooms_level?: string;
 }
@@ -71,6 +82,8 @@ interface MappingData {
     course_outcomes?: Array<{ co_id: string; statement: string; blooms_level?: string }>;
     learning_outcomes?: LOItem[];
     approved?: boolean;
+    po_justifications?: Record<string, string>;
+    po6_12_justifications?: Record<string, string>;
   };
   derived?: {
     co_to_modules?: Record<string, string>;
@@ -82,6 +95,17 @@ interface MappingData {
     co_pso_levels?: Record<string, Record<string, any>>;
     cell_evidence?: Record<string, any>;
     active_pis?: CataloguePI[];
+    bloom_warnings?: Array<{ type: string; lo_id: string; co_id: string; pi_id: string; co_bloom: string; pi_bloom: string; difference: number; reason: string }>;
+    assessment_warnings?: Array<{ type: string; co_id: string; po_id: string; points: string; reason: string }>;
+    po6_12_checks?: Array<{ type: string; po_id: string; po_num: number; points: number; justification: string; has_justification: boolean; status: string; reason: string }>;
+    mapping_gaps?: {
+      cos_with_no_po: Array<{ co_id: string; statement: string; reason: string }>;
+      pos_with_single_or_weak_lo: Array<{ po_id: string; po_num: number; mapped_los: string[]; count: number; reason: string }>;
+      los_with_no_pi: Array<{ lo_id: string; statement: string; reason: string }>;
+      has_gaps: boolean;
+      total_gaps_count: number;
+      summary: string;
+    };
   };
   catalogue?: ProgramCatalogue | null;
   validation?: {
@@ -89,6 +113,17 @@ interface MappingData {
     errors: string[];
     row_errors?: Record<string, string[]>;
     warnings: string[];
+    bloom_warnings?: Array<{ type: string; lo_id: string; co_id: string; pi_id: string; co_bloom: string; pi_bloom: string; difference: number; reason: string }>;
+    assessment_warnings?: Array<{ type: string; co_id: string; po_id: string; points: string; reason: string }>;
+    po6_12_checks?: Array<{ type: string; po_id: string; po_num: number; points: number; justification: string; has_justification: boolean; status: string; reason: string }>;
+    mapping_gaps?: {
+      cos_with_no_po: Array<{ co_id: string; statement: string; reason: string }>;
+      pos_with_single_or_weak_lo: Array<{ po_id: string; po_num: number; mapped_los: string[]; count: number; reason: string }>;
+      los_with_no_pi: Array<{ lo_id: string; statement: string; reason: string }>;
+      has_gaps: boolean;
+      total_gaps_count: number;
+      summary: string;
+    };
   };
   status?: string;
 }
@@ -124,6 +159,7 @@ export function CurriculumMappingEditor({
   const [newPIBloom, setNewPIBloom] = useState("Applying");
   const [newPIText, setNewPIText] = useState("");
   const [addingPI, setAddingPI] = useState(false);
+  const [showGapsPanel, setShowGapsPanel] = useState(true);
 
   // Evidence drawer state
   const [selectedCell, setSelectedCell] = useState<{
@@ -143,12 +179,30 @@ export function CurriculumMappingEditor({
   const derived = data.derived || {};
   const validation = data.validation || { is_valid: false, errors: [], warnings: [] };
 
+  const mappingGaps = derived.mapping_gaps || validation.mapping_gaps;
+  const bloomWarnings = derived.bloom_warnings || validation.bloom_warnings || [];
+  const assessmentWarnings = derived.assessment_warnings || validation.assessment_warnings || [];
+  const po612Checks = derived.po6_12_checks || validation.po6_12_checks || [];
+
   const markDirty = (updatedChain: any) => {
     setData((prev) => ({
       ...prev,
       chain: updatedChain,
     }));
     setDirty(true);
+  };
+
+  const handleUpdatePOJustification = (poKey: string, justification: string) => {
+    const existing = chain.po6_12_justifications || chain.po_justifications || {};
+    const updated = {
+      ...existing,
+      [poKey]: justification,
+    };
+    markDirty({
+      ...chain,
+      po6_12_justifications: updated,
+      po_justifications: updated,
+    });
   };
 
   // Catalogue Upload handler
@@ -248,9 +302,30 @@ export function CurriculumMappingEditor({
       ? psos.find((p) => p.id === target_id)
       : pos.find((p) => p.id === target_id);
 
-    const supportingLOsList = (evidence?.supporting_los || []).map((loId) =>
-      los.find((l) => l.lo_id === loId)
-    ).filter(Boolean);
+    let supportingLOsList: any[] = [];
+    if (Array.isArray(evidence)) {
+      supportingLOsList = evidence.map((ev: any) => {
+        const matchingLo = los.find(
+          (l) => l.lo_id === ev.lo_id || l.lo_id === `LO ${ev.lo_id}` || (l as any).id === ev.lo_id
+        );
+        return {
+          ...ev,
+          lo_id: ev.lo_id ? (String(ev.lo_id).startsWith("LO") ? ev.lo_id : `LO ${ev.lo_id}`) : (matchingLo?.lo_id || "LO"),
+          statement: matchingLo?.statement || ev.text,
+          module_number: matchingLo?.module_number || 1,
+          pi_tags: ev.pis || matchingLo?.pi_tags || [],
+          primary_pi_id: ev.primary_pi_id || matchingLo?.primary_pi_id || (matchingLo?.pi_tags?.[0]),
+          primary_po: ev.primary_po || matchingLo?.primary_po,
+          has_multiple_pos: ev.has_multiple_pos,
+          primary_po_rule: ev.primary_po_rule,
+          suggestion_reason: matchingLo?.suggestion_reason || (matchingLo as any)?.reason,
+        };
+      });
+    } else if (evidence?.supporting_los) {
+      supportingLOsList = (evidence.supporting_los || []).map((loId: string) =>
+        los.find((l) => l.lo_id === loId)
+      ).filter(Boolean);
+    }
 
     return {
       co,
@@ -455,7 +530,258 @@ export function CurriculumMappingEditor({
         </div>
       )}
 
-      {/* 2. ACCREDITATION VALIDATION MESSAGES */}
+      {/* 2. PRIMARY PO RULE BANNER */}
+      <div
+        className="p-3.5 rounded-xl border flex items-start gap-3 shadow-sm text-xs"
+        style={{
+          background: T.surfaceSunken,
+          borderColor: T.divider,
+        }}
+      >
+        <div
+          className="p-1.5 rounded-md mt-0.5"
+          style={{ background: T.status.info.bg, color: T.textAccent }}
+        >
+          <Info className="w-4 h-4" />
+        </div>
+        <div className="flex-1">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold" style={{ color: T.textPrimary }}>
+              Primary PO Rule (Single Point Attribution)
+            </span>
+            <span
+              className="px-1.5 py-0.2 rounded text-[10px] font-mono border"
+              style={{ background: T.surfaceRaised, borderColor: T.divider, color: T.textSecondary }}
+            >
+              1 LO = 1 PO Point
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed" style={{ color: T.textSecondary }}>
+            When a Learning Outcome links to Performance Indicators spanning multiple Program Outcomes, each CO-LO link is assigned to <strong>exactly one PO</strong> column.
+            <br />
+            • <strong>Faculty Default:</strong> The first PI marked primary by faculty (or first PI listed in tags).
+            <br />
+            • <strong>AI Suggestion Default:</strong> The Performance Indicator with the highest semantic match score.
+          </p>
+        </div>
+      </div>
+
+      {/* 3. MAPPING GAPS & ACCREDITATION EVIDENCE CHECKS PANEL */}
+      <div
+        className="rounded-xl border overflow-hidden shadow-sm"
+        style={{ borderColor: T.divider, background: T.surfaceRaised }}
+      >
+        <button
+          type="button"
+          onClick={() => setShowGapsPanel(!showGapsPanel)}
+          className="w-full p-3.5 border-b flex items-center justify-between transition-colors text-left"
+          style={{ borderColor: T.divider, background: T.surfaceRaised }}
+        >
+          <div className="flex items-center gap-2.5">
+            {showGapsPanel ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
+            <span className="font-semibold text-xs" style={{ color: T.textPrimary }}>
+              Accreditation Evidence Checks & Mapping Gaps
+            </span>
+            {mappingGaps?.has_gaps ? (
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                {mappingGaps.total_gaps_count} Gaps Found
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                All Direct Gaps Resolved
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-[11px]">
+            {bloomWarnings.length > 0 && (
+              <span className="px-2 py-0.5 rounded font-mono bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                {bloomWarnings.length} Bloom Mismatch
+              </span>
+            )}
+            {assessmentWarnings.length > 0 && (
+              <span className="px-2 py-0.5 rounded font-mono bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                {assessmentWarnings.length} Evidence Gaps
+              </span>
+            )}
+            {po612Checks.filter((c: any) => c.status === "missing").length > 0 && (
+              <span className="px-2 py-0.5 rounded font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                {po612Checks.filter((c: any) => c.status === "missing").length} PO6-12 Justifications Needed
+              </span>
+            )}
+          </div>
+        </button>
+
+        {showGapsPanel && (
+          <div className="p-4 space-y-4 text-xs" style={{ background: T.pageBg }}>
+            {/* Summary message */}
+            {mappingGaps?.summary && (
+              <div className="text-[11px] font-mono text-slate-400 bg-slate-800/30 p-2 rounded border border-slate-700/40">
+                Summary: {mappingGaps.summary}
+              </div>
+            )}
+
+            {/* Gaps Cards Grid: CO with no PO, PO with only one weak LO, LO with no PI */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Card 1: CO with no PO */}
+              <div className="p-3 rounded-lg border space-y-2" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[11px]" style={{ color: T.textPrimary }}>
+                    COs with No PO ({mappingGaps?.cos_with_no_po?.length || 0})
+                  </span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${(!mappingGaps?.cos_with_no_po?.length) ? "text-emerald-400 border-emerald-500/30" : "text-amber-400 border-amber-500/30"}`}>
+                    {(!mappingGaps?.cos_with_no_po?.length) ? "0 Unmapped" : "Action Needed"}
+                  </span>
+                </div>
+                {(!mappingGaps?.cos_with_no_po || mappingGaps.cos_with_no_po.length === 0) ? (
+                  <p className="text-[11px] text-slate-400">All Course Outcomes map to at least one PO.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-auto">
+                    {mappingGaps.cos_with_no_po.map((item: any, idx: number) => (
+                      <div key={idx} className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300">
+                        <strong>{item.co_id}:</strong> {item.statement || item.reason}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Card 2: PO with single / weak LO */}
+              <div className="p-3 rounded-lg border space-y-2" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[11px]" style={{ color: T.textPrimary }}>
+                    POs with Single / Weak LO ({mappingGaps?.pos_with_single_or_weak_lo?.length || 0})
+                  </span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${(!mappingGaps?.pos_with_single_or_weak_lo?.length) ? "text-emerald-400 border-emerald-500/30" : "text-amber-400 border-amber-500/30"}`}>
+                    {(!mappingGaps?.pos_with_single_or_weak_lo?.length) ? "Well-Grounded" : "Weak Grounding"}
+                  </span>
+                </div>
+                {(!mappingGaps?.pos_with_single_or_weak_lo || mappingGaps.pos_with_single_or_weak_lo.length === 0) ? (
+                  <p className="text-[11px] text-slate-400">All active POs have robust multi-LO curriculum grounding.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-auto">
+                    {mappingGaps.pos_with_single_or_weak_lo.map((item: any, idx: number) => (
+                      <div key={idx} className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300">
+                        <strong>{item.po_id}:</strong> Mapped only by {item.mapped_los.join(", ")}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Card 3: LO with no PI */}
+              <div className="p-3 rounded-lg border space-y-2" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[11px]" style={{ color: T.textPrimary }}>
+                    LOs with No PI ({mappingGaps?.los_with_no_pi?.length || 0})
+                  </span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${(!mappingGaps?.los_with_no_pi?.length) ? "text-emerald-400 border-emerald-500/30" : "text-rose-400 border-rose-500/30"}`}>
+                    {(!mappingGaps?.los_with_no_pi?.length) ? "0 Untagged" : "Untagged LOs"}
+                  </span>
+                </div>
+                {(!mappingGaps?.los_with_no_pi || mappingGaps.los_with_no_pi.length === 0) ? (
+                  <p className="text-[11px] text-slate-400">All Learning Outcomes carry verified PI tags.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-auto">
+                    {mappingGaps.los_with_no_pi.map((item: any, idx: number) => (
+                      <div key={idx} className="p-2 rounded bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-300">
+                        <strong>{item.lo_id}:</strong> {item.reason}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Bloom Alignment Warnings */}
+            {bloomWarnings.length > 0 && (
+              <div className="p-3 rounded-lg border space-y-1.5 bg-purple-500/10 border-purple-500/20">
+                <div className="font-semibold text-[11px] text-purple-300 flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Bloom Alignment Warnings (PI level 2+ levels above CO Bloom level):
+                </div>
+                <div className="space-y-1 pl-2">
+                  {bloomWarnings.map((bw: any, idx: number) => (
+                    <div key={idx} className="text-[11px] text-purple-200">
+                      • {bw.reason}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Assessment Evidence Missing Warnings */}
+            {assessmentWarnings.length > 0 && (
+              <div className="p-3 rounded-lg border space-y-1.5 bg-rose-500/10 border-rose-500/20">
+                <div className="font-semibold text-[11px] text-rose-300 flex items-center gap-2">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Assessment Evidence Warnings (Active (CO, PO) cell missing assessment question carrying that CO):
+                </div>
+                <div className="space-y-1 pl-2">
+                  {assessmentWarnings.map((aw: any, idx: number) => (
+                    <div key={idx} className="text-[11px] text-rose-200">
+                      • {aw.reason}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* POs 6-12 Faculty Justifications Section */}
+            {po612Checks.length > 0 && (
+              <div className="p-3.5 rounded-lg border space-y-3 bg-slate-800/20 border-slate-700/50">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs" style={{ color: T.textPrimary }}>
+                    POs 6-12 Faculty Justifications (Required Before Approval)
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Societal & Professional Outcomes (PO6 to PO12)
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {po612Checks.map((chk: any) => (
+                    <div
+                      key={chk.po_id}
+                      className="p-3 rounded-lg border space-y-1.5"
+                      style={{
+                        background: T.surfaceSunken,
+                        borderColor: chk.has_justification ? T.border : T.status.warning.border,
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-xs text-amber-300">
+                            {chk.po_id}: {pos.find((p) => p.id === chk.po_id)?.name || `Program Outcome ${chk.po_num}`}
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono border" style={{ background: T.surfaceRaised, borderColor: T.divider, color: T.textSecondary }}>
+                            {chk.points} mapped points
+                          </span>
+                        </div>
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-mono border ${chk.has_justification ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border-amber-500/30"}`}>
+                          {chk.has_justification ? "Justified" : "Justification Required"}
+                        </span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={chain.po6_12_justifications?.[chk.po_id] || chain.po_justifications?.[chk.po_id] || ""}
+                        onChange={(e) => handleUpdatePOJustification(chk.po_id, e.target.value)}
+                        className="w-full p-2 rounded text-xs border"
+                        placeholder={`State one-line faculty justification for ${chk.po_id} mapping (e.g., Covered via industry case study in Module 4)...`}
+                        style={{
+                          background: T.inputBg,
+                          borderColor: T.border,
+                          color: T.inputColor,
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 4. ACCREDITATION VALIDATION MESSAGES */}
       <div className="space-y-2">
         {validation.is_valid ? (
           <div
@@ -602,7 +928,16 @@ export function CurriculumMappingEditor({
                           >
                             {lo.lo_id}
                           </span>
-                          {isSuggested ? (
+                          {/* Two-pass Confidence Badges */}
+                          {lo.confidence_label === "High confidence" ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold border flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
+                              <Check className="w-2.5 h-2.5" /> High confidence
+                            </span>
+                          ) : lo.confidence_label === "Faculty must decide" || lo.status === "faculty_must_decide" ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold border flex items-center gap-1 bg-amber-500/10 text-amber-400 border-amber-500/30">
+                              <AlertTriangle className="w-2.5 h-2.5" /> Faculty must decide
+                            </span>
+                          ) : isSuggested ? (
                             <span
                               className="px-2 py-0.5 rounded text-[10px] font-semibold border flex items-center gap-1"
                               style={{
@@ -623,6 +958,16 @@ export function CurriculumMappingEditor({
                               }}
                             >
                               <Check className="w-2.5 h-2.5" /> Approved
+                            </span>
+                          )}
+
+                          {/* Primary PO Badge */}
+                          {(lo.primary_po || (lo.pi_tags?.[0] && parseInt(lo.pi_tags[0].split(".")[0], 10))) && (
+                            <span
+                              className="px-2 py-0.5 rounded text-[10px] font-mono border bg-blue-500/10 text-blue-400 border-blue-500/30"
+                              title="Primary PO: This LO contributes 1 point only to this PO column"
+                            >
+                              Primary: PO{lo.primary_po || (lo.pi_tags?.[0] ? parseInt(lo.pi_tags[0].split(".")[0], 10) : 1)}
                             </span>
                           )}
                         </div>
@@ -738,30 +1083,46 @@ export function CurriculumMappingEditor({
                             ))}
                           </select>
                           <div className="flex flex-wrap gap-1 mt-1">
-                            {(lo.pi_tags || []).map((piId) => (
-                              <span
-                                key={piId}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border"
-                                style={{
-                                  background: T.surfaceSunken,
-                                  borderColor: T.divider,
-                                  color: T.textPrimary,
-                                }}
-                              >
-                                {piId}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleUpdateLO(globalIdx, {
-                                      pi_tags: (lo.pi_tags || []).filter((t) => t !== piId),
-                                    });
+                            {(lo.pi_tags || []).map((piId) => {
+                              const isPrimary = (lo.primary_pi_id === piId) || (!lo.primary_pi_id && lo.pi_tags?.[0] === piId);
+                              return (
+                                <span
+                                  key={piId}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border ${isPrimary ? "font-bold ring-1 ring-blue-500/50" : ""}`}
+                                  style={{
+                                    background: isPrimary ? T.status.info.bg : T.surfaceSunken,
+                                    borderColor: isPrimary ? T.status.info.border : T.divider,
+                                    color: isPrimary ? T.textAccent : T.textPrimary,
                                   }}
-                                  className="text-red-400 hover:text-red-500"
                                 >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const pNum = parseInt(piId.split(".")[0], 10) || 1;
+                                      handleUpdateLO(globalIdx, {
+                                        primary_pi_id: piId,
+                                        primary_po: pNum,
+                                      });
+                                    }}
+                                    className="hover:underline cursor-pointer"
+                                    title="Click to designate as Primary PI (awards PO point)"
+                                  >
+                                    {piId}{isPrimary ? " ★Primary" : ""}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleUpdateLO(globalIdx, {
+                                        pi_tags: (lo.pi_tags || []).filter((t) => t !== piId),
+                                      });
+                                    }}
+                                    className="text-red-400 hover:text-red-500 ml-0.5"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              );
+                            })}
                           </div>
                         </div>
 
@@ -784,6 +1145,21 @@ export function CurriculumMappingEditor({
                           />
                         </div>
                       </div>
+
+                      {/* Pass 2 Verification Box */}
+                      {lo.pass2_verification && (
+                        <div
+                          className="p-2 rounded text-[11px] border"
+                          style={{
+                            background: lo.pass2_verification.decision === "agree" ? "rgba(16, 185, 129, 0.08)" : "rgba(245, 158, 11, 0.08)",
+                            borderColor: lo.pass2_verification.decision === "agree" ? "rgba(16, 185, 129, 0.25)" : "rgba(245, 158, 11, 0.25)",
+                            color: lo.pass2_verification.decision === "agree" ? "#34d399" : "#fbbf24",
+                          }}
+                        >
+                          <span className="font-semibold">Two-Pass Verification ({lo.pass2_verification.decision.toUpperCase()}): </span>
+                          {lo.pass2_verification.reason}
+                        </div>
+                      )}
 
                       {/* Model Suggestion Reason */}
                       {lo.suggestion_reason && (
@@ -1319,6 +1695,21 @@ export function CurriculumMappingEditor({
                     <p className="text-[11px]" style={{ color: T.textSecondary }}>
                       {supLo.statement}
                     </p>
+
+                    {/* Primary PO Attribution Note */}
+                    <div className="p-2 rounded bg-slate-800/40 border border-slate-700/50 text-[10px] space-y-0.5 mt-1">
+                      <div className="font-semibold text-emerald-400">
+                        Primary PO Attribution: {cellDetails.target_id}
+                      </div>
+                      <div className="text-slate-300">
+                        {supLo.primary_po_rule || (
+                          supLo.primary_pi_id
+                            ? `Primary PI ${supLo.primary_pi_id} maps directly to ${cellDetails.target_id}`
+                            : `Assigned to ${cellDetails.target_id} via Primary PO Rule (1 LO = 1 PO point)`
+                        )}
+                      </div>
+                    </div>
+
                     {supLo.suggestion_reason && (
                       <p className="text-[10px] italic border-t pt-1" style={{ borderColor: T.divider, color: T.textMuted }}>
                         Reason: "{supLo.suggestion_reason}"

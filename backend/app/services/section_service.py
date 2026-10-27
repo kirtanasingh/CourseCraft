@@ -196,6 +196,12 @@ def approve_document_section(
         if val and not val.get("is_valid"):
             err_msg = "; ".join(val.get("errors", ["Mapping validation failed"]))
             raise ValueError(f"Cannot approve mapping with blocking errors: {err_msg}")
+        # Verify PO6-12 justifications before approval
+        derived = section.content.get("derived") if isinstance(section.content, dict) else {}
+        po6_12_checks = (val.get("po6_12_checks") if val else None) or (derived.get("po6_12_checks") if derived else None) or []
+        for chk in po6_12_checks:
+            if chk.get("status") == "missing":
+                raise ValueError(f"Approval blocked: {chk.get('reason')}")
         # Mark chain approved
         if isinstance(section.content, dict) and "chain" in section.content:
             section.content["chain"]["approved"] = True

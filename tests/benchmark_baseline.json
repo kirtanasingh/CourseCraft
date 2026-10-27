@@ -1,0 +1,5258 @@
+{
+  "metadata": {
+    "source": "Parsed from ./tests/fixtures/First-Year Computer Engineering R-2025.txt",
+    "date": "2026-10-27",
+    "catalogue_pis_count": 108
+  },
+  "structured_programming": {
+    "course_outcomes": [
+      {
+        "co_id": "CO1",
+        "statement": "Describe basic components of C programming such as character sets, identifiers, keywords, data types, operators, and standard I/O functions.",
+        "blooms_level": "understand"
+      },
+      {
+        "co_id": "CO2",
+        "statement": "Apply appropriate control structures like conditional and looping statements to develop logic-based C programs.",
+        "blooms_level": "apply"
+      },
+      {
+        "co_id": "CO3",
+        "statement": "Develop modular programs using user-defined functions, recursion, and appropriate variable storage classes.",
+        "blooms_level": "apply"
+      },
+      {
+        "co_id": "CO4",
+        "statement": "Manipulate arrays and strings using various operations to perform data processing tasks.",
+        "blooms_level": "apply"
+      },
+      {
+        "co_id": "CO5",
+        "statement": "Illustrate the use of structures and unions for handling complex data and memory operations.",
+        "blooms_level": "analyze"
+      },
+      {
+        "co_id": "CO6",
+        "statement": "Develop programs to perform file operations for reading, writing, and processing data using various file handling techniques.",
+        "blooms_level": "analyze"
+      }
+    ],
+    "published_colo": {
+      "CO1": "LO1.1, LO1.2, LO1.3, LO1.4, LO2.1 (5)",
+      "CO2": "LO3.1, LO3.2, LO3.3, LO3.4, LO3.5 (5)",
+      "CO3": "LO4.1, LO4.2, LO4.3 (3)",
+      "CO4": "LO5.1, LO5.2, LO5.3, LO5.4, LO6.1, LO6.2 (6)",
+      "CO5": "LO6.4, LO6.5 (2)",
+      "CO6": "LO2.2, LO3.4, LO4.2, LO4.4, LO5.4, LO6.3, LO6.5 (7)"
+    },
+    "published_po_matrix": {
+      "CO1": {
+        "PO1": "4/28",
+        "PO2": "1/28",
+        "PO3": "-",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-",
+        "PO12": "-"
+      },
+      "CO2": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "5/28",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-",
+        "PO12": "-"
+      },
+      "CO3": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "-",
+        "PO4": "3/28",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-",
+        "PO12": "-"
+      },
+      "CO4": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "-",
+        "PO4": "-",
+        "PO5": "4/28",
+        "PO6": "2/28",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-",
+        "PO12": "-"
+      },
+      "CO5": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "-",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "2/28",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-",
+        "PO12": "-"
+      },
+      "CO6": {
+        "PO1": "1/28",
+        "PO2": "1/28",
+        "PO3": "2/28",
+        "PO4": "1/28",
+        "PO5": "1/28",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      }
+    },
+    "diversity_off": {
+      "course": "Structured Programming",
+      "n_los": 24,
+      "use_diversity": false,
+      "po_set_agreement": 0.375,
+      "po_set_matches": 9,
+      "pi_exact_agreement": 0.0,
+      "pi_exact_matches": 0,
+      "pi_same_po_agreement": 0.375,
+      "pi_same_po_matches": 9,
+      "co_agreement": 0.5,
+      "co_matches": 12,
+      "disagreements": [
+        {
+          "lo_text": ". Describe syntax, keywords, data types and variables.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate operators in expressions to perform various calculations and operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use math library functions to perform mathematical computations within C programs.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "1.3.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Explain the purpose of preprocessor directives.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate format specifiers for various data types in both input and output operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Collaborate with peers to debug and improve computational programs, applying learned concepts effectively.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.3",
+            "9.2.1"
+          ],
+          "suggested_pis": [
+            "1.1.2",
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO9"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse the flow of control in programs using selection statements to make decisions based on specific conditions.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement multi-choice logic using switch statements to manage multiple options conditions effectively.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Illustrate the syntax and use cases for each type of loop, explaining when to use one over the others.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse loop control mechanisms (break, continue) and their effect on loop execution.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Integrate selection and looping statements in C programs to solve more complex problems.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "1. Write function declarations and definitions to modularize C programs effectively.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.4.3",
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Demonstrate how to divide the problem into subproblems and propose a function to address a subproblem",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.4"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Identify and apply appropriate storage classes (auto, extern, static, register) to control variable lifetime and linkage.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Compare recursive and iterative approaches to problem- solving and justify the selection of one over the other based on context.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "9.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Declare, initialize, and manipulate one-dimensional and multidimensional arrays to store and process data efficiently.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.3.3",
+            "3.1.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement string operations using standard library functions from <string.h> and construct programs that manipulate arrays of strings. (",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Define and use structures, including nested structures, to represent complex data types in C.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Create and manage arrays of structures to handle grouped data, and perform operations such as sorting, searching, and updating structure members.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Explain the concept of pointers, including referencing, dereferencing, and the use of pointer operators.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Apply pointers for call-by-reference, and pointer arithmetic in solving programming problems.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Use pointers effectively with arrays, including passing arrays to functions and working with arrays of pointers.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.4"
+          ],
+          "suggested_pis": [
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement dynamic memory allocation using functions like malloc(), calloc(), realloc(), and free() to manage memory during runtime.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.5"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Perform file operations such as creating, opening, reading, writing, updating and closing files using C standard library functions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        }
+      ],
+      "all_results": [
+        {
+          "lo_text": ". Describe syntax, keywords, data types and variables.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate operators in expressions to perform various calculations and operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use math library functions to perform mathematical computations within C programs.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "1.3.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Explain the purpose of preprocessor directives.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate format specifiers for various data types in both input and output operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Collaborate with peers to debug and improve computational programs, applying learned concepts effectively.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.3",
+            "9.2.1"
+          ],
+          "suggested_pis": [
+            "1.1.2",
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO9"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse the flow of control in programs using selection statements to make decisions based on specific conditions.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement multi-choice logic using switch statements to manage multiple options conditions effectively.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Illustrate the syntax and use cases for each type of loop, explaining when to use one over the others.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse loop control mechanisms (break, continue) and their effect on loop execution.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Integrate selection and looping statements in C programs to solve more complex problems.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "1. Write function declarations and definitions to modularize C programs effectively.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.4.3",
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Demonstrate how to divide the problem into subproblems and propose a function to address a subproblem",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.4"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Identify and apply appropriate storage classes (auto, extern, static, register) to control variable lifetime and linkage.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Compare recursive and iterative approaches to problem- solving and justify the selection of one over the other based on context.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "9.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Declare, initialize, and manipulate one-dimensional and multidimensional arrays to store and process data efficiently.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.3.3",
+            "3.1.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement string operations using standard library functions from <string.h> and construct programs that manipulate arrays of strings. (",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Define and use structures, including nested structures, to represent complex data types in C.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Create and manage arrays of structures to handle grouped data, and perform operations such as sorting, searching, and updating structure members.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Explain the concept of pointers, including referencing, dereferencing, and the use of pointer operators.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Apply pointers for call-by-reference, and pointer arithmetic in solving programming problems.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Use pointers effectively with arrays, including passing arrays to functions and working with arrays of pointers.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.4"
+          ],
+          "suggested_pis": [
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement dynamic memory allocation using functions like malloc(), calloc(), realloc(), and free() to manage memory during runtime.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.5"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Perform file operations such as creating, opening, reading, writing, updating and closing files using C standard library functions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        }
+      ]
+    },
+    "diversity_on": {
+      "course": "Structured Programming",
+      "n_los": 24,
+      "use_diversity": true,
+      "po_set_agreement": 0.4166666666666667,
+      "po_set_matches": 10,
+      "pi_exact_agreement": 0.0,
+      "pi_exact_matches": 0,
+      "pi_same_po_agreement": 0.4166666666666667,
+      "pi_same_po_matches": 10,
+      "co_agreement": 0.5,
+      "co_matches": 12,
+      "disagreements": [
+        {
+          "lo_text": ". Describe syntax, keywords, data types and variables.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate operators in expressions to perform various calculations and operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use math library functions to perform mathematical computations within C programs.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "1.3.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Explain the purpose of preprocessor directives.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate format specifiers for various data types in both input and output operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Collaborate with peers to debug and improve computational programs, applying learned concepts effectively.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.3",
+            "9.2.1"
+          ],
+          "suggested_pis": [
+            "1.1.2",
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO9"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse the flow of control in programs using selection statements to make decisions based on specific conditions.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement multi-choice logic using switch statements to manage multiple options conditions effectively.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Illustrate the syntax and use cases for each type of loop, explaining when to use one over the others.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "10.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO10"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse loop control mechanisms (break, continue) and their effect on loop execution.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Integrate selection and looping statements in C programs to solve more complex problems.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "1. Write function declarations and definitions to modularize C programs effectively.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.4.3",
+            "10.3.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO10",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Demonstrate how to divide the problem into subproblems and propose a function to address a subproblem",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.4"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Identify and apply appropriate storage classes (auto, extern, static, register) to control variable lifetime and linkage.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Compare recursive and iterative approaches to problem- solving and justify the selection of one over the other based on context.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "9.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Declare, initialize, and manipulate one-dimensional and multidimensional arrays to store and process data efficiently.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.3.3",
+            "3.1.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement string operations using standard library functions from <string.h> and construct programs that manipulate arrays of strings. (",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Define and use structures, including nested structures, to represent complex data types in C.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Create and manage arrays of structures to handle grouped data, and perform operations such as sorting, searching, and updating structure members.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Explain the concept of pointers, including referencing, dereferencing, and the use of pointer operators.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Apply pointers for call-by-reference, and pointer arithmetic in solving programming problems.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "2.1.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use pointers effectively with arrays, including passing arrays to functions and working with arrays of pointers.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.4"
+          ],
+          "suggested_pis": [
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement dynamic memory allocation using functions like malloc(), calloc(), realloc(), and free() to manage memory during runtime.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.5"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Perform file operations such as creating, opening, reading, writing, updating and closing files using C standard library functions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        }
+      ],
+      "all_results": [
+        {
+          "lo_text": ". Describe syntax, keywords, data types and variables.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1"
+          ],
+          "suggested_pis": [
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate operators in expressions to perform various calculations and operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use math library functions to perform mathematical computations within C programs.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "1.3.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Explain the purpose of preprocessor directives.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use appropriate format specifiers for various data types in both input and output operations.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Collaborate with peers to debug and improve computational programs, applying learned concepts effectively.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.3",
+            "9.2.1"
+          ],
+          "suggested_pis": [
+            "1.1.2",
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO9"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse the flow of control in programs using selection statements to make decisions based on specific conditions.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement multi-choice logic using switch statements to manage multiple options conditions effectively.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Illustrate the syntax and use cases for each type of loop, explaining when to use one over the others.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "10.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO10"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Analyse loop control mechanisms (break, continue) and their effect on loop execution.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Integrate selection and looping statements in C programs to solve more complex problems.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "1. Write function declarations and definitions to modularize C programs effectively.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.4.3",
+            "10.3.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO10",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Demonstrate how to divide the problem into subproblems and propose a function to address a subproblem",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.4"
+          ],
+          "suggested_pis": [
+            "3.2.3"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Identify and apply appropriate storage classes (auto, extern, static, register) to control variable lifetime and linkage.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Compare recursive and iterative approaches to problem- solving and justify the selection of one over the other based on context.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "9.2.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Declare, initialize, and manipulate one-dimensional and multidimensional arrays to store and process data efficiently.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.3.3",
+            "3.1.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement string operations using standard library functions from <string.h> and construct programs that manipulate arrays of strings. (",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Define and use structures, including nested structures, to represent complex data types in C.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.3.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Create and manage arrays of structures to handle grouped data, and perform operations such as sorting, searching, and updating structure members.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Explain the concept of pointers, including referencing, dereferencing, and the use of pointer operators.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Apply pointers for call-by-reference, and pointer arithmetic in solving programming problems.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "2.1.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Use pointers effectively with arrays, including passing arrays to functions and working with arrays of pointers.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.4"
+          ],
+          "suggested_pis": [
+            "1.5.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": ". Implement dynamic memory allocation using functions like malloc(), calloc(), realloc(), and free() to manage memory during runtime.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.5"
+          ],
+          "suggested_pis": [
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": ". Perform file operations such as creating, opening, reading, writing, updating and closing files using C standard library functions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        }
+      ]
+    }
+  },
+  "object_oriented_programming": {
+    "course_outcomes": [
+      {
+        "co_id": "CO1",
+        "statement": "Explain the features of Java and its platform-independent nature using bytecode, JVM, and JRE.",
+        "blooms_level": "understand"
+      },
+      {
+        "co_id": "CO2",
+        "statement": "Develop basic Java programs using data types, operators, control structures, static members, and arrays (1D and 2D).",
+        "blooms_level": "apply"
+      },
+      {
+        "co_id": "CO3",
+        "statement": "Construct modular programs using object-oriented programming concepts such as classes, constructors, object passing, and method overloading.",
+        "blooms_level": "apply"
+      },
+      {
+        "co_id": "CO4",
+        "statement": "Implement inheritance, interfaces, polymorphism, and use of wrapper classes to enhance code reusability and flexibility.",
+        "blooms_level": "analyze"
+      },
+      {
+        "co_id": "CO5",
+        "statement": "Apply exception handling techniques such as try-catch, throw, throws, and user-defined exceptions for developing error-resilient applications",
+        "blooms_level": "evaluate"
+      },
+      {
+        "co_id": "CO6",
+        "statement": "Design multithreaded Java applications and modular programs using packages and interactive applets.",
+        "blooms_level": "create"
+      }
+    ],
+    "published_colo": {
+      "CO1": "1.1 (01)",
+      "CO2": "1.2, 1.3, 1.4 (03)",
+      "CO3": "2.1, 2.2, 2.3, 2.4 (04)",
+      "CO4": "3.1, 3.2, 3.3 (03)",
+      "CO5": "4.1, 4.2, 4.3 (03)",
+      "CO6": "5.1, 5.2, 5.3, 5.4, 6.1, 6.2, 6.3, 6.4 (08)"
+    },
+    "published_po_matrix": {
+      "CO1": {
+        "PO1": "1/22",
+        "PO2": "-",
+        "PO3": "-",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      },
+      "CO2": {
+        "PO1": "-",
+        "PO2": "3/22",
+        "PO3": "-",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      },
+      "CO3": {
+        "PO1": "-",
+        "PO2": "4/22",
+        "PO3": "-",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      },
+      "CO4": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "3/22",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      },
+      "CO5": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "-",
+        "PO4": "3/22",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      },
+      "CO6": {
+        "PO1": "-",
+        "PO2": "-",
+        "PO3": "8/22",
+        "PO4": "-",
+        "PO5": "-",
+        "PO6": "-",
+        "PO7": "-",
+        "PO8": "-",
+        "PO9": "-",
+        "PO10": "-",
+        "PO11": "-"
+      }
+    },
+    "diversity_off": {
+      "course": "Object Oriented Programming",
+      "n_los": 22,
+      "use_diversity": false,
+      "po_set_agreement": 0.13636363636363635,
+      "po_set_matches": 3,
+      "pi_exact_agreement": 0.0,
+      "pi_exact_matches": 0,
+      "pi_same_po_agreement": 0.13636363636363635,
+      "pi_same_po_matches": 3,
+      "co_agreement": 0.6818181818181818,
+      "co_matches": 15,
+      "disagreements": [
+        {
+          "lo_text": "Describe the features of Java and explain how bytecode, JVM, and JRE contribute to its platform independence.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.1.2",
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": true,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use data types, operators, and control structures to write basic Java programs.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Implement static variables and static functions to demonstrate shared functionality in Java.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO1.4: Construct Java programs using one-dimensional and two- dimensional arrays to manipulate tabular data.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.1",
+            "3.1.4"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Define and use classes, objects, and instance variables to model real-world entities in Java programs.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.1.3",
+            "2.1.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement constructors (default and parameterized) to initialize Java objects",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO5",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Demonstrate method overloading and object passing techniques to achieve functional flexibility.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "3.1.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Create and manipulate arrays of objects to organize and manage grouped object data.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.6",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "3.1.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO3",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept and types of inheritance and the use of constructors in inheritance",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Apply method overriding and dynamic method dispatch to implement runtime polymorphism.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use abstract classes, final keywords, and interfaces to build structured and extendable programs.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.4",
+            "2.2.4"
+          ],
+          "suggested_pis": [
+            "2.1.2",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Explain the need for exception handling and distinguish between checked and unchecked exceptions",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.1",
+            "2.4.2"
+          ],
+          "suggested_pis": [
+            "12.2.2",
+            "12.2.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO12"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Analyze the flow of control in nested or multiple catch blocks to ensure error handling effectiveness.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4"
+          ],
+          "suggested_pis": [
+            "3.1.5"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Create and use user-defined exceptions to handle domain- specific errors in Java applications.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.5",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "3.1.4",
+            "3.3.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the thread lifecycle and different ways of creating and managing threads in Java.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.2"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement multithreading using Thread class and Runnable interface with appropriate thread methods and priorities.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "2.2.3",
+            "3.1.4"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Handle thread-related exceptions and apply synchronization to avoid race conditions in concurrent programs.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Design efficient multithreaded applications incorporating synchronization, priorities, and exception handling.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "3.2.2",
+            "3.3.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept, purpose, and benefits of using inbuilt and user-defined packages in Java. terms of efficiency and reliability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.2",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO6.2: Implement modular Java applications using package creation, importing, and naming conventions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Develop interactive Java applets using applet life cycle methods and override paint() to draw on the screen.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Analyze the structure of modular Java programs using packages and applets to ensure maintainability and scalability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "3.1.5"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        }
+      ],
+      "all_results": [
+        {
+          "lo_text": "Describe the features of Java and explain how bytecode, JVM, and JRE contribute to its platform independence.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.1.2",
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": true,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use data types, operators, and control structures to write basic Java programs.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Implement static variables and static functions to demonstrate shared functionality in Java.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO1.4: Construct Java programs using one-dimensional and two- dimensional arrays to manipulate tabular data.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.1",
+            "3.1.4"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Define and use classes, objects, and instance variables to model real-world entities in Java programs.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.1.3",
+            "2.1.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement constructors (default and parameterized) to initialize Java objects",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO5",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Demonstrate method overloading and object passing techniques to achieve functional flexibility.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "3.1.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Create and manipulate arrays of objects to organize and manage grouped object data.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.6",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "3.1.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO3",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept and types of inheritance and the use of constructors in inheritance",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Apply method overriding and dynamic method dispatch to implement runtime polymorphism.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use abstract classes, final keywords, and interfaces to build structured and extendable programs.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.4",
+            "2.2.4"
+          ],
+          "suggested_pis": [
+            "2.1.2",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Explain the need for exception handling and distinguish between checked and unchecked exceptions",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.1",
+            "2.4.2"
+          ],
+          "suggested_pis": [
+            "12.2.2",
+            "12.2.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO12"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Analyze the flow of control in nested or multiple catch blocks to ensure error handling effectiveness.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4"
+          ],
+          "suggested_pis": [
+            "3.1.5"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Create and use user-defined exceptions to handle domain- specific errors in Java applications.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.5",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "3.1.4",
+            "3.3.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the thread lifecycle and different ways of creating and managing threads in Java.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.2"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement multithreading using Thread class and Runnable interface with appropriate thread methods and priorities.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "2.2.3",
+            "3.1.4"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Handle thread-related exceptions and apply synchronization to avoid race conditions in concurrent programs.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Design efficient multithreaded applications incorporating synchronization, priorities, and exception handling.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "3.2.2",
+            "3.3.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept, purpose, and benefits of using inbuilt and user-defined packages in Java. terms of efficiency and reliability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.2",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO6.2: Implement modular Java applications using package creation, importing, and naming conventions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Develop interactive Java applets using applet life cycle methods and override paint() to draw on the screen.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Analyze the structure of modular Java programs using packages and applets to ensure maintainability and scalability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "1.1.1",
+            "3.1.5"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        }
+      ]
+    },
+    "diversity_on": {
+      "course": "Object Oriented Programming",
+      "n_los": 22,
+      "use_diversity": true,
+      "po_set_agreement": 0.09090909090909091,
+      "po_set_matches": 2,
+      "pi_exact_agreement": 0.0,
+      "pi_exact_matches": 0,
+      "pi_same_po_agreement": 0.09090909090909091,
+      "pi_same_po_matches": 2,
+      "co_agreement": 0.6818181818181818,
+      "co_matches": 15,
+      "disagreements": [
+        {
+          "lo_text": "Describe the features of Java and explain how bytecode, JVM, and JRE contribute to its platform independence.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.1.2",
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": true,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use data types, operators, and control structures to write basic Java programs.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Implement static variables and static functions to demonstrate shared functionality in Java.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO1.4: Construct Java programs using one-dimensional and two- dimensional arrays to manipulate tabular data.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.1",
+            "3.1.4"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Define and use classes, objects, and instance variables to model real-world entities in Java programs.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.1.3",
+            "2.1.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement constructors (default and parameterized) to initialize Java objects",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO5",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Demonstrate method overloading and object passing techniques to achieve functional flexibility.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.4.3",
+            "3.1.6"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Create and manipulate arrays of objects to organize and manage grouped object data.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.6",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept and types of inheritance and the use of constructors in inheritance",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Apply method overriding and dynamic method dispatch to implement runtime polymorphism.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.1.2",
+            "1.4.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use abstract classes, final keywords, and interfaces to build structured and extendable programs.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.4",
+            "2.2.4"
+          ],
+          "suggested_pis": [
+            "2.2.3",
+            "3.3.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Explain the need for exception handling and distinguish between checked and unchecked exceptions",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.1",
+            "2.4.2"
+          ],
+          "suggested_pis": [
+            "12.2.2",
+            "12.2.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO12"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Analyze the flow of control in nested or multiple catch blocks to ensure error handling effectiveness.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4"
+          ],
+          "suggested_pis": [
+            "3.1.5"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Create and use user-defined exceptions to handle domain- specific errors in Java applications.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.5",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "3.3.2",
+            "5.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the thread lifecycle and different ways of creating and managing threads in Java.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.2"
+          ],
+          "suggested_pis": [
+            "1.3.2",
+            "5.2.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement multithreading using Thread class and Runnable interface with appropriate thread methods and priorities.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "3.1.3",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Handle thread-related exceptions and apply synchronization to avoid race conditions in concurrent programs.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "1.5.1",
+            "1.7.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Design efficient multithreaded applications incorporating synchronization, priorities, and exception handling.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "3.2.2",
+            "3.4.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept, purpose, and benefits of using inbuilt and user-defined packages in Java. terms of efficiency and reliability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.2",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO6.2: Implement modular Java applications using package creation, importing, and naming conventions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Develop interactive Java applets using applet life cycle methods and override paint() to draw on the screen.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "12.1.1",
+            "12.1.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO12"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Analyze the structure of modular Java programs using packages and applets to ensure maintainability and scalability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "3.1.7",
+            "12.3.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO12",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        }
+      ],
+      "all_results": [
+        {
+          "lo_text": "Describe the features of Java and explain how bytecode, JVM, and JRE contribute to its platform independence.",
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_pis": [
+            "2.1.2",
+            "1.2.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": true,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use data types, operators, and control structures to write basic Java programs.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "1.1.1"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": true,
+          "pi_set_agree": false,
+          "pi_same_po_agree": true,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Implement static variables and static functions to demonstrate shared functionality in Java.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.6.1"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO1.4: Construct Java programs using one-dimensional and two- dimensional arrays to manipulate tabular data.",
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": true,
+          "published_pis": [
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_pis": [
+            "3.1.1",
+            "3.1.4"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Define and use classes, objects, and instance variables to model real-world entities in Java programs.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.1",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "2.1.3",
+            "2.1.3"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO2"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement constructors (default and parameterized) to initialize Java objects",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.3.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO5",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Demonstrate method overloading and object passing techniques to achieve functional flexibility.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.3",
+            "2.2.3"
+          ],
+          "suggested_pis": [
+            "3.4.3",
+            "3.1.6"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Create and manipulate arrays of objects to organize and manage grouped object data.",
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_co": "CO2",
+          "co_agree": false,
+          "published_pis": [
+            "1.3.6",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "5.1.1",
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept and types of inheritance and the use of constructors in inheritance",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "1.3.2"
+          ],
+          "suggested_pis": [
+            "1.2.2",
+            "1.4.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Apply method overriding and dynamic method dispatch to implement runtime polymorphism.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO3",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "1.1.2",
+            "1.4.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Use abstract classes, final keywords, and interfaces to build structured and extendable programs.",
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.4",
+            "2.2.4"
+          ],
+          "suggested_pis": [
+            "2.2.3",
+            "3.3.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Explain the need for exception handling and distinguish between checked and unchecked exceptions",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.1",
+            "2.4.2"
+          ],
+          "suggested_pis": [
+            "12.2.2",
+            "12.2.2"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO12"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Analyze the flow of control in nested or multiple catch blocks to ensure error handling effectiveness.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4"
+          ],
+          "suggested_pis": [
+            "3.1.5"
+          ],
+          "published_pos": [
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Create and use user-defined exceptions to handle domain- specific errors in Java applications.",
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.5",
+            "1.4.6"
+          ],
+          "suggested_pis": [
+            "3.3.2",
+            "5.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the thread lifecycle and different ways of creating and managing threads in Java.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.2"
+          ],
+          "suggested_pis": [
+            "1.3.2",
+            "5.2.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO5"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Implement multithreading using Thread class and Runnable interface with appropriate thread methods and priorities.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO4",
+          "co_agree": false,
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "suggested_pis": [
+            "3.1.3",
+            "2.2.3"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Handle thread-related exceptions and apply synchronization to avoid race conditions in concurrent programs.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO5",
+          "co_agree": false,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "1.5.1",
+            "1.7.1"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Design efficient multithreaded applications incorporating synchronization, priorities, and exception handling.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "3.2.2",
+            "3.4.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Explain the concept, purpose, and benefits of using inbuilt and user-defined packages in Java. terms of efficiency and reliability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO1",
+          "co_agree": false,
+          "published_pis": [
+            "2.1.2",
+            "3.2.3"
+          ],
+          "suggested_pis": [
+            "1.4.2",
+            "1.1.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO1"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "LO6.2: Implement modular Java applications using package creation, importing, and naming conventions.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.3",
+            "1.4.3"
+          ],
+          "suggested_pis": [
+            "1.3.1",
+            "9.1.2"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO1",
+            "PO9"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        },
+        {
+          "lo_text": "Develop interactive Java applets using applet life cycle methods and override paint() to draw on the screen.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "suggested_pis": [
+            "12.1.1",
+            "12.1.1"
+          ],
+          "published_pos": [
+            "PO1",
+            "PO2"
+          ],
+          "suggested_pos": [
+            "PO12"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": false
+        },
+        {
+          "lo_text": "Analyze the structure of modular Java programs using packages and applets to ensure maintainability and scalability.",
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_co": "CO6",
+          "co_agree": true,
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "suggested_pis": [
+            "3.1.7",
+            "12.3.2"
+          ],
+          "published_pos": [
+            "PO2",
+            "PO3"
+          ],
+          "suggested_pos": [
+            "PO12",
+            "PO3"
+          ],
+          "po_set_agree": false,
+          "pi_set_agree": false,
+          "pi_same_po_agree": false,
+          "top1_pi_agree": false,
+          "top1_pi_same_po": true
+        }
+      ]
+    }
+  },
+  "summary": {
+    "structured_programming": {
+      "diversity_off": {
+        "po_set_agreement": 0.375,
+        "pi_exact_agreement": 0.0,
+        "pi_same_po_agreement": 0.375,
+        "co_agreement": 0.5
+      },
+      "diversity_on": {
+        "po_set_agreement": 0.4166666666666667,
+        "pi_exact_agreement": 0.0,
+        "pi_same_po_agreement": 0.4166666666666667,
+        "co_agreement": 0.5
+      }
+    },
+    "object_oriented_programming": {
+      "diversity_off": {
+        "po_set_agreement": 0.13636363636363635,
+        "pi_exact_agreement": 0.0,
+        "pi_same_po_agreement": 0.13636363636363635,
+        "co_agreement": 0.6818181818181818
+      },
+      "diversity_on": {
+        "po_set_agreement": 0.09090909090909091,
+        "pi_exact_agreement": 0.0,
+        "pi_same_po_agreement": 0.09090909090909091,
+        "co_agreement": 0.6818181818181818
+      }
+    }
+  }
+}
