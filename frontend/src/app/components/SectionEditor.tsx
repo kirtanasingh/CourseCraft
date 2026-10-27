@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus, Trash2, Save, Loader2, ChevronUp, ChevronDown, AlertTriangle } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
+import { CurriculumMappingEditor } from "./CurriculumMappingEditor";
 
 type Theme = ReturnType<typeof useTheme>;
 
@@ -138,9 +139,19 @@ interface SectionEditorProps {
   forceRaw: boolean;
   saving: boolean;
   onSave: (content: unknown) => void;
+  courseId?: string;
+  onReload?: () => void;
 }
 
-export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onSave }: SectionEditorProps) {
+export function SectionEditor({
+  sectionKey,
+  content,
+  forceRaw,
+  saving,
+  onSave,
+  courseId,
+  onReload,
+}: SectionEditorProps) {
   const T = useTheme();
   const thStyle: React.CSSProperties = {
     background: T.surfaceRaised,
@@ -219,6 +230,19 @@ export function SectionEditor({ sectionKey: _key, content, forceRaw, saving, onS
         {rawError && <p className="text-xs mt-2" style={{ color: T.status.danger.text }}>{rawError}</p>}
         {SaveBar}
       </div>
+    );
+  }
+
+  // -------------------- CURRICULUM MAPPING EVIDENCE CHAIN --------------------
+  if (!forceRaw && (sectionKey === "curriculum_mapping" || (draft && typeof draft === "object" && "chain" in draft && "derived" in draft))) {
+    return (
+      <CurriculumMappingEditor
+        courseId={courseId || ""}
+        content={draft}
+        saving={saving}
+        onSave={onSave}
+        onReload={onReload}
+      />
     );
   }
 

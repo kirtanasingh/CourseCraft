@@ -182,47 +182,45 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
             set_cell_text(t4.rows[1].cells[0], "1.")
             set_cell_text(t4.rows[1].cells[1], "NA - Not specified in uploaded syllabus")
 
-    # Performance Indicators: paragraphs 22-32 - Blank / NA unless faculty entered
-    pi_data = ds_secs.get("performance_indicators") or context.get("performance_indicators")
-    if isinstance(pi_data, list) and pi_data:
-        for idx in range(11):
-            p_idx = 22 + idx
-            if p_idx < len(doc.paragraphs):
-                if idx < len(pi_data):
-                    pi_item = pi_data[idx]
-                    pi_str = str(pi_item.get("text") or pi_item.get("description") or pi_item) if isinstance(pi_item, dict) else str(pi_item)
-                    doc.paragraphs[p_idx].text = pi_str
-                else:
-                    doc.paragraphs[p_idx].text = ""
-    else:
-        for idx in range(11):
-            p_idx = 22 + idx
-            if p_idx < len(doc.paragraphs):
-                if idx == 0:
-                    doc.paragraphs[p_idx].text = "NA - Not specified"
-                else:
-                    doc.paragraphs[p_idx].text = ""
+    # Derived curriculum mappings single source of truth
+    derived = context.get("derived_mappings")
+    if not derived:
+        from app.services.catalogue_service import get_catalogue
+        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+        prog = (context.get("course") or {}).get("program") or context.get("program")
+        cat = get_catalogue(prog)
+        if cat:
+            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
+            derived = derive_curriculum_mappings(chain, context, cat)
+            context["derived_mappings"] = derived
 
-    # Table 5: CO to LO mapping
+    # Performance Indicators: paragraphs 22-32 (only PIs actually used in this course from catalogue)
+    active_pis = derived.get("active_pis", []) if derived else []
+    for idx in range(11):
+        p_idx = 22 + idx
+        if p_idx < len(doc.paragraphs):
+            if idx < len(active_pis):
+                pi_item = active_pis[idx]
+                bl = str(pi_item.get("blooms_level") or "Apply").title()
+                doc.paragraphs[p_idx].text = f"PI {pi_item['id']} {bl}: {pi_item.get('text', '')}"
+            else:
+                doc.paragraphs[p_idx].text = "" if active_pis else ("-" if idx == 0 else "")
+
+    # Table 5: CO to LO mapping (identical to AAP Table 7)
+    co_to_los = derived.get("co_to_los", {}) if derived else {}
     t5 = doc.tables[5]
     for idx in range(6):
         r_idx = idx + 1
         if r_idx < len(t5.rows):
+            co_id = f"CO{idx+1}"
             if idx < len(cos):
                 co = cos[idx]
-                set_cell_text(t5.rows[r_idx].cells[0], co.get("co_id", f"CO{idx+1}"))
-                los = co.get("mapped_los")
-                if los:
-                    if isinstance(los, list):
-                        los = ", ".join(str(x) for x in los)
-                    set_cell_text(t5.rows[r_idx].cells[1], str(los))
-                else:
-                    set_cell_text(t5.rows[r_idx].cells[1], "-")
-            else:
-                set_cell_text(t5.rows[r_idx].cells[0], f"CO{idx+1}")
-                set_cell_text(t5.rows[r_idx].cells[1], "-")
+                co_id = co.get("co_id", f"CO{idx+1}")
+            los_str = co_to_los.get(co_id, "-")
+            set_cell_text(t5.rows[r_idx].cells[0], co_id)
+            set_cell_text(t5.rows[r_idx].cells[1], los_str)
 
-    # Table 6: CO to PO Matrix - single shared function with AAP
+    # Table 6: CO to PO Matrix - single shared function with AAP (identical values)
     t6 = doc.tables[6]
     po_dict, pso_dict = get_shared_co_matrices(context)
     for r_idx in range(2, 8):
@@ -230,21 +228,21 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         m = po_dict.get(co_key, {})
         for po_num in range(1, 13):
             val = m.get(f"PO{po_num}")
-            if val is not None and str(val).strip() not in ("", "None", "-", "NA"):
-                val_str = f"{val}/45" if ("/" not in str(val) and str(val) != "-") else str(val)
+            if val is not None and str(val).strip() not in ("", "None", "-", "NA", "0"):
+                val_str = str(val).strip()
                 set_cell_text(t6.rows[r_idx].cells[po_num], val_str)
             else:
                 set_cell_text(t6.rows[r_idx].cells[po_num], "-")
 
-    # Table 7: CO to PSO Matrix - single shared function with AAP
+    # Table 7: CO to PSO Matrix - single shared function with AAP (identical values)
     t7 = doc.tables[7]
     for r_idx in range(1, 7):
         co_key = f"CO{r_idx}"
         m = pso_dict.get(co_key, {})
         for pso_num in range(1, 5):
             val = m.get(f"PSO{pso_num}")
-            if val is not None and str(val).strip() not in ("", "None", "-", "NA"):
-                val_str = f"{val}/45" if ("/" not in str(val) and str(val) != "-") else str(val)
+            if val is not None and str(val).strip() not in ("", "None", "-", "NA", "0"):
+                val_str = str(val).strip()
                 set_cell_text(t7.rows[r_idx].cells[pso_num], val_str)
             else:
                 set_cell_text(t7.rows[r_idx].cells[pso_num], "-")

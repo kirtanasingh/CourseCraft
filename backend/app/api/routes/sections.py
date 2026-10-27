@@ -184,6 +184,8 @@ def approve_document_section_route(
         approved = section_service.approve_document_section(db, course_id, doc_type, section_key)
     except section_service.SectionNotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     meta = next((d for d in DOCUMENT_SECTIONS_MAP.get(doc_type, []) if d["key"] == section_key), None)
     return _to_doc_item(course_id, doc_type, approved, meta)
@@ -200,7 +202,11 @@ def approve_all_document_sections_route(
     if doc_type not in DOCUMENT_TYPES:
         raise HTTPException(status_code=400, detail=f"Invalid document type '{doc_type}'")
 
-    approved_list = section_service.approve_all_document_sections(db, course_id, doc_type)
+    try:
+        approved_list = section_service.approve_all_document_sections(db, course_id, doc_type)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
     canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
     meta_by_key = {d["key"]: d for d in canonical_defs}
     items = [_to_doc_item(course_id, doc_type, s, meta_by_key.get(s.section_key)) for s in approved_list]
@@ -333,3 +339,104 @@ def restore_version(
     except section_service.SectionNotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
     return _to_response(course_id, section)
+
+
+from fastapi import UploadFile, File
+import shutil
+import tempfile
+from pathlib import Path
+
+
+@router.post("/{course_id}/mapping/catalogue/upload")
+def upload_program_catalogue_route(
+    course_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    from app.services.catalogue_service import parse_catalogue_file, save_catalogue
+    from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings, validate_mapping_chain
+    from app.services.document_prefill_service import prefill_document_sections
+
+    suffix = Path(file.filename or "").suffix.lower()
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        tmp_path = Path(tmp.name)
+
+    try:
+        prog = course.program or "General"
+        parsed_cat = parse_catalogue_file(tmp_path, prog)
+        save_catalogue(prog, parsed_cat)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+    # Refresh course mapping section with newly uploaded catalogue
+    ctx = dict(course.context_snapshot or {})
+    chain = draft_evidence_chain(ctx, parsed_cat)
+    derived = derive_curriculum_mappings(chain, ctx, parsed_cat)
+    val = validate_mapping_chain(chain, ctx, parsed_cat)
+
+    mapping_sec = section_service.get_document_section(db, course_id, "mapping", "curriculum_mapping")
+    mapping_sec.content = {
+        "chain": chain,
+        "derived": derived,
+        "catalogue": parsed_cat,
+        "validation": val,
+        "status": "pending",
+    }
+    mapping_sec.status = "pending"
+    mapping_sec.approved = False
+    db.commit()
+
+    return {
+        "message": f"Successfully uploaded and stored catalogue for programme '{prog}'",
+        "catalogue": {
+            "program_name": parsed_cat["program_name"],
+            "pos_count": len(parsed_cat.get("pos", [])),
+            "psos_count": len(parsed_cat.get("psos", [])),
+            "pis_count": len(parsed_cat.get("pis", [])),
+        },
+        "validation": val,
+    }
+
+
+@router.post("/{course_id}/mapping/suggest")
+def suggest_mapping_chain_route(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    from app.services.catalogue_service import get_catalogue
+    from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings, validate_mapping_chain
+
+    prog = course.program or "General"
+    cat = get_catalogue(prog)
+    if not cat:
+        raise HTTPException(status_code=400, detail="Upload the PO/PSO/PI list for this programme")
+
+    ctx = dict(course.context_snapshot or {})
+    chain = draft_evidence_chain(ctx, cat)
+    derived = derive_curriculum_mappings(chain, ctx, cat)
+    val = validate_mapping_chain(chain, ctx, cat)
+
+    mapping_sec = section_service.get_document_section(db, course_id, "mapping", "curriculum_mapping")
+    mapping_sec.content = {
+        "chain": chain,
+        "derived": derived,
+        "catalogue": cat,
+        "validation": val,
+        "status": "pending",
+    }
+    mapping_sec.status = "pending"
+    mapping_sec.approved = False
+    db.commit()
+
+    return {
+        "chain": chain,
+        "derived": derived,
+        "catalogue": cat,
+        "validation": val,
+    }

@@ -640,7 +640,41 @@ def deduplicate_course_code(code_str: Any) -> str:
 def get_shared_co_matrices(context: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, str]], Dict[str, Dict[str, str]]]:
     """Single canonical extractor for CO-PO and CO-PSO mappings shared by AAP and Detailed Syllabus.
     Guarantees both documents output identical values or '-' for every CO/PO/PSO cell.
+    Reads strictly from the approved curriculum mapping evidence chain.
     """
+    derived = context.get("derived_mappings")
+    if not derived:
+        from app.services.catalogue_service import get_catalogue
+        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+        prog = (context.get("course") or {}).get("program") or context.get("program")
+        cat = get_catalogue(prog)
+        if cat:
+            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
+            derived = derive_curriculum_mappings(chain, context, cat)
+            context["derived_mappings"] = derived
+
+    if derived and "co_po_matrix" in derived:
+        po_dict: Dict[str, Dict[str, str]] = {}
+        for co_k, m in derived["co_po_matrix"].items():
+            po_dict[co_k] = {}
+            for p_k, val in m.items():
+                if val is not None and str(val).strip() not in ("", "-", "NA", "None", "0"):
+                    po_dict[co_k][p_k] = str(val).strip()
+                else:
+                    po_dict[co_k][p_k] = "-"
+
+        pso_dict: Dict[str, Dict[str, str]] = {}
+        for co_k, m in derived.get("co_pso_matrix", {}).items():
+            pso_dict[co_k] = {}
+            for p_k, val in m.items():
+                if val is not None and str(val).strip() not in ("", "-", "NA", "None", "0"):
+                    pso_dict[co_k][p_k] = str(val).strip()
+                else:
+                    pso_dict[co_k][p_k] = "-"
+
+        return po_dict, pso_dict
+
+    # If catalogue is missing or not yet uploaded: leave all mapping cells "-"
     co_po_raw = context.get("co_po_mapping") or (context.get("detailed_syllabus_sections") or {}).get("co_po_matrix") or []
     co_pso_raw = context.get("co_pso_mapping") or (context.get("detailed_syllabus_sections") or {}).get("co_pso_matrix") or []
 
@@ -649,7 +683,7 @@ def get_shared_co_matrices(context: Dict[str, Any]) -> Tuple[Dict[str, Dict[str,
     if isinstance(co_pso_raw, dict):
         co_pso_raw = co_pso_raw.get("co_pso_mapping") or []
 
-    po_dict: Dict[str, Dict[str, str]] = {}
+    po_dict = {}
     if isinstance(co_po_raw, list):
         for idx, item in enumerate(co_po_raw):
             if isinstance(item, dict):
@@ -659,10 +693,12 @@ def get_shared_co_matrices(context: Dict[str, Any]) -> Tuple[Dict[str, Dict[str,
                 for p_num in range(1, 13):
                     k = f"PO{p_num}"
                     val = mappings.get(k) or mappings.get(k.lower()) or mappings.get(f"PO {p_num}")
-                    if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
+                    if val is not None and str(val).strip() not in ("", "-", "NA", "None", "0"):
                         po_dict[co_key][k] = str(val).strip()
+                    else:
+                        po_dict[co_key][k] = "-"
 
-    pso_dict: Dict[str, Dict[str, str]] = {}
+    pso_dict = {}
     if isinstance(co_pso_raw, list):
         for idx, item in enumerate(co_pso_raw):
             if isinstance(item, dict):
@@ -672,8 +708,10 @@ def get_shared_co_matrices(context: Dict[str, Any]) -> Tuple[Dict[str, Dict[str,
                 for p_num in range(1, 5):
                     k = f"PSO{p_num}"
                     val = mappings.get(k) or mappings.get(k.lower()) or mappings.get(f"PSO {p_num}")
-                    if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
+                    if val is not None and str(val).strip() not in ("", "-", "NA", "None", "0"):
                         pso_dict[co_key][k] = str(val).strip()
+                    else:
+                        pso_dict[co_key][k] = "-"
 
     return po_dict, pso_dict
 

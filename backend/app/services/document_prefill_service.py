@@ -131,15 +131,29 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
         ) if c_name else "NA"
     }
 
-    # 4. Learning outcomes & assessment criteria table
+    # 4. Learning outcomes & assessment criteria table (grounded in approved chain)
     lo_criteria = []
-    annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
-    for idx in range(max(len(cos), len(annexure_data), len(modules), 4)):
-        co_stmt = cos[idx].get("statement") if idx < len(cos) else ""
-        an_item = annexure_data[idx] if idx < len(annexure_data) else None
-        lo_text = (an_item.get("lo") if isinstance(an_item, dict) else "") or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {c_name}" if c_name else "NA")
-        crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else "") or (f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {c_name}." if c_name else "NA")
-        lo_criteria.append({"learning_outcome": lo_text, "assessment_criteria": crit_text})
+    derived = context.get("derived_mappings")
+    if not derived:
+        from app.services.catalogue_service import get_catalogue
+        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+        cat = get_catalogue(course.program or context.get("program"))
+        if cat:
+            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
+            derived = derive_curriculum_mappings(chain, context, cat)
+            context["derived_mappings"] = derived
+
+    if derived and derived.get("handbook_outcomes_criteria"):
+        lo_criteria = derived["handbook_outcomes_criteria"]
+    else:
+        annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
+        target_len = len(cos) if cos else (len(modules) if modules else 4)
+        for idx in range(target_len):
+            co_stmt = cos[idx].get("statement") if idx < len(cos) else ""
+            an_item = annexure_data[idx] if idx < len(annexure_data) else None
+            lo_text = (an_item.get("lo") if isinstance(an_item, dict) else "") or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}")
+            crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or "NA"
+            lo_criteria.append({"learning_outcome": lo_text, "assessment_criteria": crit_text})
 
     # 5. Syllabus Table
     syllabus_table = []
@@ -364,31 +378,44 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
         p_title = p.get("title") or p.get("experiment_name") if isinstance(p, dict) else str(p)
         practicals_table.append({"sr_no": idx + 1, "topic": p_title})
 
-    # 9. Performance Indicators
-    pis = [
-        {"pi_code": "PI 1.4.2", "level": "Understanding", "statement": f"Explain the functions of specialized components in {c_name}."},
-        {"pi_code": "PI 1.4.3", "level": "Applying", "statement": f"Implement domain-specific tools and software frameworks for {c_name}."},
-        {"pi_code": "PI 2.1.3", "level": "Applying", "statement": "Use standard problem-identification techniques to formulate engineering problems."},
-        {"pi_code": "PI 2.3.3", "level": "Applying", "statement": f"Construct a computational model to represent complex {c_name} systems."},
-        {"pi_code": "PI 2.4.4", "level": "Analyzing", "statement": "Examine the results of the solution process to determine trends and patterns."},
-        {"pi_code": "PI 5.2.3", "level": "Applying", "statement": "Use discipline-specific programming languages and verification tools."},
-    ]
+    # Derived curriculum mappings single source of truth
+    derived = context.get("derived_mappings")
+    if not derived:
+        from app.services.catalogue_service import get_catalogue
+        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+        cat = get_catalogue(course.program or context.get("program"))
+        if cat:
+            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
+            derived = derive_curriculum_mappings(chain, context, cat)
+            context["derived_mappings"] = derived
 
-    # 10. Mappings
+    # 9. Performance Indicators (only PIs actually used in this course from catalogue)
+    pis = []
+    if derived and derived.get("active_pis"):
+        for p in derived["active_pis"]:
+            pis.append({
+                "pi_code": f"PI {p['id']}",
+                "level": str(p.get("blooms_level") or "Apply").title(),
+                "statement": p.get("text", ""),
+            })
+
+    # 10. Mappings (from single shared derived mappings)
     co_lo_mapping = []
     co_po_mapping = []
     co_pso_mapping = []
-    for idx, co in enumerate(outcomes):
-        co_id = co["co_id"]
-        co_lo_mapping.append({"co_id": co_id, "lo_mapped": f"LO {idx+1}"})
-        co_po_mapping.append({
-            "co_id": co_id,
-            "mappings": {"PO1": 3, "PO2": 2, "PO3": 2, "PO4": 1, "PO5": 2, "PO6": 0, "PO7": 0, "PO8": 0, "PO9": 1, "PO10": 1, "PO11": 0, "PO12": 2}
-        })
-        co_pso_mapping.append({
-            "co_id": co_id,
-            "mappings": {"PSO1": 3, "PSO2": 2, "PSO3": 1, "PSO4": 1}
-        })
+    if derived:
+        for co_id, los in (derived.get("co_to_los") or {}).items():
+            co_lo_mapping.append({"co_id": co_id, "lo_mapped": los})
+        for co_id, m in (derived.get("co_po_matrix") or {}).items():
+            co_po_mapping.append({"co_id": co_id, "mappings": m})
+        for co_id, m in (derived.get("co_pso_matrix") or {}).items():
+            co_pso_mapping.append({"co_id": co_id, "mappings": m})
+    else:
+        for co in outcomes:
+            co_id = co["co_id"]
+            co_lo_mapping.append({"co_id": co_id, "lo_mapped": "-"})
+            co_po_mapping.append({"co_id": co_id, "mappings": {f"PO{p}": "-" for p in range(1, 13)}})
+            co_pso_mapping.append({"co_id": co_id, "mappings": {f"PSO{p}": "-" for p in range(1, 5)}})
 
     # 11. Textbooks
     tb_list = []
@@ -552,6 +579,44 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
     }
 
 
+def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
+    from app.services.catalogue_service import get_catalogue
+    from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings, validate_mapping_chain
+    cat = get_catalogue(course.program or context.get("program"))
+    if not cat:
+        return {
+            "curriculum_mapping": {
+                "chain": None,
+                "derived": None,
+                "catalogue": None,
+                "validation": {
+                    "is_valid": False,
+                    "errors": ["Upload the PO/PSO/PI list for this programme"],
+                    "warnings": [],
+                },
+                "status": "blocked",
+            }
+        }
+    chain = context.get("curriculum_mapping")
+    if not chain or not chain.get("learning_outcomes"):
+        chain = draft_evidence_chain(context, cat)
+        context["curriculum_mapping"] = chain
+
+    derived = derive_curriculum_mappings(chain, context, cat)
+    val = validate_mapping_chain(chain, context, cat)
+    context["derived_mappings"] = derived
+
+    return {
+        "curriculum_mapping": {
+            "chain": chain,
+            "derived": derived,
+            "catalogue": cat,
+            "validation": val,
+            "status": "approved" if chain.get("approved") else "pending",
+        }
+    }
+
+
 def prefill_document_sections(db: Session, course: Course, doc_type: str) -> List[AAPSection]:
     """Retrieves existing sections or pre-populates grounded sections for doc_type."""
     existing_sections = (
@@ -561,7 +626,8 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
     )
 
     canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
-    if existing_sections and len(existing_sections) >= len(canonical_defs):
+    existing_keys = {s.section_key for s in existing_sections}
+    if existing_sections and all(d["key"] in existing_keys for d in canonical_defs):
         # Already populated; order according to canonical_defs
         sec_dict = {s.section_key: s for s in existing_sections}
         ordered = [sec_dict[d["key"]] for d in canonical_defs if d["key"] in sec_dict]
@@ -580,7 +646,9 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
     c_name = course.course_name or ""
     c_code = course.course_code or ""
 
-    if doc_type == "handbook":
+    if doc_type == "mapping":
+        data_by_key = prefill_mapping_sections(course, context)
+    elif doc_type == "handbook":
         data_by_key = prefill_handbook_sections(course, context)
     elif doc_type == "detailed_syllabus":
         data_by_key = prefill_detailed_syllabus_sections(course, context)

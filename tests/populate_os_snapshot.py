@@ -69,7 +69,16 @@ if c:
         {"title": "Simulation of FIFO and LRU page replacement algorithms", "module_no": 4},
         {"title": "Simulation of SCAN and C-SCAN disk scheduling algorithms", "module_no": 5},
     ]
+    snap["course_outcomes"] = [
+        {"co_id": "CO1", "statement": "Understand operating system structures, kernel architecture, and system calls.", "blooms_level": "understand"},
+        {"co_id": "CO2", "statement": "Analyze CPU scheduling algorithms, thread states, and process management techniques.", "blooms_level": "analyze"},
+        {"co_id": "CO3", "statement": "Apply synchronization primitives, POSIX semaphores, and deadlock avoidance algorithms.", "blooms_level": "apply"},
+        {"co_id": "CO4", "statement": "Evaluate memory management schemes, paging, segmentation, and virtual memory thrashing.", "blooms_level": "evaluate"},
+        {"co_id": "CO5", "statement": "Analyze file systems, storage architecture, disk scheduling, and RAID configurations.", "blooms_level": "analyze"},
+        {"co_id": "CO6", "statement": "Apply protection models, access matrices, and security mechanisms to isolate processes.", "blooms_level": "apply"},
+    ]
+    c.program = "B.Tech in Information Technology"
     c.context_snapshot = snap
     db.commit()
-    print("Successfully populated OS003 context_snapshot with 6 modules, 36 hours, textbooks, and practicals.")
+    print("Successfully populated OS003 context_snapshot with 6 modules, 6 COs, 36 hours, textbooks, and practicals.")
 db.close()

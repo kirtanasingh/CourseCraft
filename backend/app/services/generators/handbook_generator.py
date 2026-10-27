@@ -385,24 +385,53 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo))
                 set_cell_text(t1.rows[r_idx].cells[1], _safe_str(cr))
     else:
-        annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
-        target_loc = len(cos) if cos else (len(annexure_data) if annexure_data else 6)
-        curr_loc = len(t1.rows) - 1
-        while curr_loc < target_loc:
-            clone_table_row(t1, len(t1.rows) - 1)
-            curr_loc += 1
-        while curr_loc > target_loc and len(t1.rows) > 2:
-            remove_row(t1, len(t1.rows) - 1)
-            curr_loc -= 1
-        for idx in range(target_loc):
-            r_idx = idx + 1
-            if r_idx < len(t1.rows):
-                co_stmt = cos[idx].get("statement") if idx < len(cos) else None
-                an_item = annexure_data[idx] if idx < len(annexure_data) else None
-                lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}: Core competence in {course_name}")
-                crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or f"Demonstrate clear comprehension of key definitions, workflows, and theoretical bases of {course_name}."
-                set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
-                set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
+        derived = context.get("derived_mappings")
+        if not derived:
+            from app.services.catalogue_service import get_catalogue
+            from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+            prog = (context.get("course") or {}).get("program") or context.get("program")
+            cat = get_catalogue(prog)
+            if cat:
+                chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
+                derived = derive_curriculum_mappings(chain, context, cat)
+                context["derived_mappings"] = derived
+
+        derived_loc = derived.get("handbook_outcomes_criteria") if derived else None
+        if derived_loc and isinstance(derived_loc, list) and len(derived_loc) > 0:
+            target_loc = len(derived_loc)
+            curr_loc = len(t1.rows) - 1
+            while curr_loc < target_loc:
+                clone_table_row(t1, len(t1.rows) - 1)
+                curr_loc += 1
+            while curr_loc > target_loc and len(t1.rows) > 2:
+                remove_row(t1, len(t1.rows) - 1)
+                curr_loc -= 1
+            for idx, item in enumerate(derived_loc):
+                r_idx = idx + 1
+                if r_idx < len(t1.rows):
+                    lo = item.get("learning_outcome") or ""
+                    cr = item.get("assessment_criteria") or "NA"
+                    set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo))
+                    set_cell_text(t1.rows[r_idx].cells[1], _safe_str(cr))
+        else:
+            annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
+            target_loc = len(cos) if cos else (len(annexure_data) if annexure_data else 6)
+            curr_loc = len(t1.rows) - 1
+            while curr_loc < target_loc:
+                clone_table_row(t1, len(t1.rows) - 1)
+                curr_loc += 1
+            while curr_loc > target_loc and len(t1.rows) > 2:
+                remove_row(t1, len(t1.rows) - 1)
+                curr_loc -= 1
+            for idx in range(target_loc):
+                r_idx = idx + 1
+                if r_idx < len(t1.rows):
+                    co_stmt = cos[idx].get("statement") if idx < len(cos) else None
+                    an_item = annexure_data[idx] if idx < len(annexure_data) else None
+                    lo_text = (an_item.get("lo") if isinstance(an_item, dict) else None) or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}")
+                    crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or "NA"
+                    set_cell_text(t1.rows[r_idx].cells[0], _safe_str(lo_text))
+                    set_cell_text(t1.rows[r_idx].cells[1], _safe_str(crit_text))
 
     # Table 2: Syllabus Table
     t2 = doc.tables[2]

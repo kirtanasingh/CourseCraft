@@ -10,15 +10,24 @@ Mirrors real template sections in exact order for:
 
 from typing import Any, Dict, List, Optional
 
-DOCUMENT_TYPES = ["aap", "detailed_syllabus", "handbook", "audit", "question_paper"]
+DOCUMENT_TYPES = ["mapping", "aap", "detailed_syllabus", "handbook", "audit", "question_paper"]
 
 DOCUMENT_DISPLAY_NAMES = {
+    "mapping": "Curriculum Mapping (CO-LO-PI-PO)",
     "aap": "Academic Activity Plan (AAP)",
     "detailed_syllabus": "Detailed Syllabus",
     "handbook": "Course Handbook",
     "audit": "Question Paper Audit",
     "question_paper": "Question Paper",
 }
+
+MAPPING_SECTIONS = [
+    {
+        "key": "curriculum_mapping",
+        "title": "Curriculum Mapping & Evidence Chain",
+        "description": "Auditable CO -> Learning Outcome -> PI -> PO/PSO mapping, editable LO tags, and computed matrices",
+    }
+]
 
 # Canonical section definitions in exact template order
 HANDBOOK_SECTIONS = [
@@ -76,6 +85,7 @@ QUESTION_PAPER_SECTIONS = [
 ]
 
 DOCUMENT_SECTIONS_MAP = {
+    "mapping": MAPPING_SECTIONS,
     "aap": AAP_SECTIONS,
     "detailed_syllabus": DETAILED_SYLLABUS_SECTIONS,
     "handbook": HANDBOOK_SECTIONS,

@@ -447,6 +447,18 @@ export const sectionsApi = {
     authorizedRequest<AllDocumentsApprovalStatusResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/approval-status`, {
       method: "GET",
     }),
+  uploadProgrammeCatalogue: (courseId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return authorizedRequest<any>(`/api/sections/${encodeURIComponent(courseId)}/mapping/catalogue/upload`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  suggestMappingChain: (courseId: string) =>
+    authorizedRequest<any>(`/api/sections/${encodeURIComponent(courseId)}/mapping/suggest`, {
+      method: "POST",
+    }),
 };
 
 

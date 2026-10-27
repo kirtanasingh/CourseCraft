@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 # Per-document section containers read by the individual generators.
 _DOC_SECTION_CONTEXT_KEYS = {
+    "mapping": "mapping_sections",
     "handbook": "handbook_sections",
     "detailed_syllabus": "detailed_syllabus_sections",
     "audit": "audit_sections",
@@ -79,6 +80,23 @@ def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
         ctx["canonical_modules"] = can_mods
         ctx["modules"] = can_mods
         ctx["total_hours"] = sum(int(m.get("hours") or 0) for m in can_mods)
+
+    from app.services.catalogue_service import get_catalogue
+    from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+    prog = course.program or (ctx.get("course") or {}).get("program") or ctx.get("program")
+    cat = get_catalogue(prog)
+    mapping_sec = per_doc.get("mapping", {}).get("curriculum_mapping") or ctx.get("curriculum_mapping")
+    chain = None
+    if isinstance(mapping_sec, dict):
+        chain = mapping_sec.get("chain") or mapping_sec
+    if not chain and cat:
+        chain = draft_evidence_chain(ctx, cat)
+    if chain and cat:
+        derived = derive_curriculum_mappings(chain, ctx, cat)
+        ctx["derived_mappings"] = derived
+        ctx["curriculum_mapping"] = chain
+    else:
+        ctx["derived_mappings"] = None
 
     return ctx
 

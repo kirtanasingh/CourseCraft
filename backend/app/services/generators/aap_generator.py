@@ -146,18 +146,32 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t3.rows[2].cells[2], beh)
 
     # ==========================================
-    # 1.b Course Outcomes Statements (Table 5)
+    # 1.b Course Outcomes Statements (Table 5) & 1.c CO mapped to LOs (Table 7)
+    # Read strictly from single approved curriculum mapping chain
     # ==========================================
+    derived = context.get("derived_mappings")
+    if not derived:
+        from app.services.catalogue_service import get_catalogue
+        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+        prog = (context.get("course") or {}).get("program") or context.get("program")
+        cat = get_catalogue(prog)
+        if cat:
+            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
+            derived = derive_curriculum_mappings(chain, context, cat)
+            context["derived_mappings"] = derived
+
+    co_to_mods = derived.get("co_to_modules", {}) if derived else {}
+    co_to_los = derived.get("co_to_los", {}) if derived else {}
+
     t5 = doc.tables[5]
     for i in range(1, 7):
         co_idx = i - 1
+        co_id = f"CO{i}"
         if co_idx < len(cos):
             co = cos[co_idx]
             co_id = co.get("co_id") or co.get("no") or f"CO{i}"
             stmt = co.get("statement") or co.get("text") or ""
-            mods = co.get("related_modules") or co.get("modules") or f"Module {i}"
-            if isinstance(mods, list):
-                mods = ", ".join(str(m) for m in mods)
+            mods = co_to_mods.get(co_id) or (", ".join(str(m) for m in co.get("related_modules")) if isinstance(co.get("related_modules"), list) else co.get("related_modules")) or f"Module {i}"
             set_cell_text(t5.rows[i].cells[0], co_id)
             set_cell_text(t5.rows[i].cells[1], stmt)
             set_cell_text(t5.rows[i].cells[2], str(mods))
@@ -166,18 +180,14 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t5.rows[i].cells[1], "NA")
             set_cell_text(t5.rows[i].cells[2], "-")
 
-    # ==========================================
-    # 1.c CO mapped to Learning Outcomes (Table 7)
-    # ==========================================
     t7 = doc.tables[7]
     for i in range(1, 7):
         co_idx = i - 1
+        co_id = f"CO{i}"
         if co_idx < len(cos):
             co = cos[co_idx]
             co_id = co.get("co_id") or f"CO{i}"
-            los = co.get("mapped_los") or f"{i}.1, {i}.2, {i}.3"
-            if isinstance(los, list):
-                los = ", ".join(str(x) for x in los)
+            los = co_to_los.get(co_id) or (", ".join(str(x) for x in co.get("mapped_los")) if isinstance(co.get("mapped_los"), list) else co.get("mapped_los")) or "-"
             set_cell_text(t7.rows[i].cells[0], co_id)
             set_cell_text(t7.rows[i].cells[1], str(los))
         else:
@@ -195,8 +205,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         m = po_map_dict.get(co_key, {})
         for po_num in range(1, 13):
             val = m.get(f"PO{po_num}")
-            if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
-                val_str = f"{val}/45" if "/" not in str(val) else str(val)
+            if val is not None and str(val).strip() not in ("", "-", "NA", "None", "0"):
+                val_str = str(val).strip()
                 set_cell_text(t9.rows[r_idx].cells[po_num], val_str)
             else:
                 set_cell_text(t9.rows[r_idx].cells[po_num], "-")
@@ -208,8 +218,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             m = pso_map_dict.get(co_key, {})
             for pso_num in range(1, 5):
                 val = m.get(f"PSO{pso_num}")
-                if val is not None and str(val).strip() not in ("", "-", "NA", "None"):
-                    val_str = f"{val}/45" if "/" not in str(val) else str(val)
+                if val is not None and str(val).strip() not in ("", "-", "NA", "None", "0"):
+                    val_str = str(val).strip()
                     set_cell_text(t11.rows[r_idx].cells[pso_num], val_str)
                 else:
                     set_cell_text(t11.rows[r_idx].cells[pso_num], "-")
@@ -333,7 +343,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                     if len(r.cells) > 5:
                         set_cell_text(r.cells[5], f"{isa_p}%")
                     if len(r.cells) > 6:
-                        set_cell_text(r.cells[6], "PI 1.4.2, PI 2.4.4" if mod_idx < 4 else "PI 3.1.3")
+                        pi_val = derived.get("module_pis", {}).get(m_num, "-") if derived else "-"
+                        set_cell_text(r.cells[6], pi_val)
                 else:
                     set_cell_text(r.cells[1], "NA")
                     set_cell_text(r.cells[2], "-")
@@ -346,9 +357,11 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 if m_match:
                     m_num = int(m_match.group(1))
                     lo_num = int(m_match.group(2))
-                    mod_idx = m_num - 1
+                    lo_key = f"{m_num}.{lo_num}"
                     lo_desc = "NA"
-                    if mod_idx < len(modules):
+                    if derived and "lo_rows_formatted" in derived and lo_key in derived["lo_rows_formatted"]:
+                        lo_desc = derived["lo_rows_formatted"][lo_key]
+                    elif mod_idx < len(modules):
                         mod = modules[mod_idx]
                         mod_los = mod.get("learning_outcomes") or []
                         if lo_num - 1 < len(mod_los):
@@ -838,7 +851,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     # Annexure: Assessment Criteria (Table 88)
     # ==========================================
-    annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
+    annexure_data = (derived.get("annexure_criteria") if derived else None) or context.get("annexure") or context.get("learning_outcomes_criteria") or []
     t88 = doc.tables[88]
     for a_idx in range(len(t88.rows) - 1):
         r = t88.rows[a_idx + 1]
@@ -846,17 +859,12 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             item = annexure_data[a_idx]
             if isinstance(item, dict):
                 set_cell_text(r.cells[0], _safe_str(item.get("lo"), f"LO {a_idx+1}"))
-                set_cell_text(r.cells[1], _safe_str(item.get("criteria"), "Criteria details"))
+                set_cell_text(r.cells[1], _safe_str(item.get("criteria"), "NA"))
                 set_cell_text(r.cells[2], _safe_str(item.get("evaluated_in"), "ISA, MSE, ESE"))
         else:
-            co_stmt = cos[a_idx].get("statement") if a_idx < len(cos) else None
-            m_info = modules[a_idx] if a_idx < len(modules) else {}
-            m_title = m_info.get("title") or f"Module {a_idx+1}"
-            lo_label = f"LO {a_idx+1}: {co_stmt[:50]}..." if co_stmt else f"LO {a_idx+1}: Competence in {m_title}"
-            crit = f"Demonstrate clear understanding of {m_title} principles and solve course-specific engineering problems."
-            set_cell_text(r.cells[0], lo_label)
-            set_cell_text(r.cells[1], crit)
-            set_cell_text(r.cells[2], "ISA, MSE, ESE")
+            set_cell_text(r.cells[0], "-")
+            set_cell_text(r.cells[1], "NA")
+            set_cell_text(r.cells[2], "-")
 
     # Final scrubber pass to guarantee zero residual template strings
     scrub_template_residuals(doc, course_name, course_code, faculty_list, semester=semester, department=program)

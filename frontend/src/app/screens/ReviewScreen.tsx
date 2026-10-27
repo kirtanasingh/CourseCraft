@@ -11,6 +11,7 @@ import { Toaster } from "../components/ui/sonner";
 import { courseApi, sectionsApi, DocumentSectionItem, AllDocumentsApprovalStatusResponse } from "../lib/api";
 
 const DOC_TABS = [
+  { key: "mapping", label: "Mapping", icon: "🔗" },
   { key: "aap", label: "AAP", icon: "📘" },
   { key: "detailed_syllabus", label: "Detailed Syllabus", icon: "📖" },
   { key: "handbook", label: "Handbook", icon: "📚" },
@@ -22,7 +23,7 @@ export function ReviewScreen() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const courseId = searchParams.get("course");
-  const docParam = searchParams.get("doc") || "aap";
+  const docParam = searchParams.get("doc") || "mapping";
 
   const [activeDoc, setActiveDoc] = useState<string>(docParam);
   const T = useTheme();
@@ -364,6 +365,8 @@ export function ReviewScreen() {
                         forceRaw={showRaw}
                         saving={saving}
                         onSave={handleSaveSection}
+                        courseId={courseId ?? undefined}
+                        onReload={() => void loadData(activeDoc)}
                       />
                     </div>
                   </>

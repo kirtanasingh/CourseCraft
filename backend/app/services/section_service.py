@@ -97,6 +97,13 @@ def get_document_section(db: Session, course_id: uuid.UUID, doc_type: str, secti
     )
     section = db.execute(stmt).scalar_one_or_none()
     if not section:
+        from app.models.course import Course
+        from app.services.document_prefill_service import prefill_document_sections
+        course = db.get(Course, course_id)
+        if course:
+            prefill_document_sections(db, course, doc_type)
+            section = db.execute(stmt).scalar_one_or_none()
+    if not section:
         raise SectionNotFound(f"No section '{section_key}' in document '{doc_type}' for course {course_id}")
     return section
 
@@ -109,10 +116,68 @@ def apply_document_faculty_edit(
     new_content: Any,
     edited_by: uuid.UUID,
 ) -> AAPSection:
+    from app.models.course import Course
     section = get_document_section(db, course_id, doc_type, section_key)
+    course = db.get(Course, course_id)
+
+    if doc_type == "mapping" and section_key == "curriculum_mapping":
+        from app.services.catalogue_service import get_catalogue
+        from app.services.mapping_engine import derive_curriculum_mappings, validate_mapping_chain
+        cat = get_catalogue(course.program if course else None)
+        chain = new_content.get("chain") if isinstance(new_content, dict) and "chain" in new_content else new_content
+        if cat and isinstance(chain, dict):
+            ctx_snap = dict(course.context_snapshot or {}) if course else {}
+            derived = derive_curriculum_mappings(chain, ctx_snap, cat)
+            val = validate_mapping_chain(chain, ctx_snap, cat)
+            chain["approved"] = False
+            new_content = {
+                "chain": chain,
+                "derived": derived,
+                "catalogue": cat,
+                "validation": val,
+                "status": "faculty_edited",
+            }
+            if course:
+                ctx_snap["curriculum_mapping"] = chain
+                ctx_snap["derived_mappings"] = derived
+                course.context_snapshot = ctx_snap
+
+            # Invalidate dependent document mapping sections: set to needs_review
+            dep_keys = [
+                ("aap", "mapping_matrix"),
+                ("aap", "nba_annexure"),
+                ("detailed_syllabus", "mappings"),
+                ("detailed_syllabus", "performance_indicators"),
+                ("handbook", "learning_outcomes_criteria"),
+            ]
+            for dep_doc, dep_key in dep_keys:
+                stmt = select(AAPSection).where(
+                    AAPSection.course_id == course_id,
+                    AAPSection.document_type == dep_doc,
+                    AAPSection.section_key == dep_key,
+                )
+                dep_sec = db.execute(stmt).scalar_one_or_none()
+                if dep_sec:
+                    dep_sec.status = "needs_review"
+                    dep_sec.approved = False
+                    dep_sec.needs_review = True
+                    # Also update content with fresh derived mapping data
+                    if dep_key == "mappings" and isinstance(dep_sec.content, dict):
+                        dep_sec.content["co_lo_mapping"] = [{"co_id": co, "lo_mapped": los} for co, los in derived.get("co_to_los", {}).items()]
+                        dep_sec.content["co_po_mapping"] = [{"co_id": co, "mappings": m} for co, m in derived.get("co_po_matrix", {}).items()]
+                        dep_sec.content["co_pso_mapping"] = [{"co_id": co, "mappings": m} for co, m in derived.get("co_pso_matrix", {}).items()]
+                    elif dep_key == "performance_indicators":
+                        dep_sec.content = [
+                            {"pi_code": f"PI {p['id']}", "level": str(p.get("blooms_level") or "Apply").title(), "statement": p.get("text", "")}
+                            for p in derived.get("active_pis", [])
+                        ]
+                    elif dep_key == "learning_outcomes_criteria":
+                        dep_sec.content = derived.get("handbook_outcomes_criteria", [])
+
     section.content = new_content
     section.faculty_override = True
     section.status = "faculty_edited"
+    section.approved = False
     section.version += 1
     _snapshot_version(db, section, edit_type="faculty_edit", edited_by=edited_by)
     db.commit()
@@ -123,7 +188,35 @@ def apply_document_faculty_edit(
 def approve_document_section(
     db: Session, course_id: uuid.UUID, doc_type: str, section_key: str
 ) -> AAPSection:
+    from app.models.course import Course
     section = get_document_section(db, course_id, doc_type, section_key)
+
+    if doc_type == "mapping" and section_key == "curriculum_mapping":
+        val = section.content.get("validation") if isinstance(section.content, dict) else None
+        if val and not val.get("is_valid"):
+            err_msg = "; ".join(val.get("errors", ["Mapping validation failed"]))
+            raise ValueError(f"Cannot approve mapping with blocking errors: {err_msg}")
+        # Mark chain approved
+        if isinstance(section.content, dict) and "chain" in section.content:
+            section.content["chain"]["approved"] = True
+            section.content["status"] = "approved"
+            course = db.get(Course, course_id)
+            if course and isinstance(course.context_snapshot, dict):
+                ctx_snap = dict(course.context_snapshot)
+                ctx_snap["curriculum_mapping"] = section.content["chain"]
+                course.context_snapshot = ctx_snap
+
+    # Gating check: dependent mapping sections require approved curriculum mapping
+    if doc_type in ("aap", "detailed_syllabus", "handbook") and section_key in ("mapping_matrix", "mappings", "learning_outcomes_criteria"):
+        stmt = select(AAPSection).where(
+            AAPSection.course_id == course_id,
+            AAPSection.document_type == "mapping",
+            AAPSection.section_key == "curriculum_mapping",
+        )
+        map_sec = db.execute(stmt).scalar_one_or_none()
+        if not map_sec or (map_sec.status != "approved" and not map_sec.approved):
+            raise ValueError("Curriculum Mapping must be approved before approving AAP, Detailed Syllabus, or Handbook mapping sections.")
+
     section.status = "approved"
     section.approved = True
     section.needs_review = False
@@ -137,6 +230,17 @@ def approve_all_document_sections(
 ) -> list[AAPSection]:
     from app.models.course import Course
     from app.services.document_prefill_service import prefill_document_sections
+
+    # Gating check for bulk approval
+    if doc_type in ("aap", "detailed_syllabus", "handbook"):
+        stmt = select(AAPSection).where(
+            AAPSection.course_id == course_id,
+            AAPSection.document_type == "mapping",
+            AAPSection.section_key == "curriculum_mapping",
+        )
+        map_sec = db.execute(stmt).scalar_one_or_none()
+        if not map_sec or (map_sec.status != "approved" and not map_sec.approved):
+            raise ValueError(f"Curriculum Mapping must be approved before approving all sections for {doc_type}.")
 
     stmt = select(AAPSection).where(
         AAPSection.course_id == course_id,
