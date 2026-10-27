@@ -146,51 +146,128 @@ DEFAULT_IT_PSOS = [
     },
 ]
 
-# Official Performance Indicators (AICTE / NBA Examination Reforms Scheme)
-DEFAULT_IT_PIS = [
-    # PO1 PIs
-    {"id": "1.1.1", "po_num": 1, "text": "Apply mathematical principles, linear algebra, and calculus to formulate engineering problems.", "blooms_level": "apply"},
-    {"id": "1.2.1", "po_num": 1, "text": "Apply principles of basic sciences and physics to model engineering phenomena.", "blooms_level": "apply"},
-    {"id": "1.3.1", "po_num": 1, "text": "Apply computer science principles, discrete mathematics, and algorithmic paradigms to solve computational challenges.", "blooms_level": "apply"},
-    {"id": "1.4.1", "po_num": 1, "text": "Synthesize core engineering fundamentals and system architecture principles to evaluate technical designs.", "blooms_level": "analyze"},
-    # PO2 PIs
-    {"id": "2.1.1", "po_num": 2, "text": "Identify and formulate engineering problem statements from requirements and technical literature.", "blooms_level": "understand"},
-    {"id": "2.1.2", "po_num": 2, "text": "Identify operational constraints, assumptions, and boundary conditions in complex problem definitions.", "blooms_level": "analyze"},
-    {"id": "2.2.1", "po_num": 2, "text": "Formulate mathematical and logical specifications to model engineering systems.", "blooms_level": "analyze"},
-    {"id": "2.3.1", "po_num": 2, "text": "Analyze engineering problems using first principles, data validation, and diagnostic methodologies.", "blooms_level": "analyze"},
-    {"id": "2.4.1", "po_num": 2, "text": "Perform root cause analysis, error analysis, and evaluate trade-offs in computational pipelines.", "blooms_level": "evaluate"},
-    # PO3 PIs
-    {"id": "3.1.1", "po_num": 3, "text": "Design system architecture, modular components, and software interfaces to meet desired specifications.", "blooms_level": "create"},
-    {"id": "3.2.1", "po_num": 3, "text": "Implement solutions with rigorous consideration for reliability, security, maintainability, and societal impact.", "blooms_level": "apply"},
-    {"id": "3.3.1", "po_num": 3, "text": "Evaluate alternative design solutions against cost, performance, and scalability trade-offs.", "blooms_level": "evaluate"},
-    # PO4 PIs
-    {"id": "4.1.1", "po_num": 4, "text": "Design experiments, test benches, and benchmarking setups to investigate complex system performance.", "blooms_level": "apply"},
-    {"id": "4.2.1", "po_num": 4, "text": "Analyze and interpret experimental results, metric distributions, and benchmark curves to draw valid conclusions.", "blooms_level": "analyze"},
-    # PO5 PIs
-    {"id": "5.1.1", "po_num": 5, "text": "Select and apply modern development tools, IDEs, version control systems, and deployment frameworks.", "blooms_level": "apply"},
-    {"id": "5.2.1", "po_num": 5, "text": "Select and apply domain-specific modeling, simulation, profiling, and analytics libraries.", "blooms_level": "apply"},
-    {"id": "5.3.1", "po_num": 5, "text": "Assess the capabilities, constraints, and operational limitations of modern engineering tools.", "blooms_level": "evaluate"},
-    # PO6 PIs
-    {"id": "6.1.1", "po_num": 6, "text": "Assess societal, legal, public health, and privacy impacts of deployed engineering systems.", "blooms_level": "understand"},
-    # PO7 PIs
-    {"id": "7.1.1", "po_num": 7, "text": "Evaluate energy efficiency, environmental footprints, and computational sustainability of engineering solutions.", "blooms_level": "understand"},
-    # PO8 PIs
-    {"id": "8.1.1", "po_num": 8, "text": "Demonstrate adherence to professional engineering ethics, intellectual property norms, and data privacy principles.", "blooms_level": "apply"},
-    # PO9 PIs
-    {"id": "9.1.1", "po_num": 9, "text": "Collaborate effectively within multidisciplinary engineering teams as an active contributor or leader.", "blooms_level": "apply"},
-    # PO10 PIs
-    {"id": "10.1.1", "po_num": 10, "text": "Prepare structured technical reports, design documentation, and API specifications.", "blooms_level": "apply"},
-    {"id": "10.2.1", "po_num": 10, "text": "Deliver clear, articulate presentations and technical demonstrations to peer and stakeholder audiences.", "blooms_level": "apply"},
-    # PO11 PIs
-    {"id": "11.1.1", "po_num": 11, "text": "Apply software engineering management principles, sprint milestones, and cost/effort estimations.", "blooms_level": "apply"},
-    # PO12 PIs
-    {"id": "12.1.1", "po_num": 12, "text": "Demonstrate readiness and ability to independently investigate emerging technological advancements and standards.", "blooms_level": "understand"},
+# Provenance record of previous 25 PIs
+PREVIOUS_25_PIS_PROVENANCE = [
+    {"id": "1.1.1", "provenance": "written by the agent"},
+    {"id": "1.2.1", "provenance": "written by the agent"},
+    {"id": "1.3.1", "provenance": "written by the agent"},
+    {"id": "1.4.1", "provenance": "written by the agent"},
+    {"id": "2.1.1", "provenance": "written by the agent"},
+    {"id": "2.1.2", "provenance": "written by the agent"},
+    {"id": "2.2.1", "provenance": "written by the agent"},
+    {"id": "2.3.1", "provenance": "written by the agent"},
+    {"id": "2.4.1", "provenance": "written by the agent"},
+    {"id": "3.1.1", "provenance": "written by the agent"},
+    {"id": "3.2.1", "provenance": "written by the agent"},
+    {"id": "3.3.1", "provenance": "written by the agent"},
+    {"id": "4.1.1", "provenance": "written by the agent"},
+    {"id": "4.2.1", "provenance": "written by the agent"},
+    {"id": "5.1.1", "provenance": "written by the agent"},
+    {"id": "5.2.1", "provenance": "written by the agent"},
+    {"id": "5.3.1", "provenance": "written by the agent"},
+    {"id": "6.1.1", "provenance": "written by the agent"},
+    {"id": "7.1.1", "provenance": "written by the agent"},
+    {"id": "8.1.1", "provenance": "written by the agent"},
+    {"id": "9.1.1", "provenance": "written by the agent"},
+    {"id": "10.1.1", "provenance": "written by the agent"},
+    {"id": "10.2.1", "provenance": "written by the agent"},
+    {"id": "11.1.1", "provenance": "written by the agent"},
+    {"id": "12.1.1", "provenance": "written by the agent"},
 ]
 
 
+def parse_syllabus_fixtures(fixtures_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """
+    Parses 'P.I.- x.y.z: Level: text' lines from official VIT syllabus text fixtures.
+    Grounds catalogue in published VIT documents only; never invents PIs.
+    """
+    if fixtures_dir is None:
+        fixtures_dir = Path(__file__).resolve().parent.parent.parent.parent / "tests" / "fixtures"
+
+    fixture_files = [
+        ("First-Year Computer Engineering R-2025", fixtures_dir / "First-Year Computer Engineering R-2025.txt"),
+        ("First-Year IT R-2025", fixtures_dir / "First-Year IT R-2025.txt"),
+    ]
+
+    pi_regex = re.compile(
+        r"P\.?I\.?\s*[-–—\u2011\u2012\u2013\u2014\u2212]?\s*(\d+\.\d+\.\d+)\s*[:：]\s*([^:\n\r]+)[:：]\s*(.+)",
+        re.IGNORECASE,
+    )
+
+    extracted: List[Dict[str, Any]] = []
+    seen: Set[Tuple[str, str]] = set()
+
+    for course_name, fpath in fixture_files:
+        if not fpath.exists():
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+
+        i = 0
+        while i < len(lines):
+            line = lines[i].strip().replace("\u202f", " ").replace("\xa0", " ")
+            m = pi_regex.search(line)
+            if m:
+                code = m.group(1).strip()
+                level_raw = m.group(2).strip()
+                text_raw = m.group(3).strip()
+                try:
+                    po_num = int(code.split(".")[0])
+                except Exception:
+                    po_num = 1
+
+                # Gather continuation lines
+                j = i + 1
+                cont: List[str] = []
+                while j < len(lines):
+                    nxt = lines[j].strip().replace("\u202f", " ").replace("\xa0", " ")
+                    if not nxt:
+                        break
+                    if (
+                        re.search(r"P\.?I\.?\s*[-–—\u2011\u2012\u2013\u2014\u2212]?\s*\d+\.\d+\.\d+", nxt, re.I)
+                        or "Learning Outcomes" in nxt
+                        or "Mapping of" in nxt
+                        or "Page " in nxt
+                        or "Vidyalankar" in nxt
+                        or "Bachelor of Technology" in nxt
+                    ):
+                        break
+                    cont.append(nxt)
+                    j += 1
+
+                full_desc = " ".join([text_raw] + cont)
+                full_desc = " ".join(full_desc.split())
+                key = (code, full_desc)
+                if key not in seen:
+                    seen.add(key)
+                    extracted.append({
+                        "code": code,
+                        "id": code,
+                        "po_num": po_num,
+                        "blooms_level": level_raw,
+                        "text": full_desc,
+                        "source_course": f"{course_name} (line {i+1})",
+                    })
+            i += 1
+
+    return extracted
+
+
+def get_missing_pos(pis: List[Dict[str, Any]]) -> List[int]:
+    """Identifies which POs (1..12) lack PIs in the catalogue."""
+    covered = {int(p.get("po_num", 0)) for p in pis}
+    return [po for po in range(1, 13) if po not in covered]
+
+
 def seed_default_catalogues():
-    """Seeds official AICTE/NBA reference catalogue for engineering programmes."""
+    """Seeds official reference catalogue built strictly from VIT syllabus text fixtures."""
     _ensure_dir()
+    parsed_pis = parse_syllabus_fixtures()
+    missing = get_missing_pos(parsed_pis)
+
     program_aliases = [
         "b_tech_in_information_technology",
         "b_tech_in_computer_engineering",
@@ -201,17 +278,56 @@ def seed_default_catalogues():
     ]
     for slug in program_aliases:
         dest = CATALOGUE_DIR / f"{slug}.json"
-        if not dest.exists():
-            payload = {
-                "program_name": slug.replace("_", " ").title(),
-                "program_slug": slug,
-                "source": "official_nba_aicte_catalogue",
-                "pos": DEFAULT_NBA_POS,
-                "psos": DEFAULT_IT_PSOS,
-                "pis": DEFAULT_IT_PIS,
-            }
-            with open(dest, "w", encoding="utf-8") as f:
-                json.dump(payload, f, indent=2)
+        payload = {
+            "program_name": slug.replace("_", " ").title(),
+            "program_slug": slug,
+            "source": "vit_syllabus_fixtures_r2025",
+            "pos": DEFAULT_NBA_POS,
+            "psos": DEFAULT_IT_PSOS,
+            "pis": parsed_pis,
+            "missing_pos": missing,
+        }
+        with open(dest, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+
+
+def add_faculty_pi(
+    program_name: str,
+    code: str,
+    blooms_level: str,
+    text: str,
+    faculty_name: str = "Faculty Entry",
+) -> Dict[str, Any]:
+    """Allows faculty to manually enter a PI for missing POs without inventing."""
+    cat = get_catalogue(program_name) or {
+        "program_name": program_name,
+        "pos": DEFAULT_NBA_POS,
+        "psos": DEFAULT_IT_PSOS,
+        "pis": [],
+    }
+    clean_code = code.strip()
+    m = re.match(r"^(\d+)\.\d+\.\d+$", clean_code)
+    if not m:
+        raise ValueError(f"Invalid PI code '{code}'. Expected format: x.y.z (e.g., 6.1.1)")
+    po_num = int(m.group(1))
+
+    new_pi = {
+        "code": clean_code,
+        "id": clean_code,
+        "po_num": po_num,
+        "blooms_level": blooms_level.strip(),
+        "text": text.strip(),
+        "source_course": f"Faculty entry by {faculty_name}",
+    }
+    pis = cat.get("pis", [])
+    # Check if duplicate
+    for existing in pis:
+        if existing["id"] == clean_code and existing["text"] == text.strip():
+            return cat
+    pis.append(new_pi)
+    cat["pis"] = pis
+    cat["missing_pos"] = get_missing_pos(pis)
+    return save_catalogue(program_name, cat)
 
 
 def get_catalogue(program_name: Optional[str]) -> Optional[Dict[str, Any]]:

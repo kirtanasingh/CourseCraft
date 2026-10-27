@@ -59,6 +59,7 @@ interface ProgramCatalogue {
   pos: CataloguePO[];
   psos: CataloguePSO[];
   pis: CataloguePI[];
+  missing_pos?: number[];
 }
 
 interface MappingData {
@@ -72,24 +73,21 @@ interface MappingData {
     approved?: boolean;
   };
   derived?: {
-    co_to_modules?: Record<string, number[]>;
-    co_to_los?: Record<string, string[]>;
-    module_pis?: Record<string, string[]>;
+    co_to_modules?: Record<string, string>;
+    co_to_los?: Record<string, string>;
+    module_pis?: Record<string, string>;
     co_po_matrix?: Record<string, Record<string, any>>;
     co_pso_matrix?: Record<string, Record<string, any>>;
-    cell_evidence?: Record<string, {
-      supporting_los: string[];
-      supporting_pis: string[];
-      ratio: number;
-      value: any;
-      rule: string;
-    }>;
+    co_po_levels?: Record<string, Record<string, any>>;
+    co_pso_levels?: Record<string, Record<string, any>>;
+    cell_evidence?: Record<string, any>;
     active_pis?: CataloguePI[];
   };
   catalogue?: ProgramCatalogue | null;
   validation?: {
     is_valid: boolean;
     errors: string[];
+    row_errors?: Record<string, string[]>;
     warnings: string[];
   };
   status?: string;
@@ -118,7 +116,14 @@ export function CurriculumMappingEditor({
   const [uploading, setUploading] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [activeModule, setActiveModule] = useState<number>(1);
-  const [matrixOption, setMatrixOption] = useState<"option_b" | "option_a">("option_b");
+  const [matrixOption, setMatrixOption] = useState<"n_over_N" | "levels">("n_over_N");
+
+  // Faculty Manual PI Modal State
+  const [showAddPIModal, setShowAddPIModal] = useState(false);
+  const [newPICode, setNewPICode] = useState("");
+  const [newPIBloom, setNewPIBloom] = useState("Applying");
+  const [newPIText, setNewPIText] = useState("");
+  const [addingPI, setAddingPI] = useState(false);
 
   // Evidence drawer state
   const [selectedCell, setSelectedCell] = useState<{
@@ -257,6 +262,38 @@ export function CurriculumMappingEditor({
     };
   };
 
+  // Manual PI submission handler
+  const handleAddFacultyPI = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPICode.trim() || !newPIText.trim()) {
+      toast.error("Please provide both PI code and description.");
+      return;
+    }
+    setAddingPI(true);
+    try {
+      const res = await sectionsApi.addFacultyPI(courseId, {
+        code: newPICode.trim(),
+        blooms_level: newPIBloom,
+        text: newPIText.trim(),
+      });
+      setData((prev) => ({
+        ...prev,
+        catalogue: res.catalogue,
+        derived: res.derived,
+        validation: res.validation,
+      }));
+      toast.success(res.message || "PI added to catalogue successfully!");
+      setNewPICode("");
+      setNewPIText("");
+      setShowAddPIModal(false);
+      if (onReload) onReload();
+    } catch (err: any) {
+      toast.error(err instanceof Error ? err.message : "Failed to add PI to catalogue");
+    } finally {
+      setAddingPI(false);
+    }
+  };
+
   const cellDetails = getCellDetails();
 
   return (
@@ -337,6 +374,20 @@ export function CurriculumMappingEditor({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setShowAddPIModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all shadow-sm"
+              style={{
+                background: T.accent,
+                color: T.textOnAccent,
+                borderColor: T.accentBorder,
+              }}
+              title="Add a manual PI to the catalogue for missing POs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Faculty PI
+            </button>
+            <button
+              type="button"
               onClick={handleSuggest}
               disabled={suggesting}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all shadow-sm"
@@ -368,6 +419,39 @@ export function CurriculumMappingEditor({
               />
             </label>
           </div>
+        </div>
+      )}
+
+      {/* Catalogue Missing POs Notice */}
+      {catalogue && catalogue.missing_pos && catalogue.missing_pos.length > 0 && (
+        <div
+          className="p-3 rounded-lg border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs"
+          style={{
+            background: T.surfaceSunken,
+            borderColor: T.status.warning.border,
+            color: T.status.warning.text,
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <Info className="w-4 h-4 flex-shrink-0" />
+            <span>
+              The uploaded VIT syllabus catalogue contains no PIs for:{" "}
+              <strong>PO{catalogue.missing_pos.join(", PO")}</strong>. Faculty may add PIs manually below (never invented).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddPIModal(true)}
+            className="px-2.5 py-1 rounded text-xs font-semibold border flex items-center gap-1 shadow-sm shrink-0"
+            style={{
+              background: T.accent,
+              color: T.textOnAccent,
+              borderColor: T.accentBorder,
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Faculty PI
+          </button>
         </div>
       )}
 
@@ -751,35 +835,35 @@ export function CurriculumMappingEditor({
               Computed Accreditation Matrices (Deterministic Derivation)
             </h3>
             <p className="text-[11px] mt-0.5" style={{ color: T.textMuted }}>
-              Click any non-zero matrix cell to trace the exact supporting LOs, tagged PIs, and Bloom taxonomy evidence.
+              Default view shows VIT published "n/N" point mapping. Click any cell to inspect audit evidence.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-medium" style={{ color: T.textSecondary }}>
-              Aggregation Rule:
+              View Mode:
             </span>
             <div className="flex items-center rounded-lg border p-0.5" style={{ borderColor: T.border, background: T.surfaceSunken }}>
               <button
                 type="button"
-                onClick={() => setMatrixOption("option_b")}
+                onClick={() => setMatrixOption("n_over_N")}
                 className="px-2.5 py-1 rounded text-xs font-medium transition-all"
                 style={{
-                  background: matrixOption === "option_b" ? T.accent : "transparent",
-                  color: matrixOption === "option_b" ? T.textOnAccent : T.textSecondary,
+                  background: matrixOption === "n_over_N" ? T.accent : "transparent",
+                  color: matrixOption === "n_over_N" ? T.textOnAccent : T.textSecondary,
                 }}
               >
-                Level 1/2/3 (Option B - Default)
+                n/N (Default Syllabus & AAP)
               </button>
               <button
                 type="button"
-                onClick={() => setMatrixOption("option_a")}
+                onClick={() => setMatrixOption("levels")}
                 className="px-2.5 py-1 rounded text-xs font-medium transition-all"
                 style={{
-                  background: matrixOption === "option_a" ? T.accent : "transparent",
-                  color: matrixOption === "option_a" ? T.textOnAccent : T.textSecondary,
+                  background: matrixOption === "levels" ? T.accent : "transparent",
+                  color: matrixOption === "levels" ? T.textOnAccent : T.textSecondary,
                 }}
               >
-                Hours-Weighted (Option A)
+                Level 1/2/3 (Secondary View)
               </button>
             </div>
           </div>
@@ -793,57 +877,113 @@ export function CurriculumMappingEditor({
                 CO-PO Alignment Matrix (1.d)
               </h4>
               <span className="text-[10px] italic" style={{ color: T.textMuted }}>
-                Rows: Course Outcomes | Columns: Programme Outcomes (PO1–PO12)
+                Rule: PO Row Total must equal mapped LO count. Total table points = N.
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-center text-xs" style={{ border: `1px solid ${T.border}` }}>
                 <thead>
                   <tr style={{ background: T.surfaceSunken }}>
-                    <th className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary, width: 80 }}>
+                    <th className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary, width: 60 }}>
                       CO
+                    </th>
+                    <th className="p-1 border font-semibold" style={{ borderColor: T.border, color: T.textPrimary, width: 60 }}>
+                      LOs
                     </th>
                     {pos.map((p) => (
                       <th
                         key={p.id}
                         className="p-1.5 border font-semibold"
-                        style={{ borderColor: T.border, color: T.textPrimary, width: 48 }}
+                        style={{ borderColor: T.border, color: T.textPrimary, width: 44 }}
                         title={`${p.id}: ${p.name}`}
                       >
                         {p.id}
                       </th>
                     ))}
+                    <th className="p-1.5 border font-semibold" style={{ borderColor: T.border, color: T.textPrimary, width: 60 }}>
+                      Row Total
+                    </th>
+                    <th className="p-1.5 border font-semibold" style={{ borderColor: T.border, color: T.textPrimary, width: 90 }}>
+                      Validation
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {cos.map((c) => (
-                    <tr key={c.co_id} style={{ borderBottom: `1px solid ${T.border}` }}>
-                      <td className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary }}>
-                        {c.co_id}
-                      </td>
-                      {pos.map((p) => {
-                        const val = derived.co_po_matrix?.[c.co_id]?.[p.id] ?? "-";
-                        const isNonZero = val !== "-" && val !== 0 && val !== "0";
-                        return (
-                          <td
-                            key={p.id}
-                            onClick={() => isNonZero && setSelectedCell({ co_id: c.co_id, target_id: p.id, is_pso: false })}
-                            className={`p-1.5 border font-mono transition-all ${
-                              isNonZero ? "cursor-pointer font-bold hover:scale-105" : ""
-                            }`}
-                            style={{
-                              borderColor: T.border,
-                              background: isNonZero ? T.status.info.bg : "transparent",
-                              color: isNonZero ? T.textAccent : T.textMuted,
-                            }}
-                            title={isNonZero ? "Click to view supporting LOs and PI evidence" : "No evidence link"}
-                          >
-                            {val}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                  {cos.map((c) => {
+                    const mappedCount = los.filter((l) => (l.co_tags || l.co_ids || []).includes(c.co_id)).length;
+                    let rowSum = 0;
+                    pos.forEach((p) => {
+                      const cellVal = String(derived.co_po_matrix?.[c.co_id]?.[p.id] ?? "-");
+                      if (cellVal.includes("/")) {
+                        const pts = parseInt(cellVal.split("/")[0], 10);
+                        if (!isNaN(pts)) rowSum += pts;
+                      }
+                    });
+
+                    const rowErrors = validation.row_errors?.[c.co_id] || [];
+                    const hasRowError = rowErrors.length > 0 || (rowSum !== mappedCount && mappedCount > 0);
+
+                    return (
+                      <tr key={c.co_id} style={{ borderBottom: `1px solid ${T.border}` }}>
+                        <td className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary }}>
+                          {c.co_id}
+                        </td>
+                        <td className="p-1 border font-mono font-medium" style={{ borderColor: T.border, color: T.textSecondary }}>
+                          {mappedCount}
+                        </td>
+                        {pos.map((p) => {
+                          const val = matrixOption === "levels"
+                            ? (derived.co_po_levels?.[c.co_id]?.[p.id] ?? "-")
+                            : (derived.co_po_matrix?.[c.co_id]?.[p.id] ?? "-");
+                          const isNonZero = val !== "-" && val !== 0 && val !== "0";
+                          return (
+                            <td
+                              key={p.id}
+                              onClick={() => isNonZero && setSelectedCell({ co_id: c.co_id, target_id: p.id, is_pso: false })}
+                              className={`p-1.5 border font-mono transition-all ${
+                                isNonZero ? "cursor-pointer font-bold hover:scale-105" : ""
+                              }`}
+                              style={{
+                                borderColor: T.border,
+                                background: isNonZero ? T.status.info.bg : "transparent",
+                                color: isNonZero ? T.textAccent : T.textMuted,
+                              }}
+                              title={isNonZero ? "Click to view supporting LOs and PI evidence" : "No evidence link"}
+                            >
+                              {val}
+                            </td>
+                          );
+                        })}
+                        <td className="p-1.5 border font-mono font-bold" style={{ borderColor: T.border, color: T.textPrimary }}>
+                          {rowSum}
+                        </td>
+                        <td className="p-1.5 border" style={{ borderColor: T.border }}>
+                          {hasRowError ? (
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center justify-center gap-1"
+                              style={{
+                                background: T.status.danger.bg,
+                                color: T.status.danger.text,
+                              }}
+                              title={rowErrors.join("; ") || `PO row total (${rowSum}) != mapped LOs (${mappedCount})`}
+                            >
+                              <AlertCircle className="w-3 h-3" /> Error
+                            </span>
+                          ) : (
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center justify-center gap-1"
+                              style={{
+                                background: T.status.success.bg,
+                                color: T.status.success.text,
+                              }}
+                            >
+                              <Check className="w-3 h-3" /> Pass
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -856,14 +996,14 @@ export function CurriculumMappingEditor({
                 CO-PSO Alignment Matrix (1.e)
               </h4>
               <span className="text-[10px] italic" style={{ color: T.textMuted }}>
-                Rows: Course Outcomes | Columns: Programme Specific Outcomes (PSO1–PSO{psos.length || 4})
+                Rule: PSO Row Total must equal PO Row Total for each CO.
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-center text-xs" style={{ border: `1px solid ${T.border}` }}>
                 <thead>
                   <tr style={{ background: T.surfaceSunken }}>
-                    <th className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary, width: 80 }}>
+                    <th className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary, width: 60 }}>
                       CO
                     </th>
                     {psos.map((p) => (
@@ -876,37 +1016,56 @@ export function CurriculumMappingEditor({
                         {p.id}
                       </th>
                     ))}
+                    <th className="p-1.5 border font-semibold" style={{ borderColor: T.border, color: T.textPrimary, width: 70 }}>
+                      PSO Total
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {cos.map((c) => (
-                    <tr key={c.co_id} style={{ borderBottom: `1px solid ${T.border}` }}>
-                      <td className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary }}>
-                        {c.co_id}
-                      </td>
-                      {psos.map((p) => {
-                        const val = derived.co_pso_matrix?.[c.co_id]?.[p.id] ?? "-";
-                        const isNonZero = val !== "-" && val !== 0 && val !== "0";
-                        return (
-                          <td
-                            key={p.id}
-                            onClick={() => isNonZero && setSelectedCell({ co_id: c.co_id, target_id: p.id, is_pso: true })}
-                            className={`p-1.5 border font-mono transition-all ${
-                              isNonZero ? "cursor-pointer font-bold hover:scale-105" : ""
-                            }`}
-                            style={{
-                              borderColor: T.border,
-                              background: isNonZero ? T.status.info.bg : "transparent",
-                              color: isNonZero ? T.textAccent : T.textMuted,
-                            }}
-                            title={isNonZero ? "Click to view supporting LOs and PI evidence" : "No evidence link"}
-                          >
-                            {val}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                  {cos.map((c) => {
+                    let psoSum = 0;
+                    psos.forEach((p) => {
+                      const cellVal = String(derived.co_pso_matrix?.[c.co_id]?.[p.id] ?? "-");
+                      if (cellVal.includes("/")) {
+                        const pts = parseInt(cellVal.split("/")[0], 10);
+                        if (!isNaN(pts)) psoSum += pts;
+                      }
+                    });
+
+                    return (
+                      <tr key={c.co_id} style={{ borderBottom: `1px solid ${T.border}` }}>
+                        <td className="p-2 border font-semibold text-left" style={{ borderColor: T.border, color: T.textPrimary }}>
+                          {c.co_id}
+                        </td>
+                        {psos.map((p) => {
+                          const val = matrixOption === "levels"
+                            ? (derived.co_pso_levels?.[c.co_id]?.[p.id] ?? "-")
+                            : (derived.co_pso_matrix?.[c.co_id]?.[p.id] ?? "-");
+                          const isNonZero = val !== "-" && val !== 0 && val !== "0";
+                          return (
+                            <td
+                              key={p.id}
+                              onClick={() => isNonZero && setSelectedCell({ co_id: c.co_id, target_id: p.id, is_pso: true })}
+                              className={`p-1.5 border font-mono transition-all ${
+                                isNonZero ? "cursor-pointer font-bold hover:scale-105" : ""
+                              }`}
+                              style={{
+                                borderColor: T.border,
+                                background: isNonZero ? T.status.info.bg : "transparent",
+                                color: isNonZero ? T.textAccent : T.textMuted,
+                              }}
+                              title={isNonZero ? "Click to view supporting LOs and PI evidence" : "No evidence link"}
+                            >
+                              {val}
+                            </td>
+                          );
+                        })}
+                        <td className="p-1.5 border font-mono font-bold" style={{ borderColor: T.border, color: T.textPrimary }}>
+                          {psoSum}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -922,22 +1081,147 @@ export function CurriculumMappingEditor({
             }}
           >
             <p className="font-semibold text-xs" style={{ color: T.textSecondary }}>
-              Calculation Footnote & Evidence Audit Rule:
+              Accreditation Footnote & Evidence Audit Rules:
             </p>
+            {matrixOption === "levels" ? (
+              <p>
+                • <strong>Secondary Level 1/2/3 View:</strong> Discrete levels derived from supporting LO proportion:
+                <span className="font-mono ml-1">Thresholds: share &ge; 50% &rarr; Level 3, share &ge; 25% &rarr; Level 2, share &gt; 0% &rarr; Level 1, 0% = "-". (Note: These thresholds are defaults).</span>
+              </p>
+            ) : (
+              <p>
+                • <strong>Default "n/N" Format (VIT published syllabi & AAP):</strong> Each CO-LO link is 1 point placed in one PO column (and one PSO column).
+                <span className="font-mono ml-1">Cell shows n/N where n is points for that column and N is total points in PO table.</span>
+              </p>
+            )}
             <p>
-              • <strong>Option B (Default Accreditation Formula):</strong> Level 1 (Low), Level 2 (Medium), Level 3 (High) derived from the proportion of supporting Learning Outcomes for that (CO, PO) pair:
-              <span className="font-mono ml-1">Thresholds: &gt;60% = Level 3, &gt;25% = Level 2, &gt;0% = Level 1, 0% = "-"</span>.
-            </p>
-            <p>
-              • <strong>Option A (Hours-Weighted Formula):</strong> Sum of module hours apportioned across each module's LOs:
-              <span className="font-mono ml-1">Value = Σ (module_hours / count_LOs_in_module), displayed as value / total_hours</span>.
-            </p>
-            <p>
-              • A cell is non-zero <strong>only if</strong> at least one verified supporting LO exists. Zero fallback to template sample matrix numbers.
+              • <strong>Row-Sum Integrity:</strong> For every CO, PO row sum must equal mapped LO count, and PSO row sum must equal PO row sum.
             </p>
           </div>
         </div>
       </div>
+
+      {/* Manual Faculty PI Modal */}
+      {showAddPIModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in"
+          onClick={() => setShowAddPIModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border p-5 shadow-2xl space-y-4"
+            style={{
+              background: T.pageBg,
+              borderColor: T.border,
+              color: T.textPrimary,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b pb-3" style={{ borderColor: T.divider }}>
+              <div>
+                <h3 className="font-bold text-sm" style={{ color: T.textPrimary }}>
+                  Add Faculty Performance Indicator (PI)
+                </h3>
+                <p className="text-[11px] mt-0.5" style={{ color: T.textMuted }}>
+                  Add an officially approved PI code for missing POs. Never invented.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddPIModal(false)}
+                className="text-xs px-2 py-1 rounded hover:bg-black/5"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleAddFacultyPI} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1" style={{ color: T.textSecondary }}>
+                  PI Code (x.y.z format, e.g. 6.1.1 or 7.1.1):
+                </label>
+                <input
+                  type="text"
+                  value={newPICode}
+                  onChange={(e) => setNewPICode(e.target.value)}
+                  placeholder="e.g. 6.1.1"
+                  required
+                  className="w-full px-3 py-1.5 rounded-lg border text-xs font-mono"
+                  style={{
+                    background: T.surfaceRaised,
+                    borderColor: T.border,
+                    color: T.textPrimary,
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold mb-1" style={{ color: T.textSecondary }}>
+                  Bloom Taxonomy Level:
+                </label>
+                <select
+                  value={newPIBloom}
+                  onChange={(e) => setNewPIBloom(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg border text-xs"
+                  style={{
+                    background: T.surfaceRaised,
+                    borderColor: T.border,
+                    color: T.textPrimary,
+                  }}
+                >
+                  <option value="Remembering">Remembering</option>
+                  <option value="Understanding">Understanding</option>
+                  <option value="Applying">Applying</option>
+                  <option value="Analyzing">Analyzing</option>
+                  <option value="Evaluating">Evaluating</option>
+                  <option value="Creating">Creating</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold mb-1" style={{ color: T.textSecondary }}>
+                  PI Description (as approved by Department):
+                </label>
+                <textarea
+                  value={newPIText}
+                  onChange={(e) => setNewPIText(e.target.value)}
+                  placeholder="Enter exact description approved by faculty..."
+                  rows={3}
+                  required
+                  className="w-full px-3 py-1.5 rounded-lg border text-xs"
+                  style={{
+                    background: T.surfaceRaised,
+                    borderColor: T.border,
+                    color: T.textPrimary,
+                  }}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: T.divider }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAddPIModal(false)}
+                  className="px-3 py-1.5 rounded-lg border text-xs font-medium"
+                  style={{ borderColor: T.border, color: T.textSecondary }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addingPI}
+                  className="px-4 py-1.5 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5"
+                  style={{
+                    background: T.accent,
+                    color: T.textOnAccent,
+                  }}
+                >
+                  {addingPI && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Add PI to Catalogue
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 5. AUDIT EVIDENCE DRILL-DOWN MODAL / DRAWER */}
       {selectedCell && cellDetails && (

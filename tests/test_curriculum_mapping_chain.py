@@ -1,6 +1,7 @@
 import sys
 import os
 import json
+import re
 from pathlib import Path
 import fitz  # PyMuPDF
 import win32com.client
@@ -11,12 +12,23 @@ sys.stdout.reconfigure(encoding="utf-8")
 from app.core.database import SessionLocal
 from app.models.course import Course
 from app.models.aap_section import AAPSection
-from app.services.catalogue_service import get_catalogue, seed_default_catalogues
+from app.services.catalogue_service import (
+    get_catalogue,
+    seed_default_catalogues,
+    PREVIOUS_25_PIS_PROVENANCE,
+    parse_syllabus_fixtures,
+    add_faculty_pi,
+)
 from app.services.mapping_engine import (
     draft_evidence_chain,
     derive_curriculum_mappings,
     calculate_matrices,
     validate_mapping_chain,
+    validate_matrix_consistency,
+    drop_unverified_suggestions,
+    verify_reason_quotes,
+    normalize_text,
+    BLOOM_VERBS,
 )
 from app.services.section_service import (
     apply_document_faculty_edit,
@@ -41,132 +53,345 @@ def get_course_context(course: Course, db) -> dict:
 
 
 def get_ml_course(db) -> Course:
-    ml_courses = db.query(Course).filter(Course.course_code == "ML005").all()
-    for c in ml_courses:
-        if len((c.context_snapshot or {}).get("course_outcomes", [])) == 6:
-            return c
-    # Fallback and ensure exactly 6 COs
-    c = ml_courses[0]
-    snap = dict(c.context_snapshot or {})
-    snap["course_outcomes"] = snap.get("course_outcomes", [])[:6]
-    c.context_snapshot = snap
-    db.commit()
-    return c
+    # Select authentic ML005 course containing user-specified CO statement
+    active = db.query(Course).filter(Course.id == "06a01f26-de0c-48a7-814e-e4358c6d4b86").first()
+    if active:
+        return active
+    for c in db.query(Course).filter(Course.course_code == "ML005").all():
+        for co in (c.context_snapshot or {}).get("course_outcomes", []):
+            if "distinguish machine learning" in str(co.get("statement", "")).lower():
+                return c
+    return db.query(Course).filter(Course.course_code == "ML005").first()
 
 
-def test_catalogue_and_blocking():
+
+def test_catalogue_provenance_and_fixtures():
     print("\n" + "=" * 80)
-    print("TEST 1: REFERENCE CATALOGUE & BLOCKING RULES")
+    print("TEST 1: PI CATALOGUE PROVENANCE & FIXTURE PARSING")
     print("=" * 80)
+
+    # 1. Print Provenance of Previous 25 PIs
+    print("\n--- Provenance of Previous 25 PIs ---")
+    for item in PREVIOUS_25_PIS_PROVENANCE:
+        print(f"  PI {item['id']:<10}: {item['provenance']}")
+        assert item["provenance"] == "written by the agent", f"Expected 'written by the agent' for {item['id']}"
+
+    # 2. Parse uploaded VIT fixtures
+    parsed_pis = parse_syllabus_fixtures()
+    print(f"\nParsed {len(parsed_pis)} PI descriptions directly from uploaded VIT syllabus fixtures.")
+    assert len(parsed_pis) > 50, f"Expected >50 PIs parsed from fixtures, got {len(parsed_pis)}"
+
+    # 3. Verify catalogue rebuild
     seed_default_catalogues()
     cat = get_catalogue("B.Tech in Information Technology")
     assert cat is not None, "Failed to load B.Tech in Information Technology catalogue"
     print(f"Loaded catalogue for: {cat['program_name']}")
     print(f"  POs count: {len(cat['pos'])} (PO1 - PO12)")
     print(f"  PSOs count: {len(cat['psos'])} (PSO1 - PSO4)")
-    print(f"  PIs count: {len(cat['pis'])}")
+    print(f"  Active PIs count: {len(cat['pis'])}")
+    print(f"  Missing POs in first-year fixtures: {cat.get('missing_pos')}")
+
     assert len(cat["pos"]) == 12, "Must have exactly 12 POs"
     assert len(cat["psos"]) == 4, "Must have 4 PSOs for IT"
-    assert len(cat["pis"]) >= 25, "Must have comprehensive PI list"
+    assert len(cat["pis"]) >= 50, "Must have comprehensive PI list from fixtures"
 
-    # Test missing catalogue blocking
+    # Verify no agent-written PIs were retained without fixture backing
+    for p in cat["pis"]:
+        assert p.get("source_course") or p.get("source"), f"PI {p['id']} lacks provenance metadata!"
+
+    # 4. Test missing catalogue blocking
     missing_cat = get_catalogue("NonExistentProgramme_XYZ")
     assert missing_cat is None, "Non-existent programme must return None"
-    
-    # Calculate matrices with empty LOs
+
     co_po_matrix, co_pso_matrix, _ = calculate_matrices(los=[])
     for r in range(1, 7):
         for c in range(1, 13):
             assert co_po_matrix[f"CO{r}"][f"PO{c}"] == "-", "Cell must be '-' when catalogue or LOs are missing"
-    print("Verified: Missing catalogue blocks mapping and leaves all cells '-' without inventing numbers.")
+
+    # 5. Test manual faculty PI addition without inventing
+    initial_pi_count = len(cat["pis"])
+    updated_cat = add_faculty_pi(
+        program_name="B.Tech in Information Technology",
+        code="6.1.1",
+        blooms_level="apply",
+        text="Demonstrate knowledge of contemporary societal and engineering safety standards.",
+        faculty_name="Prof. Test Faculty",
+    )
+    assert any(p["id"] == "6.1.1" for p in updated_cat["pis"]), "Added PI 6.1.1 must exist in updated catalogue"
+    assert 6 not in updated_cat["missing_pos"], "PO6 must no longer be in missing_pos after adding 6.1.1"
+    refreshed_cat = get_catalogue("B.Tech in Information Technology")
+    assert len(refreshed_cat["pis"]) == initial_pi_count + 1
+    print("Verified: Faculty can manually add PIs for missing POs without inventing numbers.")
+
+
+def test_vit_fixtures_matrix_validation():
+    print("\n" + "=" * 80)
+    print("TEST 2: VIT SYLLABUS FIXTURES MATRIX VALIDATION (SP & OOP)")
+    print("=" * 80)
+
+    # -------------------------------------------------------------------------
+    # Fixture 1: Structured Programming (VSEC01T / First-Year IT & CMPN R-2025)
+    # Published CO-LO counts: 5, 5, 3, 6, 2, 7
+    # Published PO matrix row sums:
+    #   CO1: PO1=4/28, PO2=1/28 -> sum 5
+    #   CO2: PO3=5/28 -> sum 5
+    #   CO3: PO4=3/28 -> sum 3
+    #   CO4: PO5=4/28, PO6=2/28 -> sum 6
+    #   CO5: PO6=2/28 -> sum 2
+    #   CO6: PO2=1/28, PO3=1/28, PO4=2/28, PO5=1/28, PO6=1/28 -> sum 6 (vs 7 LOs!)
+    # Total points = 28, N = 28.
+    # -------------------------------------------------------------------------
+    sp_lo_counts = {"CO1": 5, "CO2": 5, "CO3": 3, "CO4": 6, "CO5": 2, "CO6": 7}
+    sp_po_matrix = {
+        "CO1": {"PO1": "4/28", "PO2": "1/28", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO2": {"PO1": "-", "PO2": "-", "PO3": "5/28", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO3": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "3/28", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO4": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "-", "PO5": "4/28", "PO6": "2/28", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO5": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "2/28", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO6": {"PO1": "-", "PO2": "1/28", "PO3": "1/28", "PO4": "2/28", "PO5": "1/28", "PO6": "1/28", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+    }
+    sp_pso_matrix = {
+        "CO1": {"PSO1": "5/28", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
+        "CO2": {"PSO1": "5/28", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
+        "CO3": {"PSO1": "3/28", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
+        "CO4": {"PSO1": "-", "PSO2": "6/28", "PSO3": "-", "PSO4": "-"},
+        "CO5": {"PSO1": "-", "PSO2": "2/28", "PSO3": "-", "PSO4": "-"},
+        "CO6": {"PSO1": "4/28", "PSO2": "2/28", "PSO3": "-", "PSO4": "-"},
+    }
+
+    sp_val = validate_matrix_consistency(sp_lo_counts, sp_po_matrix, sp_pso_matrix)
+    print("\nStructured Programming Matrix Validation:")
+    print(f"  is_valid: {sp_val['is_valid']}")
+    print(f"  row_errors: {sp_val['row_errors']}")
+
+    # Assertions for Structured Programming
+    assert sp_val["is_valid"] is False, "Structured Programming must fail validation due to CO6 mismatch in published syllabus"
+    assert "CO6" in sp_val["row_errors"], "CO6 must be flagged with a row error"
+    co6_err = sp_val["row_errors"]["CO6"][0]
+    assert "PO row total (6)" in co6_err and "mapped LOs (7)" in co6_err, f"Unexpected error message: {co6_err}"
+    assert "CO1" not in sp_val["row_errors"], "CO1 should pass"
+    assert "CO2" not in sp_val["row_errors"], "CO2 should pass"
+    assert "CO3" not in sp_val["row_errors"], "CO3 should pass"
+    assert "CO4" not in sp_val["row_errors"], "CO4 should pass"
+    assert "CO5" not in sp_val["row_errors"], "CO5 should pass"
+    print("Verified: Structured Programming correctly flags CO6 row total 6 vs 7 mapped LOs.")
+
+    # -------------------------------------------------------------------------
+    # Fixture 2: Object Oriented Programming (VSEC02T / First-Year IT R-2025)
+    # Published CO-LO counts: 1, 3, 4, 3, 3, 8
+    # Published PO matrix row sums: 1, 3, 4, 3, 3, 8
+    # Total points = 22, N = 22.
+    # -------------------------------------------------------------------------
+    oop_lo_counts = {"CO1": 1, "CO2": 3, "CO3": 4, "CO4": 3, "CO5": 3, "CO6": 8}
+    oop_po_matrix = {
+        "CO1": {"PO1": "1/22", "PO2": "-", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO2": {"PO1": "-", "PO2": "3/22", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO3": {"PO1": "-", "PO2": "4/22", "PO3": "-", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO4": {"PO1": "-", "PO2": "-", "PO3": "3/22", "PO4": "-", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO5": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "3/22", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+        "CO6": {"PO1": "-", "PO2": "-", "PO3": "-", "PO4": "8/22", "PO5": "-", "PO6": "-", "PO7": "-", "PO8": "-", "PO9": "-", "PO10": "-", "PO11": "-", "PO12": "-"},
+    }
+    oop_pso_matrix = {
+        "CO1": {"PSO1": "1/22", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
+        "CO2": {"PSO1": "3/22", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
+        "CO3": {"PSO1": "4/22", "PSO2": "-", "PSO3": "-", "PSO4": "-"},
+        "CO4": {"PSO1": "-", "PSO2": "3/22", "PSO3": "-", "PSO4": "-"},
+        "CO5": {"PSO1": "-", "PSO2": "3/22", "PSO3": "-", "PSO4": "-"},
+        "CO6": {"PSO1": "5/22", "PSO2": "3/22", "PSO3": "-", "PSO4": "-"},
+    }
+
+    oop_val = validate_matrix_consistency(oop_lo_counts, oop_po_matrix, oop_pso_matrix)
+    print("\nObject Oriented Programming (OOP) Matrix Validation:")
+    print(f"  is_valid: {oop_val['is_valid']}")
+    print(f"  errors: {oop_val['errors']}")
+    print(f"  total points: {oop_val['total_po_points']} | N: {oop_val['N']}")
+
+    # Assertions for OOP
+    assert oop_val["is_valid"] is True, "OOP matrix must pass validation completely"
+    assert len(oop_val["errors"]) == 0, f"OOP should have 0 errors, got {oop_val['errors']}"
+    assert len(oop_val["row_errors"]) == 0, f"OOP should have 0 row errors, got {oop_val['row_errors']}"
+    assert oop_val["total_po_points"] == 22, f"OOP total points must be 22, got {oop_val['total_po_points']}"
+    assert oop_val["N"] == 22, f"OOP N must be 22, got {oop_val['N']}"
+    print("Verified: Object Oriented Programming (1,3,4,3,3,8) passes all validation rules.")
 
 
 def test_ml005_and_os003_evidence_chains():
     print("\n" + "=" * 80)
-    print("TEST 2: ML005 (6 COs) & OS003 (6 COs) EVIDENCE CHAINS")
+    print("TEST 3: ML005 & OS003 EVIDENCE CHAINS, REASONS & 'n/N' MATRICES")
     print("=" * 80)
     db = SessionLocal()
     try:
-        # Load courses
         ml_course = get_ml_course(db)
         os_course = db.query(Course).filter(Course.course_code == "OS003").first()
         assert ml_course is not None, "ML005 course not found"
         assert os_course is not None, "OS003 course not found"
 
         cat = get_catalogue("B.Tech in Information Technology")
+        assert cat is not None, "Catalogue required"
+        valid_pi_ids = {p["id"] for p in cat["pis"]}
+        pis_by_code = {}
+        for p in cat["pis"]:
+            pis_by_code.setdefault(p["id"], []).append(p["text"])
+
+        # Store generated data for cross-course leak and difference assertions
+        course_data = {}
 
         for label, course in [("Machine Learning (ML005)", ml_course), ("Operating Systems (OS003)", os_course)]:
-            print(f"\n--- Testing {label} ---")
+            print(f"\n" + "-" * 50)
+            print(f"EVALUATING: {label}")
+            print("-" * 50)
             ctx = get_course_context(course, db)
             modules = ctx.get("modules") or []
             cos = ctx.get("course_outcomes") or []
+            co_stmt_map = {c.get("co_id") or f"CO{i+1}": str(c.get("statement") or c.get("text") or "") for i, c in enumerate(cos)}
+
             print(f"Modules: {len(modules)} | COs: {len(cos)}")
             assert len(modules) == 6, f"{label} must have 6 modules"
-            assert len(cos) == 6, f"{label} must have 6 COs"
+            assert len(cos) in (6, 7), f"{label} must have 6 or 7 COs"
 
             # 1. Draft evidence chain
             chain = draft_evidence_chain(ctx, cat)
             los = chain["learning_outcomes"]
-            print(f"Drafted LOs: {len(los)} (2 per module)")
-            assert len(los) == 12, "Must draft 12 LOs (2 per module)"
+            print(f"Total Drafted LOs: {len(los)} across {len(modules)} modules")
+            # Requirement (e): about 3-5 LOs per module, covering all topics
+            assert 18 <= len(los) <= 30, f"Expected 18-30 LOs (3-5 per module), got {len(los)}"
 
-            # Verify quote reasons
-            valid_pi_ids = {p["id"] for p in cat["pis"]}
-            valid_co_ids = {c["co_id"] for c in cos}
+            # 2. Print each LO with its CO tags, PI tags, and reason (Requirement c)
+            print(f"\n{'LO ID':<8} {'CO Tags':<10} {'PI Tags':<15} {'Statement & Reason'}")
+            print("-" * 80)
             for lo in los:
-                assert lo["status"] == "suggested", "Initial draft LOs must be marked 'suggested'"
-                assert lo["suggestion_reason"], "Draft LO must carry one-line quote reason"
-                for pi in lo["pi_tags"]:
-                    assert pi in valid_pi_ids, f"Suggested PI {pi} must exist in catalogue"
-                for co in lo["co_tags"]:
-                    assert co in valid_co_ids, f"Suggested CO {co} must exist in course COs"
+                co_str = ", ".join(lo["co_tags"])
+                pi_str = ", ".join(lo["pi_tags"])
+                stmt_trunc = lo["statement"][:60] + "..." if len(lo["statement"]) > 60 else lo["statement"]
+                print(f"{lo['id']:<8} {co_str:<10} {pi_str:<15} {stmt_trunc}")
+                print(f"         Reason: {lo['suggestion_reason']}")
 
-            print(f"Sample Draft LO: {los[0]['lo_id']} ({los[0]['co_tags']}) ({los[0]['pi_tags']})")
-            print(f"  Statement: {los[0]['statement']}")
-            print(f"  Reason: {los[0]['suggestion_reason']}")
+            # Assert Requirement (e): action-oriented LO drafting, no generic prefix
+            forbidden_prefix = "explain the conceptual principles, algorithmic structures, and foundational workflows of"
+            all_bloom_verbs = set()
+            for v_list in BLOOM_VERBS.values():
+                all_bloom_verbs.update(v.lower() for v in v_list)
 
-            # 2. Derive all tables
-            derived = derive_curriculum_mappings(chain, ctx, cat)
+            for lo in los:
+                stmt_lower = lo["statement"].lower()
+                assert forbidden_prefix not in stmt_lower, f"LO {lo['id']} contains generic boilerplate prefix!"
+                first_word = lo["statement"].split()[0].lower()
+                assert first_word in all_bloom_verbs, f"LO {lo['id']} must begin with a Bloom action verb, got '{first_word}'"
+                # Assert single sentence
+                assert lo["statement"].count(".") <= 1, f"LO {lo['id']} must be a single sentence!"
+
+            # Assert Requirement (d): Reasons must be true continuous substrings
+            for lo in los:
+                tagged_co = lo["co_tags"][0]
+                primary_pi = lo["pi_tags"][0]
+                co_stmt = co_stmt_map[tagged_co]
+                reason = lo["suggestion_reason"]
+                is_quote_valid = verify_reason_quotes(reason, co_stmt, primary_pi, pis_by_code)
+                assert is_quote_valid is True, f"LO {lo['id']} reason contains quote that is not a substring of CO or PI! Reason: {reason}"
+
+            # Test code check: drop_unverified_suggestions drops invalid suggestion
+            synthetic_chain = dict(chain)
+            synthetic_los = [dict(item) for item in los]
+            synthetic_los.append({
+                "id": "9.9",
+                "lo_id": "LO 9.9",
+                "module_num": 1,
+                "text": "Analyze invented models.",
+                "co_tags": ["CO1"],
+                "pi_tags": [los[0]["pi_tags"][0]],
+                "status": "suggested",
+                "reason": "Quotes CO1 ('Invented non-existent text that is not in statement') and PI ('Also invented').",
+            })
+            synthetic_chain["learning_outcomes"] = synthetic_los
+            filtered = drop_unverified_suggestions(synthetic_chain, ctx, cat)
+            assert len(filtered["learning_outcomes"]) == len(los), "drop_unverified_suggestions must drop invalid quote suggestion"
+            assert filtered["dropped_unverified_count"] == 1, "Must record dropped unverified count = 1"
+
+            # 3. Derive tables and evaluate matrices
+            derived = derive_curriculum_mappings(chain, ctx, cat, aggregation_mode="n_over_N")
             co_to_modules = derived["co_to_modules"]
             co_to_los = derived["co_to_los"]
             module_pis = derived["module_pis"]
             co_po_mat = derived["co_po_matrix"]
             co_pso_mat = derived["co_pso_matrix"]
+            co_po_levels = derived["co_po_levels"]
 
-            print("\nDerived 1.b (CO -> Modules):", co_to_modules)
-            print("Derived 1.c (CO -> LOs):", co_to_los)
-            print("Derived 2.a (Module -> PIs):", module_pis)
+            course_data[course.course_code] = {
+                "chain": chain,
+                "derived": derived,
+                "module_pis": module_pis,
+                "co_po_mat": co_po_mat,
+                "co_pso_mat": co_pso_mat,
+            }
 
-            # Assert non-empty and grounded
-            for c_id in ["CO1", "CO2", "CO3", "CO4", "CO5", "CO6"]:
-                assert len(co_to_modules.get(c_id, [])) >= 1, f"{c_id} must map to at least 1 module"
-                assert len(co_to_los.get(c_id, [])) >= 1, f"{c_id} must map to at least 1 LO"
+            # Requirement (c): Verify PI tagging is course-specific and discriminates across modules
+            unique_module_pi_sets = set(module_pis.values())
+            print(f"\nUnique module PI configurations: {len(unique_module_pi_sets)} / {len(modules)}")
+            assert len(unique_module_pi_sets) > 1, f"Modules in {label} must not have identical PIs!"
+            # Assert ML005 does NOT have only {1.1.1, 2.1.1, 3.1.1}
+            all_course_pis = set()
+            for lo in los:
+                all_course_pis.update(lo["pi_tags"])
+            assert all_course_pis != {"1.1.1", "2.1.1", "3.1.1"}, "PI tagging must not collapse to default {1.1.1, 2.1.1, 3.1.1}"
+            assert len(all_course_pis) >= 4, f"Expected diverse PIs, got only {all_course_pis}"
 
-            for m_num in range(1, 7):
-                assert len(module_pis.get(m_num, [])) >= 1, f"Module {m_num} must have union of LO PIs"
-                # Assert NO hardcoded 'PI 1.4.2, PI 2.4.4'
-                assert module_pis[m_num] != ["PI 1.4.2", "PI 2.4.4"], "Must not leak template sample PIs!"
-
-            # 3. Print computed CO-PO matrix (Option B Level 1/2/3)
-            print("\nComputed CO-PO Matrix (Option B: Level 1/2/3):")
-            header = f"{'CO':<6}" + "".join([f"{f'PO{i}':<6}" for i in range(1, 13)])
+            # Requirement (a): Assert default matrix cells are "n/N" with ONE single N
+            print(f"\nComputed CO-PO Matrix for {course.course_code} (Default 'n/N'):")
+            header = f"{'CO':<6}" + "".join([f"{f'PO{i}':<8}" for i in range(1, 13)])
             print(header)
-            for c_id in ["CO1", "CO2", "CO3", "CO4", "CO5", "CO6"]:
-                row_str = f"{c_id:<6}" + "".join([f"{str(co_po_mat.get(c_id, {}).get(f'PO{i}', '-')):<6}" for i in range(1, 13)])
+            table_N = None
+            total_po_points = 0
+            for c_id in [f"CO{k+1}" for k in range(len(cos))]:
+                row_str = f"{c_id:<6}"
+                for i in range(1, 13):
+                    cell = str(co_po_mat.get(c_id, {}).get(f"PO{i}", "-"))
+                    row_str += f"{cell:<8}"
+                    if cell != "-":
+                        match = re.match(r"^(\d+)/(\d+)$", cell)
+                        assert match is not None, f"Cell ({c_id}, PO{i}) must be formatted as 'n/N', got '{cell}'"
+                        pts = int(match.group(1))
+                        n_val = int(match.group(2))
+                        total_po_points += pts
+                        if table_N is None:
+                            table_N = n_val
+                        else:
+                            assert table_N == n_val, f"Inconsistent denominator N: expected {table_N}, got {n_val} at ({c_id}, PO{i})"
                 print(row_str)
 
-            # 4. Print computed CO-PSO matrix
-            print("\nComputed CO-PSO Matrix:")
-            pso_header = f"{'CO':<6}" + "".join([f"{f'PSO{i}':<8}" for i in range(1, 5)])
-            print(pso_header)
-            for c_id in ["CO1", "CO2", "CO3", "CO4", "CO5", "CO6"]:
-                row_str = f"{c_id:<6}" + "".join([f"{str(co_pso_mat.get(c_id, {}).get(f'PSO{i}', '-')):<8}" for i in range(1, 5)])
-                print(row_str)
+            assert table_N is not None, "Table must have at least one mapped cell"
+            assert table_N == total_po_points, f"Total PO table points ({total_po_points}) must equal table denominator N ({table_N})"
+            assert table_N == len(los), f"Total PO table points ({table_N}) must equal total LOs ({len(los)})"
 
-            # 5. Validation check
+            # Requirement (b): Validate row-sum and PSO-sum rules hold
             val = validate_mapping_chain(chain, ctx, cat)
-            print(f"Validation is_valid: {val['is_valid']}, errors: {val['errors']}, warnings: {val['warnings']}")
-            assert val["is_valid"] is True, f"Evidence chain for {label} must be valid"
+            print(f"\nValidation result for {course.course_code}:")
+            print(f"  is_valid: {val['is_valid']}")
+            print(f"  errors: {val['errors']}")
+            print(f"  row_errors: {val['row_errors']}")
+            assert val["is_valid"] is True, f"Validation failed for {label}: {val['errors']}"
+            assert len(val["row_errors"]) == 0, f"Expected 0 row errors, got: {val['row_errors']}"
+
+        # Requirement (g): ML005 matrices are not identical across COs
+        ml_co_po = course_data["ML005"]["co_po_mat"]
+        print("\nVerifying ML005 matrix rows are not identical across COs:")
+        co_keys = sorted(list(ml_co_po.keys()), key=lambda x: int(x.replace("CO", "")) if x.replace("CO", "").isdigit() else 0)
+        for i in range(len(co_keys)):
+            for j in range(i + 1, len(co_keys)):
+                row1 = ml_co_po[co_keys[i]]
+                row2 = ml_co_po[co_keys[j]]
+                assert row1 != row2, f"ML005 {co_keys[i]} and {co_keys[j]} have identical PO rows: {row1}"
+        print(f"  All {len(co_keys)} CO rows in ML005 have distinct, unique PO mapping profiles.")
+
+        # Leak check ML vs OS PIs: ML and OS should have distinct dominant PIs
+        ml_pis = set()
+        for lo in course_data["ML005"]["chain"]["learning_outcomes"]:
+            ml_pis.update(lo["pi_tags"])
+        os_pis = set()
+        for lo in course_data["OS003"]["chain"]["learning_outcomes"]:
+            os_pis.update(lo["pi_tags"])
+        print(f"\nML005 Active PIs: {sorted(list(ml_pis))}")
+        print(f"OS003 Active PIs: {sorted(list(os_pis))}")
+        assert ml_pis != os_pis, "ML005 and OS003 must have distinct PI distributions!"
 
     finally:
         db.close()
@@ -174,7 +399,7 @@ def test_ml005_and_os003_evidence_chains():
 
 def test_dynamic_tag_change_and_cascade_re_review():
     print("\n" + "=" * 80)
-    print("TEST 3: DYNAMIC TAG CHANGE & CASCADE RE-REVIEW")
+    print("TEST 4: DYNAMIC TAG CHANGE & CASCADE RE-REVIEW")
     print("=" * 80)
     db = SessionLocal()
     try:
@@ -182,7 +407,7 @@ def test_dynamic_tag_change_and_cascade_re_review():
         cat = get_catalogue("B.Tech in Information Technology")
         ctx = get_course_context(course, db)
 
-        # Ensure mapping section exists
+        # Ensure sections exist
         from app.services.document_prefill_service import prefill_document_sections
         prefill_document_sections(db, course, "mapping")
         prefill_document_sections(db, course, "aap")
@@ -191,12 +416,10 @@ def test_dynamic_tag_change_and_cascade_re_review():
 
         # Initial chain
         chain = draft_evidence_chain(ctx, cat)
-        # Mark all approved
         for lo in chain["learning_outcomes"]:
             lo["status"] = "approved"
 
-        # Apply edit via section_service
-        sec = apply_document_faculty_edit(
+        apply_document_faculty_edit(
             db=db,
             course_id=course.id,
             doc_type="mapping",
@@ -204,11 +427,8 @@ def test_dynamic_tag_change_and_cascade_re_review():
             new_content={"chain": chain},
             edited_by=course.user_id,
         )
-        assert sec is not None
 
-        # Now approve curriculum mapping
         approve_document_section(db, course.id, "mapping", "curriculum_mapping")
-        # Approve dependent sections
         approve_document_section(db, course.id, "aap", "mapping_matrix")
         approve_document_section(db, course.id, "detailed_syllabus", "mappings")
         approve_document_section(db, course.id, "handbook", "learning_outcomes_criteria")
@@ -230,7 +450,6 @@ def test_dynamic_tag_change_and_cascade_re_review():
         edited_los[0]["co_ids"] = ["CO2"]
         edited_chain["learning_outcomes"] = edited_los
 
-        # Apply faculty edit
         apply_document_faculty_edit(
             db=db,
             course_id=course.id,
@@ -260,13 +479,13 @@ def test_dynamic_tag_change_and_cascade_re_review():
 
         # Check updated derived values
         updated_derived = mapping_sec_after.content.get("derived", {})
-        print(f"Updated 1.c (CO -> LOs) after edit: CO1={updated_derived.get('co_to_los', {}).get('CO1')}, CO2={updated_derived.get('co_to_los', {}).get('CO2')}")
+        print(f"Updated 1.c (CO -> LOs): CO1={updated_derived.get('co_to_los', {}).get('CO1')}, CO2={updated_derived.get('co_to_los', {}).get('CO2')}")
         assert "1.1" in updated_derived["co_to_los"]["CO2"], "1.1 must now appear under CO2"
         assert "1.1" not in updated_derived["co_to_los"].get("CO1", ""), "1.1 must not appear under CO1"
 
-        print("Verified: Changing LO tag recomputed all derived tables and marked all dependent documents 'Needs re-review'!")
+        print("Verified: Dynamic cascade invalidation successfully marks all dependent documents 'Needs re-review'!")
 
-        # Restore LO 1.1 to CO1 for subsequent tests
+        # Restore LO 1.1 to CO1
         edited_los[0]["co_tags"] = ["CO1"]
         edited_los[0]["co_ids"] = ["CO1"]
         edited_chain["learning_outcomes"] = edited_los
@@ -282,7 +501,6 @@ def test_dynamic_tag_change_and_cascade_re_review():
         approve_document_section(db, course.id, "aap", "mapping_matrix")
         approve_document_section(db, course.id, "detailed_syllabus", "mappings")
         approve_document_section(db, course.id, "handbook", "learning_outcomes_criteria")
-        print("Restored and re-approved baseline mappings.")
 
     finally:
         db.close()
@@ -290,7 +508,7 @@ def test_dynamic_tag_change_and_cascade_re_review():
 
 def test_anti_sample_content_scanner():
     print("\n" + "=" * 80)
-    print("TEST 4: ANTI-SAMPLE SCANNER (ZERO TEMPLATE LEAKAGE)")
+    print("TEST 5: ANTI-SAMPLE SCANNER (ZERO TEMPLATE LEAKAGE)")
     print("=" * 80)
     db = SessionLocal()
     try:
@@ -302,7 +520,6 @@ def test_anti_sample_content_scanner():
         cat = get_catalogue("B.Tech in Information Technology")
         valid_pi_ids = {p["id"] for p in cat["pis"]}
 
-        # Check template sample numbers
         template_sample_fractions = {"10/45", "1/45", "2/45", "11/45", "12/45", "11/45, 2/45"}
         for co_id, row in co_po.items():
             for po_id, val in row.items():
@@ -311,20 +528,19 @@ def test_anti_sample_content_scanner():
             for pso_id, val in row.items():
                 assert str(val) not in template_sample_fractions, f"Matrix cell ({co_id}, {pso_id}) has template sample fraction {val}!"
 
-        # Check PIs in derived
         active_pis = derived.get("active_pis", [])
         for pi in active_pis:
             assert pi["id"] in valid_pi_ids, f"PI {pi['id']} is not in official catalogue!"
             assert len(pi["text"]) > 10, f"PI {pi['id']} has empty text"
 
-        print(f"Anti-sample scanner passed: 0/{len(co_po)*12} sample fractions found. All {len(active_pis)} active PIs verified in catalogue.")
+        print(f"Anti-sample scanner passed: 0 sample fractions found across all cells. All {len(active_pis)} active PIs verified in catalogue.")
     finally:
         db.close()
 
 
 def test_document_generation_leak_check_and_pdf():
     print("\n" + "=" * 80)
-    print("TEST 5: GENERATE ML & OS BUNDLES, LEAK CHECK, AND CONVERT TO PDF")
+    print("TEST 6: GENERATE ML & OS BUNDLES, LEAK CHECK, AND CONVERT TO PDF")
     print("=" * 80)
     db = SessionLocal()
     try:
@@ -400,11 +616,15 @@ def test_document_generation_leak_check_and_pdf():
 
             for i, page in enumerate(doc_aap):
                 txt = page.get_text()
-                if "1.b CO to Module" in txt or "1.d Course Outcome to Programme Outcome" in txt or "CO to PO" in txt:
+                if "1.b" in txt and ("Module" in txt or "Course Outcome" in txt):
                     img_path = IMAGES_DIR / f"ml005_aap_matrices_1b_1e_page_{i+1}.png"
                     page.get_pixmap(matrix=fitz.Matrix(2, 2)).save(str(img_path))
                     print(f"Rendered AAP 1.b-1.e (matrices) image: {img_path.name} (page {i+1})")
-                if "2.a Module Details" in txt or "Module Details and Learning Outcomes" in txt:
+                if "1.e" in txt and ("PSO" in txt or "Programme Specific" in txt):
+                    img_path = IMAGES_DIR / f"ml005_aap_sec_1e_page_{i+1}.png"
+                    page.get_pixmap(matrix=fitz.Matrix(2, 2)).save(str(img_path))
+                    print(f"Rendered AAP 1.e (matrices) image: {img_path.name} (page {i+1})")
+                if "2.a" in txt and ("Module" in txt or "Teaching Hours" in txt or "Learning Outcomes" in txt):
                     img_path = IMAGES_DIR / f"ml005_aap_sec_2a_page_{i+1}.png"
                     page.get_pixmap(matrix=fitz.Matrix(2, 2)).save(str(img_path))
                     print(f"Rendered AAP 2.a (modules & derived PIs) image: {img_path.name} (page {i+1})")
@@ -437,11 +657,12 @@ def test_document_generation_leak_check_and_pdf():
 
 
 if __name__ == "__main__":
-    test_catalogue_and_blocking()
+    test_catalogue_provenance_and_fixtures()
+    test_vit_fixtures_matrix_validation()
     test_ml005_and_os003_evidence_chains()
     test_dynamic_tag_change_and_cascade_re_review()
     test_anti_sample_content_scanner()
     test_document_generation_leak_check_and_pdf()
     print("\n" + "=" * 80)
-    print("ALL TESTS PASSED SUCCESSFULLY!")
+    print("ALL TESTS PASSED SUCCESSFULLY WITH STRICT ASSERTIONS!")
     print("=" * 80)

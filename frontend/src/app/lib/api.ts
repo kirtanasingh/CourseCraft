@@ -459,6 +459,12 @@ export const sectionsApi = {
     authorizedRequest<any>(`/api/sections/${encodeURIComponent(courseId)}/mapping/suggest`, {
       method: "POST",
     }),
+  addFacultyPI: (courseId: string, data: { code: string; blooms_level: string; text: string }) =>
+    authorizedRequest<any>(`/api/sections/${encodeURIComponent(courseId)}/mapping/catalogue/add-pi`, {
+      method: "POST",
+      body: JSON.stringify(data),
+      headers: { "Content-Type": "application/json" },
+    }),
 };
 
 

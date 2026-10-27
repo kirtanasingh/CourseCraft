@@ -440,3 +440,55 @@ def suggest_mapping_chain_route(
         "catalogue": cat,
         "validation": val,
     }
+
+
+class AddFacultyPIRequest(BaseModel):
+    code: str
+    blooms_level: str
+    text: str
+
+
+@router.post("/{course_id}/mapping/catalogue/add-pi")
+def add_faculty_pi_route(
+    course_id: uuid.UUID,
+    payload: AddFacultyPIRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    from app.services.catalogue_service import add_faculty_pi, get_catalogue
+    from app.services.mapping_engine import derive_curriculum_mappings, validate_mapping_chain
+
+    prog = course.program or "General"
+    try:
+        updated_cat = add_faculty_pi(
+            program_name=prog,
+            code=payload.code,
+            blooms_level=payload.blooms_level,
+            text=payload.text,
+            faculty_name=getattr(user, "name", "Faculty") or "Faculty",
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    mapping_sec = section_service.get_document_section(db, course_id, "mapping", "curriculum_mapping")
+    content = dict(mapping_sec.content or {})
+    chain = content.get("chain") or {}
+    ctx = dict(course.context_snapshot or {})
+
+    derived = derive_curriculum_mappings(chain, ctx, updated_cat)
+    val = validate_mapping_chain(chain, ctx, updated_cat)
+
+    content["catalogue"] = updated_cat
+    content["derived"] = derived
+    content["validation"] = val
+    mapping_sec.content = content
+    db.commit()
+
+    return {
+        "message": f"Successfully added PI {payload.code} to programme catalogue.",
+        "catalogue": updated_cat,
+        "derived": derived,
+        "validation": val,
+    }
+
