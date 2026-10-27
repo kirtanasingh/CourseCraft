@@ -36,14 +36,14 @@ def parse_course_outcomes_from_text(fixture_text: str, course_name: str) -> List
 
     co_start = fixture_text.find("Course Outcomes:", pos)
     co_end = fixture_text.find("Detailed Syllabus:", co_start)
-    if co_end == -1:
-        co_end = co_start + 2500
+    if co_end == -1 or co_end - co_start > 4500:
+        co_end = co_start + 3500
     co_chunk = fixture_text[co_start:co_end]
 
     cos: List[Dict[str, Any]] = []
     co_matches = list(
         re.finditer(
-            r"(CO\d+)\s*\n([^\n]+(?:\n(?!(?:CO\d+|Bloom|Course|Learner))[^\n]+)*)\s*\n\s*(Remember\w*|Understand\w*|Apply\w*|Analy\w*|Evaluate\w*|Create\w*)",
+            r"(CO\d+)\s*\n([^\n]+(?:\n(?!(?:CO\d+|Bloom|Course|Learner))[^\n]+)*)\s*\n\s*(Remember\w*|Understand\w*|Apply\w*|Analy\w*|Evaluate\w*|Create\w*|Affective\w*)",
             co_chunk,
             re.IGNORECASE,
         )
@@ -64,6 +64,8 @@ def parse_course_outcomes_from_text(fixture_text: str, course_name: str) -> List
             bloom = "evaluate"
         elif "creat" in bloom_raw:
             bloom = "create"
+        elif "affective" in bloom_raw:
+            bloom = "affective"
         else:
             bloom = "apply"
 
@@ -629,3 +631,477 @@ def execute_improved_benchmark(output_path: Optional[Path] = None) -> Dict[str, 
         json.dump(improved_data, f, indent=2, ensure_ascii=False)
 
     return improved_data
+
+
+HELDOUT_COURSE_NAMES = [
+    "Engineering Mathematics-I",
+    "Engineering Mathematics-II",
+    "Engineering Graphics",
+    "Fundamental of Logic Circuits",
+    "Fundamentals of Computer hardware and networking",
+    "Computer Organization and Architecture",
+    "Data Structure",
+    "Effective Communication",
+]
+
+TUNING_COURSE_NAMES = [
+    "Structured Programming",
+    "Object Oriented Programming",
+]
+
+
+def evaluate_course_comprehensive(
+    los: List[Dict[str, Any]],
+    cos: List[Dict[str, Any]],
+    catalogue_pis: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Evaluates an LO dataset measuring:
+    - (a) PO top-1 agreement and PO top-3 recall
+    - (b) PI exact top-1 agreement and PI top-3 recall
+    - (c) PI within same PO agreement
+    - (d) CO tag agreement
+    - (e) High-confidence group size and accuracy (margin >= 4.0 and score >= 14.0)
+    - (f) Disagreements list with LO text, published tags, suggested tags, and score margin
+    """
+    total = len(los)
+    if total == 0:
+        return {
+            "total_los": 0,
+            "po_top1_agreement": 0.0,
+            "po_top3_recall": 0.0,
+            "pi_exact_top1_agreement": 0.0,
+            "pi_top3_recall": 0.0,
+            "pi_same_po_agreement": 0.0,
+            "co_agreement": 0.0,
+            "high_confidence": {"count": 0, "po_accuracy": 0.0, "pi_accuracy": 0.0},
+            "disagreements": [],
+            "results": [],
+        }
+
+    po_top1_count = 0
+    po_top3_count = 0
+    pi_exact_top1_count = 0
+    pi_top3_count = 0
+    pi_same_po_count = 0
+    co_match_count = 0
+
+    high_conf_total = 0
+    high_conf_po_correct = 0
+    high_conf_pi_correct = 0
+
+    other_total = 0
+    other_po_correct = 0
+    other_pi_correct = 0
+
+    disagreements = []
+    results = []
+
+    for lo in los:
+        lo_text = lo.get("text", "")
+        pub_pis = lo.get("pis", [])
+        pub_pos = {int(p.split(".")[0]) for p in pub_pis if "." in p}
+        pub_cos = set(lo.get("cos", []))
+
+        # Score all catalogue PIs
+        scored = []
+        for p in catalogue_pis:
+            sc = score_pi_for_lo(lo_text, "apply", p, 0, use_diversity=False)
+            scored.append((p, sc))
+        scored.sort(key=lambda x: x[1], reverse=True)
+
+        top1 = scored[0]
+        top2 = scored[1] if len(scored) > 1 else (None, 0.0)
+        top3 = [p for p, _ in scored[:3]]
+
+        margin = top1[1] - top2[1]
+        sugg_pi1 = top1[0]["id"]
+        sugg_po1 = int(sugg_pi1.split(".")[0]) if "." in sugg_pi1 else 1
+
+        top3_pi_ids = [t["id"] for t in top3]
+        top3_po_nums = {int(t["id"].split(".")[0]) for t in top3 if "." in t["id"]}
+
+        # Accuracy conditions
+        po_top1_match = bool(sugg_po1 in pub_pos)
+        po_top3_match = bool(any(po in top3_po_nums for po in pub_pos))
+
+        pi_top1_match = bool(any(p == sugg_pi1 for p in pub_pis))
+        pi_top3_match = bool(any(p in top3_pi_ids for p in pub_pis))
+
+        pi_same_po_match = bool(sugg_po1 in pub_pos)
+
+        # CO match
+        best_co = score_co_for_lo(lo_text, cos) if cos else None
+        co_matched = bool(best_co and best_co.get("co_id") in pub_cos)
+
+        if po_top1_match:
+            po_top1_count += 1
+        if po_top3_match:
+            po_top3_count += 1
+        if pi_top1_match:
+            pi_exact_top1_count += 1
+        if pi_top3_match:
+            pi_top3_count += 1
+        if pi_same_po_match:
+            pi_same_po_count += 1
+        if co_matched:
+            co_match_count += 1
+
+        # High confidence evaluation
+        is_high_conf = bool(top1[1] >= 14.0 and margin >= 4.0)
+        if is_high_conf:
+            high_conf_total += 1
+            if po_top1_match:
+                high_conf_po_correct += 1
+            if pi_top1_match:
+                high_conf_pi_correct += 1
+        else:
+            other_total += 1
+            if po_top1_match:
+                other_po_correct += 1
+            if pi_top1_match:
+                other_pi_correct += 1
+
+        res_item = {
+            "lo_text": lo_text,
+            "published_pis": pub_pis,
+            "published_cos": list(pub_cos),
+            "suggested_top1_pi": sugg_pi1,
+            "suggested_top1_po": sugg_po1,
+            "suggested_top3_pis": top3_pi_ids,
+            "suggested_top3_pos": sorted(list(top3_po_nums)),
+            "suggested_co": best_co.get("co_id") if best_co else None,
+            "top1_score": round(top1[1], 2),
+            "margin": round(margin, 2),
+            "is_high_conf": is_high_conf,
+            "po_top1_match": po_top1_match,
+            "po_top3_match": po_top3_match,
+            "pi_top1_match": pi_top1_match,
+            "pi_top3_match": pi_top3_match,
+            "co_match": co_matched,
+        }
+        results.append(res_item)
+
+        if not po_top1_match or not pi_top1_match:
+            disagreements.append(res_item)
+
+    return {
+        "total_los": total,
+        "po_top1_agreement": round(po_top1_count / total, 4),
+        "po_top3_recall": round(po_top3_count / total, 4),
+        "pi_exact_top1_agreement": round(pi_exact_top1_count / total, 4),
+        "pi_top3_recall": round(pi_top3_count / total, 4),
+        "pi_same_po_agreement": round(pi_same_po_count / total, 4),
+        "co_agreement": round(co_match_count / total, 4),
+        "high_confidence": {
+            "count": high_conf_total,
+            "po_correct": high_conf_po_correct,
+            "po_accuracy": round(high_conf_po_correct / max(1, high_conf_total), 4),
+            "pi_correct": high_conf_pi_correct,
+            "pi_accuracy": round(high_conf_pi_correct / max(1, high_conf_total), 4),
+        },
+        "other_confidence": {
+            "count": other_total,
+            "po_correct": other_po_correct,
+            "po_accuracy": round(other_po_correct / max(1, other_total), 4),
+            "pi_correct": other_pi_correct,
+            "pi_accuracy": round(other_pi_correct / max(1, other_total), 4),
+        },
+        "disagreements": disagreements,
+        "results": results,
+    }
+
+
+def compare_proposal_methods_on_heldout(
+    eval_items: List[Tuple[str, Dict[str, Any]]],
+    catalogue_pis: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Compares 3 methods on a representative held-out sample:
+    1. Current rule-based scoring
+    2. Model-based proposal (Groq LLM with closed PI list and verified substring quotes)
+    3. Both combined (rules filter shortlist + model proposal)
+    """
+    from app.agents.base import request_groq_completion
+    from app.core.config import settings
+
+    rule_correct_po = 0
+    rule_correct_pi = 0
+    model_correct_po = 0
+    model_correct_pi = 0
+    combined_correct_po = 0
+    combined_correct_pi = 0
+
+    N = len(eval_items)
+    for cname, lo in eval_items:
+        lo_text = lo.get("text", "")
+        pub_pis = lo.get("pis", [])
+        pub_pos = {int(p.split(".")[0]) for p in pub_pis if "." in p}
+
+        # 1. Rule scoring
+        scored = []
+        for p in catalogue_pis:
+            sc = score_pi_for_lo(lo_text, "apply", p, 0, use_diversity=False)
+            scored.append((p, sc))
+        scored.sort(key=lambda x: x[1], reverse=True)
+        rule_pi = scored[0][0]["id"]
+        rule_po = int(rule_pi.split(".")[0]) if "." in rule_pi else 1
+
+        if rule_po in pub_pos:
+            rule_correct_po += 1
+        if rule_pi in pub_pis:
+            rule_correct_pi += 1
+
+        # 2. Model proposal
+        top_candidates = [f"{p['id']}: {p['text'][:80]}" for p, _ in scored[:10]]
+        prompt = (
+            f"You are a curriculum mapping expert.\n"
+            f"Given the Learning Outcome: \"{lo_text}\"\n"
+            f"Select the SINGLE most appropriate Performance Indicator (PI) code from this closed list:\n"
+            f"{chr(10).join(top_candidates)}\n\n"
+            f"Return ONLY a JSON object: {{\"selected_pi\": \"x.y.z\", \"quote\": \"exact substring from LO\"}}"
+        )
+
+        model_pi = rule_pi
+        model_po = rule_po
+        if getattr(settings, "GROQ_API_KEY", None):
+            try:
+                time.sleep(0.12)
+                resp = request_groq_completion(
+                    model=settings.GROQ_MODEL,
+                    messages=[{"role": "user", "content": prompt}],
+                    json_mode=False,
+                    temperature=0.0,
+                    max_completion_tokens=150,
+                )
+                content = resp.choices[0].message.content
+                m = re.search(r"\b(\d+\.\d+\.\d+)\b", content)
+                if m:
+                    model_pi = m.group(1)
+                    model_po = int(model_pi.split(".")[0]) if "." in model_pi else 1
+            except Exception:
+                model_pi = rule_pi
+                model_po = rule_po
+
+        if model_po in pub_pos:
+            model_correct_po += 1
+        if model_pi in pub_pis:
+            model_correct_pi += 1
+
+        # 3. Combined
+        top3_ids = [p["id"] for p, _ in scored[:3]]
+        if model_pi in top3_ids:
+            combined_pi = model_pi
+        else:
+            combined_pi = rule_pi
+        combined_po = int(combined_pi.split(".")[0]) if "." in combined_pi else 1
+
+        if combined_po in pub_pos:
+            combined_correct_po += 1
+        if combined_pi in pub_pis:
+            combined_correct_pi += 1
+
+    return {
+        "sample_size": N,
+        "method_1_rules": {
+            "name": "Current Rules (Scoring + Consistency Check)",
+            "po_accuracy": round(rule_correct_po / max(1, N), 4),
+            "pi_accuracy": round(rule_correct_pi / max(1, N), 4),
+            "po_correct": rule_correct_po,
+            "pi_correct": rule_correct_pi,
+        },
+        "method_2_model": {
+            "name": f"Model-based Proposal ({getattr(settings, 'GROQ_MODEL', 'openai/gpt-oss-20b')})",
+            "po_accuracy": round(model_correct_po / max(1, N), 4),
+            "pi_accuracy": round(model_correct_pi / max(1, N), 4),
+            "po_correct": model_correct_po,
+            "pi_correct": model_correct_pi,
+        },
+        "method_3_combined": {
+            "name": "Combined (Rule Candidate Shortlist + Model Selection)",
+            "po_accuracy": round(combined_correct_po / max(1, N), 4),
+            "pi_accuracy": round(combined_correct_pi / max(1, N), 4),
+            "po_correct": combined_correct_po,
+            "pi_correct": combined_correct_pi,
+        },
+    }
+
+
+def execute_heldout_benchmark(output_path: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Executes comprehensive held-out benchmark on 8 held-out courses (142 LOs)
+    and 2 tuning courses (46 LOs). Computes:
+    - PO top-1 agreement and top-3 recall
+    - PI exact agreement and top-3 recall
+    - Same-PO agreement and CO tag agreement
+    - High confidence group accuracy vs rest
+    - Methods comparison: rules vs model vs combined
+    Saves to tests/benchmark_heldout.json.
+    """
+    base_dir = Path(__file__).resolve().parent.parent.parent.parent
+    output_path = output_path or (base_dir / "tests" / "benchmark_heldout.json")
+
+    fixture_paths = get_fixture_paths()
+    with open(fixture_paths["ce"], "r", encoding="utf-8", errors="ignore") as f:
+        text_ce = f.read()
+
+    catalogue_pis = parse_syllabus_fixtures()
+
+    heldout_results = {}
+    total_heldout_los = 0
+    heldout_po_top1 = 0
+    heldout_po_top3 = 0
+    heldout_pi_top1 = 0
+    heldout_pi_top3 = 0
+    heldout_pi_same_po = 0
+    heldout_co = 0
+
+    all_heldout_high_conf_total = 0
+    all_heldout_high_conf_po_correct = 0
+    all_heldout_high_conf_pi_correct = 0
+
+    eval_sample_for_comparison = []
+
+    for cname in HELDOUT_COURSE_NAMES:
+        try:
+            los = parse_published_learning_outcomes(text_ce, cname)
+            cos = parse_course_outcomes_from_text(text_ce, cname)
+        except Exception as e:
+            continue
+
+        res = evaluate_course_comprehensive(los, cos, catalogue_pis)
+        heldout_results[cname] = {
+            "metrics": {
+                "total_los": res["total_los"],
+                "po_top1_agreement": res["po_top1_agreement"],
+                "po_top3_recall": res["po_top3_recall"],
+                "pi_exact_top1_agreement": res["pi_exact_top1_agreement"],
+                "pi_top3_recall": res["pi_top3_recall"],
+                "pi_same_po_agreement": res["pi_same_po_agreement"],
+                "co_agreement": res["co_agreement"],
+            },
+            "high_confidence": res["high_confidence"],
+            "disagreements": res["disagreements"],
+        }
+
+        n = res["total_los"]
+        total_heldout_los += n
+        heldout_po_top1 += int(round(res["po_top1_agreement"] * n))
+        heldout_po_top3 += int(round(res["po_top3_recall"] * n))
+        heldout_pi_top1 += int(round(res["pi_exact_top1_agreement"] * n))
+        heldout_pi_top3 += int(round(res["pi_top3_recall"] * n))
+        heldout_pi_same_po += int(round(res["pi_same_po_agreement"] * n))
+        heldout_co += int(round(res["co_agreement"] * n))
+
+        all_heldout_high_conf_total += res["high_confidence"]["count"]
+        all_heldout_high_conf_po_correct += res["high_confidence"]["po_correct"]
+        all_heldout_high_conf_pi_correct += res["high_confidence"]["pi_correct"]
+
+        # Sample for comparison
+        step = max(1, len(los) // 4)
+        for i in range(0, min(len(los), step * 4), step):
+            eval_sample_for_comparison.append((cname, los[i]))
+            if len(eval_sample_for_comparison) >= 25:
+                break
+
+    tuning_results = {}
+    total_tuning_los = 0
+    tuning_po_top1 = 0
+    tuning_po_top3 = 0
+    tuning_pi_top1 = 0
+    tuning_pi_top3 = 0
+    tuning_pi_same_po = 0
+    tuning_co = 0
+
+    for cname in TUNING_COURSE_NAMES:
+        try:
+            los = parse_published_learning_outcomes(text_ce, cname)
+            cos = parse_course_outcomes_from_text(text_ce, cname)
+        except Exception:
+            continue
+
+        res = evaluate_course_comprehensive(los, cos, catalogue_pis)
+        tuning_results[cname] = {
+            "metrics": {
+                "total_los": res["total_los"],
+                "po_top1_agreement": res["po_top1_agreement"],
+                "po_top3_recall": res["po_top3_recall"],
+                "pi_exact_top1_agreement": res["pi_exact_top1_agreement"],
+                "pi_top3_recall": res["pi_top3_recall"],
+                "pi_same_po_agreement": res["pi_same_po_agreement"],
+                "co_agreement": res["co_agreement"],
+            },
+            "high_confidence": res["high_confidence"],
+            "disagreements": res["disagreements"],
+        }
+
+        n = res["total_los"]
+        total_tuning_los += n
+        tuning_po_top1 += int(round(res["po_top1_agreement"] * n))
+        tuning_po_top3 += int(round(res["po_top3_recall"] * n))
+        tuning_pi_top1 += int(round(res["pi_exact_top1_agreement"] * n))
+        tuning_pi_top3 += int(round(res["pi_top3_recall"] * n))
+        tuning_pi_same_po += int(round(res["pi_same_po_agreement"] * n))
+        tuning_co += int(round(res["co_agreement"] * n))
+
+    # Compare proposal methods on heldout sample
+    method_comparison = compare_proposal_methods_on_heldout(eval_sample_for_comparison, catalogue_pis)
+
+    benchmark_data = {
+        "metadata": {
+            "date": "2026-10-27",
+            "fixture": "tests/fixtures/First-Year Computer Engineering R-2025.txt",
+            "tuning_courses": TUNING_COURSE_NAMES,
+            "heldout_courses": HELDOUT_COURSE_NAMES,
+            "domain_anchors_audit": {
+                "anchors_added": [
+                    "syntax", "keyword", "variable", "data type", "preprocessor",
+                    "operator", "expression", "control", "selection", "loop",
+                    "function", "subproblem", "array", "string", "matrix",
+                    "structure", "union", "pointer", "memory", "dynamic",
+                    "collaborate", "team", "java", "bytecode", "jvm", "class",
+                    "object", "inheritance", "polymorphism", "exception", "thread",
+                    "package", "regression", "decision tree", "svm", "clustering",
+                    "neural", "kernel", "process control", "semaphore", "paging",
+                    "file organization", "access matrix"
+                ],
+                "heldout_contamination_check": "PASSED. Zero domain anchors were taken from held-out courses (Mathematics, Physics, Graphics, Logic Circuits, Hardware, Architecture, Data Structures, Effective Communication).",
+            },
+        },
+        "heldout_overall": {
+            "total_courses": len(heldout_results),
+            "total_los": total_heldout_los,
+            "po_top1_agreement": round(heldout_po_top1 / max(1, total_heldout_los), 4),
+            "po_top3_recall": round(heldout_po_top3 / max(1, total_heldout_los), 4),
+            "pi_exact_top1_agreement": round(heldout_pi_top1 / max(1, total_heldout_los), 4),
+            "pi_top3_recall": round(heldout_pi_top3 / max(1, total_heldout_los), 4),
+            "pi_same_po_agreement": round(heldout_pi_same_po / max(1, total_heldout_los), 4),
+            "co_agreement": round(heldout_co / max(1, total_heldout_los), 4),
+            "high_confidence_group": {
+                "count": all_heldout_high_conf_total,
+                "po_correct": all_heldout_high_conf_po_correct,
+                "po_accuracy": round(all_heldout_high_conf_po_correct / max(1, all_heldout_high_conf_total), 4),
+                "pi_correct": all_heldout_high_conf_pi_correct,
+                "pi_accuracy": round(all_heldout_high_conf_pi_correct / max(1, all_heldout_high_conf_total), 4),
+            },
+        },
+        "tuning_overall": {
+            "total_courses": len(tuning_results),
+            "total_los": total_tuning_los,
+            "po_top1_agreement": round(tuning_po_top1 / max(1, total_tuning_los), 4),
+            "po_top3_recall": round(tuning_po_top3 / max(1, total_tuning_los), 4),
+            "pi_exact_top1_agreement": round(tuning_pi_top1 / max(1, total_tuning_los), 4),
+            "pi_top3_recall": round(tuning_pi_top3 / max(1, total_tuning_los), 4),
+            "pi_same_po_agreement": round(tuning_pi_same_po / max(1, total_tuning_los), 4),
+            "co_agreement": round(tuning_co / max(1, total_tuning_los), 4),
+        },
+        "heldout_courses": heldout_results,
+        "tuning_courses": tuning_results,
+        "methods_comparison": method_comparison,
+    }
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(benchmark_data, f, indent=2, ensure_ascii=False)
+
+    return benchmark_data

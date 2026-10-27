@@ -31,9 +31,27 @@ interface LOItem {
   pi_scores?: Record<string, number>;
   pso_tags?: string[];
   assessment_criteria?: string;
-  status: "suggested" | "approved" | "faculty_must_decide";
+  status: "suggested" | "approved" | "faculty_must_decide" | "high_confidence";
   confidence_label?: "High confidence" | "Faculty must decide";
   auto_applied?: boolean;
+  top_candidates?: Array<{
+    id: string;
+    po_num: number;
+    text: string;
+    blooms_level?: string;
+    score: number;
+    rank: number;
+    reason: string;
+  }>;
+  top1_score_margin?: number;
+  scoring_result?: any;
+  consistency_check?: {
+    decision: string;
+    reason: string;
+    confidence_label: string;
+    is_large_margin?: boolean;
+    auto_applied: boolean;
+  };
   pass2_verification?: {
     decision: string;
     reason: string;
@@ -530,7 +548,29 @@ export function CurriculumMappingEditor({
         </div>
       )}
 
-      {/* 2. PRIMARY PO RULE BANNER */}
+      {/* 2. SUGGESTION ACCURACY BENCHMARK NOTE */}
+      <div
+        className="p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm text-xs"
+        style={{
+          background: "rgba(59, 130, 246, 0.06)",
+          borderColor: "rgba(59, 130, 246, 0.25)",
+        }}
+      >
+        <div className="flex items-center gap-2.5">
+          <Sparkles className="w-4 h-4 flex-shrink-0 text-blue-500" />
+          <span className="text-[12px] font-medium" style={{ color: T.textPrimary }}>
+            Suggestion accuracy measured on published VIT syllabi: <strong>PO-level 55.6% (held-out)</strong>, <strong>top-3 76.8%</strong>. Faculty review required.
+          </span>
+        </div>
+        <span
+          className="px-2 py-0.5 rounded text-[11px] font-mono border shrink-0 w-fit"
+          style={{ background: T.surfaceRaised, borderColor: T.divider, color: T.textSecondary }}
+        >
+          142 held-out LOs / 8 VIT courses
+        </span>
+      </div>
+
+      {/* 3. PRIMARY PO RULE BANNER */}
       <div
         className="p-3.5 rounded-xl border flex items-start gap-3 shadow-sm text-xs"
         style={{
@@ -1146,22 +1186,109 @@ export function CurriculumMappingEditor({
                         </div>
                       </div>
 
-                      {/* Pass 2 Verification Box */}
-                      {lo.pass2_verification && (
+                      {/* Top-3 Suggested Candidate Shortlist (One-Click Selection) */}
+                      {lo.top_candidates && lo.top_candidates.length > 0 && (
                         <div
-                          className="p-2 rounded text-[11px] border"
+                          className="p-2.5 rounded-lg border space-y-2"
                           style={{
-                            background: lo.pass2_verification.decision === "agree" ? "rgba(16, 185, 129, 0.08)" : "rgba(245, 158, 11, 0.08)",
-                            borderColor: lo.pass2_verification.decision === "agree" ? "rgba(16, 185, 129, 0.25)" : "rgba(245, 158, 11, 0.25)",
-                            color: lo.pass2_verification.decision === "agree" ? "#34d399" : "#fbbf24",
+                            background: T.surfaceSunken,
+                            borderColor: T.divider,
                           }}
                         >
-                          <span className="font-semibold">Two-Pass Verification ({lo.pass2_verification.decision.toUpperCase()}): </span>
-                          {lo.pass2_verification.reason}
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: T.textPrimary }}>
+                              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                              Top-3 Suggested PIs (Scoring Proposal — Pick One):
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border" style={{ color: T.textMuted, borderColor: T.divider }}>
+                              Held-out top-3 recall: 76.8%
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            {lo.top_candidates.map((cand) => {
+                              const isSelected = (lo.primary_pi_id === cand.id) || (lo.pi_tags?.includes(cand.id));
+                              return (
+                                <div
+                                  key={cand.id}
+                                  className={`p-2 rounded-md border flex flex-col justify-between transition-all ${
+                                    isSelected ? "ring-2 ring-blue-500/60 shadow-sm" : "hover:border-blue-400/40"
+                                  }`}
+                                  style={{
+                                    background: isSelected ? "rgba(59, 130, 246, 0.08)" : T.surfaceRaised,
+                                    borderColor: isSelected ? "rgba(59, 130, 246, 0.4)" : T.border,
+                                  }}
+                                >
+                                  <div>
+                                    <div className="flex items-center justify-between gap-1 mb-1">
+                                      <span className="font-mono font-bold text-[11px] flex items-center gap-1" style={{ color: T.textPrimary }}>
+                                        <span className="text-[9px] px-1 py-0.2 rounded bg-blue-500/20 text-blue-400 font-sans">
+                                          #{cand.rank}
+                                        </span>
+                                        PI {cand.id} <span className="text-[10px] font-normal text-blue-400">(PO{cand.po_num})</span>
+                                      </span>
+                                      <span className="text-[9px] font-mono" style={{ color: T.textMuted }}>
+                                        Score {cand.score}
+                                      </span>
+                                    </div>
+                                    <p className="text-[10px] line-clamp-2 leading-relaxed" style={{ color: T.textSecondary }} title={cand.text}>
+                                      {cand.text}
+                                    </p>
+                                    {cand.reason && (
+                                      <p className="mt-1 text-[9px] italic border-t pt-1 line-clamp-2" style={{ color: T.textMuted, borderColor: T.divider }}>
+                                        {cand.reason}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="mt-2 pt-1.5 border-t flex justify-end" style={{ borderColor: T.divider }}>
+                                    {isSelected ? (
+                                      <span className="text-[10px] font-semibold text-emerald-400 flex items-center gap-1">
+                                        <Check className="w-3 h-3" /> Selected
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          handleUpdateLO(globalIdx, {
+                                            primary_pi_id: cand.id,
+                                            primary_po: cand.po_num,
+                                            pi_tags: [cand.id],
+                                            status: "approved",
+                                          });
+                                        }}
+                                        className="px-2 py-0.5 rounded text-[10px] font-medium transition-colors shadow-sm cursor-pointer"
+                                        style={{
+                                          background: T.accent,
+                                          color: T.textOnAccent,
+                                        }}
+                                      >
+                                        Pick as Primary
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
-                      {/* Model Suggestion Reason */}
+                      {/* Consistency Check Box (Renamed from Two-Pass Verification) */}
+                      {(lo.consistency_check || lo.pass2_verification) && (
+                        <div
+                          className="p-2 rounded text-[11px] border"
+                          style={{
+                            background: (lo.consistency_check?.decision || lo.pass2_verification?.decision) === "agree" ? "rgba(16, 185, 129, 0.08)" : "rgba(245, 158, 11, 0.08)",
+                            borderColor: (lo.consistency_check?.decision || lo.pass2_verification?.decision) === "agree" ? "rgba(16, 185, 129, 0.25)" : "rgba(245, 158, 11, 0.25)",
+                            color: (lo.consistency_check?.decision || lo.pass2_verification?.decision) === "agree" ? "#34d399" : "#fbbf24",
+                          }}
+                        >
+                          <span className="font-semibold">Consistency Check ({((lo.consistency_check?.decision || lo.pass2_verification?.decision) || "").toUpperCase()}): </span>
+                          {lo.consistency_check?.reason || lo.pass2_verification?.reason}
+                        </div>
+                      )}
+
+                      {/* Scoring Reason (Renamed from Link Reason) */}
                       {lo.suggestion_reason && (
                         <div
                           className="p-2 rounded text-[11px] border italic"
@@ -1171,7 +1298,7 @@ export function CurriculumMappingEditor({
                             color: T.textMuted,
                           }}
                         >
-                          <span className="font-semibold not-italic">Link Reason: </span>
+                          <span className="font-semibold not-italic">Scoring Reason: </span>
                           "{lo.suggestion_reason}"
                         </div>
                       )}

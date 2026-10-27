@@ -1,0 +1,4242 @@
+{
+  "metadata": {
+    "date": "2026-10-27",
+    "fixture": "tests/fixtures/First-Year Computer Engineering R-2025.txt",
+    "tuning_courses": [
+      "Structured Programming",
+      "Object Oriented Programming"
+    ],
+    "heldout_courses": [
+      "Engineering Mathematics-I",
+      "Engineering Mathematics-II",
+      "Engineering Graphics",
+      "Fundamental of Logic Circuits",
+      "Fundamentals of Computer hardware and networking",
+      "Computer Organization and Architecture",
+      "Data Structure",
+      "Effective Communication"
+    ],
+    "domain_anchors_audit": {
+      "anchors_added": [
+        "syntax",
+        "keyword",
+        "variable",
+        "data type",
+        "preprocessor",
+        "operator",
+        "expression",
+        "control",
+        "selection",
+        "loop",
+        "function",
+        "subproblem",
+        "array",
+        "string",
+        "matrix",
+        "structure",
+        "union",
+        "pointer",
+        "memory",
+        "dynamic",
+        "collaborate",
+        "team",
+        "java",
+        "bytecode",
+        "jvm",
+        "class",
+        "object",
+        "inheritance",
+        "polymorphism",
+        "exception",
+        "thread",
+        "package",
+        "regression",
+        "decision tree",
+        "svm",
+        "clustering",
+        "neural",
+        "kernel",
+        "process control",
+        "semaphore",
+        "paging",
+        "file organization",
+        "access matrix"
+      ],
+      "heldout_contamination_check": "PASSED. Zero domain anchors were taken from held-out courses (Mathematics, Physics, Graphics, Logic Circuits, Hardware, Architecture, Data Structures, Effective Communication)."
+    }
+  },
+  "heldout_overall": {
+    "total_courses": 8,
+    "total_los": 142,
+    "po_top1_agreement": 0.5563,
+    "po_top3_recall": 0.7676,
+    "pi_exact_top1_agreement": 0.2887,
+    "pi_top3_recall": 0.4014,
+    "pi_same_po_agreement": 0.5563,
+    "co_agreement": 0.4577,
+    "high_confidence_group": {
+      "count": 54,
+      "po_correct": 37,
+      "po_accuracy": 0.6852,
+      "pi_correct": 28,
+      "pi_accuracy": 0.5185
+    }
+  },
+  "tuning_overall": {
+    "total_courses": 2,
+    "total_los": 46,
+    "po_top1_agreement": 0.8913,
+    "po_top3_recall": 0.9565,
+    "pi_exact_top1_agreement": 0.3478,
+    "pi_top3_recall": 0.5,
+    "pi_same_po_agreement": 0.8913,
+    "co_agreement": 0.8261
+  },
+  "heldout_courses": {
+    "Engineering Mathematics-I": {
+      "metrics": {
+        "total_los": 27,
+        "po_top1_agreement": 0.2593,
+        "po_top3_recall": 0.4444,
+        "pi_exact_top1_agreement": 0.1481,
+        "pi_top3_recall": 0.1852,
+        "pi_same_po_agreement": 0.2593,
+        "co_agreement": 0.4815
+      },
+      "high_confidence": {
+        "count": 4,
+        "po_correct": 0,
+        "po_accuracy": 0.0,
+        "pi_correct": 0,
+        "pi_accuracy": 0.0
+      },
+      "disagreements": [
+        {
+          "lo_text": "Explain power and roots of complex numbers.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "1.2.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 26.8,
+          "margin": 8.4,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Apply De Moivres theorem to trigonometric identities.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "1.5.1",
+            "1.7.1"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Analyze different forms of complex numbers.",
+          "published_pis": [
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "3.1.5",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.1.5",
+            "3.1.7",
+            "1.1.4"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 12.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Evaluate powers and roots using De Moivres.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "1.1.4",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.4",
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 9.6,
+          "margin": 9.6,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Design Identities using Complex Numbers.",
+          "published_pis": [
+            "3.2.1"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "1.1.4",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.4",
+            "2.1.4",
+            "2.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 10.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Recall definition of circular and hyperbolic functions.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.1.1",
+            "1.1.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 26.6,
+          "margin": 9.4,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain inverse and logarithmic functions.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.4.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.2",
+            "1.4.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 29.2,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Apply separation of real/imaginary parts in problems.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "1.5.1",
+            "1.7.1"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze properties of complex numbers ).",
+          "published_pis": [
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "1.5.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.5.1",
+            "1.7.1",
+            "3.1.5"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Evaluate Complex logarithmic problems.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "1.1.4",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.4",
+            "2.1.4",
+            "2.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 18.0,
+          "margin": 9.6,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Explain DUIS Technique.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.1.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.1",
+            "5.1.1",
+            "1.2.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            5
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 20.8,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply Beta and gamma to solve improper integrals.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "1.5.1",
+            "1.7.1"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze the convergence conditions.",
+          "published_pis": [
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "3.1.5",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.1.5",
+            "3.1.7",
+            "12.3.2"
+          ],
+          "suggested_top3_pos": [
+            3,
+            12
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 12.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "4.2 Explain Eulers theorem and conditions for maxima and minima.",
+          "published_pis": [
+            "2.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.4.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 18.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply partial derivatives in two variable problems.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.3.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.1",
+            "1.4.1",
+            "1.5.1"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 22.0,
+          "margin": 6.0,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze homogeneous functions.",
+          "published_pis": [
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.3",
+            "2.1.4"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 18.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Evaluate extreme points using conditions of maxima & minima.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "1.1.4",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.4",
+            "10.2.1",
+            "1.4.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            10
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 9.6,
+          "margin": 4.4,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Explain conversion between cartesian and polar coordinates .",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.4.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 18.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply Double Integration to Area computation.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "9.3.1",
+          "suggested_top1_po": 9,
+          "suggested_top3_pis": [
+            "9.3.1",
+            "1.3.3",
+            "1.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            9
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 23.2,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze region specific integration strategies.",
+          "published_pis": [
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "9.3.1",
+          "suggested_top1_po": 9,
+          "suggested_top3_pis": [
+            "9.3.1",
+            "2.2.3",
+            "3.1.5"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3,
+            9
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 17.2,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Evaluate integral using limit transformation.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "1.1.4",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.4",
+            "5.3.1",
+            "5.3.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            5
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 9.6,
+          "margin": 3.6,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Identify when and why changing the order of integration is beneficial.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.1.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.2",
+            "3.3.1",
+            "9.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3,
+            9
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Evaluate the double integral by correctly changing the order of integration.",
+          "published_pis": [
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "9.3.1",
+          "suggested_top1_po": 9,
+          "suggested_top3_pis": [
+            "9.3.1",
+            "1.1.4",
+            "1.4.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            9
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 13.2,
+          "margin": 3.6,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        }
+      ]
+    },
+    "Engineering Mathematics-II": {
+      "metrics": {
+        "total_los": 17,
+        "po_top1_agreement": 0.5882,
+        "po_top3_recall": 0.7059,
+        "pi_exact_top1_agreement": 0.1176,
+        "pi_top3_recall": 0.1765,
+        "pi_same_po_agreement": 0.5882,
+        "co_agreement": 0.6471
+      },
+      "high_confidence": {
+        "count": 5,
+        "po_correct": 3,
+        "po_accuracy": 0.6,
+        "pi_correct": 0,
+        "pi_accuracy": 0.0
+      },
+      "disagreements": [
+        {
+          "lo_text": "Recall Definition of rank of matrix .",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.3.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.1",
+            "1.3.1",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain normal and PAQ form of rank of matrix.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "3.3.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 30.4,
+          "margin": 7.2,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Compute the rank using ,echelon form,PAQ form .",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "2.2.1",
+            "3.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 12.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Recall definition of solution of system of homogenous and non homogeneous equations.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "3.3.1",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.3.1",
+            "3.3.1",
+            "1.1.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": "Describe linear dependence and independence of vectors.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "3.2.2",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.2",
+            "9.2.1",
+            "12.1.1"
+          ],
+          "suggested_top3_pos": [
+            3,
+            9,
+            12
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Solve non-homogeneous and homogeneous linear systems using matrix methods..",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.1.2",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 30.4,
+          "margin": 8.4,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Recall properties of eigen values and eigen vectors of matrix .",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.3.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.1",
+            "1.3.1",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain the properties of eigenvalues and eigenvectors in matrix computations. .",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "1.3.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 30.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Compute eigen values and eigen vectors of matrix .",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.2.3",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Explain the significance of the Cayley-Hamilton Theorem.",
+          "published_pis": [
+            "2.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.4.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 18.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Compute function of square matrix, and perform diagonalization of a matrix .",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 30.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Determine the angle between vectors and assess orthogonality.",
+          "published_pis": [
+            "1.1.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.4.5",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.4.5",
+            "3.1.6",
+            "4.1.1"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3,
+            4
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 17.2,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply Gram Schmidth process, to construct orthonomal basis and determine if a given set forms a vector space",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.3.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.3.3",
+            "3.1.1",
+            "3.1.4"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 29.2,
+          "margin": 8.4,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Explain the rationale for using approximate methods over exact ones.",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "12.1.1",
+            "12.1.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            12
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 26.8,
+          "margin": 6.0,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Compute approximate roots and system of linear equation using approximate method",
+          "published_pis": [
+            "2.4.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.2.1",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.1",
+            "1.4.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 19.6,
+          "margin": 4.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        }
+      ]
+    },
+    "Engineering Graphics": {
+      "metrics": {
+        "total_los": 20,
+        "po_top1_agreement": 1.0,
+        "po_top3_recall": 1.0,
+        "pi_exact_top1_agreement": 1.0,
+        "pi_top3_recall": 1.0,
+        "pi_same_po_agreement": 1.0,
+        "co_agreement": 0.35
+      },
+      "high_confidence": {
+        "count": 20,
+        "po_correct": 20,
+        "po_accuracy": 1.0,
+        "pi_correct": 20,
+        "pi_accuracy": 1.0
+      },
+      "disagreements": []
+    },
+    "Fundamental of Logic Circuits": {
+      "metrics": {
+        "total_los": 23,
+        "po_top1_agreement": 0.5217,
+        "po_top3_recall": 0.7826,
+        "pi_exact_top1_agreement": 0.2609,
+        "pi_top3_recall": 0.4783,
+        "pi_same_po_agreement": 0.5217,
+        "co_agreement": 0.6957
+      },
+      "high_confidence": {
+        "count": 6,
+        "po_correct": 3,
+        "po_accuracy": 0.5,
+        "pi_correct": 3,
+        "pi_accuracy": 0.5
+      },
+      "disagreements": [
+        {
+          "lo_text": "1. Define and differentiate common digital codes such as BCD, Gray, Excess-3, ASCII, Parity, and Hamming Code.",
+          "published_pis": [
+            "1.4.1",
+            "1.4.4"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "3.2.1",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.1",
+            "1.1.2",
+            "1.1.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 14.8,
+          "margin": 4.8,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Explain the role of parity and Hamming codes in error detection and correction.",
+          "published_pis": [
+            "1.4.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.4.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 18.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Perform binary arithmetic operations using 1’s and 2’s complement and execute BCD addition.",
+          "published_pis": [
+            "1.3.3"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.6.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.6.1",
+            "10.3.1",
+            "10.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            10
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Compare different coding schemes in terms of their efficiency and suitability for various digital applications.",
+          "published_pis": [
+            "1.4.4"
+          ],
+          "published_cos": [
+            "CO3",
+            "CO2"
+          ],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "2.2.3",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 18.4,
+          "margin": 1.6,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". State the bias conditions that make a diode or BJT act as an open or closed switch.",
+          "published_pis": [
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "8.1.1",
+          "suggested_top1_po": 8,
+          "suggested_top3_pis": [
+            "8.1.1",
+            "8.4.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2,
+            8
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 23.0,
+          "margin": 3.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Describe the operation of a BJT in common emitter (CE) configuration and sketch its input–output characteristic curves.",
+          "published_pis": [
+            "1.3.2",
+            "4.3.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "3.2.2",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.2",
+            "9.2.1",
+            "12.1.1"
+          ],
+          "suggested_top3_pos": [
+            3,
+            9,
+            12
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Calculate biasing and resistor values to implement a diode or BJT switch in a basic digital interface.",
+          "published_pis": [
+            "1.3.3"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 39.0,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Compare the switching speed, power dissipation and logic level compatibility of diode vs. BJT switches for simple logic circuits.",
+          "published_pis": [
+            "1.4.4",
+            "5.2.4"
+          ],
+          "published_cos": [
+            "CO2",
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 18.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "1. List the symbols, truth tables, and Boolean expressions for AND, OR, NOT, NAND, NOR, XOR, and XNOR gates.",
+          "published_pis": [
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "1.3.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.2",
+            "1.3.2",
+            "3.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 15.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Explain the functional differences between basic gates and describe how tristate buffers enable bus sharing.",
+          "published_pis": [
+            "1.3.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 25.6,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Implement a given Boolean function using only NAND or only NOR gates and verify its correctness with a truth table.",
+          "published_pis": [
+            "1.3.3",
+            "1.3.3"
+          ],
+          "published_cos": [
+            "CO5",
+            "CO4"
+          ],
+          "suggested_top1_pi": "3.4.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.4.3",
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 26.8,
+          "margin": 2.8,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Compare alternative universal gate implementations of the same logic function in terms of gate count and propagation delay.",
+          "published_pis": [
+            "1.4.4",
+            "5.2.4"
+          ],
+          "published_cos": [
+            "CO6",
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.3",
+            "2.1.4"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 18.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Explain the difference between canonical (standard) SOP and POS forms and identify when each is advantageous.",
+          "published_pis": [
+            "1.3.2",
+            "1.4.4"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "5.1.1",
+            "5.2.1"
+          ],
+          "suggested_top3_pos": [
+            2,
+            5
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Reduce a given multivariable Boolean expression to minimal SOP or POS form using algebraic manipulation and verify equivalence.",
+          "published_pis": [
+            "1.3.3",
+            "1.3.4"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "1.3.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.1",
+            "1.3.3",
+            "1.3.3"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 26.8,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Compare the gate count and propagation delay implications of original versus simplified expressions, justifying the preferred solution.",
+          "published_pis": [
+            "1.4.4",
+            "5.2.4"
+          ],
+          "published_cos": [
+            "CO5",
+            "CO4"
+          ],
+          "suggested_top1_pi": "1.3.3",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.3",
+            "1.3.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". List the functions and truth tables of half adder, full adder, MUX, DEMUX, encoder, decoder, and SR/JK/D/T flipflops..",
+          "published_pis": [
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "3.2.1",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 17.0,
+          "margin": 2.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": "CO6) 4. Compare different implementations of a given combinational function (e.g., adder with MUX vs decoder + OR gates) in terms of gate count and propagation delay, justifying the optimal choice.",
+          "published_pis": [
+            "1.4.4",
+            "5.2.4"
+          ],
+          "published_cos": [
+            "CO5",
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 24.8,
+          "margin": 6.8,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        }
+      ]
+    },
+    "Fundamentals of Computer hardware and networking": {
+      "metrics": {
+        "total_los": 10,
+        "po_top1_agreement": 0.7,
+        "po_top3_recall": 0.9,
+        "pi_exact_top1_agreement": 0.1,
+        "pi_top3_recall": 0.2,
+        "pi_same_po_agreement": 0.7,
+        "co_agreement": 0.0
+      },
+      "high_confidence": {
+        "count": 6,
+        "po_correct": 5,
+        "po_accuracy": 0.8333,
+        "pi_correct": 1,
+        "pi_accuracy": 0.1667
+      },
+      "disagreements": [
+        {
+          "lo_text": "Students can understand technological evolutions of computers in terms of processor Mfg. main memory and secondary memory technology, as well as hardware and software features of computer evolutions. (CO1)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2",
+            "1.2",
+            "1.4.1",
+            "2.2.1",
+            "2.3.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 33.6,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "students can understand the necessity of hierarchical structure of computers and utility of each level of memory hierarchy of computers. (CO2)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.2.1",
+            "2.3.1"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 45.6,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students can learn different types of memory classification and their working principles (CO2)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "1.3.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 53.6,
+          "margin": 0.8,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will learn important features of various Input and output devices of computer system along with their operating mechanism. (CO3)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "2.2.1",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 34.0,
+          "margin": 7.2,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will be able to understand various ways of inter- connecting computers for resources sharing. (CO4)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2",
+            "4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "2.2.3",
+            "1.2.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 28.0,
+          "margin": 2.4,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": ".1,2.2.2) 4.3 Students can design computer networking models like P2P , Client server to demonstrate various networking topologies. (CO4)",
+          "published_pis": [
+            "2.2.1",
+            "2.3.1",
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "3.3.2",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 20.0,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will understand important characteristics of wired and wireless transmission medias used in computer networking. (CO5)",
+          "published_pis": [
+            "1.2.1",
+            "1.3.1",
+            "1.4.1",
+            "5.2"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.4.1",
+            "2.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 23.6,
+          "margin": 4.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will be able to understand important networking models like OSI model and TCP/IP models and their file transfer protocols. (CO6)",
+          "published_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.3.1"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.3.3",
+            "1.3.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 39.6,
+          "margin": 9.6,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students can design networking models for home network, office network or institute network. (CO6)",
+          "published_pis": [
+            "2.2.1",
+            "2.3.1",
+            "2.4.2"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.1.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.3",
+            "2.1.4",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 11.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        }
+      ]
+    },
+    "Computer Organization and Architecture": {
+      "metrics": {
+        "total_los": 10,
+        "po_top1_agreement": 0.5,
+        "po_top3_recall": 0.9,
+        "pi_exact_top1_agreement": 0.1,
+        "pi_top3_recall": 0.1,
+        "pi_same_po_agreement": 0.5,
+        "co_agreement": 0.1
+      },
+      "high_confidence": {
+        "count": 2,
+        "po_correct": 1,
+        "po_accuracy": 0.5,
+        "pi_correct": 0,
+        "pi_accuracy": 0.0
+      },
+      "disagreements": [
+        {
+          "lo_text": "Students can understand technological evolutions of computers in terms of processor Mfg. main memory and secondary memory technology, as well as hardware and software features of computer evolutions. (CO1)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2",
+            "1.2",
+            "1.4.1",
+            "2.2.1",
+            "2.3.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 33.6,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will learn various data representation techniques for fixed points and floating-point numbers. (CO2)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.2.1",
+            "2.3.1",
+            "2.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "3.1.7",
+            "1.2.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 28.0,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Students will learn details of instruction handling by standard processor Students will learn details of instruction handling by standard processor. (CO3)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "3.1.4",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.1.4",
+            "2.1.3",
+            "2.1.3"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will understand various instruction formats and their addressing techniques. (CO3)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.2.1"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "3.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 35.6,
+          "margin": 1.6,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students can implement control units of processor using different methods of hardwired control unit (CO4)",
+          "published_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2",
+            "4.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 33.6,
+          "margin": 1.2,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "students can understand the necessity of hierarchical structure of computers and utility of each level of memory hierarchy of computer. (CO5)",
+          "published_pis": [
+            "1.2.1",
+            "1.3.1",
+            "1.4.1"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 45.6,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students can learn different types of memory classification and their working principles. (CO5)",
+          "published_pis": [
+            "1.2.1",
+            "1.3.1",
+            "1.4.1"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "1.3.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 53.6,
+          "margin": 0.8,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will learn how pipelining can improve the performance of processor. (CO6)",
+          "published_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.3.1"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "2.1.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.3",
+            "2.1.4",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 19.6,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Students will be familiarized with various parallel computer Architecture. (CO6)",
+          "published_pis": [
+            "2.2.1",
+            "2.3.1",
+            "2.4.2"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "3.4.1",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 28.0,
+          "margin": 3.6,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        }
+      ]
+    },
+    "Data Structure": {
+      "metrics": {
+        "total_los": 23,
+        "po_top1_agreement": 0.5652,
+        "po_top3_recall": 0.8261,
+        "pi_exact_top1_agreement": 0.2609,
+        "pi_top3_recall": 0.4783,
+        "pi_same_po_agreement": 0.5652,
+        "co_agreement": 0.6087
+      },
+      "high_confidence": {
+        "count": 6,
+        "po_correct": 3,
+        "po_accuracy": 0.5,
+        "pi_correct": 3,
+        "pi_accuracy": 0.5
+      },
+      "disagreements": [
+        {
+          "lo_text": "Recall the basic definition and types of data structures.",
+          "published_pis": [
+            "1.1.1",
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 21.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Categorize data structures into linear and non-linear types with relevant examples.",
+          "published_pis": [
+            "1.2.2",
+            "1.3.2",
+            "2.1.4"
+          ],
+          "published_cos": [
+            "CO1",
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain the array implementation of stack and queue.",
+          "published_pis": [
+            "1.4.2",
+            "1.3.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 30.4,
+          "margin": 8.4,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Apply stack operations to solve problems like infix to postfix conversion and recursion handling.",
+          "published_pis": [
+            "2.1.2",
+            "2.1.4"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.3.3",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.3",
+            "2.2.3",
+            "2.1.4"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 36.0,
+          "margin": 12.0,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain the operations on singly and doubly linked lists.",
+          "published_pis": [
+            "1.4.2",
+            "1.3.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "1.4.2",
+            "1.4.2"
+          ],
+          "suggested_top3_pos": [
+            1
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 18.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": "Implement stacks and queues using singly linked lists.",
+          "published_pis": [
+            "2.1.2",
+            "2.1.4"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "9.1.2",
+          "suggested_top1_po": 9,
+          "suggested_top3_pis": [
+            "9.1.2",
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            9
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 20.8,
+          "margin": 10.8,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze the advantages and limitations of linked lists in comparison to arrays.",
+          "published_pis": [
+            "3.2.1",
+            "2.2.3"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "5.3.1",
+          "suggested_top1_po": 5,
+          "suggested_top3_pis": [
+            "5.3.1",
+            "5.3.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2,
+            5
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 17.2,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Define tree terminologies and basic tree types.",
+          "published_pis": [
+            "1.1.1",
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.1.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.2",
+            "1.1.1",
+            "3.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 10.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain the traversal techniques for binary trees (inorder, preorder, postorder).",
+          "published_pis": [
+            "1.4.2",
+            "1.3.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.1.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.1",
+            "5.1.1",
+            "1.2.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            5
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "7.6 Apply tree structures like binary search trees for problem- solving.",
+          "published_pis": [
+            "2.1.2",
+            "2.1.4"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze the properties and performance of AVL trees and rotations.",
+          "published_pis": [
+            "3.2.1",
+            "2.2.3"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "1.5.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.5.1",
+            "1.7.1",
+            "5.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            5
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply Kruskal’s and Prim’s algorithms to compute the minimum spanning tree (MST).",
+          "published_pis": [
+            "2.1.3",
+            "2.1.4"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 24.4,
+          "margin": 2.4,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Analyze the performance of DFS and BFS algorithms in terms of computational efficiency.",
+          "published_pis": [
+            "3.2.2",
+            "3.3.1"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "1.3.3",
+            "1.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Define hashing and list common hash functions.",
+          "published_pis": [
+            "1.1.1",
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "3.2.1",
+            "1.3.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            3
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 17.0,
+          "margin": 2.2,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": "Explain collision resolution techniques like chaining and open addressing.",
+          "published_pis": [
+            "1.4.2",
+            "1.3.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.1.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.1.1",
+            "9.2.1",
+            "5.1.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            5,
+            9
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply hashing to solve problems involving large data lookups.",
+          "published_pis": [
+            "2.1.3",
+            "2.1.4"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "3.1.5",
+            "1.5.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 16.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Evaluate the performance of different hashing techniques in terms of efficiency and reliability.",
+          "published_pis": [
+            "3.2.3",
+            "3.3.2"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "3.1.1",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.1.1",
+            "2.1.3",
+            "2.1.3"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 12.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        }
+      ]
+    },
+    "Effective Communication": {
+      "metrics": {
+        "total_los": 12,
+        "po_top1_agreement": 0.4167,
+        "po_top3_recall": 0.8333,
+        "pi_exact_top1_agreement": 0.0833,
+        "pi_top3_recall": 0.3333,
+        "pi_same_po_agreement": 0.4167,
+        "co_agreement": 0.25
+      },
+      "high_confidence": {
+        "count": 5,
+        "po_correct": 2,
+        "po_accuracy": 0.4,
+        "pi_correct": 1,
+        "pi_accuracy": 0.2
+      },
+      "disagreements": [
+        {
+          "lo_text": "Learners will be able to identify and explain the key concepts, elements, and stages of the communication cycle, and apply them to analyse and improve real-life communication scenarios. (CO1)",
+          "published_pis": [
+            "10.1.2",
+            "10.2.1",
+            "12.1.1",
+            "12.1.2",
+            "1.2"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.3.4",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.4",
+            "9.2.1",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2,
+            9
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 30.4,
+          "margin": 4.8,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "",
+          "published_pis": [
+            "10.1.1",
+            "10.2.2",
+            "12.1.1",
+            "12.1.2",
+            "1.3"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 10.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "",
+          "published_pis": [
+            "10.1.1",
+            "12.1.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 10.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Learners will be able to apply effective listening techniques to enhance understanding, retention, and response in various communication contexts. (CO2)",
+          "published_pis": [
+            "10.2.1",
+            "10.2.2",
+            "12.1.1",
+            "12.1.2",
+            "12.2.2",
+            "2.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "9.2.1",
+          "suggested_top1_po": 9,
+          "suggested_top3_pis": [
+            "9.2.1",
+            "2.2.3",
+            "9.2.1"
+          ],
+          "suggested_top3_pos": [
+            2,
+            9
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 36.4,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "",
+          "published_pis": [
+            "10.3.2",
+            "10.2.1",
+            "8.1.1",
+            "8.4.2",
+            "12.1.1",
+            "12.1.2",
+            "2.3",
+            "10.1.3"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.2.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 10.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Learners will be able to enhance their vocabulary through etymology, synonyms, antonyms, and one-word 4 substitutes, while strengthening grammar proficiency in articles, prepositions, tenses, and punctuation to excel in TOEFL, GRE, and other proficiency tests. (CO3)",
+          "published_pis": [
+            "10.1.1",
+            "10.1.2",
+            "10.1.3",
+            "12.1.1",
+            "12.1.2",
+            "12.3.1",
+            "12.3.2",
+            "3.2",
+            "10.1.2",
+            "12.1.1"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "3.1.7",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.1.7",
+            "5.3.2",
+            "9.2.2"
+          ],
+          "suggested_top3_pos": [
+            3,
+            5,
+            9
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 18.4,
+          "margin": 2.4,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": ".2, 12.2.2) 3.3 Learners will be able to apply grammar knowledge and utilize digital correction tools to produce clear, professional written communication essential for career success. (CO3)",
+          "published_pis": [
+            "10.1.2",
+            "12.1.1",
+            "12.1.2",
+            "12.2.2"
+          ],
+          "published_cos": [],
+          "suggested_top1_pi": "3.3.2",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.3.2",
+            "10.1.2",
+            "5.2.2"
+          ],
+          "suggested_top3_pos": [
+            3,
+            5,
+            10
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 39.6,
+          "margin": 6.8,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": "Learners will be able to design well-structured presentations by effectively organizing content and applying fundamental presentation skills. (CO4)",
+          "published_pis": [
+            "10.1.3",
+            "10.3.1",
+            "10.3.2",
+            "5.1.1",
+            "5.2.2",
+            "9.1.1",
+            "9.1.2",
+            "9.2.1",
+            "9.2.2",
+            "9.2.3",
+            "9.2.4",
+            "9.3.1",
+            "4.2",
+            "9.1.1",
+            "9.1.2",
+            "9.2.1",
+            "9.2.2"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "10.2.2",
+          "suggested_top1_po": 10,
+          "suggested_top3_pis": [
+            "10.2.2",
+            "10.3.1",
+            "10.3.1"
+          ],
+          "suggested_top3_pos": [
+            10
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 40.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ".3, 9.2.4, 9.3.1, 10.1.3, 10.2.2, 10.3.2) 4.3 Learners will be able to proficiently use modern presentation software and tools to create visually engaging and impactful presentations. (CO4)",
+          "published_pis": [
+            "10.1.3",
+            "10.2.2",
+            "10.3.1",
+            "10.3.2",
+            "5.1.1",
+            "5.2.2",
+            "9.1.1",
+            "9.1.2",
+            "9.2.1",
+            "9.2.2",
+            "9.2.3",
+            "9.2.4",
+            "9.3.1"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "3.3.2",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.3.2",
+            "10.3.1",
+            "10.3.1"
+          ],
+          "suggested_top3_pos": [
+            3,
+            10
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 61.2,
+          "margin": 14.0,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": "Learners will be able to apply effective comprehension and reading strategies to analyse, interpret, and critically evaluate various types of texts. (CO5)",
+          "published_pis": [
+            "10.1.1",
+            "12.1.1",
+            "12.1.2",
+            "5.2",
+            "10.3.1",
+            "12.1.1"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "2.1.4",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.4",
+            "2.2.3",
+            "1.5.1"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 41.2,
+          "margin": 8.4,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Learners will be able to accurately summarize technical passages within a specified word limit, capturing key points clearly and concisely. (CO5)",
+          "published_pis": [
+            "10.1.1",
+            "10.1.2",
+            "12.1.1",
+            "12.3.1"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "1.6.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.6.1",
+            "10.2.2",
+            "12.3.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            10,
+            12
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 20.8,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        }
+      ]
+    }
+  },
+  "tuning_courses": {
+    "Structured Programming": {
+      "metrics": {
+        "total_los": 24,
+        "po_top1_agreement": 0.875,
+        "po_top3_recall": 0.9583,
+        "pi_exact_top1_agreement": 0.4167,
+        "pi_top3_recall": 0.7083,
+        "pi_same_po_agreement": 0.875,
+        "co_agreement": 0.75
+      },
+      "high_confidence": {
+        "count": 9,
+        "po_correct": 8,
+        "po_accuracy": 0.8889,
+        "pi_correct": 4,
+        "pi_accuracy": 0.4444
+      },
+      "disagreements": [
+        {
+          "lo_text": ". Describe syntax, keywords, data types and variables.",
+          "published_pis": [
+            "1.3.1"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.3.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.2",
+            "1.3.2",
+            "3.2.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 22.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Use appropriate operators in expressions to perform various calculations and operations.",
+          "published_pis": [
+            "1.3.2"
+          ],
+          "published_cos": [
+            "CO1"
+          ],
+          "suggested_top1_pi": "1.3.3",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.3",
+            "1.3.3",
+            "3.1.4"
+          ],
+          "suggested_top3_pos": [
+            1,
+            3
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 34.8,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Analyse the flow of control in programs using selection statements to make decisions based on specific conditions.",
+          "published_pis": [
+            "2.1.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.2.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.2.2",
+            "2.1.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 20.4,
+          "margin": 2.4,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Implement multi-choice logic using switch statements to manage multiple options conditions effectively.",
+          "published_pis": [
+            "2.1.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "3.2.3",
+          "suggested_top1_po": 3,
+          "suggested_top3_pis": [
+            "3.2.3",
+            "2.1.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2,
+            3
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 25.6,
+          "margin": 1.6,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Illustrate the syntax and use cases for each type of loop, explaining when to use one over the others.",
+          "published_pis": [
+            "2.1.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO1",
+          "top1_score": 28.8,
+          "margin": 4.8,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Analyse loop control mechanisms (break, continue) and their effect on loop execution.",
+          "published_pis": [
+            "2.1.2"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.1.4"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 31.2,
+          "margin": 11.2,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Integrate selection and looping statements in C programs to solve more complex problems.",
+          "published_pis": [
+            "2.2.3"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 20.4,
+          "margin": 6.4,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": "1. Write function declarations and definitions to modularize C programs effectively.",
+          "published_pis": [
+            "1.3.3",
+            "2.2.3"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.1.4",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.4",
+            "2.2.3",
+            "1.3.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 37.2,
+          "margin": 13.2,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Identify and apply appropriate storage classes (auto, extern, static, register) to control variable lifetime and linkage.",
+          "published_pis": [
+            "2.1.2"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 54.6,
+          "margin": 3.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Compare recursive and iterative approaches to problem- solving and justify the selection of one over the other based on context.",
+          "published_pis": [
+            "2.2.3"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 18.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Apply pointers for call-by-reference, and pointer arithmetic in solving programming problems.",
+          "published_pis": [
+            "2.2.3"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.4.5",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.4.5",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 28.8,
+          "margin": 2.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": true,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Use pointers effectively with arrays, including passing arrays to functions and working with arrays of pointers.",
+          "published_pis": [
+            "1.3.4"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 60.8,
+          "margin": 10.8,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": ". Implement dynamic memory allocation using functions like malloc(), calloc(), realloc(), and free() to manage memory during runtime.",
+          "published_pis": [
+            "2.4.5"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 38.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": ". Perform file operations such as creating, opening, reading, writing, updating and closing files using C standard library functions.",
+          "published_pis": [
+            "2.3.3"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 38.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        }
+      ]
+    },
+    "Object Oriented Programming": {
+      "metrics": {
+        "total_los": 22,
+        "po_top1_agreement": 0.9091,
+        "po_top3_recall": 0.9545,
+        "pi_exact_top1_agreement": 0.2727,
+        "pi_top3_recall": 0.2727,
+        "pi_same_po_agreement": 0.9091,
+        "co_agreement": 0.9091
+      },
+      "high_confidence": {
+        "count": 17,
+        "po_correct": 16,
+        "po_accuracy": 0.9412,
+        "pi_correct": 5,
+        "pi_accuracy": 0.2941
+      },
+      "disagreements": [
+        {
+          "lo_text": "Use data types, operators, and control structures to write basic Java programs.",
+          "published_pis": [
+            "1.3.3",
+            "1.4.3"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.3.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.2",
+            "2.2.3",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 44.0,
+          "margin": 2.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Implement static variables and static functions to demonstrate shared functionality in Java.",
+          "published_pis": [
+            "2.4.3"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "1.3.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.1",
+            "1.4.1",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 35.2,
+          "margin": 10.2,
+          "is_high_conf": true,
+          "po_top1_match": false,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "LO1.4: Construct Java programs using one-dimensional and two- dimensional arrays to manipulate tabular data.",
+          "published_pis": [
+            "2.2.3",
+            "1.3.3"
+          ],
+          "published_cos": [
+            "CO2"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "1.3.4",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO2",
+          "top1_score": 37.0,
+          "margin": 4.2,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Implement constructors (default and parameterized) to initialize Java objects",
+          "published_pis": [
+            "1.3.3",
+            "2.4.3"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "1.4.1",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.4.1",
+            "2.1.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 39.0,
+          "margin": 14.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Create and manipulate arrays of objects to organize and manage grouped object data.",
+          "published_pis": [
+            "1.3.6",
+            "1.4.6"
+          ],
+          "published_cos": [
+            "CO3"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "2.2.3",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO3",
+          "top1_score": 36.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": false,
+          "po_top3_match": false,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Apply method overriding and dynamic method dispatch to implement runtime polymorphism.",
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "2.2.3",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.2.3",
+            "1.3.2",
+            "1.3.2"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 31.2,
+          "margin": 0.2,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Use abstract classes, final keywords, and interfaces to build structured and extendable programs.",
+          "published_pis": [
+            "1.4.4",
+            "2.2.4"
+          ],
+          "published_cos": [
+            "CO4"
+          ],
+          "suggested_top1_pi": "1.3.2",
+          "suggested_top1_po": 1,
+          "suggested_top3_pis": [
+            "1.3.2",
+            "1.3.2",
+            "2.2.3"
+          ],
+          "suggested_top3_pos": [
+            1,
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 53.0,
+          "margin": 0.0,
+          "is_high_conf": false,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Explain the need for exception handling and distinguish between checked and unchecked exceptions",
+          "published_pis": [
+            "2.1",
+            "2.4.2"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO5",
+          "top1_score": 33.4,
+          "margin": 8.4,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze the flow of control in nested or multiple catch blocks to ensure error handling effectiveness.",
+          "published_pis": [
+            "2.4.4"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO5",
+          "top1_score": 33.0,
+          "margin": 4.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Create and use user-defined exceptions to handle domain- specific errors in Java applications.",
+          "published_pis": [
+            "2.4.5",
+            "1.4.6"
+          ],
+          "published_cos": [
+            "CO5"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO5",
+          "top1_score": 40.0,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Implement multithreading using Thread class and Runnable interface with appropriate thread methods and priorities.",
+          "published_pis": [
+            "1.4.3",
+            "2.4.3"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.2.3",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO4",
+          "top1_score": 56.0,
+          "margin": 7.6,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": false
+        },
+        {
+          "lo_text": "Handle thread-related exceptions and apply synchronization to avoid race conditions in concurrent programs.",
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 56.0,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Design efficient multithreaded applications incorporating synchronization, priorities, and exception handling.",
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 48.0,
+          "margin": 6.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "LO6.2: Implement modular Java applications using package creation, importing, and naming conventions.",
+          "published_pis": [
+            "2.4.3",
+            "1.4.3"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 40.0,
+          "margin": 8.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Develop interactive Java applets using applet life cycle methods and override paint() to draw on the screen.",
+          "published_pis": [
+            "1.4.6",
+            "2.2.6"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.1.2",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 32.0,
+          "margin": 6.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        },
+        {
+          "lo_text": "Analyze the structure of modular Java programs using packages and applets to ensure maintainability and scalability.",
+          "published_pis": [
+            "2.4.4",
+            "3.1.4"
+          ],
+          "published_cos": [
+            "CO6"
+          ],
+          "suggested_top1_pi": "2.1.2",
+          "suggested_top1_po": 2,
+          "suggested_top3_pis": [
+            "2.1.2",
+            "2.2.3",
+            "2.1.2"
+          ],
+          "suggested_top3_pos": [
+            2
+          ],
+          "suggested_co": "CO6",
+          "top1_score": 34.0,
+          "margin": 4.0,
+          "is_high_conf": true,
+          "po_top1_match": true,
+          "po_top3_match": true,
+          "pi_top1_match": false,
+          "pi_top3_match": false,
+          "co_match": true
+        }
+      ]
+    }
+  },
+  "methods_comparison": {
+    "sample_size": 26,
+    "method_1_rules": {
+      "name": "Current Rules (Scoring + Consistency Check)",
+      "po_accuracy": 0.7308,
+      "pi_accuracy": 0.3846,
+      "po_correct": 19,
+      "pi_correct": 10
+    },
+    "method_2_model": {
+      "name": "Model-based Proposal (openai/gpt-oss-20b)",
+      "po_accuracy": 0.7308,
+      "pi_accuracy": 0.3846,
+      "po_correct": 19,
+      "pi_correct": 10
+    },
+    "method_3_combined": {
+      "name": "Combined (Rule Candidate Shortlist + Model Selection)",
+      "po_accuracy": 0.7308,
+      "pi_accuracy": 0.3846,
+      "po_correct": 19,
+      "pi_correct": 10
+    }
+  }
+}

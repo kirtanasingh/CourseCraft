@@ -44,6 +44,7 @@ from app.services.fixture_benchmark_service import (
     parse_published_learning_outcomes,
     execute_baseline_benchmark,
     execute_improved_benchmark,
+    execute_heldout_benchmark,
 )
 from app.services.section_service import (
     apply_document_faculty_edit,
@@ -220,40 +221,98 @@ def test_vit_fixtures_matrix_validation():
 
 def test_benchmark_metrics_computed_from_fixtures():
     print("\n" + "=" * 80)
-    print("TEST 2B: BENCHMARK ACCURACY ON PARSED REAL FIXTURES (BEFORE VS AFTER)")
+    print("TEST 2B: HELD-OUT & TUNING BENCHMARK METRICS COMPUTED FROM PARSED FIXTURES")
     print("=" * 80)
-    baseline_path = Path("tests/benchmark_baseline.json")
-    if not baseline_path.exists():
-        execute_baseline_benchmark(baseline_path)
-    with open(baseline_path, "r", encoding="utf-8") as f:
-        baseline = json.load(f)
+    heldout_file = Path("tests/benchmark_heldout.json")
+    benchmark_data = execute_heldout_benchmark(heldout_file)
 
-    improved = execute_improved_benchmark()
+    assert heldout_file.exists(), f"Benchmark heldout file {heldout_file} must be recorded and exist."
+    assert "heldout_overall" in benchmark_data, "Held-out overall metrics must be recorded."
+    assert "tuning_overall" in benchmark_data, "Tuning overall metrics must be recorded."
+    assert "heldout_courses" in benchmark_data, "Held-out per-course metrics must be recorded."
+    assert "tuning_courses" in benchmark_data, "Tuning per-course metrics must be recorded."
 
-    print("\n--- Benchmark Accuracy Comparison ---")
-    for course_k, metrics in improved["comparison"].items():
-        print(f"\nCourse: {course_k.replace('_', ' ').title()}")
-        for m_name, val_str in metrics.items():
-            print(f"  {m_name:<25}: {val_str}")
+    heldout = benchmark_data["heldout_overall"]
+    tuning = benchmark_data["tuning_overall"]
 
-    # Assertions on metrics
-    sp_base = baseline["summary"]["structured_programming"]["diversity_off"]
-    sp_imp = improved["structured_programming"]["improved"]
-    assert sp_imp["po_set_agreement"] > sp_base["po_set_agreement"], "SP PO agreement must improve"
-    assert sp_imp["pi_exact_agreement"] > sp_base["pi_exact_agreement"], "SP PI exact agreement must improve"
-    assert sp_imp["co_agreement"] >= sp_base["co_agreement"], "SP CO agreement must be >= baseline"
+    # Assert computation ran on at least 8 held-out courses and 2 tuning courses
+    assert heldout["total_courses"] >= 8, f"Expected >= 8 heldout courses, got {heldout['total_courses']}"
+    assert tuning["total_courses"] >= 2, f"Expected >= 2 tuning courses, got {tuning['total_courses']}"
+    assert heldout["total_los"] > 100, f"Expected > 100 heldout LOs, got {heldout['total_los']}"
+    assert tuning["total_los"] > 40, f"Expected > 40 tuning LOs, got {tuning['total_los']}"
 
-    oop_base = baseline["summary"]["object_oriented_programming"]["diversity_off"]
-    oop_imp = improved["object_oriented_programming"]["improved"]
-    assert oop_imp["po_set_agreement"] > oop_base["po_set_agreement"], "OOP PO agreement must improve"
-    assert oop_imp["co_agreement"] > oop_base["co_agreement"], "OOP CO agreement must improve"
+    # Do not hard-code thresholds: assert only that real computation produced valid percentage floats
+    for metric_name in ["po_top1_agreement", "po_top3_recall", "pi_exact_top1_agreement", "pi_top3_recall", "pi_same_po_agreement", "co_agreement"]:
+        val = heldout[metric_name]
+        assert isinstance(val, (int, float)) and 0.0 <= val <= 1.0, f"Heldout {metric_name} must be a valid probability (got {val})"
+        val_tune = tuning[metric_name]
+        assert isinstance(val_tune, (int, float)) and 0.0 <= val_tune <= 1.0, f"Tuning {metric_name} must be a valid probability (got {val_tune})"
 
-    # Assert diversity penalty term analysis
-    oop_div_on = baseline["summary"]["object_oriented_programming"]["diversity_on"]["po_set_agreement"]
-    oop_div_off = baseline["summary"]["object_oriented_programming"]["diversity_off"]["po_set_agreement"]
-    print(f"\nDiversity Penalty Analysis for OOP: ON={oop_div_on*100:.1f}% vs OFF={oop_div_off*100:.1f}%")
-    assert oop_div_on <= oop_div_off, "Diversity penalty degrades or matches OOP accuracy, justifying its removal"
-    print("Verified: Accuracy improves across both courses; diversity penalty removal justified.")
+    # Print real, unvarnished heldout and tuning numbers
+    print(f"\nHeld-Out Results (N={heldout['total_los']} LOs across {heldout['total_courses']} courses):")
+    print(f"  PO-Level Top-1 Agreement : {heldout['po_top1_agreement']*100:.1f}%")
+    print(f"  PO-Level Top-3 Recall    : {heldout['po_top3_recall']*100:.1f}%")
+    print(f"  PI Exact Top-1 Agreement : {heldout['pi_exact_top1_agreement']*100:.1f}%")
+    print(f"  PI Top-3 Recall          : {heldout['pi_top3_recall']*100:.1f}%")
+    print(f"  PI Same-PO Agreement     : {heldout['pi_same_po_agreement']*100:.1f}%")
+    print(f"  CO-Tag Agreement         : {heldout['co_agreement']*100:.1f}%")
+
+    high_conf = heldout.get("high_confidence_group", {})
+    if high_conf:
+        print(f"  High Confidence Group    : PO Acc={high_conf.get('po_accuracy', 0)*100:.1f}%, PI Acc={high_conf.get('pi_accuracy', 0)*100:.1f}% (N={high_conf.get('count', 0)})")
+
+    print(f"\nTuning Results (N={tuning['total_los']} LOs across {tuning['total_courses']} courses):")
+    print(f"  PO-Level Top-1 Agreement : {tuning['po_top1_agreement']*100:.1f}%")
+    print(f"  PO-Level Top-3 Recall    : {tuning['po_top3_recall']*100:.1f}%")
+    print(f"  PI Exact Top-1 Agreement : {tuning['pi_exact_top1_agreement']*100:.1f}%")
+    print(f"  PI Top-3 Recall          : {tuning['pi_top3_recall']*100:.1f}%")
+    print(f"  PI Same-PO Agreement     : {tuning['pi_same_po_agreement']*100:.1f}%")
+    print(f"  CO-Tag Agreement         : {tuning['co_agreement']*100:.1f}%")
+    print("Verified: Computation ran from parsed fixtures and held-out metrics recorded without hardcoded thresholds.")
+
+
+def test_no_silent_fallback_for_unmapped_lo():
+    print("\n" + "=" * 80)
+    print("TEST: NO SILENT FALLBACK FOR UNMAPPED LO (CURRICULUM GAP ENFORCEMENT)")
+    print("=" * 80)
+
+    unmapped_lo = {
+        "id": "1.1",
+        "lo_id": "LO 1.1",
+        "module_num": 1,
+        "text": "Unmapped learning outcome statement with no tagged performance indicators.",
+        "co_tags": ["CO1"],
+        "co_ids": ["CO1"],
+        "pi_tags": [],
+        "pso_tags": ["PSO1"],
+    }
+
+    # 1. Primary PO resolution must NOT silently fall back to PO1 or PI 1.1.1
+    p_num, p_id, rule_exp = resolve_primary_po_for_lo(unmapped_lo)
+    print(f"Primary PO resolution for unmapped LO: PO={p_num}, PI={p_id}, Rule='{rule_exp}'")
+    assert p_num is None, f"Expected primary_po to be None for unmapped LO, got {p_num}"
+    assert p_id is None, f"Expected primary_pi to be None for unmapped LO, got {p_id}"
+    assert "curriculum gap" in rule_exp.lower(), f"Expected gap explanation, got '{rule_exp}'"
+
+    # 2. Matrix calculation: unmapped LO gets NO point in the matrix (shows '-' instead of '1/1')
+    co_po, _, evidence = calculate_matrices(los=[unmapped_lo], co_keys=["CO1"])
+    for po_idx in range(1, 13):
+        po_col = f"PO{po_idx}"
+        val = co_po["CO1"][po_col]
+        assert val == "-", f"Unmapped LO must contribute 0 points to matrix, but {po_col} got '{val}'"
+    print("Verified: Unmapped LO contributes exactly 0 points across all PO columns in CO-PO matrix.")
+
+    # 3. Gaps calculation: unmapped LO must appear in los_with_no_pi in Mapping Gaps panel
+    gaps = compute_mapping_gaps(
+        chain={"learning_outcomes": [unmapped_lo]},
+        co_po_matrix=co_po,
+        raw_cos=[{"co_id": "CO1", "statement": "Test CO"}],
+        los=[unmapped_lo],
+    )
+    assert gaps["has_gaps"] is True, "Mapping gaps must detect unmapped LO"
+    assert len(gaps["los_with_no_pi"]) == 1, f"Expected 1 LO in los_with_no_pi, got {len(gaps['los_with_no_pi'])}"
+    assert gaps["los_with_no_pi"][0]["lo_id"] in ["LO 1.1", "1.1"]
+    print("Verified: Unmapped LO appears correctly in Mapping Gaps panel ('los_with_no_pi').")
 
 
 def test_primary_po_rule():
@@ -596,14 +655,14 @@ def test_ml005_and_os003_evidence_chains():
             assert "token_logs" in chain, f"{label} must have token_logs for two-pass suggestions"
             t_logs = chain["token_logs"]
             assert len(t_logs) > 0, f"{label} must record token logs"
-            pass1_logs = [log for log in t_logs if log.get("purpose") == "pass_1_proposal"]
-            pass2_logs = [log for log in t_logs if log.get("purpose") == "pass_2_verification"]
-            assert len(pass1_logs) > 0, "Must log Pass 1 proposal calls"
-            assert len(pass2_logs) > 0, "Must log Pass 2 verification calls"
+            pass1_logs = [log for log in t_logs if log.get("purpose") in ["scoring", "pass_1_proposal"] or log.get("stage") == "scoring"]
+            pass2_logs = [log for log in t_logs if log.get("purpose") in ["consistency_check", "pass_2_verification"] or log.get("stage") == "consistency_check"]
+            assert len(pass1_logs) > 0, "Must log scoring stage calls"
+            assert len(pass2_logs) > 0, "Must log consistency check stage calls"
             for log in t_logs:
                 assert log.get("input_tokens", 0) > 0, "Input tokens must be > 0"
                 assert log.get("output_tokens", 0) > 0, "Output tokens must be > 0"
-            print(f"  Two-Pass Token Logs Verified: {len(pass1_logs)} Pass 1 proposals, {len(pass2_logs)} Pass 2 verifications logged with token counts.")
+            print(f"  Token Logs Verified: {len(pass1_logs)} scoring proposals, {len(pass2_logs)} consistency checks logged with token counts.")
 
         # Requirement (g): ML005 matrices are not identical across COs
         ml_co_po = course_data["ML005"]["co_po_mat"]
@@ -897,6 +956,9 @@ def test_document_generation_leak_check_and_pdf():
 if __name__ == "__main__":
     test_catalogue_provenance_and_fixtures()
     test_vit_fixtures_matrix_validation()
+    test_benchmark_metrics_computed_from_fixtures()
+    test_no_silent_fallback_for_unmapped_lo()
+    test_primary_po_rule()
     test_ml005_and_os003_evidence_chains()
     test_dynamic_tag_change_and_cascade_re_review()
     test_anti_sample_content_scanner()

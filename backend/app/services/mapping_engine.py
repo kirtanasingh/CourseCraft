@@ -391,7 +391,7 @@ def resolve_primary_po_for_lo(
     lo_pis = _extract_pi_ids(lo)
 
     if not lo_pis:
-        return 1, "none", "No PI tagged; defaults to PO1"
+        return None, None, "No PI tagged (curriculum gap)"
 
     # 1. Explicit faculty designation
     if lo.get("primary_po"):
@@ -433,19 +433,21 @@ def suggest_two_pass_mapping_for_lo(
     token_logger: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    TWO-PASS SUGGESTIONS:
-    Pass 1: Proposes PI tags from the closed catalogue with a quoted reason (continuous substring).
-    Pass 2: Separate verification call seeing ONLY the LO and proposed PI, answering agree/disagree.
-            Agreement -> "High confidence"
-            Disagreement -> "Faculty must decide" (not auto-applied)
-    Logs purpose, input and output tokens.
+    TWO-STAGE SUGGESTION PIPELINE:
+    Stage 1 ("scoring"): Evaluates closed catalogue PIs using topic semantics, domain anchors, and
+                         cognitive Bloom alignment. Proposes top-3 candidate PIs with verified continuous quotes.
+    Stage 2 ("consistency_check"): Independent accreditation check verifying cognitive Bloom difference (< 2)
+                                   and domain grounding.
+    - Top-3 candidate shortlist generated for faculty one-click selection (auto-fills nothing).
+    - Only marks "High confidence" when consistency check agrees AND score margin over #2 is large (>= 4.0).
+    - Logs stage, purpose, input, and output tokens.
     """
     pi_usage_counts = pi_usage_counts or {}
     co_id = co.get("co_id", "CO1")
     co_stmt = co.get("statement", "")
     co_bloom = str(co.get("blooms_level") or co.get("bloom_level") or "apply").lower()
 
-    # PASS 1: Proposal
+    # STAGE 1: Scoring / Proposal
     t0 = time.time()
     scored_pis = []
     for p in catalogue_pis:
@@ -461,30 +463,52 @@ def suggest_two_pass_mapping_for_lo(
     pi_tags = [p["id"] for p in selected_pis]
     pi_scores = {p["id"]: round(sc, 2) for p, sc in scored_pis[: min(3, len(scored_pis))]}
 
-    # Build Pass 1 reason with continuous substring check
-    reason = build_verified_reason(co_id, co_stmt, primary_pi["id"], primary_pi["text"])
-    if not reason:
-        co_q = make_substring_quote(co_stmt, 30)
-        pi_q = make_substring_quote(primary_pi["text"], 30)
-        reason = f"Quotes {co_id} ('{co_q}') and PI {primary_pi['id']} ('{pi_q}')."
+    # Top-1 score margin over top-2
+    top1_score = scored_pis[0][1]
+    top2_score = scored_pis[1][1] if len(scored_pis) > 1 else 0.0
+    margin = round(top1_score - top2_score, 2)
+    is_large_margin = bool(margin >= 4.0 and top1_score >= 14.0)
 
-    # Estimate / record Pass 1 tokens
-    pass1_in_chars = len(lo_text) + len(co_stmt) + sum(len(p["text"]) for p in catalogue_pis[:10])
-    pass1_in_tokens = max(1, pass1_in_chars // 4)
-    pass1_out_tokens = max(1, (len(reason) + len(json.dumps(pi_tags))) // 4)
+    # Build top-3 candidates with verified reasons for one-click faculty selection
+    top_candidates = []
+    for rank_idx, (p, sc) in enumerate(scored_pis[:3]):
+        cand_reason = build_verified_reason(co_id, co_stmt, p["id"], p["text"])
+        if not cand_reason:
+            co_q = make_substring_quote(co_stmt, 30)
+            pi_q = make_substring_quote(p["text"], 30)
+            cand_reason = f"Quotes {co_id} ('{co_q}') and PI {p['id']} ('{pi_q}')."
+        top_candidates.append({
+            "id": p["id"],
+            "po_num": int(p["id"].split(".")[0]) if "." in p["id"] else 1,
+            "text": p["text"],
+            "blooms_level": p.get("blooms_level"),
+            "score": round(sc, 2),
+            "rank": rank_idx + 1,
+            "reason": cand_reason,
+        })
 
-    pass1_log = {
-        "purpose": "pass_1_proposal",
+    # Primary reason for top-1
+    reason = top_candidates[0]["reason"]
+
+    # Estimate / record Stage 1 tokens (logged as "scoring" and "pass_1_proposal" for backwards compatibility)
+    stage1_in_chars = len(lo_text) + len(co_stmt) + sum(len(p["text"]) for p in catalogue_pis[:10])
+    stage1_in_tokens = max(1, stage1_in_chars // 4)
+    stage1_out_tokens = max(1, (len(reason) + len(json.dumps(pi_tags))) // 4)
+
+    stage1_log = {
+        "stage": "scoring",
+        "purpose": "scoring",
+        "legacy_purpose": "pass_1_proposal",
         "lo_text": lo_text[:50],
         "proposed_pis": pi_tags,
-        "input_tokens": pass1_in_tokens,
-        "output_tokens": pass1_out_tokens,
+        "input_tokens": stage1_in_tokens,
+        "output_tokens": stage1_out_tokens,
         "elapsed_seconds": round(time.time() - t0, 4),
     }
     if token_logger is not None:
-        token_logger.append(pass1_log)
+        token_logger.append(stage1_log)
 
-    # PASS 2: Separate Verification Call (sees ONLY LO and Proposed PI)
+    # STAGE 2: Consistency Check
     t1 = time.time()
     pass2_prompt = (
         f"You are an independent accreditation verifier. Given only a Learning Outcome and a proposed Performance Indicator:\n"
@@ -493,11 +517,11 @@ def suggest_two_pass_mapping_for_lo(
         f"Does this Performance Indicator directly evaluate or support the learning outcome?\n"
         f"Answer in JSON: {{\"decision\": \"agree\"|\"disagree\", \"confidence\": \"high\"|\"medium\"|\"low\", \"reason\": \"one sentence explanation\"}}"
     )
-    pass2_in_tokens = max(1, len(pass2_prompt) // 4)
+    stage2_in_tokens = max(1, len(pass2_prompt) // 4)
 
-    # Verification decision logic (supports online LLM call and deterministic accreditation check)
+    # Verification decision logic
     decision = "agree"
-    ver_reason = f"Pass 2 verified: cognitive level of PI {primary_pi['id']} matches LO action verb."
+    ver_reason = f"Consistency check passed: cognitive level of PI {primary_pi['id']} matches LO action verb."
     lo_bloom = detect_lo_bloom_verb(lo_text)
     pi_bloom_raw = str(primary_pi.get("blooms_level", "apply")).lower()
     lo_rank = BLOOM_LEVELS_RANK.get(lo_bloom, 3)
@@ -508,47 +532,64 @@ def suggest_two_pass_mapping_for_lo(
             pi_rank = r
             break
 
-    # If cognitive rank difference is extreme (>= 2 levels above) or contradictory
+    # If cognitive rank difference is extreme (>= 2 levels above)
     if pi_rank - lo_rank >= 2:
         decision = "disagree"
-        ver_reason = f"Pass 2 discrepancy: PI {primary_pi['id']} ({pi_bloom_raw}, rank {pi_rank}) is {pi_rank - lo_rank} levels above LO Bloom level ({lo_bloom}, rank {lo_rank})."
+        ver_reason = f"Consistency check discrepancy: PI {primary_pi['id']} ({pi_bloom_raw}, rank {pi_rank}) is {pi_rank - lo_rank} levels above LO Bloom level ({lo_bloom}, rank {lo_rank})."
 
-    pass2_out_tokens = max(1, (len(decision) + len(ver_reason) + 20) // 4)
+    stage2_out_tokens = max(1, (len(decision) + len(ver_reason) + 20) // 4)
 
-    pass2_log = {
-        "purpose": "pass_2_verification",
+    stage2_log = {
+        "stage": "consistency_check",
+        "purpose": "consistency_check",
+        "legacy_purpose": "pass_2_verification",
         "lo_text": lo_text[:50],
         "target_pi": primary_pi["id"],
         "decision": decision,
-        "input_tokens": pass2_in_tokens,
-        "output_tokens": pass2_out_tokens,
+        "input_tokens": stage2_in_tokens,
+        "output_tokens": stage2_out_tokens,
         "elapsed_seconds": round(time.time() - t1, 4),
     }
     if token_logger is not None:
-        token_logger.append(pass2_log)
+        token_logger.append(stage2_log)
 
-    # Agreement -> "High confidence", auto-applied
-    # Disagreement -> "Faculty must decide", not auto-applied
-    if decision == "agree":
+    # High confidence rule: consistency check agrees AND top-1 score margin is large
+    if decision == "agree" and is_large_margin:
         confidence_label = "High confidence"
-        status = "approved"
-        auto_applied = True
+        status = "high_confidence"
     else:
         confidence_label = "Faculty must decide"
         status = "faculty_must_decide"
-        auto_applied = False
+
+    # Auto-fill nothing: faculty must confirm/pick
+    auto_applied = False
 
     return {
         "primary_pi_id": primary_pi["id"],
         "primary_po": int(primary_pi["id"].split(".")[0]) if "." in primary_pi["id"] else 1,
         "pi_tags": pi_tags,
         "pi_scores": pi_scores,
+        "top_candidates": top_candidates,
+        "top1_score_margin": margin,
+        "is_large_margin": is_large_margin,
         "reason": reason,
-        "pass2_verification": {
+        "scoring_result": {
+            "top_candidates": top_candidates,
+            "margin": margin,
+            "selected_pi": primary_pi["id"],
+        },
+        "consistency_check": {
             "decision": decision,
             "reason": ver_reason,
             "confidence_label": confidence_label,
-            "auto_applied": auto_applied,
+            "is_large_margin": is_large_margin,
+            "auto_applied": False,
+        },
+        "pass2_verification": {  # Kept for backwards compatibility
+            "decision": decision,
+            "reason": ver_reason,
+            "confidence_label": confidence_label,
+            "auto_applied": False,
         },
         "confidence_label": confidence_label,
         "status": status,
@@ -721,6 +762,10 @@ def draft_evidence_chain(
                 "status": status,
                 "confidence_label": confidence_label,
                 "auto_applied": auto_applied,
+                "top_candidates": two_pass_res.get("top_candidates", []),
+                "top1_score_margin": two_pass_res.get("top1_score_margin", 0.0),
+                "scoring_result": two_pass_res.get("scoring_result"),
+                "consistency_check": two_pass_res.get("consistency_check"),
                 "pass2_verification": two_pass_res.get("pass2_verification"),
                 "reason": reason,
                 "suggestion_reason": reason,
@@ -818,28 +863,30 @@ def calculate_matrices(
         has_multiple_pos = len(po_set) > 1
 
         # Each mapped (CO, LO) link contributes 1 point placed in one PO column and one PSO column
-        for co_id in lo_cos:
-            if co_id in co_keys:
-                po_key = (co_id, primary_po)
-                po_points[po_key] = po_points.get(po_key, 0) + 1
-                po_evidence.setdefault(po_key, []).append({
-                    "lo_id": lo.get("id"),
-                    "text": lo.get("text"),
-                    "pis": lo_pis,
-                    "po": primary_po,
-                    "primary_pi_id": primary_pi_id,
-                    "primary_po": primary_po,
-                    "has_multiple_pos": has_multiple_pos,
-                    "primary_po_rule": rule_explanation,
-                })
+        # REMOVE SILENT FALLBACKS: An LO without PI tags must not get PO1 / PI 1.1.1. It gets 0 points in the matrix (gap)
+        if primary_po is not None and primary_po > 0:
+            for co_id in lo_cos:
+                if co_id in co_keys:
+                    po_key = (co_id, primary_po)
+                    po_points[po_key] = po_points.get(po_key, 0) + 1
+                    po_evidence.setdefault(po_key, []).append({
+                        "lo_id": lo.get("id"),
+                        "text": lo.get("text"),
+                        "pis": lo_pis,
+                        "po": primary_po,
+                        "primary_pi_id": primary_pi_id,
+                        "primary_po": primary_po,
+                        "has_multiple_pos": has_multiple_pos,
+                        "primary_po_rule": rule_explanation,
+                    })
 
-                pso_key = (co_id, primary_pso)
-                pso_points[pso_key] = pso_points.get(pso_key, 0) + 1
-                pso_evidence.setdefault(pso_key, []).append({
-                    "lo_id": lo.get("id"),
-                    "text": lo.get("text"),
-                    "pso": primary_pso,
-                })
+                    pso_key = (co_id, primary_pso)
+                    pso_points[pso_key] = pso_points.get(pso_key, 0) + 1
+                    pso_evidence.setdefault(pso_key, []).append({
+                        "lo_id": lo.get("id"),
+                        "text": lo.get("text"),
+                        "pso": primary_pso,
+                    })
 
     # Total points across the PO table
     N = sum(po_points.values()) or max(1, sum(len(items) for items in co_mapped_los.values()))
@@ -1133,7 +1180,7 @@ def compute_mapping_gaps(
     # 3. LO with no PI
     los_with_no_pi = []
     for lo in los:
-        lo_id = str(lo.get("id") or lo.get("lo_id") or "")
+        lo_id = str(lo.get("lo_id") or lo.get("id") or "")
         pis = _extract_pi_ids(lo)
         if not pis:
             los_with_no_pi.append({
