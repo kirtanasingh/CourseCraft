@@ -26,10 +26,7 @@ class Settings(BaseSettings):
     # exceeding the API-project token budget.
     GROQ_MAX_COMPLETION_TOKENS: int = 1800
     GROQ_MAX_RETRIES: int = 2
-    # JSON Object Mode can itself return a 400 when the model's draft is
-    # incomplete. We validate and repair JSON locally instead, which lets a
-    # malformed draft be retried rather than terminating a pipeline layer.
-    GROQ_USE_SERVER_JSON_MODE: bool = False
+    GROQ_USE_SERVER_JSON_MODE: bool = True
 
     class Config:
         env_file = [".env", "backend/.env", str(Path(__file__).resolve().parent.parent.parent / ".env")]

@@ -13,6 +13,8 @@ import threading
 import json
 import os
 import random
+import re
+import logging
 from abc import ABC, abstractmethod
 from collections import deque
 from typing import Any
@@ -22,6 +24,8 @@ from groq import Groq
 from tavily import TavilyClient
 
 from app.schemas.aap_context import AAPContext
+
+logger = logging.getLogger(__name__)
 
 _groq_client: Groq | None = None
 _tavily_client: TavilyClient | None = None
@@ -122,24 +126,47 @@ def _is_retryable_groq_error(error: Exception) -> bool:
 
 
 def _parse_json_object(raw: str | None) -> dict[str, Any]:
-    """Accept a plain object, a fenced JSON block, or an object with a
-    short accidental preamble. This is deliberately local: Groq's JSON mode
-    can reject an otherwise recoverable draft with a 400 before we receive it.
+    """Accept a plain object, a fenced JSON block, or an object with text
+    around it. Strips markdown fences and text outside outermost { },
+    and as a fallback only repairs JSON using json_repair with a warning.
     """
-    if not raw:
+    if not raw or not raw.strip():
         raise json.JSONDecodeError("empty response", "", 0)
+
     text = raw.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1] if "\n" in text else ""
-        if text.rstrip().endswith("```"):
-            text = text.rstrip()[:-3]
+
+    # Strip markdown code fences if present (e.g. ```json ... ``` or ``` ... ```)
+    fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
+    if fence_match:
+        text = fence_match.group(1).strip()
+
     start = text.find("{")
-    if start < 0:
+    end = text.rfind("}")
+    if start < 0 or end < start:
         raise json.JSONDecodeError("no JSON object found", text, 0)
-    value, _ = json.JSONDecoder().raw_decode(text[start:])
-    if not isinstance(value, dict):
-        raise json.JSONDecodeError("JSON response must be an object", text, start)
-    return value
+
+    candidate = text[start : end + 1]
+
+    # 1. Strict standard JSON parse
+    try:
+        value = json.loads(candidate)
+        if isinstance(value, dict):
+            return value
+        raise json.JSONDecodeError("JSON response must be an object", candidate, 0)
+    except (json.JSONDecodeError, ValueError) as parse_error:
+        # 2. Fallback: repair with json_repair library
+        try:
+            import json_repair
+            repaired = json_repair.repair_json(candidate, return_objects=True)
+            if isinstance(repaired, dict):
+                logger.warning(
+                    "Repaired malformed JSON using json_repair: %s", parse_error
+                )
+                return repaired
+        except Exception as repair_err:
+            logger.warning("json_repair fallback failed: %s", repair_err)
+
+        raise parse_error
 
 
 def request_groq_completion(
@@ -223,6 +250,7 @@ class BaseAgent(ABC):
         json_mode: bool = True,
         max_retries: int = 2,
         temperature: float = 0.3,
+        max_completion_tokens: int | None = None,
     ) -> dict[str, Any] | str:
         """Calls Groq chat completion. When json_mode=True, parses the
         response as JSON and retries once with an explicit correction
@@ -235,7 +263,10 @@ class BaseAgent(ABC):
             {"role": "user", "content": user_prompt},
         ]
 
+        current_completion_tokens = max_completion_tokens or settings.GROQ_MAX_COMPLETION_TOKENS
         last_error: Exception | None = None
+        raw: str | None = None
+
         for attempt in range(max_retries + 1):
             raw = None
             try:
@@ -245,37 +276,48 @@ class BaseAgent(ABC):
                     temperature=temperature,
                     json_mode=json_mode,
                     max_retries=max_retries,
+                    max_completion_tokens=current_completion_tokens,
                 )
                 choice = completion.choices[0]
                 raw = choice.message.content
 
                 if not json_mode:
-                    return raw
+                    return raw or ""
 
                 if choice.finish_reason == "length":
                     raise json.JSONDecodeError(
-                        f"output cut off at the {settings.GROQ_MAX_COMPLETION_TOKENS}-token completion limit",
-                        raw or "", len(raw or ""),
+                        f"output cut off at the {current_completion_tokens}-token completion limit (finish_reason=length)",
+                        raw or "",
+                        len(raw or ""),
                     )
 
                 return _parse_json_object(raw)
 
             except (json.JSONDecodeError, TypeError) as e:
                 last_error = e
+                # On parse failure or truncation, raise token limit for next attempt
+                current_completion_tokens = min(int(current_completion_tokens * 1.5), 8000)
                 messages.append({"role": "assistant", "content": raw or ""})
                 messages.append({
                     "role": "user",
                     "content": (
-                        f"Your previous reply could not be parsed ({e}). Return ONLY one complete, "
-                        "valid JSON object. Escape any double quotes inside string values as \\\" "
-                        "and keep the answer concise."
+                        f"Your previous reply could not be parsed as valid JSON ({e}). "
+                        "Return ONLY a single complete, valid JSON object starting with { and ending with }. "
+                        "Ensure all arrays and objects are properly closed with ] and }, "
+                        "escape any double quotes inside string values as \\\", and do NOT wrap in code fences or conversational text."
                     ),
                 })
             except Exception as e:  # Groq API errors, rate limits, etc.
                 last_error = e
                 break
 
-        raise AgentError(self.name, f"LLM call failed after {max_retries + 1} attempts: {last_error}")
+        raw_snippet = (raw or "").strip()
+        if len(raw_snippet) > 800:
+            raw_snippet = raw_snippet[:800] + "... [truncated]"
+        raise AgentError(
+            self.name,
+            f"LLM call failed after {max_retries + 1} attempts: {last_error}\nRaw model response:\n{raw_snippet or '(None)'}",
+        )
 
     def call_search(self, query: str, max_results: int = 5) -> list[dict[str, Any]]:
         client = _get_tavily_client()

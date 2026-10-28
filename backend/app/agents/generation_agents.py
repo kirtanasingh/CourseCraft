@@ -45,7 +45,11 @@ class CourseObjectiveAgent(BaseAgent):
                 "with 4-6 objectives."
             ),
             user_prompt=json.dumps(
-                {"course": context.course.model_dump(), "units": syllabus.raw_units if syllabus else []}
+                {"course": context.course.model_dump(), "units": [
+                    {"unit_title": (u.get("unit_title", "") if isinstance(u, dict) else getattr(u, "unit_title", "")),
+                     "topics": (u.get("topics", []) if isinstance(u, dict) else getattr(u, "topics", []))[:8]}
+                    for u in (syllabus.raw_units if syllabus and syllabus.raw_units else [])
+                ]}
             ),
         )
         context.course_objectives = result["objectives"]
