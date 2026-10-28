@@ -318,7 +318,7 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         doc.paragraphs[4].text = f"Course Code : {course_code}"
 
     # 2. Table 0: Table of Contents
-    # The TOC has exactly as many Topic blocks as modules (no blank Topic 6 unless the course has 6 modules)
+    # The TOC has exactly as many Topic blocks as modules, populated with real module/topic titles and computed page numbers
     t0 = doc.tables[0]
     num_mods = min(len(modules), 6) if modules else 1
     for idx in range(num_mods):
@@ -326,28 +326,49 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         m = modules[idx] if idx < len(modules) else {}
         m_title = m.get("title") or m.get("module_name") or f"Module {k}"
         title_row_idx = 12 + (k - 1) * 10
+        start_page = 6 + (k - 1) * 3
         if title_row_idx < len(t0.rows):
             r = t0.rows[title_row_idx]
             set_cell_text(r.cells[0], f"Topic {k}")
             set_cell_text(r.cells[1], f"Topic {k}")
             set_cell_text(r.cells[2], m_title)
+            set_cell_text(r.cells[3], str(start_page))
 
-        sub_items = [
-            (f"{k}.1", "Learning Objectives"),
-            (f"{k}.2", "Pedagogic Approach"),
-            (f"{k}.3", "Timings"),
-            (f"{k}.4", "Lecture Notes"),
-            ("", f"{k}.4.1 Guidance on the Lecture plan"),
-            (f"{k}.5", "Laboratory Sessions"),
-            ("", f"{k}.5.1 Task Guidance"),
-            (f"{k}.6", "Private Study Activities"),
+        # Get real topics for this module if available
+        real_topics = [
+            it.get("title") for it in hb_secs.get("toc_items", [])
+            if isinstance(it, dict) and it.get("topic_no") in (f"Module {k}", f"Topic {k}") and it.get("sub_num") != str(k)
         ]
-        for sub_i, (num_str, sub_name) in enumerate(sub_items):
+        if not real_topics and m.get("topics"):
+            real_topics = m.get("topics")
+
+        sub_items = []
+        if real_topics:
+            for s_idx, t_name in enumerate(real_topics[:8]):
+                sub_page = start_page + (s_idx // 3)
+                sub_items.append((f"{k}.{s_idx+1}", t_name, str(sub_page)))
+        else:
+            sub_items = [
+                (f"{k}.1", "Learning Objectives", str(start_page)),
+                (f"{k}.2", "Pedagogic Approach", str(start_page)),
+                (f"{k}.3", "Timings", str(start_page)),
+                (f"{k}.4", "Lecture Notes", str(start_page)),
+                ("", f"{k}.4.1 Guidance on the Lecture plan", str(start_page + 1)),
+                (f"{k}.5", "Laboratory Sessions", str(start_page + 1)),
+                ("", f"{k}.5.1 Task Guidance", str(start_page + 2)),
+                (f"{k}.6", "Private Study Activities", str(start_page + 2)),
+            ]
+
+        for sub_i, item_data in enumerate(sub_items):
             sub_row_idx = title_row_idx + 1 + sub_i
             if sub_row_idx < len(t0.rows):
                 sr = t0.rows[sub_row_idx]
+                num_str = item_data[0]
+                sub_name = item_data[1]
+                page_str = item_data[2] if len(item_data) > 2 else str(start_page)
                 set_cell_text(sr.cells[1], num_str)
                 set_cell_text(sr.cells[2], sub_name)
+                set_cell_text(sr.cells[3], page_str)
 
     # Truncate TOC so it has exactly as many Topic blocks as modules
     keep_rows_limit = 12 + (num_mods - 1) * 10 + 9
@@ -525,9 +546,16 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
             r_idx = idx + 1
             if r_idx < len(t4.rows):
                 if isinstance(row_item, dict):
-                    pct = str(row_item.get("percentage") or row_item.get("theory_marks") or "").replace("%", "")
+                    pct = str(row_item.get("percentage") or "").replace("%", "")
+                    theory = str(row_item.get("theory_marks") or "")
+                    practical = str(row_item.get("practical_marks") or "-")
+                    if practical.lower() in ("not found in marking scheme", "na"):
+                        practical = "-"
                     if pct:
-                        set_cell_text(t4.rows[r_idx].cells[3], pct)
+                        set_cell_text(t4.rows[r_idx].cells[2], f"{pct}%" if not pct.endswith("%") else pct)
+                    if theory:
+                        set_cell_text(t4.rows[r_idx].cells[3], theory)
+                    set_cell_text(t4.rows[r_idx].cells[4], practical)
     else:
         set_cell_text(t4.rows[1].cells[3], "15")
         set_cell_text(t4.rows[2].cells[3], "20")
@@ -535,8 +563,10 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Further Reading List (Paras 86..96) - clean parsed citations, never append 'NA, NA'
     if "further_reading" in hb_secs and isinstance(hb_secs["further_reading"], list) and len(hb_secs["further_reading"]) > 0:
-        tb_list = hb_secs["further_reading"]
-        ref_list = []
+        all_reading = hb_secs["further_reading"]
+        num_tb = 2 if len(all_reading) >= 4 else min(len(textbooks) if textbooks else 2, len(all_reading))
+        tb_list = all_reading[:num_tb]
+        ref_list = all_reading[num_tb:]
     elif isinstance(textbooks, dict):
         tb_list = textbooks.get("textbooks") or []
         ref_list = textbooks.get("reference_books") or references or []

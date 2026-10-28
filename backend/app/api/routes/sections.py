@@ -185,7 +185,7 @@ def approve_document_section_route(
         approved = section_service.approve_document_section(db, course_id, doc_type, section_key)
     except section_service.SectionNotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except ValueError as e:
+    except (ValueError, Exception) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     meta = next((d for d in DOCUMENT_SECTIONS_MAP.get(doc_type, []) if d["key"] == section_key), None)
@@ -205,7 +205,7 @@ def approve_all_document_sections_route(
 
     try:
         approved_list = section_service.approve_all_document_sections(db, course_id, doc_type)
-    except ValueError as e:
+    except (ValueError, Exception) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])

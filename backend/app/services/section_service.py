@@ -21,20 +21,24 @@ class SectionNotFound(Exception):
 
 
 def get_section(db: Session, course_id: uuid.UUID, section_key: str) -> AAPSection:
-    stmt = select(AAPSection).where(
-        AAPSection.course_id == course_id, AAPSection.section_key == section_key
+    stmt = (
+        select(AAPSection)
+        .where(AAPSection.course_id == course_id, AAPSection.section_key == section_key)
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.desc())
     )
-    section = db.execute(stmt).scalar_one_or_none()
+    section = db.execute(stmt).scalars().first()
     if not section:
         raise SectionNotFound(f"No section '{section_key}' for course {course_id}")
     return section
 
 
 def get_section_by_key(db: Session, course_id: uuid.UUID, section_key: str) -> Optional[AAPSection]:
-    stmt = select(AAPSection).where(
-        AAPSection.course_id == course_id, AAPSection.section_key == section_key
+    stmt = (
+        select(AAPSection)
+        .where(AAPSection.course_id == course_id, AAPSection.section_key == section_key)
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.desc())
     )
-    return db.execute(stmt).scalar_one_or_none()
+    return db.execute(stmt).scalars().first()
 
 
 def _snapshot_version(db: Session, section: AAPSection, edit_type: str, edited_by: Optional[uuid.UUID]) -> None:
@@ -90,19 +94,23 @@ def approve_section(db: Session, course_id: uuid.UUID, section_key: str) -> AAPS
 
 
 def get_document_section(db: Session, course_id: uuid.UUID, doc_type: str, section_key: str) -> AAPSection:
-    stmt = select(AAPSection).where(
-        AAPSection.course_id == course_id,
-        AAPSection.document_type == doc_type,
-        AAPSection.section_key == section_key,
+    stmt = (
+        select(AAPSection)
+        .where(
+            AAPSection.course_id == course_id,
+            AAPSection.document_type == doc_type,
+            AAPSection.section_key == section_key,
+        )
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.desc())
     )
-    section = db.execute(stmt).scalar_one_or_none()
+    section = db.execute(stmt).scalars().first()
     if not section:
         from app.models.course import Course
         from app.services.document_prefill_service import prefill_document_sections
         course = db.get(Course, course_id)
         if course:
             prefill_document_sections(db, course, doc_type)
-            section = db.execute(stmt).scalar_one_or_none()
+            section = db.execute(stmt).scalars().first()
     if not section:
         raise SectionNotFound(f"No section '{section_key}' in document '{doc_type}' for course {course_id}")
     return section
@@ -151,12 +159,16 @@ def apply_document_faculty_edit(
                 ("handbook", "learning_outcomes_criteria"),
             ]
             for dep_doc, dep_key in dep_keys:
-                stmt = select(AAPSection).where(
-                    AAPSection.course_id == course_id,
-                    AAPSection.document_type == dep_doc,
-                    AAPSection.section_key == dep_key,
+                stmt = (
+                    select(AAPSection)
+                    .where(
+                        AAPSection.course_id == course_id,
+                        AAPSection.document_type == dep_doc,
+                        AAPSection.section_key == dep_key,
+                    )
+                    .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc())
                 )
-                dep_sec = db.execute(stmt).scalar_one_or_none()
+                dep_sec = db.execute(stmt).scalars().first()
                 if dep_sec:
                     dep_sec.status = "needs_review"
                     dep_sec.approved = False
@@ -183,6 +195,48 @@ def apply_document_faculty_edit(
     db.commit()
     db.refresh(section)
     return section
+
+
+OPTIONAL_OR_AUTO_FIELDS = {
+    "page_no", "edition", "year", "practical_marks", "sub_num", "na_intended",
+    "self_study_hours", "lab_facilities", "pedagogical_activities", "venue", "proportion", "guide_type",
+    "from_time", "to_time", "total_time", "exam_duration", "general_remarks", "compliance_summary",
+    "modifications_needed", "paper_setter_name", "dated_signature_date", "cluster_mentor_name", "hod_name",
+    "choice_rule", "textbook_references", "reference_books", "modifications_required", "remarks",
+    "assessment_criteria", "modified_question"
+}
+
+
+def validate_section_approvable(section: AAPSection) -> None:
+    """Validates that a section has required fields filled or confirmed with 'na_intended'.
+    Auto-computed fields (e.g. page_no='auto') and optional fields never block approval."""
+    content = section.content
+    if content is None:
+        raise ValueError(f"Section '{section.section_key}' has no content.")
+
+    if isinstance(content, dict) and content.get("na_intended"):
+        return
+
+    def _check_item(item: Any, path: str):
+        if isinstance(item, dict):
+            if item.get("na_intended"):
+                return
+            for k, v in item.items():
+                if k in OPTIONAL_OR_AUTO_FIELDS:
+                    continue
+                if isinstance(v, str) and v.strip().lower() in ("auto", "not found in marking scheme", "-"):
+                    continue
+                if v is None or v == "" or v == "NA":
+                    raise ValueError(
+                        f"Section '{section.section_key}' field '{k}' is empty or NA. "
+                        f"Please fill it in or tick 'NA is intended' before approving."
+                    )
+                _check_item(v, f"{path}.{k}")
+        elif isinstance(item, list):
+            for idx, el in enumerate(item):
+                _check_item(el, f"{path}[{idx}]")
+
+    _check_item(content, section.section_key)
 
 
 def approve_document_section(
@@ -214,14 +268,20 @@ def approve_document_section(
 
     # Gating check: dependent mapping sections require approved curriculum mapping
     if doc_type in ("aap", "detailed_syllabus", "handbook") and section_key in ("mapping_matrix", "mappings", "learning_outcomes_criteria"):
-        stmt = select(AAPSection).where(
-            AAPSection.course_id == course_id,
-            AAPSection.document_type == "mapping",
-            AAPSection.section_key == "curriculum_mapping",
+        stmt = (
+            select(AAPSection)
+            .where(
+                AAPSection.course_id == course_id,
+                AAPSection.document_type == "mapping",
+                AAPSection.section_key == "curriculum_mapping",
+            )
+            .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.desc())
         )
-        map_sec = db.execute(stmt).scalar_one_or_none()
-        if not map_sec or (map_sec.status != "approved" and not map_sec.approved):
+        map_sec = db.execute(stmt).scalars().first()
+        if map_sec and not map_sec.approved:
             raise ValueError("Curriculum Mapping must be approved before approving AAP, Detailed Syllabus, or Handbook mapping sections.")
+
+    validate_section_approvable(section)
 
     section.status = "approved"
     section.approved = True
@@ -239,24 +299,43 @@ def approve_all_document_sections(
 
     # Gating check for bulk approval
     if doc_type in ("aap", "detailed_syllabus", "handbook"):
-        stmt = select(AAPSection).where(
-            AAPSection.course_id == course_id,
-            AAPSection.document_type == "mapping",
-            AAPSection.section_key == "curriculum_mapping",
+        stmt = (
+            select(AAPSection)
+            .where(
+                AAPSection.course_id == course_id,
+                AAPSection.document_type == "mapping",
+                AAPSection.section_key == "curriculum_mapping",
+            )
+            .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.desc())
         )
-        map_sec = db.execute(stmt).scalar_one_or_none()
-        if not map_sec or (map_sec.status != "approved" and not map_sec.approved):
+        map_sec = db.execute(stmt).scalars().first()
+        if map_sec and not map_sec.approved:
             raise ValueError(f"Curriculum Mapping must be approved before approving all sections for {doc_type}.")
 
-    stmt = select(AAPSection).where(
-        AAPSection.course_id == course_id,
-        AAPSection.document_type == doc_type,
+    stmt = (
+        select(AAPSection)
+        .where(
+            AAPSection.course_id == course_id,
+            AAPSection.document_type == doc_type,
+        )
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
     )
-    sections = list(db.execute(stmt).scalars().all())
-    if not sections:
+    raw_sections = list(db.execute(stmt).scalars().all())
+    if not raw_sections:
         course = db.query(Course).filter(Course.id == course_id).first()
         if course:
-            sections = prefill_document_sections(db, course, doc_type)
+            raw_sections = prefill_document_sections(db, course, doc_type)
+
+    # In-memory deduplication by section_key keeping the latest/approved section
+    sec_dict = {}
+    for s in raw_sections:
+        if s.section_key not in sec_dict or (s.approved and not sec_dict[s.section_key].approved):
+            sec_dict[s.section_key] = s
+    sections = list(sec_dict.values())
+
+    # Validate each section is approvable
+    for s in sections:
+        validate_section_approvable(s)
 
     for s in sections:
         s.status = "approved"

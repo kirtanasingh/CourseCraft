@@ -58,14 +58,26 @@ def clean_leak_text(val: Any, course_name: str, course_code: str) -> Any:
     return val
 
 
+OPTIONAL_OR_AUTO_FIELDS = {
+    "page_no", "edition", "year", "practical_marks", "sub_num", "na_intended",
+    "self_study_hours", "lab_facilities", "pedagogical_activities", "venue", "proportion", "guide_type",
+    "from_time", "to_time", "total_time", "exam_duration", "general_remarks", "compliance_summary",
+    "modifications_needed", "paper_setter_name", "dated_signature_date", "cluster_mentor_name", "hod_name",
+    "choice_rule", "textbook_references", "reference_books", "modifications_required", "remarks",
+    "assessment_criteria", "modified_question"
+}
+
+
 def compute_section_warnings(content: Any) -> List[str]:
-    """Finds missing/NA fields in section content to flag with UI warning badges."""
+    """Finds missing/NA fields in section content to flag with UI warning badges.
+    Auto-computed fields (e.g. page_no='auto') and optional fields are excluded from warnings."""
     warnings: List[str] = []
     if content is None:
         return ["Content is empty"]
 
     if isinstance(content, str):
-        if not content.strip() or content.strip() == "NA":
+        s_val = content.strip()
+        if not s_val or s_val == "NA":
             warnings.append("Missing required text (NA)")
     elif isinstance(content, list):
         if len(content) == 0:
@@ -73,13 +85,29 @@ def compute_section_warnings(content: Any) -> List[str]:
         else:
             for i, row in enumerate(content):
                 if isinstance(row, dict):
+                    if row.get("na_intended"):
+                        continue
                     for k, v in row.items():
+                        if k in OPTIONAL_OR_AUTO_FIELDS:
+                            continue
+                        if isinstance(v, str) and v.strip().lower() in ("auto", "not found in marking scheme", "-"):
+                            continue
                         if v is None or v == "" or v == "NA":
                             warnings.append(f"Row {i+1} field '{k}' is empty or NA")
-                elif isinstance(row, str) and (not row.strip() or row.strip() == "NA"):
-                    warnings.append(f"Item {i+1} is empty or NA")
+                elif isinstance(row, str):
+                    s_row = row.strip()
+                    if s_row.lower() in ("auto", "not found in marking scheme", "-"):
+                        continue
+                    if not s_row or s_row == "NA":
+                        warnings.append(f"Item {i+1} is empty or NA")
     elif isinstance(content, dict):
+        if content.get("na_intended"):
+            return []
         for k, v in content.items():
+            if k in OPTIONAL_OR_AUTO_FIELDS:
+                continue
+            if isinstance(v, str) and v.strip().lower() in ("auto", "not found in marking scheme", "-"):
+                continue
             if v is None or v == "" or v == "NA":
                 warnings.append(f"Field '{k}' is empty or NA")
             elif isinstance(v, list) and len(v) == 0:
@@ -88,9 +116,14 @@ def compute_section_warnings(content: Any) -> List[str]:
 
 
 def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
+    from app.services.generators.base_generator import (
+        get_canonical_modules,
+        parse_textbook_citation,
+    )
+
     c_name = course.course_name or ""
     c_code = course.course_code or ""
-    modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
+    modules = get_canonical_modules(context)
     cos = context.get("course_outcomes") or []
     practicals = context.get("lab_practicals") or context.get("practicals") or []
     textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
@@ -103,24 +136,20 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
         "guide_type": "Lecturer Guide",
     }
 
-    # 2. Table of Contents
+    # 2. Table of Contents (Built from course's real modules and topics; page numbers are 'auto')
     toc_items = []
     for idx, m in enumerate(modules[:6]):
         k = idx + 1
         m_title = m.get("title") or m.get("module_name") or f"Module {k}"
-        toc_items.append({"topic_no": f"Topic {k}", "sub_num": f"Topic {k}", "title": m_title, "page_no": "NA"})
-        sub_items = [
-            (f"{k}.1", "Learning Objectives"),
-            (f"{k}.2", "Pedagogic Approach"),
-            (f"{k}.3", "Timings"),
-            (f"{k}.4", "Lecture Notes"),
-            (f"{k}.4.1", "Guidance on the Lecture plan"),
-            (f"{k}.5", "Laboratory Sessions"),
-            (f"{k}.5.1", "Task Guidance"),
-            (f"{k}.6", "Private Study Activities"),
-        ]
-        for sub_num, sub_title in sub_items:
-            toc_items.append({"topic_no": f"Topic {k}", "sub_num": sub_num, "title": sub_title, "page_no": "NA"})
+        toc_items.append({"topic_no": f"Module {k}", "sub_num": str(k), "title": m_title, "page_no": "auto"})
+        topics_list = m.get("topics") or []
+        for t_idx, topic in enumerate(topics_list):
+            toc_items.append({
+                "topic_no": f"Module {k}",
+                "sub_num": f"{k}.{t_idx+1}",
+                "title": topic,
+                "page_no": "auto",
+            })
 
     # 3. Overview
     overview = {
@@ -131,20 +160,26 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
         ) if c_name else "NA"
     }
 
-    # 4. Learning outcomes & assessment criteria table (grounded in approved chain)
+    # 4. Learning outcomes & assessment criteria table (Single source of truth: AAP learning_outcomes)
     lo_criteria = []
-    derived = context.get("derived_mappings")
-    if not derived:
-        from app.services.catalogue_service import get_catalogue
-        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
-        cat = get_catalogue(course.program or context.get("program"))
-        if cat:
-            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
-            derived = derive_curriculum_mappings(chain, context, cat)
-            context["derived_mappings"] = derived
+    aap_los = context.get("learning_outcomes") or []
+    if isinstance(aap_los, dict) and "learning_outcomes" in aap_los:
+        aap_los = aap_los["learning_outcomes"]
 
-    if derived and derived.get("handbook_outcomes_criteria"):
-        lo_criteria = derived["handbook_outcomes_criteria"]
+    derived = context.get("derived_mappings")
+    derived_loc = (derived.get("handbook_outcomes_criteria") if derived else None) or []
+    crit_by_idx = {}
+    for i, it in enumerate(derived_loc):
+        if isinstance(it, dict) and it.get("assessment_criteria") and it["assessment_criteria"] != "NA":
+            crit_by_idx[i] = it["assessment_criteria"]
+
+    if aap_los and isinstance(aap_los, list):
+        for idx, lo_item in enumerate(aap_los):
+            lo_text = lo_item if isinstance(lo_item, str) else (lo_item.get("statement") or lo_item.get("text") or str(lo_item))
+            crit_text = crit_by_idx.get(idx) or f"Continuous evaluation via ISA assignments, laboratory work, and semester examination for LO {idx+1}"
+            lo_criteria.append({"learning_outcome": f"LO {idx+1}: {lo_text}", "assessment_criteria": crit_text})
+    elif derived_loc:
+        lo_criteria = derived_loc
     else:
         annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
         target_len = len(cos) if cos else (len(modules) if modules else 4)
@@ -161,7 +196,7 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
         m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
         m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
         pct = round(100.0 / max(len(modules), 1))
-        m_content = m.get("content") or m.get("topics") or "NA"
+        m_content = m.get("content") or (", ".join(m.get("topics", [])) if m.get("topics") else "NA")
         syllabus_table.append({
             "topic_no": idx + 1,
             "title": m_title,
@@ -192,25 +227,47 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
         "hours_table": hours_table,
     }
 
-    # 8. Assessment Table
+    # 8. Assessment Table (Grounded in parsed marking scheme / A2 extractions)
+    marking = context.get("parsed_marking_scheme") or {}
+    components = marking.get("components") or context.get("assessment_plan") or []
+
+    lab_comp = next((c for c in components if "lab" in c.get("name", "").lower() or "practical" in c.get("name", "").lower()), None)
+    has_lab = bool(lab_comp or practicals)
+    lab_marks = str(lab_comp.get("weight", "10")) if lab_comp else ("10" if practicals else "not found in marking scheme")
+
+    mse_comp = next((c for c in components if "mid" in c.get("name", "").lower()), None)
+    mse_marks = str(mse_comp.get("weight", "15")) if mse_comp else "15"
+
+    ese_comp = next((c for c in components if "end" in c.get("name", "").lower()), None)
+    ese_marks = str(ese_comp.get("weight", "60")) if ese_comp else "60"
+
+    isa_theory = "25"
+    if components:
+        internal_comps = [c for c in components if c.get("type") == "internal" and "mid" not in c.get("name", "").lower() and "lab" not in c.get("name", "").lower() and "practical" not in c.get("name", "").lower()]
+        if internal_comps:
+            isa_theory = str(sum(int(c.get("weight", 0)) for c in internal_comps))
+
+    tot_theory = str(int(isa_theory) + int(mse_marks) + int(ese_marks))
+    tot_practical = lab_marks if has_lab else "not found in marking scheme"
+
     assessment_table = [
-        {"sr_no": 1, "test": "In Semester Assessment (ISA)", "percentage": "20%", "theory_marks": "20", "practical_marks": "NA"},
-        {"sr_no": 2, "test": "Mid Semester Examination (MSE)", "percentage": "30%", "theory_marks": "30", "practical_marks": "NA"},
-        {"sr_no": 3, "test": "End Semester Examination (ESE)", "percentage": "50%", "theory_marks": "50", "practical_marks": "NA"},
-        {"sr_no": 4, "test": "Total", "percentage": "100%", "theory_marks": "100", "practical_marks": "NA"},
+        {"sr_no": 1, "test": "In Semester Assessment (ISA)", "percentage": "25%", "theory_marks": isa_theory, "practical_marks": lab_marks if has_lab else "not found in marking scheme"},
+        {"sr_no": 2, "test": "Mid Semester Examination (MSE)", "percentage": "15%", "theory_marks": mse_marks, "practical_marks": "not found in marking scheme"},
+        {"sr_no": 3, "test": "End Semester Examination (ESE)", "percentage": "60%", "theory_marks": ese_marks, "practical_marks": "not found in marking scheme"},
+        {"sr_no": 4, "test": "Total", "percentage": "100%", "theory_marks": tot_theory, "practical_marks": tot_practical},
     ]
 
-    # 9. Further Reading
+    # 9. Further Reading (Citations parsed into title, author, publisher, year, edition)
     further_reading = []
-    for idx, b in enumerate(textbooks + references):
-        if isinstance(b, dict):
-            further_reading.append({
-                "title": b.get("title") or b.get("book_name") or "NA",
-                "author": b.get("author") or "NA",
-                "publisher": b.get("publisher") or "NA",
-            })
-        elif isinstance(b, str) and b.strip():
-            further_reading.append({"title": b.strip(), "author": "NA", "publisher": "NA"})
+    for b in (textbooks + references):
+        parsed = parse_textbook_citation(b)
+        further_reading.append({
+            "title": parsed.get("title") or "NA",
+            "author": parsed.get("authors") or parsed.get("author") or "NA",
+            "publisher": parsed.get("publisher") or "NA",
+            "year": parsed.get("year") or "NA",
+            "edition": parsed.get("edition") or "NA",
+        })
 
     # 10. Module Topic Blocks (1.1 - 1.6)
     topic_blocks = []
@@ -622,20 +679,21 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
     existing_sections = (
         db.query(AAPSection)
         .filter(AAPSection.course_id == course.id, AAPSection.document_type == doc_type)
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
         .all()
     )
 
     canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
-    existing_keys = {s.section_key for s in existing_sections}
+    # Deduplicate in-memory by section_key keeping the latest/approved row
+    existing_dict: Dict[str, AAPSection] = {}
+    for s in existing_sections:
+        if s.section_key not in existing_dict:
+            existing_dict[s.section_key] = s
+
+    existing_keys = set(existing_dict.keys())
     if existing_sections and all(d["key"] in existing_keys for d in canonical_defs):
-        # Already populated; order according to canonical_defs
-        sec_dict = {s.section_key: s for s in existing_sections}
-        ordered = [sec_dict[d["key"]] for d in canonical_defs if d["key"] in sec_dict]
-        # Append any leftover
-        for s in existing_sections:
-            if s not in ordered:
-                ordered.append(s)
-        return ordered
+        # Already populated; order according to canonical_defs without duplicating rows
+        return [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
 
     # Build context from DB
     aap_sec_rows = db.query(AAPSection).filter(AAPSection.course_id == course.id, AAPSection.document_type == "aap").all()
@@ -671,19 +729,37 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
         }
     else:
         # Default AAP sections if not exist
+        marking = context.get("parsed_marking_scheme") or {}
+        components = marking.get("components") or context.get("assessment_plan") or []
+        eval_scheme = {
+            "components": components,
+            "total_marks": marking.get("total_marks", 100),
+            "passing_criteria": marking.get("passing_criteria", "A student must obtain a minimum of 40% marks in aggregate (internal + external combined) AND a minimum of 30% marks in the End-Semester Exam individually to pass the course."),
+        }
+
+        from app.services.generators.base_generator import get_shared_co_matrices
+        po_dict, pso_dict = get_shared_co_matrices(context)
+        matrix = []
+        for i in range(1, 7):
+            co_k = f"CO{i}"
+            matrix.append({
+                "co_id": co_k,
+                "po_mappings": po_dict.get(co_k, {}),
+                "pso_mappings": pso_dict.get(co_k, {}),
+            })
+
         data_by_key = {
-            "course_details": {"course_name": c_name, "course_code": c_code, "semester": course.semester},
+            "course_details": {"course_name": c_name, "course_code": c_code, "semester": course.semester or "VI"},
             "course_outcomes": context.get("course_outcomes", []),
             "lesson_plan": context.get("lesson_plan", []),
-            "evaluation_scheme": context.get("evaluation_scheme", {}),
-            "mapping_matrix": context.get("mapping_matrix", []),
+            "evaluation_scheme": eval_scheme,
+            "mapping_matrix": matrix,
             "nba_annexure": context.get("nba_annexure", {}),
         }
 
     # Clean residual leaks
     data_by_key = clean_leak_text(data_by_key, c_name, c_code)
 
-    existing_dict = {s.section_key: s for s in existing_sections}
     result_sections: List[AAPSection] = []
 
     for item in canonical_defs:
@@ -705,8 +781,22 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
             db.add(new_sec)
             result_sections.append(new_sec)
 
-    db.commit()
-    for s in result_sections:
-        db.refresh(s)
+    try:
+        db.commit()
+        for s in result_sections:
+            db.refresh(s)
+    except Exception:
+        db.rollback()
+        refreshed = (
+            db.query(AAPSection)
+            .filter(AAPSection.course_id == course.id, AAPSection.document_type == doc_type)
+            .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
+            .all()
+        )
+        ref_dict = {}
+        for s in refreshed:
+            if s.section_key not in ref_dict:
+                ref_dict[s.section_key] = s
+        result_sections = [ref_dict[d["key"]] for d in canonical_defs if d["key"] in ref_dict]
 
     return result_sections
