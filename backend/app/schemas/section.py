@@ -28,6 +28,8 @@ class DocumentSectionItem(BaseModel):
     content: Any
     status: str
     approved: bool
+    approved_by: Optional[str] = None
+    badge: Optional[str] = None
     version: int
     warnings: list[str] = []
     updated_at: Optional[datetime] = None

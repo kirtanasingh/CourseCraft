@@ -25,7 +25,7 @@ MAPPING_SECTIONS = [
     {
         "key": "curriculum_mapping",
         "title": "Curriculum Mapping & Evidence Chain",
-        "description": "Auditable CO -> Learning Outcome -> PI -> PO/PSO mapping, editable LO tags, and computed matrices",
+        "description": "Auto-generated using assumed hours-based rule (editable)",
     }
 ]
 
@@ -80,7 +80,7 @@ AAP_SECTIONS = [
 QUESTION_PAPER_SECTIONS = [
     {"key": "header_details", "title": "Paper Header & Exam Details", "description": "Exam name, semester, date, duration, max marks, and general instructions"},
     {"key": "blueprint", "title": "Paper Blueprint & Weightage", "description": "Module and Bloom distribution blueprint"},
-    {"key": "questions", "title": "Questions & Sub-Questions", "description": "Structured examination questions with marks, units, COs, and Bloom levels"},
+    {"key": "questions", "title": "Questions & Sub-Questions", "description": "Sample questions auto-generated from the syllabus. Faculty to review."},
     {"key": "model_answers", "title": "Model Answers & Marking Scheme", "description": "Model answers, step-by-step marking rubrics, and source file citations"},
 ]
 

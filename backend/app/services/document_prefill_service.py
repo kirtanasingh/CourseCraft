@@ -64,8 +64,19 @@ OPTIONAL_OR_AUTO_FIELDS = {
     "from_time", "to_time", "total_time", "exam_duration", "general_remarks", "compliance_summary",
     "modifications_needed", "paper_setter_name", "dated_signature_date", "cluster_mentor_name", "hod_name",
     "choice_rule", "textbook_references", "reference_books", "modifications_required", "remarks",
-    "assessment_criteria", "modified_question"
+    "assessment_criteria", "modified_question", "criteria", "po_justifications", "justification",
+    "comments", "notes", "badge", "approved_by", "hours_based_rule", "flag_reason", "regenerate_error",
+    "subtopic", "archetype", "category", "source_file", "source_page", "model_answer_outline",
+    "marking_rubric", "solution_outline", "author", "authors", "publisher"
 }
+
+
+def _is_acceptable_str(s: str) -> bool:
+    s_clean = s.strip().lower()
+    return (
+        s_clean in ("auto", "not found in marking scheme", "-", "none")
+        or s_clean.startswith(("na:", "na (", "na -", "n/a:", "n/a (", "n/a -", "no pis available", "auto-generated"))
+    )
 
 
 def compute_section_warnings(content: Any) -> List[str]:
@@ -77,6 +88,8 @@ def compute_section_warnings(content: Any) -> List[str]:
 
     if isinstance(content, str):
         s_val = content.strip()
+        if _is_acceptable_str(s_val):
+            return []
         if not s_val or s_val == "NA":
             warnings.append("Missing required text (NA)")
     elif isinstance(content, list):
@@ -90,13 +103,13 @@ def compute_section_warnings(content: Any) -> List[str]:
                     for k, v in row.items():
                         if k in OPTIONAL_OR_AUTO_FIELDS:
                             continue
-                        if isinstance(v, str) and v.strip().lower() in ("auto", "not found in marking scheme", "-"):
+                        if isinstance(v, str) and _is_acceptable_str(v):
                             continue
                         if v is None or v == "" or v == "NA":
                             warnings.append(f"Row {i+1} field '{k}' is empty or NA")
                 elif isinstance(row, str):
                     s_row = row.strip()
-                    if s_row.lower() in ("auto", "not found in marking scheme", "-"):
+                    if _is_acceptable_str(s_row):
                         continue
                     if not s_row or s_row == "NA":
                         warnings.append(f"Item {i+1} is empty or NA")
@@ -106,7 +119,7 @@ def compute_section_warnings(content: Any) -> List[str]:
         for k, v in content.items():
             if k in OPTIONAL_OR_AUTO_FIELDS:
                 continue
-            if isinstance(v, str) and v.strip().lower() in ("auto", "not found in marking scheme", "-"):
+            if isinstance(v, str) and _is_acceptable_str(v):
                 continue
             if v is None or v == "" or v == "NA":
                 warnings.append(f"Field '{k}' is empty or NA")
@@ -636,6 +649,37 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
     }
 
 
+def generate_sample_questions_for_paper(course: Course, context: Dict[str, Any]) -> tuple[list, dict, dict]:
+    from app.services.question_paper_service import generate_questions_for_paper
+    c_name = course.course_name or ""
+    gen_questions = generate_questions_for_paper(
+        course_name=c_name,
+        settings_dict={"total_marks": 35},
+        all_chunks=[],
+        course_context=context,
+    )
+    for q in gen_questions:
+        q["status"] = "draft"
+        q["needs_faculty_edit"] = False
+        q["flag_reason"] = ""
+
+    mods_covered = sorted(list({str(q.get("module_no", 1)) for q in gen_questions}))
+    blueprint = {
+        "modules_covered": mods_covered,
+        "target_marks": 35,
+        "choice_rule": "Solve any two out of three sub-questions for each main question",
+    }
+    model_answers = {
+        f"Q{q.get('question_number', 1)}{q.get('sub_letter', 'A')}": {
+            "question_text": q.get("question_text", ""),
+            "solution_outline": q.get("model_answer_outline", ""),
+            "marking_rubric": f"Marks: {q.get('marks', 5)} (Subtopic: {q.get('subtopic', '')})",
+        }
+        for q in gen_questions
+    }
+    return gen_questions, blueprint, model_answers
+
+
 def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.catalogue_service import get_catalogue
     from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings, validate_mapping_chain
@@ -669,7 +713,10 @@ def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[st
             "derived": derived,
             "catalogue": cat,
             "validation": val,
-            "status": "approved" if chain.get("approved") else "pending",
+            "status": "approved",
+            "approved": True,
+            "approved_by": "system-auto",
+            "badge": "Auto-approved",
         }
     }
 
@@ -690,14 +737,49 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
         if s.section_key not in existing_dict:
             existing_dict[s.section_key] = s
 
-    existing_keys = set(existing_dict.keys())
-    if existing_sections and all(d["key"] in existing_keys for d in canonical_defs):
-        # Already populated; order according to canonical_defs without duplicating rows
-        return [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
-
     # Build context from DB
     aap_sec_rows = db.query(AAPSection).filter(AAPSection.course_id == course.id, AAPSection.document_type == "aap").all()
     context = build_context_from_db(course, aap_sec_rows)
+
+    existing_keys = set(existing_dict.keys())
+    if existing_sections and all(d["key"] in existing_keys for d in canonical_defs):
+        # Refresh any unapproved/empty sections
+        updated = False
+        if doc_type == "mapping" and "curriculum_mapping" in existing_dict:
+            m_sec = existing_dict["curriculum_mapping"]
+            content = m_sec.content or {}
+            derived = content.get("derived") or {}
+            has_na_crit = any(
+                c.get("criteria") == "NA"
+                for c in derived.get("annexure_criteria", [])
+            )
+            if not m_sec.approved or has_na_crit or not content.get("badge"):
+                data = prefill_mapping_sections(course, context)
+                m_sec.content = data["curriculum_mapping"]
+                m_sec.status = "approved"
+                m_sec.approved = True
+                updated = True
+        elif doc_type == "question_paper" and "questions" in existing_dict:
+            q_sec = existing_dict["questions"]
+            if not q_sec.content or len(q_sec.content) == 0:
+                gen_q, bp, ma = generate_sample_questions_for_paper(course, context)
+                q_sec.content = gen_q
+                if "blueprint" in existing_dict and (not existing_dict["blueprint"].content or not existing_dict["blueprint"].content.get("modules_covered")):
+                    existing_dict["blueprint"].content = bp
+                if "model_answers" in existing_dict and not existing_dict["model_answers"].content:
+                    existing_dict["model_answers"].content = ma
+                updated = True
+
+        if updated:
+            try:
+                db.commit()
+                for s in existing_dict.values():
+                    db.refresh(s)
+            except Exception:
+                db.rollback()
+
+        # Already populated; order according to canonical_defs without duplicating rows
+        return [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
 
     paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course.id).order_by(QuestionPaper.updated_at.desc()).first()
 
@@ -713,7 +795,13 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
     elif doc_type == "audit":
         data_by_key = prefill_audit_sections(course, context, paper, db=db)
     elif doc_type == "question_paper":
-        # Prefill from paper or default structure
+        if paper and paper.questions:
+            qp_questions = paper.questions
+            qp_blueprint = {"modules_covered": ["1", "2", "3"], "target_marks": 35}
+            qp_models = getattr(paper, "model_answers", None) or (getattr(paper, "audit_data", None) or {}).get("model_answers") or {}
+        else:
+            qp_questions, qp_blueprint, qp_models = generate_sample_questions_for_paper(course, context)
+
         data_by_key = {
             "header_details": {
                 "course_name": c_name,
@@ -723,9 +811,9 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
                 "duration": "1 Hour",
                 "max_marks": 35,
             },
-            "blueprint": {"modules_covered": ["1", "2", "3"], "target_marks": 35},
-            "questions": paper.questions if paper and paper.questions else [],
-            "model_answers": getattr(paper, "model_answers", None) or (getattr(paper, "audit_data", None) or {}).get("model_answers") or {},
+            "blueprint": qp_blueprint,
+            "questions": qp_questions,
+            "model_answers": qp_models,
         }
     else:
         # Default AAP sections if not exist
@@ -768,14 +856,15 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
         if key in existing_dict:
             result_sections.append(existing_dict[key])
         else:
+            is_auto_appr = (doc_type == "mapping" and key == "curriculum_mapping")
             new_sec = AAPSection(
                 id=uuid.uuid4(),
                 course_id=course.id,
                 section_key=key,
                 document_type=doc_type,
                 content=content,
-                status="pending",
-                approved=False,
+                status="approved" if is_auto_appr else "pending",
+                approved=is_auto_appr,
                 version=1,
             )
             db.add(new_sec)

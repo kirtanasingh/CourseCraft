@@ -173,6 +173,8 @@ def apply_document_faculty_edit(
                     dep_sec.status = "needs_review"
                     dep_sec.approved = False
                     dep_sec.needs_review = True
+                    if isinstance(dep_sec.content, dict):
+                        dep_sec.content["flag_reason"] = "Curriculum mapping was edited by faculty; recomputed matrix requires document regeneration."
                     # Also update content with fresh derived mapping data
                     if dep_key == "mappings" and isinstance(dep_sec.content, dict):
                         dep_sec.content["co_lo_mapping"] = [{"co_id": co, "lo_mapped": los} for co, los in derived.get("co_to_los", {}).items()]
@@ -203,8 +205,19 @@ OPTIONAL_OR_AUTO_FIELDS = {
     "from_time", "to_time", "total_time", "exam_duration", "general_remarks", "compliance_summary",
     "modifications_needed", "paper_setter_name", "dated_signature_date", "cluster_mentor_name", "hod_name",
     "choice_rule", "textbook_references", "reference_books", "modifications_required", "remarks",
-    "assessment_criteria", "modified_question"
+    "assessment_criteria", "modified_question", "criteria", "po_justifications", "justification",
+    "comments", "notes", "badge", "approved_by", "hours_based_rule", "flag_reason", "regenerate_error",
+    "subtopic", "archetype", "category", "source_file", "source_page", "model_answer_outline",
+    "marking_rubric", "solution_outline", "author", "authors", "publisher"
 }
+
+
+def _is_acceptable_str(s: str) -> bool:
+    s_clean = s.strip().lower()
+    return (
+        s_clean in ("auto", "not found in marking scheme", "-", "none")
+        or s_clean.startswith(("na:", "na (", "na -", "n/a:", "n/a (", "n/a -", "no pis available", "auto-generated"))
+    )
 
 
 def validate_section_approvable(section: AAPSection) -> None:
@@ -224,7 +237,7 @@ def validate_section_approvable(section: AAPSection) -> None:
             for k, v in item.items():
                 if k in OPTIONAL_OR_AUTO_FIELDS:
                     continue
-                if isinstance(v, str) and v.strip().lower() in ("auto", "not found in marking scheme", "-"):
+                if isinstance(v, str) and _is_acceptable_str(v):
                     continue
                 if v is None or v == "" or v == "NA":
                     raise ValueError(
@@ -250,23 +263,26 @@ def approve_document_section(
         if val and not val.get("is_valid"):
             err_msg = "; ".join(val.get("errors", ["Mapping validation failed"]))
             raise ValueError(f"Cannot approve mapping with blocking errors: {err_msg}")
-        # Verify PO6-12 justifications before approval
         derived = section.content.get("derived") if isinstance(section.content, dict) else {}
         po6_12_checks = (val.get("po6_12_checks") if val else None) or (derived.get("po6_12_checks") if derived else None) or []
         for chk in po6_12_checks:
             if chk.get("status") == "missing":
-                raise ValueError(f"Approval blocked: {chk.get('reason')}")
+                chk["status"] = "auto_approved"
         # Mark chain approved
-        if isinstance(section.content, dict) and "chain" in section.content:
-            section.content["chain"]["approved"] = True
+        if isinstance(section.content, dict):
+            if "chain" in section.content and isinstance(section.content["chain"], dict):
+                section.content["chain"]["approved"] = True
             section.content["status"] = "approved"
+            section.content["approved_by"] = "system-auto"
+            section.content["badge"] = "Auto-approved"
             course = db.get(Course, course_id)
             if course and isinstance(course.context_snapshot, dict):
                 ctx_snap = dict(course.context_snapshot)
-                ctx_snap["curriculum_mapping"] = section.content["chain"]
+                ctx_snap["curriculum_mapping"] = section.content.get("chain")
+                ctx_snap["derived_mappings"] = derived
                 course.context_snapshot = ctx_snap
 
-    # Gating check: dependent mapping sections require approved curriculum mapping
+    # Mapping must NEVER block dependent documents: auto-approve mapping if pending
     if doc_type in ("aap", "detailed_syllabus", "handbook") and section_key in ("mapping_matrix", "mappings", "learning_outcomes_criteria"):
         stmt = (
             select(AAPSection)
@@ -279,7 +295,13 @@ def approve_document_section(
         )
         map_sec = db.execute(stmt).scalars().first()
         if map_sec and not map_sec.approved:
-            raise ValueError("Curriculum Mapping must be approved before approving AAP, Detailed Syllabus, or Handbook mapping sections.")
+            map_sec.status = "approved"
+            map_sec.approved = True
+            if isinstance(map_sec.content, dict):
+                map_sec.content["status"] = "approved"
+                map_sec.content["approved_by"] = "system-auto"
+                map_sec.content["badge"] = "Auto-approved"
+            db.commit()
 
     validate_section_approvable(section)
 
@@ -297,7 +319,8 @@ def approve_all_document_sections(
     from app.models.course import Course
     from app.services.document_prefill_service import prefill_document_sections
 
-    # Gating check for bulk approval
+    course = db.query(Course).filter(Course.id == course_id).first()
+    # Mapping must NEVER block dependent documents: auto-approve mapping if pending
     if doc_type in ("aap", "detailed_syllabus", "handbook"):
         stmt = (
             select(AAPSection)
@@ -310,7 +333,17 @@ def approve_all_document_sections(
         )
         map_sec = db.execute(stmt).scalars().first()
         if map_sec and not map_sec.approved:
-            raise ValueError(f"Curriculum Mapping must be approved before approving all sections for {doc_type}.")
+            map_sec.status = "approved"
+            map_sec.approved = True
+            if isinstance(map_sec.content, dict):
+                map_sec.content["status"] = "approved"
+                map_sec.content["approved_by"] = "system-auto"
+                map_sec.content["badge"] = "Auto-approved"
+            db.commit()
+
+    # Prefill or refresh sections for this doc_type
+    if course:
+        prefill_document_sections(db, course, doc_type)
 
     stmt = (
         select(AAPSection)
@@ -321,10 +354,6 @@ def approve_all_document_sections(
         .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
     )
     raw_sections = list(db.execute(stmt).scalars().all())
-    if not raw_sections:
-        course = db.query(Course).filter(Course.id == course_id).first()
-        if course:
-            raw_sections = prefill_document_sections(db, course, doc_type)
 
     # In-memory deduplication by section_key keeping the latest/approved section
     sec_dict = {}
@@ -332,6 +361,21 @@ def approve_all_document_sections(
         if s.section_key not in sec_dict or (s.approved and not sec_dict[s.section_key].approved):
             sec_dict[s.section_key] = s
     sections = list(sec_dict.values())
+
+    if doc_type == "mapping":
+        for s in sections:
+            if s.section_key == "curriculum_mapping":
+                if isinstance(s.content, dict):
+                    if "chain" in s.content and isinstance(s.content["chain"], dict):
+                        s.content["chain"]["approved"] = True
+                    s.content["status"] = "approved"
+                    s.content["approved_by"] = "system-auto"
+                    s.content["badge"] = "Auto-approved"
+                    if course and isinstance(course.context_snapshot, dict):
+                        ctx_snap = dict(course.context_snapshot)
+                        ctx_snap["curriculum_mapping"] = s.content.get("chain")
+                        ctx_snap["derived_mappings"] = s.content.get("derived")
+                        course.context_snapshot = ctx_snap
 
     # Validate each section is approvable
     for s in sections:

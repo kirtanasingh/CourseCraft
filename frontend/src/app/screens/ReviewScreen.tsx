@@ -272,7 +272,13 @@ export function ReviewScreen() {
                             </span>
                           )}
                           {isAppr ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" style={{ color: T.status.success.text }} />
+                            s.badge || s.approved_by === "system-auto" ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: T.status.info.bg, color: T.accent, borderColor: T.accentBorder }} title="Auto-approved">
+                                Auto
+                              </span>
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5" style={{ color: T.status.success.text }} />
+                            )
                           ) : (
                             <span className="text-[10px] px-1.5 py-0.5 rounded-full border" style={{ background: T.status.neutral.bg, color: T.status.neutral.text, borderColor: T.status.neutral.border }}>
                               {s.status}
@@ -319,6 +325,11 @@ export function ReviewScreen() {
                       <div>
                         <div className="flex items-center gap-2">
                           <h3 className="font-semibold text-sm" style={{ color: T.textPrimary }}>{current.title}</h3>
+                          {(current.badge || current.approved_by === "system-auto") && (
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold border" style={{ background: T.status.info.bg, color: T.accent, borderColor: T.accentBorder }}>
+                              <CheckCircle2 className="w-3 h-3" /> {current.badge || "Auto-approved"}
+                            </span>
+                          )}
                           {current.warnings && current.warnings.length > 0 && (
                             <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded font-medium border" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
                               <AlertTriangle className="w-3 h-3" /> {current.warnings.length} field(s) empty/NA

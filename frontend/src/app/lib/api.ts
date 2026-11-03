@@ -379,6 +379,8 @@ export interface DocumentSectionItem {
   approved: boolean;
   version: number;
   warnings: string[];
+  approved_by?: string | null;
+  badge?: string | null;
   updated_at: string | null;
 }
 

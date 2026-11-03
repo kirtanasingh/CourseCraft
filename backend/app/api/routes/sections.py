@@ -67,6 +67,11 @@ def _to_doc_item(course_id: uuid.UUID, doc_type: str, section, meta: Optional[di
     desc = meta.get("description")
     warns = compute_section_warnings(section.content)
     is_appr = (section.status == "approved" or bool(section.approved))
+    approved_by = None
+    badge = None
+    if isinstance(section.content, dict):
+        approved_by = section.content.get("approved_by")
+        badge = section.content.get("badge")
     return DocumentSectionItem(
         id=section.id,
         course_id=course_id,
@@ -79,6 +84,8 @@ def _to_doc_item(course_id: uuid.UUID, doc_type: str, section, meta: Optional[di
         approved=is_appr,
         version=section.version,
         warnings=warns,
+        approved_by=approved_by,
+        badge=badge,
         updated_at=getattr(section, "updated_at", None),
     )
 
@@ -93,6 +100,8 @@ def get_all_documents_approval_status(
     docs_status: dict[str, DocumentApprovalStatus] = {}
     approved_doc_count = 0
 
+    FIVE_CORE_DOCUMENTS = ["aap", "detailed_syllabus", "handbook", "audit", "question_paper"]
+
     for doc_type in DOCUMENT_TYPES:
         doc_name = DOCUMENT_DISPLAY_NAMES.get(doc_type, doc_type.replace("_", " ").title())
         canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
@@ -101,7 +110,7 @@ def get_all_documents_approval_status(
         approved_cnt = sum(1 for s in sections if s.status == "approved" or bool(s.approved))
         unapproved = [s.section_key for s in sections if s.status != "approved" and not bool(s.approved)]
         is_all = (total_cnt > 0 and approved_cnt >= total_cnt)
-        if is_all:
+        if is_all and doc_type in FIVE_CORE_DOCUMENTS:
             approved_doc_count += 1
         docs_status[doc_type] = DocumentApprovalStatus(
             document_type=doc_type,
@@ -114,7 +123,7 @@ def get_all_documents_approval_status(
 
     return AllDocumentsApprovalStatusResponse(
         course_id=course_id,
-        all_5_approved=(approved_doc_count == len(DOCUMENT_TYPES)),
+        all_5_approved=(approved_doc_count >= len(FIVE_CORE_DOCUMENTS)),
         total_approved_documents=approved_doc_count,
         documents=docs_status,
     )
