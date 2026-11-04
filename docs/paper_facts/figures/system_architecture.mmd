@@ -1,0 +1,72 @@
+flowchart TB
+    subgraph ClientLayer ["Client Presentation Layer"]
+        UI["React 18 SPA (Vite, Tailwind, Recharts)"]
+        Faculty["Faculty / Paper Setter / Auditor"]
+    end
+
+    subgraph APILayer ["FastAPI Application Server (Port 8000)"]
+        Router["FastAPI Router Hierarchy (71 Endpoints)"]
+        AuthMid["JWT Auth & Token Revocation Middleware"]
+        PrefillSvc["Document Prefill & Section Service"]
+        ValidationSvc["Document Validation & Schema Engine"]
+        MappingEng["Hours-Based CO-PO-PSO Mapping Engine"]
+        QPaperSvc["Question Paper Studio Service"]
+    end
+
+    subgraph AsyncLayer ["Asynchronous Processing Layer"]
+        CeleryWorker["Celery 5.6 Distributed Workers"]
+        RedisBroker["Redis 6.4 (Broker & Result Backend)"]
+    end
+
+    subgraph AgentLayer ["Multi-Agent Orchestrator Pipeline"]
+        Orchestrator["8-Stage Pipeline Orchestrator"]
+        Agents["17 Specialized Domain Agents (A1 - A17)"]
+        JsonRepair["JSON Repair Fallback Engine (json-repair 0.64)"]
+        RateLimiter["Sliding-Window Groq Rate Limiter (20 RPM / 7k TPM)"]
+    end
+
+    subgraph ExternalServices ["External Intelligence & APIs"]
+        GroqAPI["Groq Cloud API (openai/gpt-oss-20b)"]
+        TavilyAPI["Tavily Search API (Research Agent A11)"]
+    end
+
+    subgraph DocumentEngine ["Document Assembly & Native XML Engine"]
+        PyMuPDF["PyMuPDF 1.28 (Native Text Extraction)"]
+        RapidOCR["RapidOCR ONNX 1.4.4 (150 DPI Grayscale OCR)"]
+        DocxCloner["Deep-Cloning Native XML Table Row Cloner"]
+        DocxValidator["DOCX Physical Integrity Validator"]
+        AntiLeak["Universal Anti-Leak Sanitizer"]
+    end
+
+    subgraph StorageLayer ["Persistence & File Storage Tier"]
+        PostgreSQL[("PostgreSQL 15 (SQLAlchemy 2.0 ORM)")]
+        DiskStorage["File System Storage (/backend/storage)"]
+        OCRCache["SHA-256 OCR Cache (/storage/ocr_cache)"]
+        Templates["VIT Compliance .docx Templates (/templates)"]
+    end
+
+    Faculty --> UI
+    UI --> Router
+    Router --> AuthMid
+    AuthMid --> PostgreSQL
+    Router --> PrefillSvc
+    Router --> MappingEng
+    Router --> QPaperSvc
+    Router --> CeleryWorker
+    CeleryWorker --> RedisBroker
+    CeleryWorker --> Orchestrator
+    Orchestrator --> Agents
+    Agents --> JsonRepair
+    Agents --> RateLimiter
+    RateLimiter --> GroqAPI
+    Agents --> TavilyAPI
+    QPaperSvc --> PyMuPDF
+    QPaperSvc --> RapidOCR
+    RapidOCR --> OCRCache
+    PrefillSvc --> PostgreSQL
+    Router --> DocxCloner
+    DocxCloner --> Templates
+    DocxCloner --> AntiLeak
+    AntiLeak --> DocxValidator
+    DocxValidator --> DiskStorage
+

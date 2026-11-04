@@ -1,0 +1,46 @@
+flowchart LR
+    subgraph SyllabusLevel ["1. Course & Module Syllabus Data"]
+        Course["Course: ML005 Machine Learning<br/>Total Teaching Hours = 45 hrs"]
+        Mod1["Module 1: Supervised Learning (8 hrs)"]
+        Mod2["Module 2: Decision Trees & Ensembles (8 hrs)"]
+        Mod3["Module 3: Neural Networks & Deep Learning (8 hrs)"]
+        Mod4["Module 4: Clustering & Unsupervised (7 hrs)"]
+        Mod5["Module 5: Dimensionality Reduction (7 hrs)"]
+        Mod6["Module 6: Model Evaluation & Ethics (7 hrs)"]
+    end
+
+    subgraph OutcomesChain ["2. Evidence Traceability Chain"]
+        CO1["CO1: Formulate supervised learning models (8 hrs)"]
+        LO1["LO 1.1: Formulate linear and polynomial regression (4 hrs)"]
+        LO2["LO 1.2: Evaluate gradient descent optimization (4 hrs)"]
+        PI1["PI 1.1.1: Apply engineering mathematics concepts (PO1)"]
+        PI2["PI 2.1.2: Formulate mathematical models of problems (PO2)"]
+    end
+
+    subgraph AggregationEngine ["3. Hours-Based Aggregation Rule"]
+        PO1_Agg["PO1 Total Hours = 24 hrs<br/>Percentage: 24 / 45 = 53.3%<br/>Threshold: > 40%"]
+        PO2_Agg["PO2 Total Hours = 18 hrs<br/>Percentage: 18 / 45 = 40.0%<br/>Threshold: 25% - 39%"]
+        PO3_Agg["PO3 Total Hours = 8 hrs<br/>Percentage: 8 / 45 = 17.8%<br/>Threshold: 5% - 24%"]
+        PO6_Agg["PO6 / PO7 / PO11 = 0 hrs<br/>Percentage: 0 / 45 = 0.0%<br/>Threshold: < 5% (Missing PIs)"]
+    end
+
+    subgraph MatrixResult ["4. Published CO-PO Matrix Cells"]
+        Cell_PO1["PO1 Mapping Strength = 3<br/>(Substantial / High)"]
+        Cell_PO2["PO2 Mapping Strength = 2<br/>(Moderate / Medium)"]
+        Cell_PO3["PO3 Mapping Strength = 1<br/>(Slight / Low)"]
+        Cell_PO6["PO6/PO7/PO11 Strength = '-'<br/>(Not Mapped / Uncorrelated)"]
+    end
+
+    Course --> Mod1
+    Mod1 --> CO1
+    CO1 --> LO1
+    CO1 --> LO2
+    LO1 --> PI1
+    LO2 --> PI2
+    PI1 --> PO1_Agg
+    PI2 --> PO2_Agg
+    PO1_Agg --> Cell_PO1
+    PO2_Agg --> Cell_PO2
+    PO3_Agg --> Cell_PO3
+    PO6_Agg --> Cell_PO6
+

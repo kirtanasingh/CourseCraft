@@ -1,0 +1,72 @@
+flowchart TD
+    classDef parallel fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0369a1;
+    classDef sequential fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#92400e;
+    classDef exportGroup fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#15803d;
+
+    Input["Syllabus PDF & Marking Scheme PDF"]
+
+    subgraph Stage1 ["Stage 1: Deterministic Ingestion (Parallel - 2 Workers)"]
+        A1["A1: SyllabusParserAgent<br/>(Extracts units, hours, LOs)"]:::parallel
+        A2["A2: MarkingSchemeParserAgent<br/>(Extracts marks, exam rules)"]:::parallel
+    end
+
+    subgraph Stage2 ["Stage 2: Course Synthesis (Sequential)"]
+        A3["A3: CourseObjectiveAgent<br/>(Synthesizes 3-5 Course Objectives)"]:::sequential
+    end
+
+    subgraph Stage3 ["Stage 3: Outcomes Formulation (Sequential)"]
+        A4["A4: COGeneratorAgent<br/>(Formulates 6 COs mapped to Bloom)"]:::sequential
+    end
+
+    subgraph Stage4 ["Stage 4: External Enrichment & Mapping (Parallel - 6 Workers)"]
+        A5["A5: COPOMapperAgent<br/>(Hours-based CO-PO-PSO Matrix)"]:::parallel
+        A11["A11: ResearchPaperAgent<br/>(Tavily IEEE/ACM paper retrieval)"]:::parallel
+        A12["A12: IndustryMapperAgent<br/>(Tool & practical framework links)"]:::parallel
+        A13["A13: MOOCAgent<br/>(NPTEL / Coursera recommendations)"]:::parallel
+        A14["A14: GuestSpeakerAgent<br/>(Industrial guest topics)"]:::parallel
+        A15["A15: CompetitionFinderAgent<br/>(Hackathons & student challenges)"]:::parallel
+    end
+
+    subgraph Stage5 ["Stage 5: Instruction & Evaluation (Parallel - 2 Workers)"]
+        A6["A6: LessonPlannerAgent<br/>(Lecture-by-lecture allocations)"]:::parallel
+        A8["A8: AssessmentPlannerAgent<br/>(Internal vs Semester evaluations)"]:::parallel
+    end
+
+    subgraph Stage6 ["Stage 6: Student Activities (Parallel - 2 Workers)"]
+        A7["A7: AssignmentGeneratorAgent<br/>(Homework & problem statements)"]:::parallel
+        A9["A9: LabActivityAgent<br/>(Hands-on experiments)"]:::parallel
+    end
+
+    subgraph Stage7 ["Stage 7: Rubrics (Sequential)"]
+        A10["A10: RubricBuilderAgent<br/>(4-tier NBA scoring rubrics)"]:::sequential
+    end
+
+    subgraph Stage8 ["Stage 8: Accreditation Alignment (Sequential)"]
+        A16["A16: NBAComplianceAgent<br/>(NBA criteria & PO attainment logs)"]:::sequential
+    end
+
+    subgraph ExportStage ["On-Demand Export Stage (Post-Approval Gate)"]
+        A17["A17: DocumentAssemblerAgent<br/>(Deep-clones native XML rows into 5 .docx templates)"]:::exportGroup
+    end
+
+    Input --> A1
+    Input --> A2
+    A1 --> A3
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A4 --> A11
+    A4 --> A12
+    A4 --> A13
+    A4 --> A14
+    A4 --> A15
+    A5 --> A6
+    A4 --> A8
+    A6 --> A7
+    A6 --> A9
+    A7 --> A10
+    A9 --> A10
+    A10 --> A16
+    A5 --> A16
+    A16 -->|"Approval Gate (5/5 Approved)"| A17
+

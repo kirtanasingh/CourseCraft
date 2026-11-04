@@ -1,0 +1,41 @@
+flowchart TD
+    subgraph Tier1 ["Tier 1: Frontend Presentation Tier"]
+        T1_Build["Vite ^6.4.3 + TypeScript ^7.0.2"]
+        T1_Framework["React 18.3.1 + React Router ^7.18.1"]
+        T1_Styling["Tailwind CSS 4.1.12 + Motion 12.23.24"]
+        T1_Primitives["Radix UI Primitives (Dialog, Tabs, Accordion, Select)"]
+        T1_DataViz["Recharts 2.15.2 (Curriculum Matrix & Analytics Radar)"]
+        T1_Icons["Lucide React 0.487.0"]
+    end
+
+    subgraph Tier2 ["Tier 2: Backend Application & Intelligence Tier"]
+        T2_Framework["FastAPI 0.140.0 + Uvicorn 0.51.0 (ASGI Web Server)"]
+        T2_Validation["Pydantic 2.13.4 + Pydantic-Settings 2.14.2"]
+        T2_Security["Python-JOSE 3.5.0 (JWT) + Passlib 1.7.4 (Bcrypt)"]
+        T2_TaskQueue["Celery 5.6.3 + Redis 6.4.0 (Async Distributed Tasks)"]
+        T2_ORM["SQLAlchemy 2.0.51 + Alembic 1.18.5 (PostgreSQL ORM)"]
+        T2_OCR["RapidOCR ONNX Runtime 1.4.4 + ONNXRuntime 1.23.2"]
+        T2_PDF["PyMuPDF 1.28.2 + Python-PPTX 1.0.2"]
+        T2_Docx["Python-DOCX 1.2.0 + lxml XML Manipulator"]
+        T2_LLM["Groq SDK 1.6.0 (Client for openai/gpt-oss-20b)"]
+        T2_JSON["JSON-Repair 0.64.2 (Syntactic Array / Brace Auto-Recovery)"]
+        T2_Embeddings["Sentence-Transformers 5.7.0 + PyTorch 2.13.0"]
+    end
+
+    subgraph Tier3 ["Tier 3: Persistence & Storage Tier"]
+        T3_RDBMS[("PostgreSQL 15 Database (Relational Schema)")]
+        T3_Cache[("Redis Key-Value Cache (Task Queues & Broker)")]
+        T3_LocalFS["Local Filesystem Storage (/backend/storage)"]
+        T3_OCRCache["SHA-256 OCR Cache (Per-Page Extracted Text JSONs)"]
+        T3_Export["Compliance Export Storage (Generated .docx & .zip Bundles)"]
+        T3_Templates["Institutional Word Templates (VIT Mumbai 5 Compliance Formats)"]
+    end
+
+    Tier1 -->|"REST API / JSON (Axios / Fetch)"| Tier2
+    Tier2 -->|"PostgreSQL Wire Protocol (psycopg2-binary 2.9.12)"| T3_RDBMS
+    Tier2 -->|"Redis Protocol (redis-py 6.4.0)"| T3_Cache
+    Tier2 -->|"POSIX / Windows File IO"| T3_LocalFS
+    T3_LocalFS --> T3_OCRCache
+    T3_LocalFS --> T3_Export
+    T3_LocalFS --> T3_Templates
+

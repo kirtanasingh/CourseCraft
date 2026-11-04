@@ -1,0 +1,71 @@
+graph TD
+    Root["CourseCraft REST API (/api)"]
+
+    subgraph AuthRouter ["auth (/api/auth) - 6 Endpoints"]
+        A_reg["POST /register"]
+        A_login["POST /login"]
+        A_logout["POST /logout"]
+        A_me["GET /me"]
+        A_refresh["POST /refresh"]
+        A_chpass["POST /change-password"]
+    end
+
+    subgraph CoursesRouter ["courses (/api/courses) - 6 Endpoints"]
+        C_list["GET /"]
+        C_create["POST /"]
+        C_get["GET /{course_id}"]
+        C_del["DELETE /{course_id}"]
+        C_status["GET /{course_id}/status"]
+        C_update["PUT /{course_id}"]
+    end
+
+    subgraph UploadRouter ["upload (/api/upload) - 3 Endpoints"]
+        U_syl["POST /syllabus"]
+        U_ms["POST /marking-scheme"]
+        U_val["POST /validate"]
+    end
+
+    subgraph GenerateRouter ["generate (/api/generate) - 10 Endpoints"]
+        G_start["POST /{course_id}"]
+        G_job["GET /job/{job_id}"]
+        G_cancel["POST /job/{job_id}/cancel"]
+        G_retry["POST /job/{job_id}/retry"]
+        G_all["GET /{course_id}/jobs"]
+        G_live["GET /job/{job_id}/events (SSE)"]
+    end
+
+    subgraph SectionsRouter ["sections (/api/sections) - 14 Endpoints"]
+        S_status["GET /{course_id}/status/all"]
+        S_docs["GET /{course_id}/documents/{doc_type}"]
+        S_approve_all["POST /{course_id}/documents/{doc_type}/approve-all"]
+        S_edit["PUT /{course_id}/documents/{doc_type}/{section_key}"]
+        S_approve["POST /{course_id}/documents/{doc_type}/{section_key}/approve"]
+        S_regen["POST /{course_id}/documents/{doc_type}/{section_key}/regenerate"]
+        S_restore["POST /{course_id}/documents/{doc_type}/{section_key}/restore"]
+        S_export_doc["POST /{course_id}/documents/{doc_type}/export"]
+        S_export_all["POST /{course_id}/documents/export/all (ZIP)"]
+    end
+
+    subgraph QuestionPaperRouter ["question-paper (/api/question-paper) - 29 Endpoints"]
+        QP_upload["POST /{course_id}/materials/upload"]
+        QP_analyze["POST /{course_id}/analyze-materials"]
+        QP_modules["GET & PUT /{course_id}/detected-modules"]
+        QP_blueprint["POST /{course_id}/blueprint/validate"]
+        QP_generate["POST /{course_id}/generate-questions"]
+        QP_regen["POST /{course_id}/regenerate-question"]
+        QP_undo["POST /{course_id}/undo"]
+        QP_save["POST /{course_id}/save-draft"]
+        QP_export["POST /{course_id}/export-docx"]
+    end
+
+    subgraph AnalyticsRouter ["analytics (/api/analytics) - 1 Endpoint"]
+        An_dash["GET /dashboard"]
+    end
+
+    Root --> AuthRouter
+    Root --> CoursesRouter
+    Root --> UploadRouter
+    Root --> GenerateRouter
+    Root --> SectionsRouter
+    Root --> QuestionPaperRouter
+    Root --> AnalyticsRouter

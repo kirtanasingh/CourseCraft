@@ -1,0 +1,66 @@
+flowchart TD
+    subgraph Stage1 ["Stage 1: Reference Ingestion & OCR"]
+        Upload["Upload Reference Materials (PDF / PPTX)"]
+        HashCheck{"SHA-256 Hash Match in Cache?"}
+        CacheHit["Instant Cache Hit: Load Pre-computed Pages (<0.05s)"]
+        TextCheck{"Native Text Layer Available? (PyMuPDF >= 30 chars)"}
+        NativeExt["Extract Native Text directly (PyMuPDF)"]
+        RapidOCR["Parallel RapidOCR at 150 DPI Grayscale (Margin Cropped)"]
+        SaveCache["Persist to /storage/ocr_cache/{hash}.json"]
+    end
+
+    subgraph Stage2 ["Stage 2: Semantic Analysis & Hierarchy"]
+        GroqAnalysis["Hierarchical Groq Analysis (analyze_document_with_groq)"]
+        ModuleDetection["Automatic Module & Topic Detection with Page Citations"]
+        FacultyEdit["Faculty Review: Add, Edit, or Delete Modules & Topics"]
+    end
+
+    subgraph Stage3 ["Stage 3: Paper Configuration & Blueprint"]
+        ExamConfig["Set Exam Type: MSE-1 (30m), MSE-2 (30m), ESE (60m)"]
+        RuleConfig["Configure 'Solve any N of M' Choice Rules & Total Marks"]
+        Blueprint["Interactive Blueprinting: Assign Marks, Module, CO, Bloom Level"]
+        WeightWarning{"Module Weightage Deviation > 10%?"}
+        ShowWarn["Display Real-time Amber Deviation Warning Badge"]
+    end
+
+    subgraph Stage4 ["Stage 4: Grounded Question Generation"]
+        RAG["Hierarchical RAG Retrieval scoped to Course Modules & Topics"]
+        QGen["Groq LLM Generation with Self-Contained Constraint"]
+        StrictChecks{"Grounding & Style Checks Pass?<br/>- No 'provided source' / 'excerpt'<br/>- Marks add up to question total<br/>- Style supported by text"}
+        Regen["Single-Click Sub-Question Regenerate"]
+        UndoStack["3-Level In-Memory Undo Stack"]
+    end
+
+    subgraph Stage5 ["Stage 5: Finalization & Word Export"]
+        Finalize["Paper Setter & Cluster Mentor Signature Sign-off"]
+        DocxExport["Native XML Row Deep-Cloning into VIT Question Paper Template"]
+        Download["Download Final Word Document (.docx)"]
+    end
+
+    Upload --> HashCheck
+    HashCheck -->|Yes| CacheHit
+    HashCheck -->|No| TextCheck
+    TextCheck -->|Yes| NativeExt
+    TextCheck -->|No| RapidOCR
+    RapidOCR --> SaveCache
+    CacheHit --> GroqAnalysis
+    NativeExt --> GroqAnalysis
+    SaveCache --> GroqAnalysis
+    GroqAnalysis --> ModuleDetection
+    ModuleDetection --> FacultyEdit
+    FacultyEdit --> ExamConfig
+    ExamConfig --> RuleConfig
+    RuleConfig --> Blueprint
+    Blueprint --> WeightWarning
+    WeightWarning -->|Yes| ShowWarn
+    WeightWarning -->|No| RAG
+    ShowWarn --> RAG
+    RAG --> QGen
+    QGen --> StrictChecks
+    StrictChecks -->|Pass| Finalize
+    StrictChecks -->|Fail / Refine| Regen
+    Regen --> UndoStack
+    UndoStack --> Finalize
+    Finalize --> DocxExport
+    DocxExport --> Download
+

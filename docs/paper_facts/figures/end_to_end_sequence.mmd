@@ -1,0 +1,48 @@
+sequenceDiagram
+    autonumber
+    actor Faculty as Faculty User
+    participant Web as Frontend UI (React)
+    participant API as FastAPI Backend
+    participant DB as PostgreSQL DB
+    participant Celery as Celery Worker
+    participant LLM as Groq API (openai/gpt-oss-20b)
+    participant Engine as Native XML Docx Engine
+
+    Faculty->>Web: Upload Syllabus PDF & Marking Scheme PDF
+    Web->>API: POST /api/upload/syllabus & /api/upload/marking-scheme
+    API->>DB: Store raw extracted text & create Course row
+    Faculty->>Web: Click "Start Autonomous Generation"
+    Web->>API: POST /api/generate/{course_id}
+    API->>Celery: Queue generation_task (Course ID)
+    API-->>Web: 202 Accepted (Job ID, status: running)
+    
+    loop 8 Pipeline Stages (ThreadPoolExecutor)
+        Celery->>LLM: Dispatch agent prompts with JSON Mode & rate-limiting
+        LLM-->>Celery: Structured JSON responses (with json-repair recovery)
+        Celery->>DB: Write incremental section states & job progress
+        Web->>API: Poll GET /api/generate/job/{job_id}
+        API-->>Web: Progress updates (e.g., A1..A16 complete)
+    end
+
+    Celery->>DB: Save context_snapshot & mark Job complete
+    Faculty->>Web: Navigate to "Review & Approve Hub"
+    Web->>API: GET /api/sections/{course_id}/status/all
+    Note over API,DB: Auto-evaluates Mapping section using Hours-Based Rule
+    API->>DB: Prefill 'curriculum_mapping', mark approved_by="system-auto"
+    API-->>Web: Gate Status: Mapping approved, 5 Core Docs pending review
+
+    Faculty->>Web: Review & edit document sections (schema-driven editor)
+    Faculty->>Web: Click "Approve All" for AAP, Detailed Syllabus, Handbook, Audit, Question Paper
+    Web->>API: POST /api/sections/{course_id}/documents/{doc_type}/approve-all
+    API->>DB: Validate NA rules, record version snapshots, set approved=true
+    API-->>Web: 200 OK (all_5_approved: true, 5/5 documents approved)
+
+    Faculty->>Web: Click "Export Official Compliance ZIP Bundle"
+    Web->>API: POST /api/sections/{course_id}/documents/export/all
+    Note over API: Verifies 5/5 Gate. If unapproved, raises 400 Bad Request.
+    API->>Engine: Deep-clone XML table rows in 5 official .docx templates
+    Engine->>Engine: Run Universal Anti-Leak Sanitizer & ZIP/XML Integrity Check
+    Engine-->>API: 5 physical .docx files packaged into ZIP
+    API-->>Web: Stream ZIP archive download
+    Web-->>Faculty: Download {CourseCode}_VIT_Course_Documents.zip
+

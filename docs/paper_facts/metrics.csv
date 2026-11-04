@@ -1,0 +1,31 @@
+course_code,course_name,document_type,sections_count,prefill_time_sec,approval_time_sec,approve_all_status,na_fields_count,warnings_count,job_status,agents_succeeded,agents_failed,docx_file,docx_size_bytes,docx_xml_valid,leak_scanner_findings
+ML005,Machine Learning,mapping,1,0.07,0.311,200,0,0,complete,16,0,Not Generated Yet,0,N/A,0
+ML005,Machine Learning,aap,6,0.217,0.279,400,0,0,complete,16,0,ML005_1_AAP.docx,132937,PASSED,0
+ML005,Machine Learning,detailed_syllabus,11,0.059,0.164,200,10,0,complete,16,0,ML005_3_Detailed_Syllabus.docx,57002,PASSED,0
+ML005,Machine Learning,handbook,10,0.08,0.383,200,4,0,complete,16,0,ML005_2_Lecturer_Handbook.docx,79509,PASSED,0
+ML005,Machine Learning,audit,8,0.045,0.116,200,1,1,complete,16,0,ML005_4_Question_Paper_Audit.docx,261365,PASSED,0
+ML005,Machine Learning,question_paper,4,0.051,0.099,200,0,0,complete,16,0,ML005_4_Question_Paper_Audit.docx,261365,PASSED,0
+CE2021,Data Structures and Algorithms,mapping,1,0.264,0.244,200,0,0,N/A,0,0,Not Generated Yet,0,N/A,0
+CE2021,Data Structures and Algorithms,aap,6,0.037,0.135,200,0,2,N/A,0,0,CE2021_1_AAP.docx,134646,PASSED,1
+CE2021,Data Structures and Algorithms,detailed_syllabus,11,0.052,0.677,200,8,1,N/A,0,0,CE2021_3_Detailed_Syllabus.docx,56034,PASSED,0
+CE2021,Data Structures and Algorithms,handbook,10,0.057,0.326,200,57,0,N/A,0,0,CE2021_2_Lecturer_Handbook.docx,77332,PASSED,0
+CE2021,Data Structures and Algorithms,audit,8,0.045,0.17,200,0,0,N/A,0,0,CE2021_4_Question_Paper_Audit.docx,257489,PASSED,0
+CE2021,Data Structures and Algorithms,question_paper,4,0.457,0.179,200,0,0,N/A,0,0,CE2021_4_Question_Paper_Audit.docx,257489,PASSED,0
+CE3041,Computer Networks,mapping,1,0.294,0.317,200,0,0,complete,16,0,Not Generated Yet,0,N/A,0
+CE3041,Computer Networks,aap,6,0.203,0.359,400,0,0,complete,16,0,CE3041_1_AAP.docx,134572,PASSED,1
+CE3041,Computer Networks,detailed_syllabus,11,0.171,0.684,200,12,0,complete,16,0,CE3041_3_Detailed_Syllabus.docx,56490,PASSED,0
+CE3041,Computer Networks,handbook,10,0.175,0.286,200,2,0,complete,16,0,CE3041_2_Lecturer_Handbook.docx,77628,PASSED,0
+CE3041,Computer Networks,audit,8,0.196,0.168,200,1,1,complete,16,0,CE3041_4_Question_Paper_Audit.docx,257479,PASSED,0
+CE3041,Computer Networks,question_paper,4,0.1,0.115,200,0,0,complete,16,0,CE3041_4_Question_Paper_Audit.docx,257479,PASSED,0
+PE1011,Physical Education and Sports,mapping,1,0.281,0.245,400,0,3,N/A,0,0,Not Generated Yet,0,N/A,0
+PE1011,Physical Education and Sports,aap,6,0.287,0.227,400,0,2,N/A,0,0,PE1011_1_AAP.docx,135510,PASSED,1
+PE1011,Physical Education and Sports,detailed_syllabus,11,0.439,0.298,200,14,2,N/A,0,0,PE1011_3_Detailed_Syllabus.docx,56595,PASSED,0
+PE1011,Physical Education and Sports,handbook,10,0.213,0.274,200,16,0,N/A,0,0,PE1011_2_Lecturer_Handbook.docx,77910,PASSED,0
+PE1011,Physical Education and Sports,audit,8,0.193,0.247,200,1,1,N/A,0,0,PE1011_4_Question_Paper_Audit.docx,257488,PASSED,0
+PE1011,Physical Education and Sports,question_paper,4,0.197,0.181,200,0,0,N/A,0,0,PE1011_4_Question_Paper_Audit.docx,257488,PASSED,0
+CS302_REV,Operating Systems,mapping,1,0.091,0.034,400,0,0,N/A,0,0,Not Generated Yet,0,N/A,0
+CS302_REV,Operating Systems,aap,6,0.084,0.124,200,0,3,N/A,0,0,OS201_1_AAP.docx,132240,PASSED,1
+CS302_REV,Operating Systems,detailed_syllabus,11,0.028,0.149,200,0,4,N/A,0,0,OS201_3_Detailed_Syllabus.docx,55319,PASSED,0
+CS302_REV,Operating Systems,handbook,10,0.028,0.179,200,4,4,N/A,0,0,OS201_2_Lecturer_Handbook.docx,76055,PASSED,0
+CS302_REV,Operating Systems,audit,8,0.021,0.14,200,1,1,N/A,0,0,OS201_4_Question_Paper_Audit.docx,258960,PASSED,0
+CS302_REV,Operating Systems,question_paper,4,0.098,0.102,200,0,0,N/A,0,0,OS201_4_Question_Paper_Audit.docx,258960,PASSED,0

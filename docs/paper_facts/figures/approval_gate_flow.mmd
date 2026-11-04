@@ -1,0 +1,51 @@
+flowchart TD
+    subgraph Prerequisite ["Single Source Curriculum Mapping"]
+        MappingSection["Section: 'curriculum_mapping'"]
+        AutoRule["Hours-Based Mapping Rule (>40%=3, 25-39%=2, 5-24%=1, <5%='-')"]
+        AutoApprove["Auto-Approved (approved_by='system-auto', badge='Auto-approved')"]
+        SharedMatrix["Single Shared PO/PSO Matrix (Single Source of Truth)"]
+    end
+
+    subgraph Hub ["Review & Approve Hub (5 Core Documents)"]
+        AAP["1. Academic Administration Plan (AAP)<br/>(6 Sections)"]
+        DS["2. Detailed Syllabus<br/>(11 Sections)"]
+        HB["3. Lecturer Handbook<br/>(10 Sections)"]
+        Audit["4. Question Paper Audit Form<br/>(8 Sections)"]
+        QP["5. Question Paper with Model Answers<br/>(4 Sections)"]
+    end
+
+    subgraph ValidationEngine ["Per-Section Validation & NA Guard"]
+        CheckNA{"Field Empty or Bare 'NA' without Valid Reason?"}
+        BlockApprove["Block Individual Section Approval (Show Red Error Toast)"]
+        AllowApprove["Approve Section & Snapshot Version in PostgreSQL"]
+        ComputeGate{"Are all 5 Core Documents 100% Approved? (Gate Counter == 5/5)"}
+    end
+
+    subgraph ExportGate ["Compliance Export Gate"]
+        GateClosed["Gate CLOSED (0/5 to 4/5 Approved)<br/>Export Button Disabled / Returns HTTP 400 Bad Request"]
+        GateOpen["Gate OPEN (5/5 Approved)<br/>Export Button Enabled (Glowing Green Badge)"]
+        Assemble["Deep-Clone Native Word Tables & Package ZIP Archive"]
+    end
+
+    MappingSection --> AutoRule
+    AutoRule --> AutoApprove
+    AutoApprove --> SharedMatrix
+    SharedMatrix --> AAP
+    SharedMatrix --> DS
+    SharedMatrix --> HB
+    
+    AAP --> CheckNA
+    DS --> CheckNA
+    HB --> CheckNA
+    Audit --> CheckNA
+    QP --> CheckNA
+
+    CheckNA -->|Yes| BlockApprove
+    CheckNA -->|No| AllowApprove
+
+    AllowApprove --> ComputeGate
+    ComputeGate -->|< 5 Docs| GateClosed
+    ComputeGate -->|5/5 Docs| GateOpen
+    GateClosed -.->|Blocks Action| Assemble
+    GateOpen -->|Triggers Action| Assemble
+
