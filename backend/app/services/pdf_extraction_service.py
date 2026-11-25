@@ -18,12 +18,29 @@ from dataclasses import dataclass, field
 import fitz  # PyMuPDF
 import pytesseract
 from PIL import Image
-import spacy
-from keybert import KeyBERT
 
-# Load once at import time (module-level singletons — reused across requests)
-_nlp = spacy.load("en_core_web_sm")
-_kw_model = KeyBERT(model="all-MiniLM-L6-v2")
+_nlp = None
+_kw_model = None
+
+def get_nlp():
+    global _nlp
+    if _nlp is None:
+        try:
+            import spacy
+            _nlp = spacy.load("en_core_web_sm")
+        except Exception:
+            _nlp = None
+    return _nlp
+
+def get_kw_model():
+    global _kw_model
+    if _kw_model is None:
+        try:
+            from keybert import KeyBERT
+            _kw_model = KeyBERT(model="all-MiniLM-L6-v2")
+        except Exception:
+            _kw_model = None
+    return _kw_model
 
 MIN_CHARS_FOR_NATIVE_TEXT = 20  # below this, assume the page is a scanned image
 
@@ -96,9 +113,10 @@ def extract_pdf(pdf_path: str, extract_tables: bool = True) -> DocumentExtractio
 
     full_text = "\n\n".join(p.text for p in pages)
 
-    # spaCy pass mainly for sentence boundaries downstream (chunking) — here just
-    # confirms text is well-formed and gives us a doc object if callers want NER later.
-    _ = _nlp(full_text[:1_000_000])  # spaCy has a max doc length; guard on huge files
+    # spaCy pass mainly for sentence boundaries downstream (chunking)
+    nlp = get_nlp()
+    if nlp is not None:
+        _ = nlp(full_text[:1_000_000])
 
     keywords = extract_keywords(full_text)
 
@@ -108,22 +126,37 @@ def extract_pdf(pdf_path: str, extract_tables: bool = True) -> DocumentExtractio
 def extract_keywords(text: str, top_n: int = 15) -> list[str]:
     if not text.strip():
         return []
-    pairs = _kw_model.extract_keywords(
-        text,
-        keyphrase_ngram_range=(1, 3),
-        stop_words="english",
-        top_n=top_n,
-        use_mmr=True,
-        diversity=0.5,
-    )
-    return [kw for kw, _score in pairs]
+    kw_model = get_kw_model()
+    if kw_model is not None:
+        try:
+            pairs = kw_model.extract_keywords(
+                text,
+                keyphrase_ngram_range=(1, 3),
+                stop_words="english",
+                top_n=top_n,
+                use_mmr=True,
+                diversity=0.5,
+            )
+            return [kw for kw, _score in pairs]
+        except Exception:
+            pass
+    # Frequency-based fallback if KeyBERT is unavailable
+    words = re.findall(r"\b[A-Za-z]{4,}\b", text.lower())
+    common = {"this", "that", "with", "from", "have", "course", "unit", "module"}
+    filtered = [w for w in words if w not in common]
+    from collections import Counter
+    return [w for w, _ in Counter(filtered).most_common(top_n)]
 
 
 def sentence_chunks(text: str, target_chars: int = 1000, overlap_sentences: int = 2) -> list[str]:
     """Sentence-aware chunking used before embedding — keeps chunks under the
     embedding model's context and avoids cutting mid-sentence."""
-    doc = _nlp(text[:1_000_000])
-    sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
+    nlp = get_nlp()
+    if nlp is not None:
+        doc = nlp(text[:1_000_000])
+        sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
+    else:
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
 
     chunks: list[str] = []
     current: list[str] = []

@@ -230,8 +230,9 @@ def _run_material_analysis_worker(
                             if top not in all_modules[m_num]["topics"]:
                                 all_modules[m_num]["topics"].append(top)
                         for dt in m.get("detailed_topics", []):
-                            if not any(x.get("name") == dt.get("name") for x in all_modules[m_num]["detailed_topics"]):
-                                all_modules[m_num]["detailed_topics"].append(dt)
+                            dt_name = dt.get("name") if isinstance(dt, dict) else str(dt)
+                            if not any((x.get("name") if isinstance(x, dict) else str(x)) == dt_name for x in all_modules[m_num]["detailed_topics"]):
+                                all_modules[m_num]["detailed_topics"].append(dt if isinstance(dt, dict) else {"name": dt_name, "pages": []})
                         for ct in m.get("content_types", []):
                             all_modules[m_num]["content_types"].add(ct)
                         if fname not in all_modules[m_num]["sources"]:
@@ -353,16 +354,21 @@ def _run_material_analysis_worker(
 
         with _QP_JOBS_LOCK:
             if job_id in _QP_JOBS:
-                final_status = "failed" if (any_failed and not all_modules) else ("partial" if any_partial else "complete")
+                if any_failed and not all_modules:
+                    final_status = "failed"
+                    msg = "Analysis failed: could not extract readable modules from uploaded materials."
+                elif any_failed or any_partial:
+                    final_status = "partial"
+                    msg = "Analysis completed with partial scanned warnings" if any_partial else "Some reference materials could not be fully analyzed."
+                else:
+                    final_status = "complete"
+                    msg = "All reference materials analyzed successfully."
+
                 _QP_JOBS[job_id].status = final_status
                 _QP_JOBS[job_id].progress = 100
                 _QP_JOBS[job_id].analysis_summary = summary
                 _QP_JOBS[job_id].completed_at = datetime.now(timezone.utc).isoformat()
-                _QP_JOBS[job_id].current_message = (
-                    "Analysis completed with partial scanned warnings"
-                    if any_partial
-                    else "All reference materials analyzed successfully."
-                )
+                _QP_JOBS[job_id].current_message = msg
 
     except Exception as e:
         logger.exception(f"Fatal background analysis worker error for job {job_id}: {e}")

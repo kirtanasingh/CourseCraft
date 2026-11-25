@@ -6,7 +6,7 @@ instead of re-reading the whole syllabus, so prompts stay small and relevant.
 """
 
 import uuid
-from sentence_transformers import SentenceTransformer
+from typing import Any
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
@@ -15,12 +15,13 @@ from app.services.pdf_extraction_service import sentence_chunks, extract_keyword
 
 # Same model as DocumentChunk.embedding dimension (384). If you change this,
 # update EMBEDDING_DIM in app/models/document_chunk.py to match.
-_embedder: SentenceTransformer | None = None
+_embedder: Any = None
 
 
-def _get_embedder() -> SentenceTransformer:
+def _get_embedder():
     global _embedder
     if _embedder is None:
+        from sentence_transformers import SentenceTransformer
         _embedder = SentenceTransformer("all-MiniLM-L6-v2")
     return _embedder
 

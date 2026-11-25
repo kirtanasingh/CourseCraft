@@ -447,18 +447,27 @@ def consolidate_modules(slice_results: List[Tuple[int, int, Dict[str, Any]]], ta
         if not mod_slices:
             continue
 
-        first_title = mod_slices[0][2].get("module_title", f"Module {mod_idx}")
+        first_s_data = mod_slices[0][2] if isinstance(mod_slices[0][2], dict) else {}
+        first_title = first_s_data.get("module_title", f"Module {mod_idx}")
         title = first_title.split(":")[0] if ":" in first_title else first_title
         title = re.sub(r"^(?:Module|Unit|Chapter)\s*\d+[\s:\-_]*", "", title, flags=re.IGNORECASE).strip()
 
         topics_dict: Dict[str, set] = {}
         all_ctypes = set()
         for _, _, s_data in mod_slices:
+            if not isinstance(s_data, dict):
+                continue
             for ct in s_data.get("content_types", []):
                 all_ctypes.add(ct)
             for t in s_data.get("topics", []):
-                t_name = str(t.get("name", "")).strip()
-                t_pages = t.get("pages", [])
+                if isinstance(t, str):
+                    t_name = t.strip()
+                    t_pages = []
+                elif isinstance(t, dict):
+                    t_name = str(t.get("name", "")).strip()
+                    t_pages = t.get("pages", []) or []
+                else:
+                    continue
                 if t_name:
                     if t_name not in topics_dict:
                         topics_dict[t_name] = set(t_pages)
@@ -812,10 +821,10 @@ def process_material_file(
         # First check topic-page mappings
         for m in modules_list:
             for dt in m.get("detailed_topics", []):
-                if pos in dt.get("pages", []):
+                if isinstance(dt, dict) and pos in (dt.get("pages") or []):
                     matched_mod_num = m["module_number"]
                     matched_mod_title = m["title"]
-                    matched_topic = dt["name"]
+                    matched_topic = dt.get("name", "")
                     break
             if matched_topic:
                 break
