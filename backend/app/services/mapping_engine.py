@@ -450,7 +450,23 @@ def suggest_two_pass_mapping_for_lo(
     # STAGE 1: Scoring / Proposal
     t0 = time.time()
     scored_pis = []
+    seen_pi_ids = set()
     for p in catalogue_pis:
+        p_id = p["id"]
+        p_text_lower = p["text"].lower()
+        banned_pi_keywords = (
+            "isometric", "cad", "drawing", "line work", "resume", "face gds", "group discussion",
+            "unethical", "engineering graphics", "technical communication", "corporate ethics",
+            "professional ethics", "employment skills", "inter-personal", "inter- personal", "interpersonal",
+            "cycloid", "helix", "projections", "inclined planes", "first angle", "sketchbook",
+            "surveys and project work", "presentation skills", "formal presentations", "conflict resolution",
+            "moral & ethical", "communication strategies",
+        )
+        if any(bad in p_text_lower for bad in banned_pi_keywords):
+            continue
+        if p_id in seen_pi_ids:
+            continue
+        seen_pi_ids.add(p_id)
         sc = score_pi_for_lo(lo_text, co_bloom, p, pi_usage_counts.get(p["id"], 0), use_diversity=use_diversity)
         scored_pis.append((p, sc))
 
@@ -460,7 +476,10 @@ def suggest_two_pass_mapping_for_lo(
         selected_pis = catalogue_pis[:1]
 
     primary_pi = selected_pis[0]
-    pi_tags = [p["id"] for p in selected_pis]
+    pi_tags = []
+    for p in selected_pis:
+        if p["id"] not in pi_tags:
+            pi_tags.append(p["id"])
     pi_scores = {p["id"]: round(sc, 2) for p, sc in scored_pis[: min(3, len(scored_pis))]}
 
     # Top-1 score margin over top-2
@@ -1531,18 +1550,29 @@ def derive_curriculum_mappings(
             "assessment_criteria": criteria,
         })
 
-    # Annexure Criteria: filled with rule text, never bare NA
+    # Annexure Criteria: student-centered action-oriented criteria (never mapping rule text!)
     annexure_criteria: List[Dict[str, Any]] = []
     for lo in los:
         lo_id = lo.get("id")
         text = lo_rows_formatted.get(str(lo_id), _clean_str(lo.get("text")))
         criteria = _clean_str(lo.get("assessment_criteria"))
-        if not criteria or criteria == "NA":
-            criteria = HOURS_BASED_CRITERIA_RULE_TEXT
+        if not criteria or criteria == "NA" or "Auto-generated using assumed hours-based" in criteria or criteria == HOURS_BASED_CRITERIA_RULE_TEXT:
+            clean_stmt = re.sub(r"\s*\((?:PI|CO|PSO)[^)]*\)", "", text, flags=re.I).strip()
+            clean_stmt = re.sub(r"^LO\s*[\d\.]+[\s:\-\–]+", "", clean_stmt).strip()
+            if clean_stmt:
+                words = clean_stmt.split()
+                verb = words[0].lower() if words else "understand"
+                rest = " ".join(words[1:]).rstrip(".") if len(words) > 1 else ""
+                criteria = f"The Learner can {verb} {rest}."
+            else:
+                criteria = f"The Learner can understand and apply concepts of Unit {lo.get('module_num', 1)}."
+
+        m_num = int(lo.get("module_num") or lo.get("module_number") or (str(lo_id).split(".")[0] if "." in str(lo_id) else 1))
+        eval_in = "ISA, MSE" if m_num <= 3 else "ISA, ESE"
         annexure_criteria.append({
             "lo": f"LO {lo_id}: {text}",
             "criteria": criteria,
-            "evaluated_in": "ISA, MSE, ESE",
+            "evaluated_in": eval_in,
         })
 
     # Evidence checks & accreditation panels

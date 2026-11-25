@@ -359,12 +359,17 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
 def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
     c_name = course.course_name or ""
     c_code = course.course_code or ""
-    sem = course.semester or "V"
+    sem = course.semester or "VI"
     modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
     cos = context.get("course_outcomes") or []
     practicals = context.get("lab_practicals") or context.get("practicals") or []
-    textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
-    references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+
+    from app.services.generators.base_generator import get_canonical_course_books, generate_annexure_lo_data
+    cb = get_canonical_course_books(context)
+    textbooks = cb.get("textbooks") or context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
+    references = cb.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+    online_res = cb.get("online_references") or []
+
     objectives = context.get("course_objectives") or [
         f"To introduce foundational concepts, theoretical models, and practical applications of {c_name}.",
         f"To develop analytical skills for designing, implementing, and optimizing solutions in {c_name}.",
@@ -377,8 +382,8 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
         "course_code": c_code,
         "vertical": str(course.program or "Program Core"),
         "ksa_mapping": "Knowledge & Skill",
-        "prerequisites": "Basic Programming, Data Structures and Algorithms",
-        "prerequisites_for": f"Advanced {c_name} and Capstone Project",
+        "prerequisites": course.prerequisites or "Data Structures and Algorithms (CE2021), Probability and Statistics (SC2041)",
+        "prerequisites_for": "NA",
         "recommended_semester": str(sem),
     }
 
@@ -521,6 +526,8 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
             "textbooks": tb_list,
             "reference_books": ref_list,
         },
+        "online_resources": online_res,
+        "annexure": generate_annexure_lo_data(context),
     }
 
 

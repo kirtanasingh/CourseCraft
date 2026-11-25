@@ -557,3 +557,4 @@ The application requires the following environment variables (no secret values a
   - `templates/detailed_syllabus.docx` (55 KB)
   - `templates/audit.docx` (257 KB)
   - `templates/question paper format.docx` (257 KB)
+

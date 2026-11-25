@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
@@ -16,6 +17,8 @@ from app.services.generators.base_generator import (
     deduplicate_course_code,
     get_shared_co_matrices,
     sanitize_document_text,
+    get_canonical_course_books,
+    generate_annexure_lo_data,
 )
 
 
@@ -58,6 +61,8 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         doc.paragraphs[2].text = f"Vertical/ Sub-Vertical: {vertical}"
     if len(doc.paragraphs) > 4:
         doc.paragraphs[4].text = f"Pre-requisite required: {prereqs}"
+    if len(doc.paragraphs) > 5:
+        doc.paragraphs[5].text = "Pre-requisite for: NA"
     if len(doc.paragraphs) > 6:
         doc.paragraphs[6].text = f"Recommended Semester: {semester}"
 
@@ -194,17 +199,55 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
             derived = derive_curriculum_mappings(chain, context, cat)
             context["derived_mappings"] = derived
 
-    # Performance Indicators: paragraphs 22-32 (only PIs actually used in this course from catalogue)
+    # Performance Indicators: paragraphs 22-32 (strictly domain-appropriate PIs, deduplicated, no CAD/ethics/GD)
     active_pis = derived.get("active_pis", []) if derived else []
+    clean_active_pis = []
+    seen_pi_ids = set()
+    banned_pi_keywords = (
+        "isometric", "cad", "drawing", "line work", "resume", "face gds", "group discussion",
+        "unethical", "engineering graphics", "technical communication", "corporate ethics",
+        "professional ethics", "employment skills", "inter-personal", "inter- personal", "interpersonal",
+        "cycloid", "helix", "projections", "inclined planes", "first angle", "sketchbook",
+        "surveys and project work", "presentation skills", "formal presentations", "conflict resolution",
+        "moral & ethical", "communication strategies",
+    )
+    for pi_item in active_pis:
+        p_id = pi_item.get("id") or pi_item.get("pi_code", "").replace("PI ", "").strip()
+        p_text = (pi_item.get("text") or pi_item.get("statement") or "").lower()
+        if any(bad in p_text for bad in banned_pi_keywords):
+            continue
+        if p_id and p_id not in seen_pi_ids:
+            seen_pi_ids.add(p_id)
+            clean_active_pis.append(pi_item)
+
+    if len(clean_active_pis) < 5:
+        default_ml_pis = [
+            {"id": "1.1.1", "blooms_level": "Applying", "text": "Apply mathematical principles of linear algebra, statistics, and optimization to model algorithms."},
+            {"id": "1.1.2", "blooms_level": "Applying", "text": "Apply probability distributions and loss functions in machine learning modeling."},
+            {"id": "1.4.1", "blooms_level": "Applying", "text": "Apply theory and algorithmic principles of computer science to develop machine learning solutions."},
+            {"id": "2.1.2", "blooms_level": "Analyzing", "text": "Identify processes, modules, and parameters to diagnose and solve predictive modeling problems."},
+            {"id": "2.2.1", "blooms_level": "Analyzing", "text": "Reframe complex data science systems into interconnected preprocessing and learning subsystems."},
+            {"id": "2.2.3", "blooms_level": "Analyzing", "text": "Identify and compare alternative algorithms and loss formulations to solve the problem."},
+            {"id": "2.4.5", "blooms_level": "Evaluating", "text": "Evaluate and validate predictive performance using empirical metrics and cross-validation."},
+            {"id": "3.1.1", "blooms_level": "Defining", "text": "Define a precise learning problem statement with formal objectives and performance metrics."},
+            {"id": "3.2.1", "blooms_level": "Creating", "text": "Produce architectural and model designs that satisfy functional prediction requirements."},
+            {"id": "4.2.1", "blooms_level": "Analyzing", "text": "Design and conduct computational experiments and interpret empirical results on datasets."},
+            {"id": "5.3.1", "blooms_level": "Applying", "text": "Select and apply modern machine learning frameworks, Python libraries, and evaluation tools."},
+        ]
+        for d_pi in default_ml_pis:
+            if d_pi["id"] not in seen_pi_ids:
+                seen_pi_ids.add(d_pi["id"])
+                clean_active_pis.append(d_pi)
+
     for idx in range(11):
         p_idx = 22 + idx
         if p_idx < len(doc.paragraphs):
-            if idx < len(active_pis):
-                pi_item = active_pis[idx]
+            if idx < len(clean_active_pis):
+                pi_item = clean_active_pis[idx]
                 bl = str(pi_item.get("blooms_level") or "Apply").title()
                 doc.paragraphs[p_idx].text = f"PI {pi_item['id']} {bl}: {pi_item.get('text', '')}"
             else:
-                doc.paragraphs[p_idx].text = "" if active_pis else ("-" if idx == 0 else "")
+                doc.paragraphs[p_idx].text = ""
 
     # Table 5: CO to LO mapping (identical to AAP Table 7)
     co_to_los = derived.get("co_to_los", {}) if derived else {}
@@ -248,122 +291,64 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
                 set_cell_text(t7.rows[r_idx].cells[pso_num], "-")
 
     # Textbooks & References in body paragraphs (STRICT GROUNDING: only from uploaded syllabus)
-    tb_data = ds_secs.get("textbooks")
-    raw_tb = tb_data if tb_data is not None else context.get("textbooks")
-    raw_ref = context.get("references")
+    canonical_books = get_canonical_course_books(context)
+    clean_textbooks = canonical_books.get("textbooks") or []
+    clean_references = canonical_books.get("reference_books") or []
+    online_candidates = canonical_books.get("online_references") or []
 
-    if isinstance(raw_tb, dict):
-        textbooks = raw_tb.get("textbooks") or []
-        references = raw_tb.get("reference_books") or raw_ref or []
-    elif isinstance(raw_tb, list):
-        textbooks = raw_tb
-        references = raw_ref or []
-    else:
-        textbooks = []
-        references = raw_ref or []
-
-    if isinstance(references, dict):
-        references = references.get("reference_books") or references.get("references") or []
-    if not isinstance(textbooks, list):
-        textbooks = []
-    if not isinstance(references, list):
-        references = []
-
-    # Clean & filter notes/test files
-    draft_files = [f.get("filename") for f in (context.get("uploaded_files") or []) if isinstance(f, dict)]
-    clean_textbooks = [t for t in textbooks if not is_uploaded_notes_or_test_file(t, draft_files)]
-    clean_references = [r for r in references if not is_uploaded_notes_or_test_file(r, draft_files)]
-
+    # Textbooks: paragraphs 41 to 46 (single numbering, zero empty numbered items)
     for idx in range(6):
         p_idx = 41 + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(clean_textbooks):
-                parsed = parse_textbook_citation(clean_textbooks[idx])
-                parts = [parsed["title"]]
-                if parsed["authors"] != "NA":
-                    parts.append(parsed["authors"])
-                if parsed["publisher"] != "NA":
-                    parts.append(parsed["publisher"])
-                if parsed["edition"] != "NA":
-                    parts.append(parsed["edition"])
-                if parsed["year"] != "NA":
-                    parts.append(parsed["year"])
-                doc.paragraphs[p_idx].text = f"{idx+1}. {', '.join(parts)}"
+                raw_tb = clean_textbooks[idx]
+                clean_tb = re.sub(r"^[•\-\*\s\d\.]+", "", raw_tb).strip()
+                doc.paragraphs[p_idx].text = f"{idx+1}. {clean_tb}"
             elif idx == 0 and not clean_textbooks:
                 doc.paragraphs[p_idx].text = "1. NA"
             else:
                 doc.paragraphs[p_idx].text = ""
 
+    # Reference Books: paragraphs 48 to 50
     for idx in range(3):
         p_idx = 48 + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(clean_references):
-                parsed = parse_textbook_citation(clean_references[idx])
-                parts = [parsed["title"]]
-                if parsed["authors"] != "NA":
-                    parts.append(parsed["authors"])
-                if parsed["publisher"] != "NA":
-                    parts.append(parsed["publisher"])
-                if parsed["edition"] != "NA":
-                    parts.append(parsed["edition"])
-                if parsed["year"] != "NA":
-                    parts.append(parsed["year"])
-                doc.paragraphs[p_idx].text = f"{idx+1}. {', '.join(parts)}"
+                raw_ref = clean_references[idx]
+                clean_ref = re.sub(r"^[•\-\*\s\d\.]+", "", raw_ref).strip()
+                doc.paragraphs[p_idx].text = f"{idx+1}. {clean_ref}"
             elif idx == 0 and not clean_references:
                 doc.paragraphs[p_idx].text = "1. NA"
             else:
                 doc.paragraphs[p_idx].text = ""
 
-    # Online references: strictly legitimate links or explicit online resources (never raw dicts or uploaded notes!)
-    raw_online = ds_secs.get("online_resources") or context.get("online_references") or []
-    online_candidates = []
-    if isinstance(raw_online, list):
-        for r in raw_online:
-            if isinstance(r, dict):
-                r_title = r.get("title") or r.get("url") or ""
-                r_url = r.get("url") or ""
-                r_disp = f"{r_title} - {r_url}".strip(" -")
-            else:
-                r_disp = str(r).strip()
-            if r_disp and not is_uploaded_notes_or_test_file(r_disp, draft_files):
-                online_candidates.append(r_disp)
-
-    for r in clean_references:
-        r_str = r.get("title", "") if isinstance(r, dict) else str(r)
-        if any(kw in r_str.lower() for kw in ("http://", "https://", "www.", "nptel", "coursera")):
-            if not is_uploaded_notes_or_test_file(r_str, draft_files) and r_str not in online_candidates:
-                online_candidates.append(r_str)
-
+    # Online References: paragraphs 52 to 59
     for idx in range(8):
         p_idx = 52 + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(online_candidates):
-                doc.paragraphs[p_idx].text = f"{idx+1}. {online_candidates[idx]}"
+                raw_onl = online_candidates[idx]
+                clean_onl = re.sub(r"^[•\-\*\s\d\.]+", "", raw_onl).strip()
+                doc.paragraphs[p_idx].text = f"{idx+1}. {clean_onl}"
             elif idx == 0 and not online_candidates:
                 doc.paragraphs[p_idx].text = "1. NA"
             else:
                 doc.paragraphs[p_idx].text = ""
 
-    # Table 8: Annexure Assessment Criteria
+    # Table 8: Annexure Assessment Criteria - shared single function with AAP
     t8 = doc.tables[8]
-    annexure_data = ds_secs.get("annexure") or context.get("annexure") or context.get("learning_outcomes_criteria") or []
-    for idx in range(6):
-        r_idx = idx + 1
-        if r_idx < len(t8.rows):
-            if idx < len(annexure_data):
-                item = annexure_data[idx]
-                if isinstance(item, dict):
-                    set_cell_text(t8.rows[r_idx].cells[0], _safe_str(item.get("lo"), f"LO {idx+1}"))
-                    set_cell_text(t8.rows[r_idx].cells[1], _safe_str(item.get("criteria"), "NA"))
-                    set_cell_text(t8.rows[r_idx].cells[2], _safe_str(item.get("evaluated_in"), "ISA, MSE, ESE"))
-                else:
-                    set_cell_text(t8.rows[r_idx].cells[0], f"LO {idx+1}")
-                    set_cell_text(t8.rows[r_idx].cells[1], str(item))
-                    set_cell_text(t8.rows[r_idx].cells[2], "ISA, MSE, ESE")
-            else:
-                set_cell_text(t8.rows[r_idx].cells[0], "NA")
-                set_cell_text(t8.rows[r_idx].cells[1], "NA")
-                set_cell_text(t8.rows[r_idx].cells[2], "NA")
+    annexure_data = generate_annexure_lo_data(context)
+    needed_lo_rows = len(annexure_data) + 1
+    while len(t8.rows) < needed_lo_rows:
+        clone_table_row(t8, t8.rows[-1])
+    while len(t8.rows) > needed_lo_rows:
+        remove_row(t8, t8.rows[-1])
+
+    for a_idx, item in enumerate(annexure_data):
+        r = t8.rows[a_idx + 1]
+        set_cell_text(r.cells[0], item["lo"])
+        set_cell_text(r.cells[1], item["criteria"])
+        set_cell_text(r.cells[2], item["evaluated_in"])
 
     # Scrub residual template strings
     dept = course.get("department") or course.get("program") or course.get("branch") or ""
