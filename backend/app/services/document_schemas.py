@@ -75,6 +75,7 @@ AAP_SECTIONS = [
     {"key": "evaluation_scheme", "title": "Evaluation Scheme", "description": "Assessment breakdown across ISA, MSE, and ESE"},
     {"key": "mapping_matrix", "title": "CO-PO-PSO Mapping", "description": "Curriculum mapping matrix"},
     {"key": "nba_annexure", "title": "NBA Annexure", "description": "Accreditation alignment check"},
+    {"key": "verification_audit", "title": "Sources and Verification", "description": "Audit log of verified external resources: research papers, MOOCs, web links, books, and companies with verification timestamps and status"},
 ]
 
 QUESTION_PAPER_SECTIONS = [

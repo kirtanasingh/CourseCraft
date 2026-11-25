@@ -81,6 +81,34 @@ def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
         ctx["modules"] = can_mods
         ctx["total_hours"] = sum(int(m.get("hours") or 0) for m in can_mods)
 
+    # Verification Layer: ground external items (papers, books, MOOCs, links, companies, speakers)
+    try:
+        from app.services.external_verifier_service import get_or_create_verified_context
+        c_id = str(course.id) if hasattr(course, "id") else str((ctx.get("course") or {}).get("course_id", "default"))
+        verified_data = get_or_create_verified_context(c_id, ctx)
+        if verified_data:
+            ctx["verified_context"] = verified_data
+            ctx["verification_audit"] = verified_data.get("audit_trail", [])
+            for vk in [
+                "research_papers",
+                "problem_statements",
+                "reference_books",
+                "ebooks",
+                "companies",
+                "guest_speakers",
+                "technical_competitions",
+                "top_university_courses",
+                "web_links",
+                "mooc_courses",
+                "prerequisites",
+                "future_courses",
+                "real_life_scenarios",
+            ]:
+                if verified_data.get(vk) is not None:
+                    ctx[vk] = verified_data[vk]
+    except Exception as exc:
+        logger.warning("Could not run external verification layer: %s", exc)
+
     from app.services.catalogue_service import get_catalogue
     from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
     prog = course.program or (ctx.get("course") or {}).get("program") or ctx.get("program")
