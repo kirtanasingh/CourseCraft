@@ -1,24 +1,23 @@
 """
 POST /upload/syllabus
 POST /upload/marking-scheme
+POST /upload/bundle
 
-Saves the PDF, runs extraction (PyMuPDF + spaCy + KeyBERT + Camelot/OCR fallback),
-then chunks + embeds the text into pgvector via rag_service so agents A3-A17
-can retrieve context later.
-
-NOTE: file storage below writes to local disk under UPLOAD_DIR. Swap
-`_save_upload` for a Supabase Storage upload call once bucket/creds are wired
-into app/core/config.py — the rest of the pipeline is storage-agnostic.
+Saves the PDF, runs extraction (PyMuPDF + RapidOCR fallback + SHA256 caching),
+validates document structure, and embeds chunks into pgvector via rag_service.
+Supports concurrent processing of syllabus and marking scheme files.
 """
 
+import asyncio
 import os
 import uuid
 from pathlib import Path
+from typing import Dict, Any
 
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, SessionLocal
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.course import Course
@@ -62,6 +61,65 @@ async def _save_upload(file: UploadFile, course_id: uuid.UUID, kind: str) -> str
     return str(dest)
 
 
+def _sync_process_document(
+    course_id: uuid.UUID,
+    kind: str,
+    file_path: str,
+    user_id: uuid.UUID,
+) -> Dict[str, Any]:
+    """Runs CPU-bound extraction, validation, and chunk embedding in a worker thread."""
+    extraction = extract_pdf(file_path, use_cache=True)
+
+    try:
+        validation = validate_document(extraction.full_text, kind)
+    except DocumentValidationError as e:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise e
+
+    # Dedicated thread-local session for RAG embedding & DB update
+    db = SessionLocal()
+    try:
+        chunks_created = embed_and_store(
+            db=db,
+            course_id=course_id,
+            source_type=kind,
+            source_path=file_path,
+            full_text=extraction.full_text,
+        )
+
+        course = db.get(Course, course_id)
+        if course:
+            field_name = "syllabus_path" if kind == "syllabus" else "marking_scheme_path"
+            setattr(course, field_name, file_path)
+            db.commit()
+
+        log_activity_event(
+            db=db,
+            user_id=user_id,
+            event_type="file_uploaded",
+            course_id=course_id,
+            metadata={
+                "description": f"Uploaded and processed {kind.replace('_', ' ')} ({len(extraction.pages)} pages, {chunks_created} chunks)",
+                "kind": kind,
+                "pages": len(extraction.pages),
+                "chunks": chunks_created,
+            },
+        )
+    finally:
+        db.close()
+
+    return {
+        "course_id": course_id,
+        "file_type": kind,
+        "file_path": file_path,
+        "pages_extracted": len(extraction.pages),
+        "chunks_created": chunks_created,
+        "keywords_preview": extraction.keywords[:10],
+        "validation_confidence": validation.confidence,
+    }
+
+
 async def _handle_upload(
     course_id: uuid.UUID,
     kind: str,  # "syllabus" | "marking_scheme"
@@ -69,54 +127,14 @@ async def _handle_upload(
     db: Session,
     user: User,
 ) -> UploadResponse:
-    course = _get_owned_course(db, course_id, user)
-
+    _ = _get_owned_course(db, course_id, user)
     file_path = await _save_upload(file, course_id, kind)
 
-    extraction = extract_pdf(file_path)
-
     try:
-        validation = validate_document(extraction.full_text, kind)
+        res = await asyncio.to_thread(_sync_process_document, course_id, kind, file_path, user.id)
+        return UploadResponse(**res)
     except DocumentValidationError as e:
-        os.remove(file_path)  # don't leave a rejected file sitting in storage
         raise HTTPException(status_code=422, detail=str(e))
-
-    chunks_created = embed_and_store(
-        db=db,
-        course_id=course_id,
-        source_type=kind,
-        source_path=file_path,
-        full_text=extraction.full_text,
-    )
-
-    # Track upload progress on the course row so /extraction-status and the
-    # frontend Upload screen can reflect what's been received.
-    field_name = "syllabus_path" if kind == "syllabus" else "marking_scheme_path"
-    setattr(course, field_name, file_path)
-    db.commit()
-
-    log_activity_event(
-        db=db,
-        user_id=user.id,
-        event_type="file_uploaded",
-        course_id=course_id,
-        metadata={
-            "description": f"Uploaded and processed {kind.replace('_', ' ')} ({len(extraction.pages)} pages, {chunks_created} chunks)",
-            "kind": kind,
-            "pages": len(extraction.pages),
-            "chunks": chunks_created,
-        },
-    )
-
-    return UploadResponse(
-        course_id=course_id,
-        file_type=kind,
-        file_path=file_path,
-        pages_extracted=len(extraction.pages),
-        chunks_created=chunks_created,
-        keywords_preview=extraction.keywords[:10],
-        validation_confidence=validation.confidence,
-    )
 
 
 @router.post("/syllabus", response_model=UploadResponse)
@@ -137,6 +155,40 @@ async def upload_marking_scheme(
     user: User = Depends(get_current_user),
 ):
     return await _handle_upload(course_id, "marking_scheme", file, db, user)
+
+
+@router.post("/bundle")
+async def upload_bundle(
+    course_id: uuid.UUID,
+    syllabus_file: UploadFile = File(...),
+    marking_scheme_file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Concurrent upload and processing of both syllabus and marking scheme.
+    Executes extraction, validation, and embedding concurrently in worker threads.
+    """
+    _ = _get_owned_course(db, course_id, user)
+
+    # Save both files
+    syl_path_coro = _save_upload(syllabus_file, course_id, "syllabus")
+    mark_path_coro = _save_upload(marking_scheme_file, course_id, "marking_scheme")
+    syl_path, mark_path = await asyncio.gather(syl_path_coro, mark_path_coro)
+
+    # Process concurrently in parallel threads
+    try:
+        syl_task = asyncio.to_thread(_sync_process_document, course_id, "syllabus", syl_path, user.id)
+        mark_task = asyncio.to_thread(_sync_process_document, course_id, "marking_scheme", mark_path, user.id)
+        syl_res, mark_res = await asyncio.gather(syl_task, mark_task)
+
+        return {
+            "syllabus": UploadResponse(**syl_res),
+            "marking_scheme": UploadResponse(**mark_res),
+            "ready_for_generation": True,
+        }
+    except DocumentValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.get("/status/{course_id}", response_model=ExtractionStatus)

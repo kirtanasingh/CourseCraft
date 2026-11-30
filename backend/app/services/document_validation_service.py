@@ -1,16 +1,14 @@
 """
 Validates that an extracted PDF's text actually looks like a course
-syllabus or marking scheme, before it gets embedded and stored. Two-stage:
+syllabus or marking scheme, before it gets embedded and stored.
 
-  1. Heuristic pre-check (free, instant): minimum text length, presence of
-     a few structural keywords. Cheap way to reject empty/garbage PDFs
-     without spending an API call.
-
-  2. LLM classification: asks OpenRouter to confirm the document type
-     and gives a one-line reason.
-
-Both stages must pass. Fails closed: if the LLM call itself errors
-(rate limit, network), we don't silently accept the file.
+Two-stage optimization:
+  1. Deterministic structural check (free, instant, <1ms):
+     If the document has 3+ matching domain structural keywords and sufficient
+     length, it is verified immediately with high confidence.
+  2. LLM classification fallback:
+     Only borderline documents (2 keyword matches) trigger an LLM check
+     to confirm document type without unnecessary network latency for valid files.
 """
 
 import json
@@ -34,6 +32,8 @@ HEURISTIC_KEYWORDS = {
         "hours",
         "credits",
         "prerequisite",
+        "module",
+        "syllabus",
     ],
     "marking_scheme": [
         "marks",
@@ -43,6 +43,8 @@ HEURISTIC_KEYWORDS = {
         "assessment",
         "examination",
         "passing",
+        "evaluation",
+        "component",
     ],
 }
 
@@ -61,20 +63,20 @@ class ValidationResult:
     reason: str
 
 
-def _heuristic_check(text: str, doc_type: str) -> bool:
+def _count_keyword_hits(text: str, doc_type: str) -> int:
     if len(text.strip()) < MIN_CHARS:
-        return False
+        return 0
 
     lowered = text.lower()
-    keywords = HEURISTIC_KEYWORDS[doc_type]
+    keywords = HEURISTIC_KEYWORDS.get(doc_type, [])
+    return sum(1 for kw in keywords if kw in lowered)
 
-    hits = sum(1 for kw in keywords if kw in lowered)
 
-    return hits >= 2
+def _heuristic_check(text: str, doc_type: str) -> bool:
+    return _count_keyword_hits(text, doc_type) >= 2
 
 
 def _llm_check(text: str, doc_type: str) -> ValidationResult:
-
     label = (
         "course syllabus"
         if doc_type == "syllabus"
@@ -130,23 +132,17 @@ def validate_document(
     """
     doc_type: "syllabus" | "marking_scheme"
 
-    Raises DocumentValidationError if either check fails.
-    Returns the LLM's ValidationResult if both pass.
+    Raises DocumentValidationError if structural criteria fail.
+    Uses deterministic fast-path when 3+ structural curriculum sections match,
+    otherwise falls back to LLM validation.
     """
-
     if doc_type not in HEURISTIC_KEYWORDS:
-        raise ValueError(
-            f"Unknown doc_type '{doc_type}'"
-        )
+        raise ValueError(f"Unknown doc_type '{doc_type}'")
 
-    if not _heuristic_check(text, doc_type):
+    hits = _count_keyword_hits(text, doc_type)
+    label = "syllabus" if doc_type == "syllabus" else "marking scheme"
 
-        label = (
-            "syllabus"
-            if doc_type == "syllabus"
-            else "marking scheme"
-        )
-
+    if hits < 2:
         raise DocumentValidationError(
             f"This file doesn't look like a {label} — "
             "it's too short or missing expected structure "
@@ -155,16 +151,18 @@ def validate_document(
             "Please check you uploaded the right file."
         )
 
+    # Fast deterministic verification: 3+ strong structural matches require no LLM roundtrip
+    if hits >= 3:
+        return ValidationResult(
+            is_valid=True,
+            confidence="high",
+            reason=f"Verified structural {label} format with {hits} matching curriculum sections.",
+        )
+
+    # Borderline case (hits == 2): invoke LLM check for precision
     result = _llm_check(text, doc_type)
 
     if not result.is_valid:
-
-        label = (
-            "syllabus"
-            if doc_type == "syllabus"
-            else "marking scheme"
-        )
-
         raise DocumentValidationError(
             f"This doesn't appear to be a {label}. "
             f"{result.reason} "

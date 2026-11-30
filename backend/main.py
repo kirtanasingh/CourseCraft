@@ -86,3 +86,15 @@ def root():
 @app.get("/health")
 def health():
         return {"status": "ok"}
+
+@app.on_event("startup")
+def startup_prewarm():
+    import threading
+    def _prewarm():
+        try:
+            from app.services.rag_service import _get_embedder
+            _get_embedder()
+            print("[Startup] SentenceTransformer embedder pre-warmed successfully.")
+        except Exception as e:
+            print(f"[Startup] Embedder pre-warm notice: {e}")
+    threading.Thread(target=_prewarm, daemon=True).start()

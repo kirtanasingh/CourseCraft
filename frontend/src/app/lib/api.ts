@@ -350,6 +350,21 @@ export const uploadApi = {
     });
   },
 
+  bundle: (courseId: string, syllabusFile: File, markingSchemeFile: File) => {
+    const form = new FormData();
+    form.append("syllabus_file", syllabusFile);
+    form.append("marking_scheme_file", markingSchemeFile);
+
+    return authorizedRequest<{
+      syllabus: UploadResponse;
+      marking_scheme: UploadResponse;
+      ready_for_generation: boolean;
+    }>(`/api/upload/bundle?course_id=${encodeURIComponent(courseId)}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
   status: (courseId: string) =>
     authorizedRequest<ExtractionStatus>(`/api/upload/status/${courseId}`, {
       method: "GET",

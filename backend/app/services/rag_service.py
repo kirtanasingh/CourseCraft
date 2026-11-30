@@ -47,9 +47,16 @@ def embed_and_store(
     db.flush()
 
     chunks = sentence_chunks(full_text)
+    if not chunks:
+        return 0
+
+    # Batch encode all chunks together for maximum throughput
+    embedder = _get_embedder()
+    raw_embeddings = embedder.encode(chunks, batch_size=32, normalize_embeddings=True)
+    embeddings = raw_embeddings.tolist() if hasattr(raw_embeddings, "tolist") else list(raw_embeddings)
 
     rows = []
-    for idx, chunk_text in enumerate(chunks):
+    for idx, (chunk_text, emb) in enumerate(zip(chunks, embeddings)):
         rows.append(
             DocumentChunk(
                 course_id=course_id,
@@ -58,7 +65,7 @@ def embed_and_store(
                 chunk_index=idx,
                 content=chunk_text,
                 chunk_metadata={"keywords": extract_keywords(chunk_text, top_n=5)},
-                embedding=embed_text(chunk_text),
+                embedding=emb,
             )
         )
 

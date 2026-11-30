@@ -72,6 +72,8 @@ export function UploadScreen() {
   const [markingStatus, setMarkingStatus] = useState<"idle" | "uploading" | "valid" | "invalid">("idle");
   const [syllabusError, setSyllabusError] = useState<string | null>(null);
   const [markingError, setMarkingError] = useState<string | null>(null);
+  const [syllabusStats, setSyllabusStats] = useState<{ pages: number; chunks: number } | null>(null);
+  const [markingStats, setMarkingStats] = useState<{ pages: number; chunks: number } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const courseCreationRef = useRef<Promise<string> | null>(null);
 
@@ -160,10 +162,12 @@ export function UploadScreen() {
       setSyllabusFile(null);
       setSyllabusStatus("idle");
       setSyllabusError(null);
+      setSyllabusStats(null);
     } else {
       setMarkingFile(null);
       setMarkingStatus("idle");
       setMarkingError(null);
+      setMarkingStats(null);
     }
   };
 
@@ -175,8 +179,11 @@ export function UploadScreen() {
       setSyllabusError(null);
       const result = await uploadApi.syllabus(id, file);
       setSyllabusStatus("valid");
+      setSyllabusStats({ pages: result.pages_extracted, chunks: result.chunks_created });
       if (result.validation_confidence !== "high") {
         toast.info("Syllabus uploaded", { description: `Validation confidence: ${result.validation_confidence}` });
+      } else {
+        toast.success("Syllabus verified", { description: `${result.pages_extracted} page${result.pages_extracted > 1 ? "s" : ""} extracted · ${result.chunks_created} chunks indexed.` });
       }
       return result;
     }
@@ -185,8 +192,11 @@ export function UploadScreen() {
     setMarkingError(null);
     const result = await uploadApi.markingScheme(id, file);
     setMarkingStatus("valid");
+    setMarkingStats({ pages: result.pages_extracted, chunks: result.chunks_created });
     if (result.validation_confidence !== "high") {
       toast.info("Marking scheme uploaded", { description: `Validation confidence: ${result.validation_confidence}` });
+    } else {
+      toast.success("Marking scheme verified", { description: `${result.pages_extracted} page${result.pages_extracted > 1 ? "s" : ""} extracted · ${result.chunks_created} chunks indexed.` });
     }
     return result;
   };
@@ -496,22 +506,32 @@ export function UploadScreen() {
                           </label>
                         </>
                       ) : markingStatus === "uploading" ? (
-                        <div className="flex items-center justify-center gap-3">
-                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textSecondary }}>{markingFile.name}</span>
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <div className="flex items-center gap-2">
+                            <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
+                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{markingFile.name}</span>
+                          </div>
+                          <span className="text-xs animate-pulse" style={{ color: T.textSecondary }}>Processing & verifying document...</span>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-center gap-3">
-                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textPrimary }}>{markingFile.name}</span>
-                          {markingStatus === "valid" ? (
-                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
-                          ) : (
-                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
+                        <div className="flex flex-col items-center justify-center gap-1.5">
+                          <div className="flex items-center gap-3">
+                            <FileText className="w-5 h-5" style={{ color: T.accent }} />
+                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{markingFile.name}</span>
+                            {markingStatus === "valid" ? (
+                              <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
+                            ) : (
+                              <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
+                            )}
+                            <button onClick={() => resetFileState("marking")} className="p-1 rounded hover:opacity-80 transition-opacity" style={{ background: "transparent" }}>
+                              <X className="w-4 h-4" style={{ color: T.textMuted }} />
+                            </button>
+                          </div>
+                          {markingStats && (
+                            <span className="text-xs" style={{ color: T.status.success.text }}>
+                              Verified · {markingStats.pages} page{markingStats.pages > 1 ? "s" : ""} · {markingStats.chunks} chunks indexed
+                            </span>
                           )}
-                          <button onClick={() => resetFileState("marking")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
-                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
-                          </button>
                         </div>
                       )}
                     </div>
@@ -551,22 +571,32 @@ export function UploadScreen() {
                           </label>
                         </>
                       ) : syllabusStatus === "uploading" ? (
-                        <div className="flex items-center justify-center gap-3">
-                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textSecondary }}>{syllabusFile.name}</span>
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <div className="flex items-center gap-2">
+                            <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
+                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
+                          </div>
+                          <span className="text-xs animate-pulse" style={{ color: T.textSecondary }}>Processing & verifying document...</span>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-center gap-3">
-                          <FileText className="w-5 h-5" style={{ color: T.accent }} />
-                          <span className="text-sm" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
-                          {syllabusStatus === "valid" ? (
-                            <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
-                          ) : (
-                            <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
+                        <div className="flex flex-col items-center justify-center gap-1.5">
+                          <div className="flex items-center gap-3">
+                            <FileText className="w-5 h-5" style={{ color: T.accent }} />
+                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
+                            {syllabusStatus === "valid" ? (
+                              <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
+                            ) : (
+                              <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
+                            )}
+                            <button onClick={() => resetFileState("syllabus")} className="p-1 rounded hover:opacity-80 transition-opacity" style={{ background: "transparent" }}>
+                              <X className="w-4 h-4" style={{ color: T.textMuted }} />
+                            </button>
+                          </div>
+                          {syllabusStats && (
+                            <span className="text-xs" style={{ color: T.status.success.text }}>
+                              Verified · {syllabusStats.pages} page{syllabusStats.pages > 1 ? "s" : ""} · {syllabusStats.chunks} chunks indexed
+                            </span>
                           )}
-                          <button onClick={() => resetFileState("syllabus")} className="p-1 rounded transition-colors" style={{ background: "transparent" }}>
-                            <X className="w-4 h-4" style={{ color: T.textMuted }} />
-                          </button>
                         </div>
                       )}
                     </div>

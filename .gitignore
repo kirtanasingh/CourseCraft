@@ -12,6 +12,7 @@ storage/documents/
 storage/test_outputs/
 storage/exports/
 storage/ocr_cache/
+storage/extraction_cache/
 backend/storage/
 debug_outputs/
 *.zip

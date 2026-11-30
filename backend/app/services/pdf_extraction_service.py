@@ -1,48 +1,45 @@
 """
 PDF extraction service.
 
-Pipeline per file:
-  1. PyMuPDF (fitz) -> raw text per page + embedded images
-  2. If a page has near-zero extractable text -> treat as scanned, run pytesseract OCR
-  3. Camelot -> table extraction (marking schemes are usually table-heavy)
-  4. spaCy -> sentence segmentation + cleanup (strip headers/footers, fix whitespace)
-  5. KeyBERT -> top keywords per chunk (feeds A1/A2 parser agents + search context for A11-A15)
-
-Returns a structured dict that both the RAG chunker and the parser agents (A1, A2) consume.
+Optimized pipeline:
+  1. SHA-256 file-hash caching for instant reuse of previously extracted documents.
+  2. PyMuPDF (fitz) -> ultra-fast native text extraction per page.
+  3. If a page has near-zero extractable text -> treat as scanned, run local RapidOCR (ONNX).
+  4. PyMuPDF native table extraction (no Ghostscript/Camelot overhead).
+  5. Deterministic keyword extraction (<1ms, no network/KeyBERT overhead).
 """
 
+import hashlib
 import io
+import json
+import logging
+import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 import fitz  # PyMuPDF
-import pytesseract
 from PIL import Image
 
-_nlp = None
-_kw_model = None
+logger = logging.getLogger(__name__)
 
-def get_nlp():
-    global _nlp
-    if _nlp is None:
+EXTRACTION_CACHE_DIR = Path(os.getenv("EXTRACTION_CACHE_DIR", "storage/extraction_cache"))
+EXTRACTION_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+_ocr_instance = None
+
+def _get_ocr():
+    global _ocr_instance
+    if _ocr_instance is None:
         try:
-            import spacy
-            _nlp = spacy.load("en_core_web_sm")
-        except Exception:
-            _nlp = None
-    return _nlp
+            from rapidocr_onnxruntime import RapidOCR
+            _ocr_instance = RapidOCR()
+        except Exception as e:
+            logger.warning("RapidOCR initialization failed: %s", e)
+            _ocr_instance = None
+    return _ocr_instance
 
-def get_kw_model():
-    global _kw_model
-    if _kw_model is None:
-        try:
-            from keybert import KeyBERT
-            _kw_model = KeyBERT(model="all-MiniLM-L6-v2")
-        except Exception:
-            _kw_model = None
-    return _kw_model
-
-MIN_CHARS_FOR_NATIVE_TEXT = 20  # below this, assume the page is a scanned image
+MIN_CHARS_FOR_NATIVE_TEXT = 30  # below this, assume page needs OCR
 
 
 @dataclass
@@ -60,10 +57,28 @@ class DocumentExtraction:
     keywords: list[str]
 
 
+def compute_file_hash(file_path: str) -> str:
+    """Computes SHA-256 hash of file content for safe caching."""
+    hasher = hashlib.sha256()
+    with open(file_path, "rb") as f:
+        while chunk := f.read(65536):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def _ocr_page(page: "fitz.Page") -> str:
-    pix = page.get_pixmap(dpi=300)
-    img = Image.open(io.BytesIO(pix.tobytes("png")))
-    return pytesseract.image_to_string(img)
+    """Renders page at 150 DPI and runs RapidOCR with zero external binary dependency."""
+    try:
+        pix = page.get_pixmap(dpi=150)
+        png_bytes = pix.tobytes("png")
+        ocr = _get_ocr()
+        if ocr is not None:
+            ocr_res, _ = ocr(png_bytes)
+            if ocr_res:
+                return "\n".join(line[1] for line in ocr_res if line and len(line) > 1)
+    except Exception as e:
+        logger.warning("OCR failed for page: %s", e)
+    return ""
 
 
 def _clean_text(raw: str) -> str:
@@ -76,23 +91,47 @@ def _clean_text(raw: str) -> str:
     return text.strip()
 
 
-def _extract_tables(pdf_path: str, page_number: int) -> list[list[list[str]]]:
-    """Camelot table extraction for a single page. Falls back to [] if none found
-    or if the page has no lattice/stream structure Camelot can parse."""
+def _extract_tables(page: "fitz.Page") -> list[list[list[str]]]:
+    """Native PyMuPDF table extraction. Extremely fast, C-level, requires no Ghostscript."""
     try:
-        import camelot  # imported lazily — heavy dependency, only needed here
-
-        tables = camelot.read_pdf(pdf_path, pages=str(page_number), flavor="lattice")
-        if tables.n == 0:
-            tables = camelot.read_pdf(pdf_path, pages=str(page_number), flavor="stream")
-        return [t.df.values.tolist() for t in tables]
+        tabs = page.find_tables()
+        if tabs and tabs.tables:
+            return [t.extract() for t in tabs.tables]
     except Exception:
-        # Camelot needs Ghostscript on the host; if it's missing or the page
-        # just has no tables, degrade gracefully rather than failing the upload.
-        return []
+        pass
+    return []
 
 
-def extract_pdf(pdf_path: str, extract_tables: bool = True) -> DocumentExtraction:
+def extract_pdf(pdf_path: str, extract_tables: bool = True, use_cache: bool = True) -> DocumentExtraction:
+    """
+    Extracts text and structure from a PDF.
+    Uses SHA-256 content caching to eliminate redundant processing.
+    """
+    file_hash = compute_file_hash(pdf_path)
+    cache_path = EXTRACTION_CACHE_DIR / f"{file_hash}.json"
+
+    if use_cache and cache_path.exists():
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            pages = [
+                PageExtraction(
+                    page_number=p["page_number"],
+                    text=p["text"],
+                    used_ocr=p.get("used_ocr", False),
+                    tables=p.get("tables", []),
+                )
+                for p in data.get("pages", [])
+            ]
+            logger.info("Using cached PDF extraction for %s (hash: %s)", pdf_path, file_hash[:8])
+            return DocumentExtraction(
+                pages=pages,
+                full_text=data.get("full_text", ""),
+                keywords=data.get("keywords", []),
+            )
+        except Exception as e:
+            logger.warning("Cache read failed for %s: %s", pdf_path, e)
+
     doc = fitz.open(pdf_path)
     pages: list[PageExtraction] = []
 
@@ -105,58 +144,54 @@ def extract_pdf(pdf_path: str, extract_tables: bool = True) -> DocumentExtractio
             used_ocr = True
 
         cleaned = _clean_text(raw_text)
-        tables = _extract_tables(pdf_path, i) if extract_tables else []
+        tables = _extract_tables(page) if extract_tables else []
 
         pages.append(PageExtraction(page_number=i, text=cleaned, used_ocr=used_ocr, tables=tables))
 
     doc.close()
 
     full_text = "\n\n".join(p.text for p in pages)
-
-    # spaCy pass mainly for sentence boundaries downstream (chunking)
-    nlp = get_nlp()
-    if nlp is not None:
-        _ = nlp(full_text[:1_000_000])
-
     keywords = extract_keywords(full_text)
+    extraction = DocumentExtraction(pages=pages, full_text=full_text, keywords=keywords)
 
-    return DocumentExtraction(pages=pages, full_text=full_text, keywords=keywords)
+    if use_cache:
+        try:
+            cache_data = {
+                "hash": file_hash,
+                "full_text": full_text,
+                "keywords": keywords,
+                "pages": [asdict(p) for p in pages],
+            }
+            with open(cache_path, "w", encoding="utf-8") as f:
+                json.dump(cache_data, f, ensure_ascii=False)
+        except Exception as e:
+            logger.warning("Could not write extraction cache: %s", e)
+
+    return extraction
 
 
 def extract_keywords(text: str, top_n: int = 15) -> list[str]:
+    """Fast, deterministic keyword extraction using regex tokenization and frequency ranking."""
     if not text.strip():
         return []
-    kw_model = get_kw_model()
-    if kw_model is not None:
-        try:
-            pairs = kw_model.extract_keywords(
-                text,
-                keyphrase_ngram_range=(1, 3),
-                stop_words="english",
-                top_n=top_n,
-                use_mmr=True,
-                diversity=0.5,
-            )
-            return [kw for kw, _score in pairs]
-        except Exception:
-            pass
-    # Frequency-based fallback if KeyBERT is unavailable
-    words = re.findall(r"\b[A-Za-z]{4,}\b", text.lower())
-    common = {"this", "that", "with", "from", "have", "course", "unit", "module"}
-    filtered = [w for w in words if w not in common]
+    words = re.findall(r"\b[A-Za-z][A-Za-z0-9_-]{2,}\b", text.lower())
+    common = {
+        "this", "that", "with", "from", "have", "course", "unit", "module",
+        "will", "shall", "each", "both", "their", "about", "which", "there",
+        "been", "were", "when", "where", "into", "more", "such", "than",
+        "then", "also", "only", "other", "some", "time", "very", "what",
+        "these", "those", "after", "before", "during", "while", "using",
+        "based", "used", "must", "make", "made", "good", "well", "page",
+        "university", "department", "semester", "academic", "student", "faculty"
+    }
+    filtered = [w for w in words if w not in common and len(w) > 3]
     from collections import Counter
     return [w for w, _ in Counter(filtered).most_common(top_n)]
 
 
 def sentence_chunks(text: str, target_chars: int = 1000, overlap_sentences: int = 2) -> list[str]:
-    """Sentence-aware chunking used before embedding — keeps chunks under the
-    embedding model's context and avoids cutting mid-sentence."""
-    nlp = get_nlp()
-    if nlp is not None:
-        doc = nlp(text[:1_000_000])
-        sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
-    else:
-        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    """Fast sentence-aware chunking without neural model pipeline overhead."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
 
     chunks: list[str] = []
     current: list[str] = []
