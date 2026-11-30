@@ -139,7 +139,7 @@ def _extract_one_sentence_problem(abstract: str, title: str) -> str:
     return f"Addresses core algorithmic and empirical challenges in {title[:60]}."
 
 
-def fetch_verified_research_papers(topics: List[str], count: int = 6) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: bool = True, course_name: str = "") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Query OpenAlex (with arXiv fallback) using course topics.
     Returns (papers_list, audit_records).
@@ -151,8 +151,12 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6) -> Tuple[L
     for topic in topics:
         if len(papers) >= count:
             break
-        query = urllib.parse.quote_plus(f"{topic} machine learning")
-        openalex_url = f"https://api.openalex.org/works?search={query}&per_page=3&sort=cited_by_count:desc"
+        if is_ml:
+            query_text = f"{topic} machine learning" if "machine learning" not in topic.lower() else topic
+        else:
+            query_text = f"{course_name} {topic}".strip() if course_name and course_name.lower() not in topic.lower() else str(topic).strip()
+        query = urllib.parse.quote_plus(query_text)
+        openalex_url = f"https://api.openalex.org/works?search={query}&per_page=3"
         resp = fetch_url(openalex_url)
 
         audit_entry = {
@@ -600,44 +604,60 @@ def get_verified_prerequisites(context: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def get_verified_real_life_scenarios(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    7 realistic scenarios grounded strictly in concepts from the 6 ML005 syllabus modules:
-    Module 1: Foundations / Model Evaluation
-    Module 2: Data Preprocessing
-    Module 3: Supervised Learning
-    Module 4: Ensembles & Clustering
-    Module 5: Dimensionality Reduction & Probabilistic Models
-    Module 6: Reinforcement Learning
+    Realistic scenarios grounded in course concepts:
+    For Machine Learning (ML005): 7 scenarios grounded strictly in ML syllabus concepts.
+    For non-ML courses: derived dynamically from canonical modules.
     """
-    return [
-        {
-            "scenario": "Email Spam Filtering and Malicious Phishing Detection",
-            "concept": "Naive Bayes Classifier and Text Tokenization (Module 3)",
-        },
-        {
-            "scenario": "Automated Medical Diagnostic Tumor Classification (Malignant vs Benign)",
-            "concept": "Logistic Regression and Support Vector Machines (Module 3)",
-        },
-        {
-            "scenario": "Banking Credit Card Fraud and Anomalous Transaction Detection",
-            "concept": "Random Forests and Isolation Forests (Module 4)",
-        },
-        {
-            "scenario": "Retail Customer Market Segmentation for Personalized Marketing",
-            "concept": "K-Means Clustering and Hierarchical Clustering (Module 4)",
-        },
-        {
-            "scenario": "Genomic High-Dimensional Expression Analysis and Image Compression",
-            "concept": "Principal Component Analysis (PCA) Dimensionality Reduction (Module 5)",
-        },
-        {
-            "scenario": "Autonomous Mobile Robot Collision Avoidance and Grid Navigation",
-            "concept": "Q-Learning and Markov Decision Processes (Module 6)",
-        },
-        {
-            "scenario": "Urban Residential Property Value Appraisal and Price Prediction",
-            "concept": "Multiple Linear Regression with Ridge and Lasso Regularization (Module 1 & 3)",
-        },
-    ]
+    course = context.get("course") or {}
+    c_name = str(course.get("course_name") or "").lower()
+    c_code = str(course.get("course_code") or "").lower()
+    is_ml = any(k in c_name for k in ["machine learning", "deep learning", "artificial intelligence"]) or any(k in c_code for k in ["ml005", "ml101", "cs401"])
+
+    if is_ml:
+        return [
+            {
+                "scenario": "Email Spam Filtering and Malicious Phishing Detection",
+                "concept": "Naive Bayes Classifier and Text Tokenization (Module 3)",
+            },
+            {
+                "scenario": "Automated Medical Diagnostic Tumor Classification (Malignant vs Benign)",
+                "concept": "Logistic Regression and Support Vector Machines (Module 3)",
+            },
+            {
+                "scenario": "Banking Credit Card Fraud and Anomalous Transaction Detection",
+                "concept": "Random Forests and Isolation Forests (Module 4)",
+            },
+            {
+                "scenario": "Retail Customer Market Segmentation for Personalized Marketing",
+                "concept": "K-Means Clustering and Hierarchical Clustering (Module 4)",
+            },
+            {
+                "scenario": "Genomic High-Dimensional Expression Analysis and Image Compression",
+                "concept": "Principal Component Analysis (PCA) Dimensionality Reduction (Module 5)",
+            },
+            {
+                "scenario": "Autonomous Mobile Robot Collision Avoidance and Grid Navigation",
+                "concept": "Q-Learning and Markov Decision Processes (Module 6)",
+            },
+            {
+                "scenario": "Urban Residential Property Value Appraisal and Price Prediction",
+                "concept": "Multiple Linear Regression with Ridge and Lasso Regularization (Module 1 & 3)",
+            },
+        ]
+
+    # Non-ML course: derive dynamically from course canonical modules
+    can_mods = context.get("modules") or context.get("canonical_modules") or []
+    scenarios = []
+    for m_idx, m in enumerate(can_mods):
+        if isinstance(m, dict):
+            m_title = m.get("module_name") or m.get("title") or m.get("name") or ""
+            m_no = m.get("module_no") or (m_idx + 1)
+            if m_title and not m_title.lower().startswith("module "):
+                scenarios.append({
+                    "scenario": f"Practical application and operational analysis of {m_title}",
+                    "concept": f"{m_title} (Module {m_no})",
+                })
+    return scenarios
 
 
 # =========================================================================
@@ -658,6 +678,12 @@ def get_or_create_verified_context(
     """
     cache_file = CACHE_DIR / f"verification_cache_{course_id}.json"
     
+    # Check course domain
+    course_info = context.get("course") or {}
+    course_name = str(course_info.get("course_name") or "").strip()
+    course_code = str(course_info.get("course_code") or "").strip()
+    is_ml = any(k in course_name.lower() for k in ["machine learning", "deep learning", "artificial intelligence"]) or any(k in course_code.lower() for k in ["ml005", "ml101", "cs401"])
+
     # Check cache in DB or file
     cached_data = None
     if not force_refresh:
@@ -683,22 +709,48 @@ def get_or_create_verified_context(
                 logger.debug("File cache read failed: %s", e)
 
     if cached_data and isinstance(cached_data, dict):
-        expires_at_str = cached_data.get("_expires_at")
-        if expires_at_str:
-            try:
-                exp_dt = datetime.fromisoformat(expires_at_str)
-                if datetime.now(timezone.utc) < exp_dt:
-                    logger.info("Using cached external verification data for course %s (valid until %s)", course_id, expires_at_str)
-                    return cached_data
-            except Exception:
-                pass
+        cached_is_ml = cached_data.get("_is_ml")
+        # Invalidate stale cross-course cache if non-ML course has ML data
+        if not is_ml and (cached_is_ml is True or any("machine learning" in str(p.get("title", "")).lower() for p in cached_data.get("research_papers", []))):
+            cached_data = None
+        else:
+            expires_at_str = cached_data.get("_expires_at")
+            if expires_at_str:
+                try:
+                    exp_dt = datetime.fromisoformat(expires_at_str)
+                    if datetime.now(timezone.utc) < exp_dt:
+                        logger.info("Using cached external verification data for course %s (valid until %s)", course_id, expires_at_str)
+                        return cached_data
+                except Exception:
+                    pass
 
     # Fast deterministic path for automated test suites
     if os.environ.get("TESTING") == "1" and not force_refresh:
         prereqs = get_verified_prerequisites(context)
         scenarios = get_verified_real_life_scenarios(context)
+        if not is_ml:
+            return {
+                "_expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+                "_is_ml": False,
+                "verified_at": datetime.now(timezone.utc).isoformat(),
+                "research_papers": [],
+                "problem_statements": [],
+                "reference_books": [],
+                "ebooks": [],
+                "companies": [],
+                "guest_speakers": [],
+                "technical_competitions": [],
+                "top_university_courses": [],
+                "web_links": [],
+                "mooc_courses": [],
+                "prerequisites": prereqs,
+                "future_courses": [],
+                "real_life_scenarios": scenarios,
+                "audit_trail": [{"testing_mode": True, "is_ml": False}],
+            }
         return {
             "_expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+            "_is_ml": True,
             "verified_at": datetime.now(timezone.utc).isoformat(),
             "research_papers": [
                 {
@@ -818,15 +870,32 @@ def get_or_create_verified_context(
             "audit_trail": [{"testing_mode": True}],
         }
 
-    logger.info("Executing external verification checks for course %s...", course_id)
+    logger.info("Executing external verification checks for course %s (is_ml=%s)...", course_id, is_ml)
     all_audits: List[Dict[str, Any]] = []
 
     # 1. Research Papers
     parsed_syl = context.get("parsed_syllabus") or {}
-    kw = parsed_syl.get("keywords") or [
-        "supervised learning", "ensemble learning", "dimensionality reduction", "reinforcement learning"
-    ]
-    papers, paper_audits = fetch_verified_research_papers(kw, count=6)
+    if is_ml:
+        kw = parsed_syl.get("keywords") or [
+            "supervised learning", "ensemble learning", "dimensionality reduction", "reinforcement learning"
+        ]
+        papers, paper_audits = fetch_verified_research_papers(kw, count=6, is_ml=True, course_name=course_name)
+    else:
+        kw = parsed_syl.get("keywords")
+        if not kw:
+            can_mods = context.get("modules") or context.get("canonical_modules") or []
+            mod_titles = [m.get("title") or m.get("name") or m.get("module_name") for m in can_mods if isinstance(m, dict)]
+            mod_titles = [t for t in mod_titles if t and not t.lower().startswith("module ")]
+            if mod_titles:
+                kw = mod_titles[:4]
+            elif course_name:
+                kw = [course_name]
+            else:
+                kw = []
+        if kw:
+            papers, paper_audits = fetch_verified_research_papers(kw, count=6, is_ml=False, course_name=course_name)
+        else:
+            papers, paper_audits = [], []
     all_audits.extend(paper_audits)
 
     # 2. Problem Statements from papers
@@ -843,17 +912,30 @@ def get_or_create_verified_context(
         })
 
     # 3. Reference Books & E-Books
-    raw_refs = parsed_syl.get("references") or []
+    raw_refs = parsed_syl.get("references") or context.get("references") or []
+    raw_tbs = parsed_syl.get("textbooks") or context.get("textbooks") or []
     verified_refs: List[Dict[str, Any]] = []
     verified_ebooks: List[Dict[str, Any]] = []
 
-    known_book_candidates = [
-        ("Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow", "Aurélien Géron"),
-        ("The Elements of Statistical Learning", "Trevor Hastie"),
-        ("Pattern Recognition and Machine Learning", "Christopher Bishop"),
-        ("Machine Learning: A Probabilistic Perspective", "Kevin Murphy"),
-    ]
-    for b_title, b_author in known_book_candidates:
+    candidate_books = []
+    for b in (raw_refs + raw_tbs):
+        if isinstance(b, dict):
+            t = b.get("title")
+            a = b.get("author") or b.get("authors") or ""
+            if t:
+                candidate_books.append((t, a))
+        elif isinstance(b, str) and b.strip() and b.strip() != "NA":
+            candidate_books.append((b.strip(), ""))
+
+    if not candidate_books and is_ml:
+        candidate_books = [
+            ("Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow", "Aurélien Géron"),
+            ("The Elements of Statistical Learning", "Trevor Hastie"),
+            ("Pattern Recognition and Machine Learning", "Christopher Bishop"),
+            ("Machine Learning: A Probabilistic Perspective", "Kevin Murphy"),
+        ]
+
+    for b_title, b_author in candidate_books:
         b_res = verify_book_with_open_library(b_title, b_author)
         if b_res:
             verified_refs.append(b_res)
@@ -874,28 +956,32 @@ def get_or_create_verified_context(
                     "available_in_library": "No",
                 })
 
-    # 4. Companies
-    companies, company_audits = get_verified_companies()
-    all_audits.extend(company_audits)
+    # 4-8. External candidates (ML specific)
+    if is_ml:
+        companies, company_audits = get_verified_companies()
+        all_audits.extend(company_audits)
 
-    # 5. Guest Speakers
-    speakers, speaker_audits = get_verified_guest_speakers()
-    all_audits.extend(speaker_audits)
+        speakers, speaker_audits = get_verified_guest_speakers()
+        all_audits.extend(speaker_audits)
 
-    # 6. Competitions
-    competitions, comp_audits = get_verified_competitions()
-    all_audits.extend(comp_audits)
+        competitions, comp_audits = get_verified_competitions()
+        all_audits.extend(comp_audits)
 
-    # 7. Top University Courses
-    uni_courses, uni_audits = get_verified_top_university_courses()
-    all_audits.extend(uni_audits)
+        uni_courses, uni_audits = get_verified_top_university_courses()
+        all_audits.extend(uni_audits)
 
-    # 8. Web Links & MOOCs
-    web_links, web_audits = get_verified_web_links()
-    all_audits.extend(web_audits)
+        web_links, web_audits = get_verified_web_links()
+        all_audits.extend(web_audits)
 
-    moocs, mooc_audits = get_verified_moocs()
-    all_audits.extend(mooc_audits)
+        moocs, mooc_audits = get_verified_moocs()
+        all_audits.extend(mooc_audits)
+    else:
+        companies, speakers, competitions, uni_courses, web_links, moocs = [], [], [], [], [], []
+        all_audits.append({
+            "course": course_code,
+            "status": "skipped_non_ml",
+            "message": "Non-ML course: external speakers, competitions, top uni courses, web links, and MOOCs left as NA to prevent cross-course hallucination."
+        })
 
     # 9. Prerequisites & Scenarios
     prereqs = get_verified_prerequisites(context)
@@ -904,6 +990,7 @@ def get_or_create_verified_context(
     expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
     verified_data = {
         "_expires_at": expires_at,
+        "_is_ml": is_ml,
         "verified_at": datetime.now(timezone.utc).isoformat(),
         "research_papers": papers,
         "problem_statements": problem_stmts,
