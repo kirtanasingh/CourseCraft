@@ -564,7 +564,7 @@ export function QuestionPaperScreen() {
           );
         }
 
-        if (job.status === "complete" || job.status === "partial") {
+        if (job.status === "complete" || job.status === "partial" || (job.status as string) === "completed") {
           clearInterval(pollingRef.current!);
           setAnalyzing(false);
 
@@ -592,16 +592,21 @@ export function QuestionPaperScreen() {
 
           if (job.status === "partial") {
             toast.warning("Analysis complete with warnings", {
-              description: "Some pages are scanned images and could not be analyzed.",
+              description: job.current_message || "Some pages are scanned images and could not be analyzed.",
             });
           } else {
-            toast.success("All files analyzed successfully!");
+            toast.success(job.current_message || "All reference materials analyzed successfully!");
           }
         } else if (job.status === "failed") {
           clearInterval(pollingRef.current!);
           setAnalyzing(false);
-          setUploadError(job.error || job.current_message || "Document analysis failed.");
-          toast.error("Analysis job failed", { description: job.error || job.current_message });
+          const errorMsg =
+            job.error ||
+            (job.current_message && !job.current_message.toLowerCase().includes("successfully")
+              ? job.current_message
+              : "Document analysis failed.");
+          setUploadError(errorMsg);
+          toast.error("Analysis job failed", { description: errorMsg });
         }
       } catch (err: any) {
         clearInterval(pollingRef.current!);
