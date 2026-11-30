@@ -478,19 +478,36 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     textbooks = canonical_books.get("textbooks") or []
     references = canonical_books.get("reference_books") or []
 
-    # Ensure all 4 course book slots (T1..T4) are provided for module mapping with T4 mapped to Module 6
-    tb_candidates = list(textbooks)
-    sutton_book = next((r for r in references if "sutton" in r.lower() or "reinforcement learning" in r.lower()), None)
+    # Build candidate textbooks list (up to 4) preserving ordering and uniqueness
+    tb_candidates = []
+    seen = set()
+    for b in textbooks:
+        b_clean = str(b).strip()
+        if b_clean and b_clean not in seen and not is_uploaded_notes_or_test_file(b_clean):
+            tb_candidates.append(b_clean)
+            seen.add(b_clean)
+
+    sutton_book = next((r for r in references if "sutton" in str(r).lower() or "reinforcement learning" in str(r).lower()), None)
     other_refs = [r for r in references if r != sutton_book and not is_uploaded_notes_or_test_file(r)]
+
+    # Backfill slots from other references if fewer than 4 textbooks, without inventing items
     for r in other_refs:
-        if len(tb_candidates) < 3 and r not in tb_candidates:
-            tb_candidates.append(r)
-    if sutton_book and sutton_book not in tb_candidates:
-        tb_candidates.append(sutton_book)
-    while len(tb_candidates) < 4 and other_refs:
-        for r in other_refs:
-            if r not in tb_candidates:
-                tb_candidates.append(r)
+        r_clean = str(r).strip()
+        if len(tb_candidates) < 3 and r_clean not in seen:
+            tb_candidates.append(r_clean)
+            seen.add(r_clean)
+
+    if sutton_book:
+        s_clean = str(sutton_book).strip()
+        if s_clean not in seen and len(tb_candidates) < 4:
+            tb_candidates.append(s_clean)
+            seen.add(s_clean)
+
+    for r in other_refs:
+        r_clean = str(r).strip()
+        if len(tb_candidates) < 4 and r_clean not in seen:
+            tb_candidates.append(r_clean)
+            seen.add(r_clean)
 
     tb_mod_mapping = {"T1": "1, 2, 3", "T2": "1, 2, 3, 4, 5", "T3": "4, 5", "T4": "6"}
     ref_mod_mapping = {"R1": "2, 3", "R2": "1, 3, 4", "R3": "6"}
