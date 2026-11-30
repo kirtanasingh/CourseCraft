@@ -154,9 +154,14 @@ def run_pipeline(
             raise OrchestratorError(all_failed)
 
     
+    job.current_agent = "A17_DocumentAssembler"
+    job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "running"}
+    db.commit()
+
     course = db.get(Course, uuid.UUID(context.course.course_id))
     course.context_snapshot = context.model_dump(mode="json")
 
+    job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "complete"}
     job.status = "complete"
     job.current_agent = None
     db.commit()
