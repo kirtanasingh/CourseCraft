@@ -5,6 +5,7 @@ import sys
 import os
 import time
 import unittest
+import uuid
 from unittest import mock
 from pathlib import Path
 
@@ -155,6 +156,84 @@ class TestP02SecretHandling(unittest.TestCase):
                 self.fail("Settings should have raised ValidationError when DATABASE_URL is missing")
             except (ValidationError, Exception) as e:
                 self.assertTrue(True)
+
+
+class TestP03CourseResponseSerialization(unittest.TestCase):
+    """P0-3: Course response models must serialize non-standard program strings without HTTP 500."""
+
+    def test_course_response_accepts_all_branches_program(self):
+        """PE1011 institutional courses have program='B.Tech (All Branches)'."""
+        from app.api.routes.courses import CourseResponse
+        data = {
+            "id": uuid.uuid4(),
+            "course_name": "Physical Education",
+            "course_code": "PE1011",
+            "semester": "Semester I",
+            "status": "draft",
+            "program": "B.Tech (All Branches)",
+            "syllabus_path": None,
+        }
+        resp = CourseResponse(**data)
+        self.assertEqual(resp.program, "B.Tech (All Branches)")
+
+    def test_course_response_accepts_empty_string_program(self):
+        """Untitled or migrated courses may have program=''."""
+        from app.api.routes.courses import CourseResponse
+        data = {
+            "id": uuid.uuid4(),
+            "course_name": "Generic Course",
+            "course_code": "GEN101",
+            "semester": "Semester I",
+            "status": "draft",
+            "program": "",
+            "syllabus_path": None,
+        }
+        resp = CourseResponse(**data)
+        self.assertEqual(resp.program, "")
+
+    def test_course_response_accepts_none_program(self):
+        """Courses with null program must serialize cleanly."""
+        from app.api.routes.courses import CourseResponse
+        data = {
+            "id": uuid.uuid4(),
+            "course_name": "Generic Course",
+            "course_code": "GEN101",
+            "semester": "Semester I",
+            "status": "draft",
+            "program": None,
+            "syllabus_path": None,
+        }
+        resp = CourseResponse(**data)
+        self.assertIsNone(resp.program)
+
+    def test_course_create_request_accepts_any_string_or_none(self):
+        """CourseCreateRequest must not crash on arbitrary department/program strings."""
+        from app.api.routes.courses import CourseCreateRequest
+        req = CourseCreateRequest(
+            course_name="Test",
+            code="T101",
+            semester="Semester 1",
+            program="B.Tech (All Branches)",
+        )
+        self.assertEqual(req.program, "B.Tech (All Branches)")
+
+
+class TestP04MissingDataImport(unittest.TestCase):
+    """P0-4: check_documents_missing_data route must have get_missing_data_report imported."""
+
+    def test_get_missing_data_report_is_imported(self):
+        """Verify get_missing_data_report exists in generate route namespace."""
+        import app.api.routes.generate as gen_mod
+        self.assertTrue(hasattr(gen_mod, "get_missing_data_report"))
+        self.assertTrue(callable(gen_mod.get_missing_data_report))
+
+    def test_get_missing_data_report_runs_on_empty_and_valid_context(self):
+        """get_missing_data_report must return dictionary with missing_critical and warnings."""
+        from app.services.export_service import get_missing_data_report
+        res = get_missing_data_report({})
+        self.assertIn("missing_critical", res)
+        self.assertIn("warnings", res)
+        self.assertIn("ready", res)
 
 
 if __name__ == "__main__":

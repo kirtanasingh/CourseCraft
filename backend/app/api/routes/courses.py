@@ -25,7 +25,7 @@ class CourseCreateRequest(BaseModel):
     course_name: str
     code: str
     semester: str
-    program: ProgramName
+    program: Optional[str] = None
 
 
 class CourseUpdateRequest(BaseModel):
@@ -33,7 +33,7 @@ class CourseUpdateRequest(BaseModel):
     code: Optional[str] = None
     semester: Optional[str] = None
     status: Optional[str] = None
-    program: Optional[ProgramName] = None
+    program: Optional[str] = None
 
 
 class CourseResponse(BaseModel):
@@ -42,7 +42,7 @@ class CourseResponse(BaseModel):
     course_code: str
     semester: str
     status: str
-    program: Optional[ProgramName] = None
+    program: Optional[str] = None
     syllabus_path: Optional[str] = None
 
     class Config:
