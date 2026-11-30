@@ -763,20 +763,22 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if c_i < len(t54.rows[0].cells):
             set_cell_text(t54.rows[0].cells[c_i], h)
 
-    best_resources = [
-        (1, "Foundations and Model Evaluation", "Tom M. Mitchell — Machine Learning, McGraw-Hill, 1997", "Aurélien Géron — Hands-On Machine Learning with Scikit-Learn, Keras and TensorFlow, 2nd Ed., O'Reilly"),
-        (2, "Data Preprocessing and Feature Engineering", "Tom M. Mitchell — Machine Learning, McGraw-Hill, 1997", "Aurélien Géron — Hands-On Machine Learning with Scikit-Learn, Keras and TensorFlow, 2nd Ed., O'Reilly"),
-        (3, "Supervised Learning", "Christopher M. Bishop — Pattern Recognition and Machine Learning, Springer, 2006", "Trevor Hastie, Robert Tibshirani, Jerome Friedman — The Elements of Statistical Learning, 2nd Ed., Springer"),
-        (4, "Ensemble Learning, Clustering and Pattern Mining", "Christopher M. Bishop — Pattern Recognition and Machine Learning, Springer, 2006", "Trevor Hastie, Robert Tibshirani, Jerome Friedman — The Elements of Statistical Learning, 2nd Ed., Springer"),
-        (5, "Dimensionality Reduction, Probabilistic Models and Time Series", "Christopher M. Bishop — Pattern Recognition and Machine Learning, Springer, 2006", "Trevor Hastie, Robert Tibshirani, Jerome Friedman — The Elements of Statistical Learning, 2nd Ed., Springer"),
-        (6, "Reinforcement Learning", "Richard S. Sutton, Andrew G. Barto — Reinforcement Learning: An Introduction, 2nd Ed., MIT Press, 2018", "Primary Research Publications & Tutorials"),
-    ]
+    modules = context.get("modules") or []
+    textbooks = context.get("textbooks") or []
+    references = context.get("references") or []
 
     for m_idx in range(6):
         r_idx = m_idx + 2
         if r_idx < len(t54.rows):
             r = t54.rows[r_idx]
-            m_num, m_title, tb_full, ref_full = best_resources[m_idx]
+            m_num = m_idx + 1
+            if m_idx < len(modules):
+                m_title = modules[m_idx].get("title", f"Module {m_num}")
+            else:
+                m_title = f"Module {m_num}"
+            tb_full = textbooks[m_idx % len(textbooks)] if textbooks else "NA"
+            ref_full = references[m_idx % len(references)] if references else "NA"
+
             set_cell_text(r.cells[0], str(m_num))
             set_cell_text(r.cells[1], m_title)
             if len(r.cells) > 2:

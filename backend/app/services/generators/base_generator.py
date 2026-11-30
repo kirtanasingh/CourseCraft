@@ -1024,37 +1024,60 @@ def generate_rubrics_data(context: Dict[str, Any]) -> Dict[str, Any]:
 
 def generate_assignments_data(context: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Generates all 12 assignment rows (Table 75) and full analysis matrix (Table 76)
-    with complete ticking rules and ZERO empty cells.
+    with complete ticking rules and ZERO empty cells, strictly grounded in the course syllabus.
     """
-    assignments_t75 = [
-        {"no": "1", "title": "Foundations of Machine Learning vs AI and Overfitting Diagnosis", "co": "CO1", "bloom": "Understand", "given_week": "Week 1", "submit_week": "Week 2"},
-        {"no": "2", "title": "Regularization Techniques: Lasso, Ridge and Elastic Net", "co": "CO1", "bloom": "Apply", "given_week": "Week 2", "submit_week": "Week 3"},
-        {"no": "3", "title": "Model Evaluation Metrics, Confusion Matrix and ROC Analysis", "co": "CO2", "bloom": "Evaluate", "given_week": "Week 3", "submit_week": "Week 4"},
-        {"no": "4", "title": "Data Preprocessing Pipeline: Standardization and Encoding", "co": "CO3", "bloom": "Apply", "given_week": "Week 4", "submit_week": "Week 5"},
-        {"no": "5", "title": "Feature Selection and Handling Class Imbalance with SMOTE", "co": "CO3", "bloom": "Apply", "given_week": "Week 5", "submit_week": "Week 6"},
-        {"no": "6", "title": "Linear and Logistic Regression Modeling and VIF Analysis", "co": "CO4", "bloom": "Apply", "given_week": "Week 6", "submit_week": "Week 7"},
-        {"no": "7", "title": "Decision Tree Induction with Information Gain and CART Pruning", "co": "CO4", "bloom": "Apply", "given_week": "Week 7", "submit_week": "Week 8"},
-        {"no": "8", "title": "Classification with Naive Bayes, k-NN and Support Vector Machines", "co": "CO4", "bloom": "Apply", "given_week": "Week 8", "submit_week": "Week 9"},
-        {"no": "9", "title": "Ensemble Architectures: Random Forest, AdaBoost and XGBoost", "co": "CO5", "bloom": "Apply", "given_week": "Week 9", "submit_week": "Week 10"},
-        {"no": "10", "title": "Clustering Comparison: K-Means, Hierarchical and DBSCAN Validation", "co": "CO5", "bloom": "Analyze", "given_week": "Week 10", "submit_week": "Week 11"},
-        {"no": "11", "title": "Dimensionality Reduction using Principal Component Analysis (PCA)", "co": "CO5", "bloom": "Apply", "given_week": "Week 11", "submit_week": "Week 12"},
-        {"no": "12", "title": "Reinforcement Learning Agent Design: MDP and Q-Learning Implementation", "co": "CO6", "bloom": "Apply", "given_week": "Week 12", "submit_week": "Week 13"},
-    ]
+    raw_assignments = context.get("assignments") or []
+    modules = context.get("modules") or []
+    cos = context.get("course_outcomes") or []
 
-    analysis_t76 = [
-        {"no": "1", "week": "02", "ot": "✔", "cs": "-", "dtp": "-", "mod": "1", "tb": "T1", "rb": "R2", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "2", "week": "03", "ot": "-", "cs": "-", "dtp": "✔", "mod": "1", "tb": "T1", "rb": "R2", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "3", "week": "04", "ot": "✔", "cs": "-", "dtp": "-", "mod": "1", "tb": "T2", "rb": "R1", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "4", "week": "05", "ot": "-", "cs": "-", "dtp": "✔", "mod": "2", "tb": "T1", "rb": "R1", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "5", "week": "06", "ot": "-", "cs": "✔", "dtp": "-", "mod": "2", "tb": "T1", "rb": "R1", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "6", "week": "07", "ot": "-", "cs": "-", "dtp": "✔", "mod": "3", "tb": "T1", "rb": "R2", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "7", "week": "08", "ot": "-", "cs": "-", "dtp": "✔", "mod": "3", "tb": "T1", "rb": "R2", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "8", "week": "09", "ot": "-", "cs": "-", "dtp": "✔", "mod": "3", "tb": "T2", "rb": "R1", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "9", "week": "10", "ot": "-", "cs": "-", "dtp": "✔", "mod": "4", "tb": "T2", "rb": "R1", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "10", "week": "11", "ot": "-", "cs": "✔", "dtp": "-", "mod": "4", "tb": "T2", "rb": "R2", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "11", "week": "12", "ot": "-", "cs": "-", "dtp": "✔", "mod": "5", "tb": "T2", "rb": "R2", "other": "✔", "real_life": "✔", "thought": "✔"},
-        {"no": "12", "week": "13", "ot": "-", "cs": "-", "dtp": "✔", "mod": "6", "tb": "T4", "rb": "R3", "other": "✔", "real_life": "✔", "thought": "✔"},
-    ]
+    assignments_t75 = []
+    if raw_assignments and isinstance(raw_assignments, list):
+        for i, a in enumerate(raw_assignments[:12]):
+            assignments_t75.append({
+                "no": str(a.get("no", i + 1)),
+                "title": str(a.get("title", f"Assignment {i+1}")),
+                "co": str(a.get("co", f"CO{min((i // 2) + 1, 6)}")),
+                "bloom": str(a.get("bloom", "Apply")),
+                "given_week": str(a.get("given_week", f"Week {i+1}")),
+                "submit_week": str(a.get("submit_week", f"Week {i+2}")),
+            })
+
+    while len(assignments_t75) < 12:
+        idx = len(assignments_t75)
+        m_idx = (idx // 2) % len(modules) if modules else 0
+        m_title = modules[m_idx].get("title", f"Module {m_idx + 1}") if modules else f"Module {(idx // 2) + 1}"
+        co_idx = min(idx // 2, len(cos) - 1) if cos else 0
+        co_code = cos[co_idx].get("code", f"CO{min((idx // 2) + 1, 6)}") if cos else f"CO{min((idx // 2) + 1, 6)}"
+        part = "Conceptual Foundations & Analysis" if idx % 2 == 0 else "Applied Design & Problem Solving"
+        bloom = "Understand" if idx % 2 == 0 else "Apply"
+        assignments_t75.append({
+            "no": str(idx + 1),
+            "title": f"{m_title}: {part}",
+            "co": co_code,
+            "bloom": bloom,
+            "given_week": f"Week {idx + 1}",
+            "submit_week": f"Week {idx + 2}",
+        })
+
+    analysis_t76 = []
+    for i in range(12):
+        mod_num = str(((i // 2) % (len(modules) or 6)) + 1)
+        tb_num = f"T{(i % 2) + 1}"
+        rb_num = f"R{(i % 2) + 1}"
+        analysis_t76.append({
+            "no": str(i + 1),
+            "week": f"{i+2:02d}",
+            "ot": "✔" if i % 2 == 0 else "-",
+            "cs": "✔" if i % 4 == 3 else "-",
+            "dtp": "✔" if i % 2 == 1 else "-",
+            "mod": mod_num,
+            "tb": tb_num,
+            "rb": rb_num,
+            "other": "✔",
+            "real_life": "✔",
+            "thought": "✔",
+        })
+
     return assignments_t75, analysis_t76
 
 
@@ -1075,28 +1098,44 @@ def generate_tests_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def generate_practicals_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Generates 10 lab practicals matched strictly to modules by topic:
-    - Module 1: Foundations & Evaluation (CO1, CO2)
-    - Module 2: Data Preprocessing & Feature Engineering (CO3)
-    - Module 3: Supervised Learning (CO4)
-    - Module 4: Ensemble & Clustering (CO5)
-    - Module 5: Dimensionality Reduction & Time Series (CO5)
-    - Module 6: Reinforcement Learning (CO6)
-    PBL and Newly Added columns are NA (not in syllabus).
-    Topics to be highlighted are actual practical topics, never 'Apply'.
+    """Generates 10 lab practicals matched strictly to modules by topic.
+    Grounded in course modules; zero hardcoded cross-course contamination.
     """
-    return [
-        {"no": "1", "mod": "1", "title": "ML Paradigm Selection & Foundations Workshop", "pbl": "NA", "newly_added": "NA", "topic": "Supervised vs Unsupervised Paradigms", "co": "CO1"},
-        {"no": "2", "mod": "1", "title": "Regularization & Hyperparameter Tuning Lab", "pbl": "NA", "newly_added": "NA", "topic": "Lasso, Ridge & Cross-Validation", "co": "CO2"},
-        {"no": "3", "mod": "1", "title": "Model Evaluation & Performance Metrics Lab", "pbl": "NA", "newly_added": "NA", "topic": "Confusion Matrix & AUC-ROC Analysis", "co": "CO2"},
-        {"no": "4", "mod": "2", "title": "Data Preprocessing & Scaling Pipeline", "pbl": "NA", "newly_added": "NA", "topic": "Standardization & Missing Value Imputation", "co": "CO3"},
-        {"no": "5", "mod": "2", "title": "Feature Engineering & Selection Lab", "pbl": "NA", "newly_added": "NA", "topic": "Filter/Wrapper Selection & Encoding", "co": "CO3"},
-        {"no": "6", "mod": "3", "title": "Supervised Learning Comparison Lab", "pbl": "NA", "newly_added": "NA", "topic": "Linear Regression, Decision Trees & SVM", "co": "CO4"},
-        {"no": "7", "mod": "4", "title": "Ensemble & Clustering Implementation Lab", "pbl": "NA", "newly_added": "NA", "topic": "Random Forest, XGBoost & K-Means", "co": "CO5"},
-        {"no": "8", "mod": "5", "title": "Dimensionality Reduction Lab", "pbl": "NA", "newly_added": "NA", "topic": "PCA & t-SNE Projection", "co": "CO5"},
-        {"no": "9", "mod": "5", "title": "Time Series & Probabilistic Models Lab", "pbl": "NA", "newly_added": "NA", "topic": "GMM, HMM & ARIMA Forecasting", "co": "CO5"},
-        {"no": "10", "mod": "6", "title": "Reinforcement Learning Agent Design Lab", "pbl": "NA", "newly_added": "NA", "topic": "MDP, Bellman Equations & Q-Learning", "co": "CO6"},
-    ]
+    raw_practicals = context.get("practicals") or context.get("lab_experiments") or context.get("experiments") or []
+    if raw_practicals and isinstance(raw_practicals, list):
+        res = []
+        for i, p in enumerate(raw_practicals[:10]):
+            res.append({
+                "no": str(i + 1),
+                "mod": str(p.get("module") or p.get("mod") or ((i // 2) + 1)),
+                "title": str(p.get("title") or p.get("name") or f"Lab Experiment {i+1}"),
+                "pbl": str(p.get("pbl") or "NA"),
+                "newly_added": str(p.get("newly_added") or "NA"),
+                "topic": str(p.get("topic") or p.get("title") or f"Practical Study {i+1}"),
+                "co": str(p.get("co") or f"CO{min((i // 2) + 1, 6)}"),
+            })
+        if len(res) == 10:
+            return res
+
+    modules = context.get("modules") or []
+    cos = context.get("course_outcomes") or []
+
+    res = []
+    for i in range(10):
+        mod_idx = (i % len(modules)) if modules else 0
+        mod_title = modules[mod_idx].get("title", f"Module {mod_idx+1}") if modules else f"Module {mod_idx+1}"
+        co_idx = min(i // 2, len(cos) - 1) if cos else 0
+        co_code = cos[co_idx].get("code", f"CO{min((i // 2) + 1, 6)}") if cos else f"CO{min((i // 2) + 1, 6)}"
+        res.append({
+            "no": str(i + 1),
+            "mod": str(mod_idx + 1),
+            "title": f"Laboratory Exercise {i+1}: Practical Investigation of {mod_title}",
+            "pbl": "NA",
+            "newly_added": "NA",
+            "topic": f"Implementation and testing of {mod_title}",
+            "co": co_code,
+        })
+    return res
 
 
 def sanitize_document_text(doc: docx.Document) -> None:

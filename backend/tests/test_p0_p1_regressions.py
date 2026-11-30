@@ -236,5 +236,40 @@ class TestP04MissingDataImport(unittest.TestCase):
         self.assertIn("ready", res)
 
 
+class TestP11TemplateResidualsClean(unittest.TestCase):
+    """P1-1: Generated documents must never leak sample template strings or cross-course terms."""
+
+    def test_aap_no_sample_template_leaks_pe090(self):
+        """Verify no Colgate, INFT staffroom, IIT Kharagpur, TWSMA, or Machine Learning in PE090 AAP."""
+        import docx
+        from app.services.generators import aap_generator
+        ctx = {
+            "course": {
+                "course_name": "Physical Education",
+                "course_code": "PE090",
+                "semester": "Semester 1",
+                "program": "B.Tech in Computer Engineering",
+                "faculty_name": "Dr. Fitness Coach",
+                "academic_year": "2026-27",
+            },
+            "modules": [
+                {"title": "Foundations of Physical Fitness", "hours": 6, "content": "Fitness modules"},
+                {"title": "Cardio Training", "hours": 6, "content": "Cardio endurance"},
+            ],
+            "textbooks": ["Physical Fitness Manual"],
+            "references": ["Sports Science Reference"],
+        }
+        out_path = Path(backend_dir) / "storage" / "exports" / "test_p11_pe090_aap.docx"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        aap_generator.fill_aap_template(ctx, out_path)
+
+        doc = docx.Document(str(out_path))
+        full_text = " ".join([p.text for p in doc.paragraphs] + [c.text for t in doc.tables for r in t.rows for c in r.cells]).lower()
+
+        banned_sample_terms = ["twsma", "colgate", "inft staffroom", "iit kharagpur", "machine learning"]
+        for term in banned_sample_terms:
+            self.assertNotIn(term, full_text, f"Banned sample/cross-course term '{term}' leaked into generated PE090 AAP!")
+
+
 if __name__ == "__main__":
     unittest.main()
