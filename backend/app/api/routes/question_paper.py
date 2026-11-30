@@ -234,6 +234,22 @@ async def analyze_materials(
                 detail=f"File '{fname}' exceeds the 50 MB size limit ({file_size / (1024 * 1024):.1f} MB).",
             )
 
+        if ext == ".pdf" and not contents.startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid file content: '{fname}' is not a valid PDF document.",
+            )
+        if ext == ".pptx" and not contents.startswith(b"PK\x03\x04"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid file content: '{fname}' is not a valid PPTX document.",
+            )
+        if ext == ".ppt" and not contents.startswith(b"\xd0\xcf\x11\xe0"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid file content: '{fname}' is not a valid PPT document.",
+            )
+
         dest_filename = f"{uuid.uuid4()}_{fname}"
         dest_path = UPLOAD_DIR / dest_filename
         with open(dest_path, "wb") as buffer:
@@ -668,6 +684,23 @@ async def upload_reference_material(
         raise HTTPException(
             status_code=413,
             detail=f"File exceeds maximum allowed size of 25MB ({len(contents) / (1024 * 1024):.1f}MB uploaded).",
+        )
+
+    # 3. Validate content magic bytes (genuine PDF / PPTX signature)
+    if ext == ".pdf" and not contents.startswith(b"%PDF-"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file content: '{safe_filename}' is not a valid PDF document.",
+        )
+    if ext == ".pptx" and not contents.startswith(b"PK\x03\x04"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file content: '{safe_filename}' is not a valid PPTX document.",
+        )
+    if ext == ".ppt" and not contents.startswith(b"\xd0\xcf\x11\xe0"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file content: '{safe_filename}' is not a valid PPT document.",
         )
 
     try:

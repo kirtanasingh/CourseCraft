@@ -399,6 +399,32 @@ class TestP15UploadSecurity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.status_code, 413)
         self.assertIn("exceeds maximum allowed size", ctx.exception.detail)
 
+    async def test_invalid_pdf_content_magic_rejected(self):
+        """Uploading file with .pdf extension but invalid header bytes must raise HTTPException 400."""
+        from fastapi import HTTPException, UploadFile
+        import io
+        from unittest.mock import MagicMock
+        from app.api.routes.question_paper import upload_reference_material
+        from app.models.course import Course
+        from app.models.user import User
+
+        test_course_id = uuid.uuid4()
+        mock_user = User(id=uuid.uuid4(), email="p@vit.edu", full_name="P", hashed_password="pw")
+        mock_course = Course(id=test_course_id, user_id=mock_user.id, course_name="T", course_code="T1")
+        mock_db = MagicMock()
+        mock_db.get.return_value = mock_course
+
+        fake_pdf = UploadFile(filename="spoofed.pdf", file=io.BytesIO(b"MZ executable header dummy"))
+        with self.assertRaises(HTTPException) as ctx:
+            await upload_reference_material(
+                course_id=test_course_id,
+                file=fake_pdf,
+                db=mock_db,
+                user=mock_user,
+            )
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertIn("is not a valid PDF document", ctx.exception.detail)
+
 
 if __name__ == "__main__":
     unittest.main()

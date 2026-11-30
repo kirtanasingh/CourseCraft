@@ -52,6 +52,9 @@ async def _save_upload(file: UploadFile, course_id: uuid.UUID, kind: str) -> str
     if len(contents) > MAX_FILE_SIZE_MB * 1024 * 1024:
         raise HTTPException(status_code=413, detail=f"File exceeds {MAX_FILE_SIZE_MB}MB limit")
 
+    if not contents.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="Invalid file content: uploaded file is not a valid PDF document")
+
     course_dir = UPLOAD_DIR / str(course_id)
     course_dir.mkdir(parents=True, exist_ok=True)
     dest = course_dir / f"{kind}.pdf"

@@ -6,7 +6,7 @@ secret_names = ['GROQ_API_KEY', 'JWT_SECRET', 'REDIS_URL', 'DATABASE_URL', 'SUPA
 
 leaked_files = []
 for tf in tracked_files:
-    if 'node_modules' in tf or '.venv' in tf or not os.path.exists(tf) or tf.endswith(('.png', '.jpg', '.ico', '.docx', '.zip', '.pdf', '.example', '.md')):
+    if 'node_modules' in tf or 'venv' in tf or not os.path.exists(tf) or tf.endswith(('.png', '.jpg', '.ico', '.docx', '.zip', '.pdf', '.example', '.md')):
         continue
     try:
         with open(tf, 'r', encoding='utf-8', errors='ignore') as f:
