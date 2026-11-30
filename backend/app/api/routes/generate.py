@@ -14,7 +14,12 @@ logger = logging.getLogger(__name__)
 from fastapi.responses import FileResponse
 from app.models.aap_section import AAPSection
 from app.services.assembly_service import build_context_from_db, build_bundle_inputs
-from app.services.export_service import generate_aap_docx, document_filename, describe_generation_error
+from app.services.export_service import (
+    generate_aap_docx,
+    document_filename,
+    describe_generation_error,
+    get_missing_data_report,
+)
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
