@@ -299,5 +299,48 @@ class TestP12AgentPipelineProgress(unittest.TestCase):
         self.assertEqual(mock_job.status, "complete")
 
 
+class TestP14DeleteCourseCascade(unittest.TestCase):
+    """P1-4: delete_course must cascade delete ReferenceMaterial and QuestionPaperWorkflowDraft."""
+
+    def test_delete_course_queries_reference_materials_and_drafts(self):
+        """Verify delete_course issues delete() queries for ReferenceMaterial and drafts."""
+        from unittest.mock import MagicMock
+        from app.api.routes.courses import delete_course
+        from app.models.course import Course
+        from app.models.user import User
+        from app.models.question_paper import ReferenceMaterial, QuestionPaperWorkflowDraft
+
+        test_course_id = uuid.uuid4()
+        test_user_id = uuid.uuid4()
+
+        mock_user = User(id=test_user_id, email="prof@vit.edu", full_name="Prof", hashed_password="pw")
+        mock_course = Course(id=test_course_id, user_id=test_user_id, course_name="Test", course_code="T101")
+
+        mock_db = MagicMock()
+        mock_db.get.return_value = mock_course
+
+        deleted_models = []
+        def mock_query(model):
+            m_query = MagicMock()
+            def mock_filter(*args, **kwargs):
+                f_mock = MagicMock()
+                def mock_delete(*args, **kwargs):
+                    deleted_models.append(model)
+                f_mock.delete = mock_delete
+                f_mock.all.return_value = []
+                return f_mock
+            m_query.filter = mock_filter
+            return m_query
+
+        mock_db.query.side_effect = mock_query
+
+        delete_course(course_id=test_course_id, db=mock_db, user=mock_user)
+
+        self.assertIn(ReferenceMaterial, deleted_models, "delete_course must clean up ReferenceMaterial records!")
+        self.assertIn(QuestionPaperWorkflowDraft, deleted_models, "delete_course must clean up QuestionPaperWorkflowDraft records!")
+        mock_db.delete.assert_called_with(mock_course)
+        mock_db.commit.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

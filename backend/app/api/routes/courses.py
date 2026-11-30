@@ -14,7 +14,7 @@ from app.models.aap_section import AAPSection
 from app.models.section_version import SectionVersion
 from app.models.generation_job import GenerationJob
 from app.models.document_chunk import DocumentChunk
-from app.models.question_paper import QuestionPaper
+from app.models.question_paper import QuestionPaper, ReferenceMaterial, QuestionPaperWorkflowDraft
 from app.schemas.enums import ProgramName
 from app.services.analytics_service import log_activity_event
 
@@ -166,6 +166,8 @@ def delete_course(
     # Clean up all dependent records across all tables for complete isolation
     db.query(GenerationJob).filter(GenerationJob.course_id == course_id).delete()
     db.query(QuestionPaper).filter(QuestionPaper.course_id == course_id).delete()
+    db.query(ReferenceMaterial).filter(ReferenceMaterial.course_id == course_id).delete()
+    db.query(QuestionPaperWorkflowDraft).filter(QuestionPaperWorkflowDraft.course_id == course_id).delete()
     db.query(DocumentChunk).filter(DocumentChunk.course_id == course_id).delete()
     
     # Section versions
