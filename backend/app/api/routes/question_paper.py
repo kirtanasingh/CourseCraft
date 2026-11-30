@@ -1,6 +1,7 @@
 import copy
 import io
 import json
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -216,7 +217,8 @@ async def analyze_materials(
 
     # 2. Validate file types and sizes
     for f in files:
-        fname = f.filename or "uploaded_file"
+        raw_fname = f.filename or "uploaded_file"
+        fname = os.path.basename(raw_fname)
         ext = Path(fname).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
             raise HTTPException(
@@ -228,7 +230,7 @@ async def analyze_materials(
         file_size = len(contents)
         if file_size > MAX_FILE_SIZE_BYTES:
             raise HTTPException(
-                status_code=400,
+                status_code=413,
                 detail=f"File '{fname}' exceeds the 50 MB size limit ({file_size / (1024 * 1024):.1f} MB).",
             )
 
@@ -649,20 +651,37 @@ async def upload_reference_material(
     """Uploads a textbook PDF or PPT/PPTX slide deck, extracts text/notes, and indexes chunks."""
     _assert_course_owner(db, course_id, user)
 
+    # 1. Validate file extension and path traversal sanitization
+    raw_filename = file.filename or "uploaded_file"
+    safe_filename = os.path.basename(raw_filename)
+    ext = Path(safe_filename).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type '{ext}'. Allowed types: {', '.join(sorted(ALLOWED_EXTENSIONS))}",
+        )
+
+    # 2. Validate file size (max 25MB)
+    contents = await file.read()
+    max_size = 25 * 1024 * 1024
+    if len(contents) > max_size:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds maximum allowed size of 25MB ({len(contents) / (1024 * 1024):.1f}MB uploaded).",
+        )
+
     try:
         mods = json.loads(modules_covered) if modules_covered else []
     except Exception:
         mods = [modules_covered] if modules_covered else []
 
-    dest_filename = f"{uuid.uuid4()}_{file.filename}"
+    dest_filename = f"{uuid.uuid4()}_{safe_filename}"
     dest_path = UPLOAD_DIR / dest_filename
-
-    with open(dest_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    dest_path.write_bytes(contents)
 
     material = ReferenceMaterial(
         course_id=course_id,
-        filename=file.filename,
+        filename=safe_filename,
         file_path=str(dest_path),
         file_type=file_type,
         modules_covered=mods,

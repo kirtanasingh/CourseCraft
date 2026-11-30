@@ -342,5 +342,63 @@ class TestP14DeleteCourseCascade(unittest.TestCase):
         mock_db.commit.assert_called_once()
 
 
+class TestP15UploadSecurity(unittest.IsolatedAsyncioTestCase):
+    """P1-5: Reference material upload must validate extensions, size limits, and sanitize paths."""
+
+    async def test_disallowed_extension_rejected(self):
+        """Uploading .exe or .sh file must raise HTTPException 400."""
+        from fastapi import HTTPException, UploadFile
+        import io
+        from unittest.mock import MagicMock
+        from app.api.routes.question_paper import upload_reference_material
+        from app.models.course import Course
+        from app.models.user import User
+
+        test_course_id = uuid.uuid4()
+        mock_user = User(id=uuid.uuid4(), email="p@vit.edu", full_name="P", hashed_password="pw")
+        mock_course = Course(id=test_course_id, user_id=mock_user.id, course_name="T", course_code="T1")
+        mock_db = MagicMock()
+        mock_db.get.return_value = mock_course
+
+        bad_file = UploadFile(filename="malicious.exe", file=io.BytesIO(b"binary"))
+        with self.assertRaises(HTTPException) as ctx:
+            await upload_reference_material(
+                course_id=test_course_id,
+                file=bad_file,
+                db=mock_db,
+                user=mock_user,
+            )
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertIn("Unsupported file type", ctx.exception.detail)
+
+    async def test_oversized_file_rejected(self):
+        """Uploading file > 25MB must raise HTTPException 413."""
+        from fastapi import HTTPException, UploadFile
+        import io
+        from unittest.mock import MagicMock
+        from app.api.routes.question_paper import upload_reference_material
+        from app.models.course import Course
+        from app.models.user import User
+
+        test_course_id = uuid.uuid4()
+        mock_user = User(id=uuid.uuid4(), email="p@vit.edu", full_name="P", hashed_password="pw")
+        mock_course = Course(id=test_course_id, user_id=mock_user.id, course_name="T", course_code="T1")
+        mock_db = MagicMock()
+        mock_db.get.return_value = mock_course
+
+        # 26MB dummy stream
+        huge_data = b"0" * (26 * 1024 * 1024)
+        huge_file = UploadFile(filename="huge.pdf", file=io.BytesIO(huge_data))
+        with self.assertRaises(HTTPException) as ctx:
+            await upload_reference_material(
+                course_id=test_course_id,
+                file=huge_file,
+                db=mock_db,
+                user=mock_user,
+            )
+        self.assertEqual(ctx.exception.status_code, 413)
+        self.assertIn("exceeds maximum allowed size", ctx.exception.detail)
+
+
 if __name__ == "__main__":
     unittest.main()
