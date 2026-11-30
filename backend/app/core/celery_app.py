@@ -13,14 +13,14 @@ celery_app = Celery(
     backend=REDIS_URL,
 )
 
-# Enable TLS for Upstash Redis
-celery_app.conf.broker_use_ssl = {
-    "ssl_cert_reqs": ssl.CERT_NONE,
-}
-
-celery_app.conf.redis_backend_use_ssl = {
-    "ssl_cert_reqs": ssl.CERT_NONE,
-}
+# Enable TLS for Upstash Redis (rediss://)
+if REDIS_URL.startswith("rediss://"):
+    celery_app.conf.broker_use_ssl = {
+        "ssl_cert_reqs": ssl.CERT_NONE,
+    }
+    celery_app.conf.redis_backend_use_ssl = {
+        "ssl_cert_reqs": ssl.CERT_NONE,
+    }
 
 celery_app.conf.update(
     task_serializer="json",
