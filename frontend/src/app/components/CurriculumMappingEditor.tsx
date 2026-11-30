@@ -25,6 +25,7 @@ interface LOItem {
   module_number: number;
   statement: string;
   co_tags: string[];
+  co_ids?: string[];
   pi_tags: string[];
   primary_pi_id?: string;
   primary_po?: number;
