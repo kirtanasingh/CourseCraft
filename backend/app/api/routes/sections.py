@@ -35,7 +35,11 @@ from app.schemas.section import (
 from app.services import section_service
 from app.services.orchestrator import RegenerationError
 from app.services.document_schemas import DOCUMENT_TYPES, DOCUMENT_DISPLAY_NAMES, DOCUMENT_SECTIONS_MAP
-from app.services.document_prefill_service import prefill_document_sections, compute_section_warnings
+from app.services.document_prefill_service import (
+    prefill_document_sections,
+    prefill_all_documents_batch,
+    compute_section_warnings,
+)
 
 router = APIRouter(prefix="/sections", tags=["sections"])
 
@@ -90,22 +94,16 @@ def _to_doc_item(course_id: uuid.UUID, doc_type: str, section, meta: Optional[di
     )
 
 
-@router.get("/{course_id}/documents/approval-status", response_model=AllDocumentsApprovalStatusResponse)
-def get_all_documents_approval_status(
-    course_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    course = _assert_owns_course(db, course_id, user)
+def _build_documents_summary_response(db: Session, course: Course) -> AllDocumentsApprovalStatusResponse:
+    FIVE_CORE_DOCUMENTS = ["aap", "detailed_syllabus", "handbook", "audit", "question_paper"]
+    all_by_doc = prefill_all_documents_batch(db, course, list(DOCUMENT_TYPES))
     docs_status: dict[str, DocumentApprovalStatus] = {}
     approved_doc_count = 0
-
-    FIVE_CORE_DOCUMENTS = ["aap", "detailed_syllabus", "handbook", "audit", "question_paper"]
 
     for doc_type in DOCUMENT_TYPES:
         doc_name = DOCUMENT_DISPLAY_NAMES.get(doc_type, doc_type.replace("_", " ").title())
         canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
-        sections = prefill_document_sections(db, course, doc_type)
+        sections = all_by_doc.get(doc_type, [])
         total_cnt = max(len(canonical_defs), len(sections))
         approved_cnt = sum(1 for s in sections if s.status == "approved" or bool(s.approved))
         unapproved = [s.section_key for s in sections if s.status != "approved" and not bool(s.approved)]
@@ -122,11 +120,24 @@ def get_all_documents_approval_status(
         )
 
     return AllDocumentsApprovalStatusResponse(
-        course_id=course_id,
+        course_id=course.id,
+        course_name=course.course_name,
+        course_code=course.course_code,
         all_5_approved=(approved_doc_count >= len(FIVE_CORE_DOCUMENTS)),
         total_approved_documents=approved_doc_count,
         documents=docs_status,
     )
+
+
+@router.get("/{course_id}/documents/summary", response_model=AllDocumentsApprovalStatusResponse)
+@router.get("/{course_id}/documents/approval-status", response_model=AllDocumentsApprovalStatusResponse)
+def get_all_documents_approval_status(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    course = _assert_owns_course(db, course_id, user)
+    return _build_documents_summary_response(db, course)
 
 
 @router.get("/{course_id}/documents/{doc_type}", response_model=DocumentSectionsResponse)

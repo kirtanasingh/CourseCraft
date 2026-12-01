@@ -7,11 +7,14 @@ import asyncio
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+from app.core.paths import EXPORTS_DIR
 from app.models.aap_section import AAPSection
 from app.services.assembly_service import build_context_from_db, build_bundle_inputs
 from app.services.export_service import (
@@ -100,33 +103,62 @@ async def generation_progress(
     a single-row PK lookup) and pushes an event whenever status/progress
     changes, closing the stream once the job reaches complete/failed."""
 
-    _get_owned_job(db, job_id, user)
+    await run_in_threadpool(_get_owned_job, db, job_id, user)
+
+    def _read_job_snapshot():
+        j = db.get(GenerationJob, job_id)
+        if not j:
+            return None
+        db.expire(j)
+        j = db.get(GenerationJob, job_id)
+        return {
+            "status": j.status,
+            "current_agent": j.current_agent,
+            "progress": j.progress or {},
+            "error": j.error,
+        }
 
     async def event_stream():
         last_payload = None
         while True:
-            job = db.get(GenerationJob, job_id)
-            if not job:
+            payload = await run_in_threadpool(_read_job_snapshot)
+            if payload is None:
                 yield f"event: error\ndata: {json.dumps({'error': 'job not found'})}\n\n"
                 return
-
-            payload = {
-                "status": job.status,
-                "current_agent": job.current_agent,
-                "progress": job.progress,
-            }
 
             if payload != last_payload:
                 yield f"data: {json.dumps(payload)}\n\n"
                 last_payload = payload
 
-            if job.status in ("complete", "failed"):
+            if payload["status"] in ("complete", "failed"):
                 return
 
             await asyncio.sleep(POLL_INTERVAL_SECONDS)
-            db.expire(job)  # force a fresh read next loop, not the cached row
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+# Measured per-agent average wall times (seconds) used to estimate remaining ETA
+_AGENT_AVG_SECONDS: dict[str, float] = {
+    "A1_SyllabusParser": 2.3,
+    "A2_MarkingSchemeParser": 1.2,
+    "A3_CourseObjective": 0.5,
+    "A4_COGenerator": 0.9,
+    "A5_COPOMapper": 0.7,
+    "A6_LessonPlanner": 1.2,
+    "A7_AssignmentGenerator": 1.2,
+    "A8_AssessmentPlanner": 0.6,
+    "A9_LabActivity": 0.8,
+    "A10_RubricBuilder": 2.1,
+    "A11_ResearchPaper": 4.2,
+    "A12_IndustryMapper": 4.2,
+    "A13_MOOC": 4.5,
+    "A14_GuestSpeaker": 4.2,
+    "A15_CompetitionFinder": 4.5,
+    "A16_NBACompliance": 0.4,
+    "A17_DocumentAssembler": 0.5,
+}
+_EXPECTED_TOTAL_SECONDS = 12.0
 
 
 @router.get("/status/{job_id}")
@@ -135,16 +167,50 @@ def generation_status(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Authenticated JSON status for browser polling.
-
-    EventSource cannot attach the app's bearer token, so the dashboard uses
-    this endpoint for the same live job data without weakening authentication.
-    """
+    """Authenticated JSON status for browser polling with measured-time ETA."""
     job = _get_owned_job(db, job_id, user)
+    progress = job.progress or {}
+    now = datetime.now(timezone.utc)
+    started = job.started_at or job.created_at
+    if started and started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    completed = job.completed_at
+    if completed and completed.tzinfo is None:
+        completed = completed.replace(tzinfo=timezone.utc)
+
+    elapsed_seconds = 0.0
+    if started:
+        end_ref = completed if (job.status in ("complete", "failed") and completed) else now
+        elapsed_seconds = max(0.0, round((end_ref - started).total_seconds(), 1))
+
+    completed_agents = sum(1 for v in progress.values() if v == "complete")
+    total_agents = job.total_agents or 17
+    if job.status in ("complete", "failed"):
+        est_remaining = 0.0
+    elif job.status == "queued":
+        est_remaining = _EXPECTED_TOTAL_SECONDS
+    else:
+        # Estimate remaining time from remaining critical-path agents weighted by actual pace
+        remaining_weight = sum(
+            secs for key, secs in _AGENT_AVG_SECONDS.items() if progress.get(key) != "complete"
+        )
+        # Parallelism factor (~2.8x concurrent DAG execution)
+        dag_est = remaining_weight / 2.8
+        if completed_agents >= 3 and elapsed_seconds > 1.0:
+            pace_est = (elapsed_seconds / completed_agents) * max(0, total_agents - completed_agents) * 0.65
+            est_remaining = round(max(1.0, (dag_est + pace_est) / 2.0), 1)
+        else:
+            est_remaining = round(max(1.0, dag_est), 1)
+
     return {
         "status": job.status,
         "current_agent": job.current_agent,
-        "progress": job.progress or {},
+        "progress": progress,
+        "error": job.error,
+        "started_at": started.isoformat() if started else None,
+        "completed_at": completed.isoformat() if completed else None,
+        "elapsed_seconds": elapsed_seconds,
+        "estimated_remaining_seconds": est_remaining,
     }
 
 @router.get("/{course_id}/download")
@@ -343,7 +409,7 @@ def download_single_document(
         approved_content = {}
 
     filename = filename_map[doc_type]
-    file_path = Path("storage") / "exports" / filename
+    file_path = EXPORTS_DIR / filename
 
     if doc_type == "handbook":
         context["handbook_sections"] = approved_content

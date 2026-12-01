@@ -1,5 +1,6 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings
+from app.core.paths import UPLOADS_DIR
 
 
 class Settings(BaseSettings):
@@ -11,7 +12,7 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = ""
     SUPABASE_KEY: str = ""
     FRONTEND_ORIGINS: str = "http://localhost:5173"
-    UPLOAD_DIR: str = "uploads"
+    UPLOAD_DIR: str = str(UPLOADS_DIR)
     MAX_UPLOAD_SIZE_MB: int = 15
     TAVILY_API_KEY: str = ""
     REDIS_URL: str = ""

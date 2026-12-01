@@ -11,11 +11,33 @@ The three agents use Groq when `GROQ_API_KEY` is configured. Without it, determi
 
 ## Local start
 
+### Demo / stable mode (recommended — no auto-reload restarts)
+
+Start the API, Celery worker, and Vite frontend in separate terminals:
+
 ```powershell
-cd backend
-Copy-Item .env.example .env
-venv\Scripts\python.exe -m pip install -r requirements.txt
-venv\Scripts\uvicorn main:app --reload --port 8000
+# Terminal 1 — FastAPI backend (recommended for demos & testing)
+cd CourseCraft\backend
+Copy-Item .env.example .env   # if .env does not exist yet
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\uvicorn.exe main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2 — Celery worker (required for AI Agent Pipeline generation)
+cd CourseCraft\backend
+.\venv\Scripts\celery.exe -A app.core.celery_app worker --loglevel=info --pool=solo
+
+# Terminal 3 — Vite frontend
+cd CourseCraft\frontend
+npm run dev
+```
+
+### Development auto-reload mode
+
+Runtime uploads, exports, OCR/verification caches, and logs are stored outside `backend/` in `CourseCraft/runtime_data/` (configurable via `COURSECRAFT_DATA_DIR`), so they do not trigger restarts. When using `--reload`, scope the watcher to `app/` and exclude runtime/venv folders:
+
+```powershell
+cd CourseCraft\backend
+.\venv\Scripts\uvicorn.exe main:app --reload --reload-dir app --reload-exclude "storage/*" --reload-exclude "uploads/*" --reload-exclude "venv/*" --reload-exclude ".venv/*" --host 127.0.0.1 --port 8000
 ```
 
 Use `DATABASE_URL=sqlite:///./coursecraft.db` for local development. For production, provide a real Supabase/Postgres URL and a strong `JWT_SECRET`. Set `FRONTEND_ORIGINS` to the deployed frontend URL (comma-separated if needed).

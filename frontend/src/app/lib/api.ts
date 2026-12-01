@@ -97,6 +97,11 @@ export type GenerationJobStatus = {
   status: "queued" | "running" | "complete" | "failed";
   current_agent: string | null;
   progress: Record<string, string>;
+  error?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  elapsed_seconds?: number;
+  estimated_remaining_seconds?: number;
 };
 
 export type CourseListItem = {
@@ -156,8 +161,174 @@ function formatApiError(body: any): string {
   return "Unable to complete the request.";
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+// ---------------------------------------------------------------------------
+// Backend reachability pub/sub for the global "Offline / Backend unreachable"
+// banner. Automatically flips offline on network failures and clears on the
+// next successful response or health check.
+// ---------------------------------------------------------------------------
+type ReachabilityListener = (reachable: boolean, reason?: string) => void;
+let _backendReachable = true;
+let _backendUnreachableReason = "";
+const _reachabilityListeners = new Set<ReachabilityListener>();
+
+export function subscribeBackendReachability(listener: ReachabilityListener): () => void {
+  _reachabilityListeners.add(listener);
+  listener(_backendReachable, _backendUnreachableReason);
+  return () => {
+    _reachabilityListeners.delete(listener);
+  };
+}
+
+function setBackendReachability(reachable: boolean, reason = "") {
+  if (_backendReachable === reachable && _backendUnreachableReason === reason) return;
+  _backendReachable = reachable;
+  _backendUnreachableReason = reason;
+  _reachabilityListeners.forEach((fn) => fn(reachable, reason));
+}
+
+export async function checkBackendHealth(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/health`, { method: "GET", signal: controller.signal });
+    if (res.ok) {
+      setBackendReachability(true, "");
+      return true;
+    }
+    setBackendReachability(false, `Backend returned HTTP ${res.status}`);
+    return false;
+  } catch {
+    setBackendReachability(false, "Cannot connect to backend server");
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export interface ApiRequestError extends Error {
+  status?: number;
+  errorId?: string;
+  isNetworkError?: boolean;
+  isTimeout?: boolean;
+  retryable?: boolean;
+  data?: any;
+  detail?: any;
+  response?: { status: number; data: any };
+}
+
+function buildUserFriendlyHttpError(status: number, body: any): ApiRequestError {
+  const detailText = formatApiError(body);
+  const errorId: string | undefined = typeof body?.error_id === "string" ? body.error_id : undefined;
+  let message: string;
+  if (status === 429) {
+    message = `Rate limit reached (HTTP 429): ${detailText || "Too many requests — please wait a moment and retry."}`;
+  } else if (status >= 500) {
+    const ref = errorId ? ` (ref: ${errorId})` : "";
+    message = `Server error (HTTP ${status}): ${detailText}${ref}`;
+  } else if (status === 401) {
+    message = detailText || "Session expired (HTTP 401). Please log in again.";
+  } else if (status === 403) {
+    message = `Access denied (HTTP 403): ${detailText}`;
+  } else if (status === 404) {
+    message = detailText || "Requested resource not found (HTTP 404).";
+  } else {
+    message = detailText || `Request failed (HTTP ${status}).`;
+  }
+  const err = new Error(message) as ApiRequestError;
+  err.status = status;
+  err.errorId = errorId;
+  err.data = body;
+  err.detail = body?.detail;
+  err.retryable = status === 429 || status === 502 || status === 503 || status === 504;
+  err.response = { status, data: body };
+  return err;
+}
+
+function buildNetworkError(rawErr: unknown, timeoutMs: number): ApiRequestError {
+  const isAbort =
+    (rawErr instanceof DOMException && rawErr.name === "AbortError") ||
+    (rawErr instanceof Error && rawErr.name === "AbortError");
+  if (isAbort) {
+    const secs = Math.round(timeoutMs / 1000);
+    const err = new Error(
+      `Request timed out after ${secs}s. The server may be busy or restarting — please retry.`
+    ) as ApiRequestError;
+    err.isTimeout = true;
+    err.retryable = true;
+    return err;
+  }
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  const reason = offline
+    ? "You appear to be offline. Check your internet connection and retry."
+    : "Cannot reach the backend server (it may be restarting or offline). Click Retry once the server is up.";
+  setBackendReachability(false, reason);
+  const err = new Error(reason) as ApiRequestError;
+  err.isNetworkError = true;
+  err.retryable = true;
+  return err;
+}
+
+type FetchOptions = RequestInit & {
+  timeoutMs?: number;
+  maxRetries?: number;
+};
+
+async function fetchWithResilience(
+  url: string,
+  init: FetchOptions
+): Promise<Response> {
+  const method = (init.method || "GET").toUpperCase();
+  const isFormData = init.body instanceof FormData;
+  const defaultTimeout = isFormData ? 90_000 : method === "GET" ? 20_000 : 30_000;
+  const timeoutMs = init.timeoutMs ?? defaultTimeout;
+  const maxRetries = init.maxRetries ?? (method === "GET" ? 2 : 0);
+
+  const { timeoutMs: _t, maxRetries: _r, ...fetchInit } = init;
+
+  let lastError: ApiRequestError | null = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, {
+        ...fetchInit,
+        signal: fetchInit.signal ?? controller.signal,
+      });
+      window.clearTimeout(timer);
+      setBackendReachability(true, "");
+
+      if (
+        attempt < maxRetries &&
+        (response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504)
+      ) {
+        const retryAfterHdr = response.headers.get("Retry-After");
+        const retrySecs = retryAfterHdr ? Number(retryAfterHdr) : NaN;
+        const delayMs = Number.isFinite(retrySecs) && retrySecs > 0
+          ? Math.min(5000, retrySecs * 1000)
+          : Math.min(3000, 450 * Math.pow(2, attempt) + Math.random() * 200);
+        await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+        continue;
+      }
+
+      return response;
+    } catch (rawErr) {
+      window.clearTimeout(timer);
+      lastError = buildNetworkError(rawErr, timeoutMs);
+      if (attempt < maxRetries) {
+        const delayMs = Math.min(3000, 450 * Math.pow(2, attempt) + Math.random() * 200);
+        await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw lastError;
+    }
+  }
+
+  throw lastError ?? buildNetworkError(new Error("Request failed"), timeoutMs);
+}
+
+async function request<T>(path: string, init: FetchOptions): Promise<T> {
+  const response = await fetchWithResilience(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -168,13 +339,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   const body = await parseResponse(response);
 
   if (!response.ok) {
-    const errorMsg = formatApiError(body);
-    const err: any = new Error(errorMsg);
-    err.status = response.status;
-    err.data = body;
-    err.detail = body?.detail;
-    err.response = { status: response.status, data: body };
-    throw err;
+    throw buildUserFriendlyHttpError(response.status, body);
   }
 
   return body as T;
@@ -182,7 +347,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
 
 async function authorizedRequest<T>(
   path: string,
-  init: RequestInit
+  init: FetchOptions
 ): Promise<T> {
   const token = localStorage.getItem("coursecraft_token");
   const headers = new Headers(init.headers);
@@ -195,7 +360,7 @@ async function authorizedRequest<T>(
     headers.set("Authorization", `Bearer ${token ?? ""}`);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetchWithResilience(`${API_BASE_URL}${path}`, {
     ...init,
     headers,
   });
@@ -203,13 +368,7 @@ async function authorizedRequest<T>(
   const body = await parseResponse(response);
 
   if (!response.ok) {
-    const errorMsg = formatApiError(body);
-    const err: any = new Error(errorMsg);
-    err.status = response.status;
-    err.data = body;
-    err.detail = body?.detail;
-    err.response = { status: response.status, data: body };
-    throw err;
+    throw buildUserFriendlyHttpError(response.status, body);
   }
 
   return body as T;
@@ -420,6 +579,8 @@ export interface DocumentApprovalStatus {
 
 export interface AllDocumentsApprovalStatusResponse {
   course_id: string;
+  course_name?: string | null;
+  course_code?: string | null;
   all_5_approved: boolean;
   total_approved_documents: number;
   documents: Record<string, DocumentApprovalStatus>;
@@ -459,6 +620,10 @@ export const sectionsApi = {
   approveAllDocumentSections: (courseId: string, docType: string) =>
     authorizedRequest<DocumentSectionsResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docType)}/approve-all`, {
       method: "POST",
+    }),
+  getDocumentsSummary: (courseId: string) =>
+    authorizedRequest<AllDocumentsApprovalStatusResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/summary`, {
+      method: "GET",
     }),
   getAllDocumentsApprovalStatus: (courseId: string) =>
     authorizedRequest<AllDocumentsApprovalStatusResponse>(`/api/sections/${encodeURIComponent(courseId)}/documents/approval-status`, {
@@ -755,6 +920,10 @@ export interface GenerationJobResponse {
   status: "queued" | "generating" | "complete" | "failed";
   progress: number;
   current_message: string;
+  completed_questions?: number;
+  total_questions?: number;
+  current_step_label?: string;
+  paper_id?: string | null;
   questions: any[];
   error?: string;
   created_at: string;
@@ -912,13 +1081,13 @@ export const questionPaperApi = {
 
   async downloadDocx(courseId: string, allowBlanks: boolean = false): Promise<void> {
     const token = localStorage.getItem("coursecraft_token");
-    const response = await fetch(
+    const response = await fetchWithResilience(
       `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download?allow_blanks=${allowBlanks ? "true" : "false"}`,
-      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+      { method: "GET", headers: { Authorization: `Bearer ${token ?? ""}` }, timeoutMs: 90_000, maxRetries: 1 }
     );
     if (!response.ok) {
-      const errJson = await response.json().catch(() => null);
-      throw new Error(errJson?.detail || `Download failed (${response.status})`);
+      const body = await parseResponse(response);
+      throw buildUserFriendlyHttpError(response.status, body);
     }
     const blob = await response.blob();
     const disposition = response.headers.get("Content-Disposition") ?? "";

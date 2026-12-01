@@ -71,6 +71,34 @@ def _get_tavily_client() -> TavilyClient | None:
 _WINDOW_SECONDS = 60.0
 _request_times: deque[tuple[float, int]] = deque()
 _rate_limit_lock = threading.Lock()
+_thread_metrics = threading.local()
+
+
+def reset_agent_metrics() -> dict[str, Any]:
+    metrics = {
+        "llm_calls": 0,
+        "throttle_wait_ms": 0.0,
+        "api_latency_ms": 0.0,
+        "retry_sleep_ms": 0.0,
+        "api_retries": 0,
+        "json_retries": 0,
+        "json_repairs": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "search_calls": 0,
+        "search_ms": 0.0,
+        "errors": [],
+    }
+    _thread_metrics.data = metrics
+    return metrics
+
+
+def get_agent_metrics() -> dict[str, Any]:
+    data = getattr(_thread_metrics, "data", None)
+    if data is None:
+        return reset_agent_metrics()
+    return data
 
 
 def _estimate_tokens(*texts: str, completion_tokens: int) -> int:
@@ -79,21 +107,35 @@ def _estimate_tokens(*texts: str, completion_tokens: int) -> int:
     return max(1, sum(len(text) for text in texts) // 4 + completion_tokens)
 
 
-def _throttle_groq_call(token_cost: int) -> None:
-    """Reserve request and token capacity before a real Groq API call."""
+def _throttle_groq_call(token_cost: int) -> float:
+    """Reserve request and token capacity before a real Groq API call.
+    Returns milliseconds spent waiting in the limiter."""
+    wait_start = time.perf_counter()
+    waited = False
     with _rate_limit_lock:
         while True:
             now = time.monotonic()
             while _request_times and now - _request_times[0][0] >= _WINDOW_SECONDS:
                 _request_times.popleft()
 
-            request_ok = len(_request_times) < settings.GROQ_REQUESTS_PER_MINUTE
-            token_ok = sum(cost for _, cost in _request_times) + token_cost <= settings.GROQ_TOKENS_PER_MINUTE
+            cur_reqs = len(_request_times)
+            cur_tokens = sum(cost for _, cost in _request_times)
+            request_ok = cur_reqs < settings.GROQ_REQUESTS_PER_MINUTE
+            token_ok = cur_tokens + token_cost <= settings.GROQ_TOKENS_PER_MINUTE
             if request_ok and token_ok:
                 _request_times.append((now, token_cost))
-                return
+                wait_ms = (time.perf_counter() - wait_start) * 1000.0
+                if waited:
+                    logger.info(
+                        "[GROQ_LIMITER] waited=%.1fms token_cost=%d window_reqs=%d/%d window_tokens=%d/%d",
+                        wait_ms, token_cost, cur_reqs + 1, settings.GROQ_REQUESTS_PER_MINUTE,
+                        cur_tokens + token_cost, settings.GROQ_TOKENS_PER_MINUTE,
+                    )
+                get_agent_metrics()["throttle_wait_ms"] += wait_ms
+                return wait_ms
 
             # Wait for the earliest reservation to leave the rolling window.
+            waited = True
             sleep_for = _WINDOW_SECONDS - (now - _request_times[0][0]) + 0.05
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -159,6 +201,7 @@ def _parse_json_object(raw: str | None) -> dict[str, Any]:
             import json_repair
             repaired = json_repair.repair_json(candidate, return_objects=True)
             if isinstance(repaired, dict):
+                get_agent_metrics()["json_repairs"] += 1
                 logger.warning(
                     "Repaired malformed JSON using json_repair: %s", parse_error
                 )
@@ -190,10 +233,11 @@ def request_groq_completion(
     )
     retries = settings.GROQ_MAX_RETRIES if max_retries is None else max_retries
     last_error: Exception | None = None
+    metrics = get_agent_metrics()
 
     for attempt in range(retries + 1):
         try:
-            _throttle_groq_call(token_cost)
+            wait_ms = _throttle_groq_call(token_cost)
             kwargs: dict[str, Any] = {
                 "model": model,
                 "messages": bounded_messages,
@@ -207,12 +251,36 @@ def request_groq_completion(
                 # Reasoning tokens share the completion budget; keep them
                 # short so the visible JSON answer is never cut off.
                 kwargs["extra_body"] = {"reasoning_effort": "low"}
-            return _get_groq_client().chat.completions.create(**kwargs)
+            t0 = time.perf_counter()
+            resp = _get_groq_client().chat.completions.create(**kwargs)
+            api_ms = (time.perf_counter() - t0) * 1000.0
+            metrics["llm_calls"] += 1
+            metrics["api_latency_ms"] += api_ms
+            usage = getattr(resp, "usage", None)
+            p_tok = getattr(usage, "prompt_tokens", 0) or 0
+            c_tok = getattr(usage, "completion_tokens", 0) or 0
+            t_tok = getattr(usage, "total_tokens", 0) or (p_tok + c_tok)
+            metrics["prompt_tokens"] += p_tok
+            metrics["completion_tokens"] += c_tok
+            metrics["total_tokens"] += t_tok
+            logger.info(
+                "[GROQ_CALL] model=%s api_ms=%.1f wait_ms=%.1f prompt_tok=%d comp_tok=%d total_tok=%d attempt=%d",
+                model, api_ms, wait_ms, p_tok, c_tok, t_tok, attempt + 1,
+            )
+            return resp
         except Exception as error:
             last_error = error
+            metrics["errors"].append(f"{type(error).__name__}({getattr(error, 'status_code', '?')}): {str(error)[:120]}")
+            logger.warning(
+                "[GROQ_ERR] model=%s attempt=%d/%d status=%s err=%s",
+                model, attempt + 1, retries + 1, getattr(error, "status_code", None), str(error)[:200],
+            )
             if attempt >= retries or not _is_retryable_groq_error(error):
                 break
-            time.sleep(_retry_after_seconds(error, attempt))
+            metrics["api_retries"] += 1
+            sleep_s = _retry_after_seconds(error, attempt)
+            metrics["retry_sleep_ms"] += sleep_s * 1000.0
+            time.sleep(sleep_s)
 
     raise RuntimeError(f"Groq request failed after {retries + 1} attempts: {last_error}")
 
@@ -295,6 +363,7 @@ class BaseAgent(ABC):
 
             except (json.JSONDecodeError, TypeError) as e:
                 last_error = e
+                get_agent_metrics()["json_retries"] += 1
                 # On parse failure or truncation, raise token limit for next attempt
                 current_completion_tokens = min(int(current_completion_tokens * 1.5), 8000)
                 messages.append({"role": "assistant", "content": raw or ""})
@@ -324,7 +393,12 @@ class BaseAgent(ABC):
         if client is None:
             raise AgentError(self.name, "TAVILY_API_KEY not configured")
         try:
+            t0 = time.perf_counter()
             results = client.search(query=query, max_results=max_results)
+            ms = (time.perf_counter() - t0) * 1000.0
+            m = get_agent_metrics()
+            m["search_calls"] += 1
+            m["search_ms"] += ms
             return results.get("results", [])
         except Exception as e:
             raise AgentError(self.name, f"Tavily search failed: {e}")

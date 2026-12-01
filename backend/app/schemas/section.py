@@ -56,6 +56,8 @@ class DocumentApprovalStatus(BaseModel):
 
 class AllDocumentsApprovalStatusResponse(BaseModel):
     course_id: uuid.UUID
+    course_name: Optional[str] = None
+    course_code: Optional[str] = None
     all_5_approved: bool
     total_approved_documents: int
     documents: dict[str, DocumentApprovalStatus]

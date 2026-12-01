@@ -1,14 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "../context/ThemeContext";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { SectionEditor } from "../components/SectionEditor";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
-import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck, AlertTriangle } from "lucide-react";
+import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck, AlertTriangle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { courseApi, sectionsApi, DocumentSectionItem, AllDocumentsApprovalStatusResponse } from "../lib/api";
+import {
+  sectionsApi,
+  type ApiRequestError,
+  type DocumentSectionItem,
+  type DocumentSectionsResponse,
+  type AllDocumentsApprovalStatusResponse,
+} from "../lib/api";
 
 const DOC_TABS = [
   { key: "mapping", label: "Mapping", icon: "🔗" },
@@ -19,11 +25,26 @@ const DOC_TABS = [
   { key: "question_paper", label: "Question Paper", icon: "📋" },
 ];
 
+type ErrorInfo = {
+  message: string;
+  status?: number;
+  errorId?: string;
+};
+
+function extractErrorInfo(err: unknown, fallback: string): ErrorInfo {
+  const apiErr = err as ApiRequestError | undefined;
+  return {
+    message: err instanceof Error && err.message ? err.message : fallback,
+    status: apiErr?.status,
+    errorId: apiErr?.errorId,
+  };
+}
+
 export function ReviewScreen() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const courseId = searchParams.get("course");
-  const docParam = searchParams.get("doc") || "mapping";
+  const docParam = searchParams.get("doc") || "aap";
 
   const [activeDoc, setActiveDoc] = useState<string>(docParam);
   const T = useTheme();
@@ -32,8 +53,10 @@ export function ReviewScreen() {
   const [course, setCourse] = useState<{ id: string; course_name: string; course_code: string } | null>(null);
   const [sections, setSections] = useState<DocumentSectionItem[]>([]);
   const [gateStatus, setGateStatus] = useState<AllDocumentsApprovalStatusResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [tabLoading, setTabLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<ErrorInfo | null>(null);
+  const [tabError, setTabError] = useState<ErrorInfo | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -41,46 +64,101 @@ export function ReviewScreen() {
   const [approvingAll, setApprovingAll] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const loadData = async (targetDoc: string = activeDoc) => {
+  // Per-tab response cache keyed by `${courseId}:${docType}` so switching tabs
+  // never re-fetches already-loaded tabs unless mutated or explicitly refreshed.
+  const tabCacheRef = useRef<Record<string, DocumentSectionsResponse>>({});
+  const inFlightTabRef = useRef<string | null>(null);
+
+  const loadSummary = useCallback(async () => {
     if (!courseId) {
-      setError("Missing course id. Open Review from the agent summary screen (?course=<id>).");
-      setLoading(false);
+      setSummaryError({
+        message: "Missing course id. Open Review from the agent summary screen (?course=<id>).",
+      });
+      setSummaryLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    setSummaryLoading(true);
+    setSummaryError(null);
     try {
-      const [cData, docData, gData] = await Promise.all([
-        courseApi.get(courseId),
-        sectionsApi.getDocumentSections(courseId, targetDoc),
-        sectionsApi.getAllDocumentsApprovalStatus(courseId),
-      ]);
+      const summary = await sectionsApi.getDocumentsSummary(courseId);
+      setGateStatus(summary);
       setCourse({
-        id: cData.id,
-        course_name: cData.course_name,
-        course_code: cData.course_code,
+        id: summary.course_id,
+        course_name: summary.course_name || "Course",
+        course_code: summary.course_code || "",
       });
-      setSections(docData.sections || []);
-      setGateStatus(gData);
-      if (docData.sections && docData.sections.length > 0) {
-        setSelectedKey((prev) => {
-          const match = docData.sections.find((s) => s.section_key === prev);
-          return match ? match.section_key : docData.sections[0].section_key;
-        });
-      } else {
-        setSelectedKey(null);
-      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load document sections.");
+      setSummaryError(extractErrorInfo(err, "Unable to load review summary."));
     } finally {
-      setLoading(false);
+      setSummaryLoading(false);
     }
-  };
+  }, [courseId]);
 
+  const applyDocData = useCallback((docData: DocumentSectionsResponse) => {
+    const list = docData.sections || [];
+    setSections(list);
+    if (list.length > 0) {
+      setSelectedKey((prev) => {
+        const match = list.find((s) => s.section_key === prev);
+        return match ? match.section_key : list[0].section_key;
+      });
+    } else {
+      setSelectedKey(null);
+    }
+  }, []);
+
+  const loadTab = useCallback(
+    async (targetDoc: string, forceRefresh = false) => {
+      if (!courseId) {
+        setTabLoading(false);
+        return;
+      }
+      const cacheKey = `${courseId}:${targetDoc}`;
+      if (!forceRefresh && tabCacheRef.current[cacheKey]) {
+        setTabError(null);
+        setTabLoading(false);
+        applyDocData(tabCacheRef.current[cacheKey]);
+        return;
+      }
+
+      setTabLoading(true);
+      setTabError(null);
+      inFlightTabRef.current = cacheKey;
+      try {
+        const docData = await sectionsApi.getDocumentSections(courseId, targetDoc);
+        tabCacheRef.current[cacheKey] = docData;
+        if (inFlightTabRef.current === cacheKey) {
+          applyDocData(docData);
+        }
+      } catch (err) {
+        if (inFlightTabRef.current === cacheKey) {
+          setTabError(extractErrorInfo(err, `Unable to load ${targetDoc} sections.`));
+        }
+      } finally {
+        if (inFlightTabRef.current === cacheKey) {
+          setTabLoading(false);
+        }
+      }
+    },
+    [courseId, applyDocData]
+  );
+
+  // Reset cache when courseId changes & load summary once
   useEffect(() => {
-    void loadData(activeDoc);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courseId, activeDoc]);
+    tabCacheRef.current = {};
+    void loadSummary();
+  }, [courseId, loadSummary]);
+
+  // Lazy-load the active tab's sections only when opened
+  useEffect(() => {
+    void loadTab(activeDoc, false);
+  }, [activeDoc, loadTab]);
+
+  const refreshActiveAndSummary = async (targetDoc = activeDoc) => {
+    if (!courseId) return;
+    delete tabCacheRef.current[`${courseId}:${targetDoc}`];
+    await Promise.all([loadSummary(), loadTab(targetDoc, true)]);
+  };
 
   const handleTabChange = (newDoc: string) => {
     setActiveDoc(newDoc);
@@ -101,7 +179,7 @@ export function ReviewScreen() {
     try {
       await sectionsApi.approveDocumentSection(courseId, activeDoc, current.section_key);
       toast.success(`${current.title} approved`);
-      await loadData(activeDoc);
+      await refreshActiveAndSummary(activeDoc);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to approve section");
     } finally {
@@ -115,7 +193,7 @@ export function ReviewScreen() {
     try {
       const res = await sectionsApi.approveAllDocumentSections(courseId, activeDoc);
       toast.success(`All ${res.total_count} sections in ${res.document_name} approved!`);
-      await loadData(activeDoc);
+      await refreshActiveAndSummary(activeDoc);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to approve all sections");
     } finally {
@@ -129,13 +207,15 @@ export function ReviewScreen() {
     try {
       await sectionsApi.updateDocumentSection(courseId, activeDoc, current.section_key, newContent);
       toast.success(`${current.title} saved`);
-      await loadData(activeDoc);
+      await refreshActiveAndSummary(activeDoc);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save section");
     } finally {
       setSaving(false);
     }
   };
+
+  const activeError = tabError ?? summaryError;
 
   return (
     <>
@@ -167,8 +247,10 @@ export function ReviewScreen() {
                   >
                     <span>{tab.icon}</span>
                     <span>{tab.label}</span>
-                    {isDocApproved ? (
-                      <CheckCircle2 className="w-3 h-3 ml-0.5" style={{ color: T.status.success.text }} />
+                    {summaryLoading && !docInfo ? (
+                      <span className="w-6 h-3 rounded animate-pulse inline-block ml-0.5" style={{ background: T.divider }} />
+                    ) : isDocApproved ? (
+                      <CheckCircle2 className="w-3 h-3 ml-0.5" style={{ color: isActive ? T.textOnAccent : T.status.success.text }} />
                     ) : (
                       <span className="text-[10px] font-mono ml-0.5" style={{ color: isActive ? T.textOnAccent : T.textMuted }}>
                         {docInfo ? `${docInfo.approved_count}/${docInfo.total_count}` : ""}
@@ -192,27 +274,62 @@ export function ReviewScreen() {
               </span>
             )}
             <span className="text-xs" style={{ color: T.textSecondary }}>
-              <strong>{docApprovedCount}/{sections.length}</strong> approved in {DOC_TABS.find(t => t.key === activeDoc)?.label}
+              <strong>{docApprovedCount}/{sections.length}</strong> approved in {DOC_TABS.find((t) => t.key === activeDoc)?.label}
             </span>
           </div>
         </div>
 
-        {loading && (
-          <div className="flex-1 flex items-center justify-center">
-            <Loader2 className="w-8 h-8 animate-spin" style={{ color: T.accent }} />
-          </div>
-        )}
-
-        {!loading && error && (
+        {/* Error state with real HTTP status/detail and Retry button */}
+        {!tabLoading && activeError && (
           <div className="flex-1 flex items-center justify-center p-8">
-            <div className="max-w-md text-center">
-              <AlertCircle className="w-8 h-8 mx-auto mb-3" style={{ color: T.status.danger.text }} />
-              <p style={{ color: T.textPrimary }}>{error}</p>
+            <div className="max-w-lg w-full rounded-2xl p-6 text-center space-y-3 border" style={{ ...cardStyle, borderColor: T.status.danger.border }}>
+              <AlertCircle className="w-9 h-9 mx-auto" style={{ color: T.status.danger.text }} />
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold" style={{ color: T.textPrimary }}>
+                  {activeError.status ? `Unable to load review data (HTTP ${activeError.status})` : "Unable to load review data"}
+                </h2>
+                <p className="text-xs break-words" style={{ color: T.textSecondary }}>
+                  {activeError.message}
+                </p>
+                {activeError.errorId && (
+                  <p className="text-[11px] font-mono" style={{ color: T.textMuted }}>
+                    Error reference: {activeError.errorId}
+                  </p>
+                )}
+              </div>
+              <div className="pt-1 flex justify-center">
+                <Button
+                  onClick={() => void refreshActiveAndSummary(activeDoc)}
+                  className="inline-flex items-center gap-1.5 text-xs"
+                  style={{ background: T.accent, color: T.textOnAccent }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Retry
+                </Button>
+              </div>
             </div>
           </div>
         )}
 
-        {!loading && !error && (
+        {/* Skeleton Loader while the selected tab loads */}
+        {tabLoading && !activeError && (
+          <div className="flex-1 overflow-hidden">
+            <div className="h-full flex gap-0">
+              <div className="w-72 border-r p-3 space-y-2" style={{ background: T.inputBg, borderColor: T.divider }}>
+                <div className="h-5 w-40 rounded animate-pulse" style={{ background: T.divider }} />
+                <div className="h-3 w-32 rounded animate-pulse mb-4" style={{ background: T.divider }} />
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div key={n} className="h-9 w-full rounded-xl animate-pulse" style={{ background: T.surfaceSunken }} />
+                ))}
+              </div>
+              <div className="flex-1 p-5 space-y-4">
+                <div className="h-16 w-full rounded-xl animate-pulse" style={{ background: T.surfaceSunken }} />
+                <div className="h-64 w-full rounded-xl animate-pulse" style={{ background: T.surfaceSunken }} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!tabLoading && !activeError && (
           <div className="flex-1 overflow-hidden">
             <div className="h-full flex gap-0">
               {/* Left Sidebar: Canonical Sections for Active Document */}
@@ -220,7 +337,7 @@ export function ReviewScreen() {
                 <div className="p-3.5 border-b flex items-center justify-between" style={{ borderColor: T.divider }}>
                   <div>
                     <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textPrimary }}>
-                      {DOC_TABS.find(t => t.key === activeDoc)?.label} Sections
+                      {DOC_TABS.find((t) => t.key === activeDoc)?.label} Sections
                     </h2>
                     <p className="text-[11px] truncate mt-0.5" style={{ color: T.textSecondary }}>
                       {course ? `${course.course_name} (${course.course_code})` : ""}
@@ -377,7 +494,7 @@ export function ReviewScreen() {
                         saving={saving}
                         onSave={handleSaveSection}
                         courseId={courseId ?? undefined}
-                        onReload={() => void loadData(activeDoc)}
+                        onReload={() => void refreshActiveAndSummary(activeDoc)}
                       />
                     </div>
                   </>

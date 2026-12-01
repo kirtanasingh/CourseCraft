@@ -198,7 +198,10 @@ export function QuestionPaperScreen() {
   const [generationJobId, setGenerationJobId] = useState<string | null>(null);
   const [generationProgress, setGenerationProgress] = useState<number>(0);
   const [generationMessage, setGenerationMessage] = useState<string>("");
+  const [generationStepLabel, setGenerationStepLabel] = useState<string>("");
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [moduleQuestionTypes, setModuleQuestionTypes] = useState<Record<string, string[]>>({});
+  const inFlightModuleTypesRef = useRef<Set<string>>(new Set());
   const [regeneratingQuestionId, setRegeneratingQuestionId] = useState<string | null>(null);
   const [approvingQuestionId, setApprovingQuestionId] = useState<string | null>(null);
   const [approvingAll, setApprovingAll] = useState<boolean>(false);
@@ -280,12 +283,15 @@ export function QuestionPaperScreen() {
   useEffect(() => {
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
-      if (generationPollingRef.current) clearInterval(generationPollingRef.current);
+      if (generationPollingRef.current) clearTimeout(generationPollingRef.current);
     };
   }, []);
 
   const fetchQuestionTypesForModule = async (moduleId: string, moduleName?: string) => {
     if (!selectedCourseId || !moduleId || moduleQuestionTypes[moduleId]) return;
+    const inflightKey = `${selectedCourseId}:${moduleId}:${moduleName || ""}`;
+    if (inFlightModuleTypesRef.current.has(inflightKey)) return;
+    inFlightModuleTypesRef.current.add(inflightKey);
     try {
       const res = await questionPaperApi.getModuleQuestionTypes(
         selectedCourseId,
@@ -301,6 +307,8 @@ export function QuestionPaperScreen() {
       }
     } catch (err) {
       console.warn("Could not load question types for module", moduleId, err);
+    } finally {
+      inFlightModuleTypesRef.current.delete(inflightKey);
     }
   };
 
@@ -1070,7 +1078,9 @@ export function QuestionPaperScreen() {
     }
 
     setGenerating(true);
-    setGenerationProgress(5);
+    setGenerationError(null);
+    setGenerationProgress(4);
+    setGenerationStepLabel("Starting generation job...");
     setGenerationMessage("Initializing question paper generation job...");
 
     try {
@@ -1104,36 +1114,63 @@ export function QuestionPaperScreen() {
 
       const jobStart = await questionPaperApi.startGenerationJob(selectedCourseId, payload);
       setGenerationJobId(jobStart.job_id);
+      setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }));
 
-      if (generationPollingRef.current) clearInterval(generationPollingRef.current);
+      if (generationPollingRef.current) clearTimeout(generationPollingRef.current);
       const jId = jobStart.job_id;
+      let consecutiveErrors = 0;
 
-      generationPollingRef.current = setInterval(async () => {
+      const pollGeneration = async () => {
         try {
           const pollRes = await questionPaperApi.getGenerationJobStatus(jId);
+          consecutiveErrors = 0;
           setGenerationProgress(pollRes.progress || 0);
+          if (pollRes.current_step_label) {
+            setGenerationStepLabel(pollRes.current_step_label);
+          } else if (pollRes.total_questions && pollRes.total_questions > 0) {
+            setGenerationStepLabel(
+              `Question ${Math.min((pollRes.completed_questions ?? 0) + 1, pollRes.total_questions)} of ${pollRes.total_questions}`
+            );
+          }
           setGenerationMessage(pollRes.current_message || "Generating verified questions...");
 
           if (pollRes.status === "complete") {
-            if (generationPollingRef.current) clearInterval(generationPollingRef.current);
+            generationPollingRef.current = null;
             setQuestions(pollRes.questions || []);
             setPaperStatus("generated");
             setGenerating(false);
             setCurrentStage("questions");
             await persistDraft("questions");
-            setWeightageWarningModal((prev) => ({ ...prev, isOpen: false }));
             toast.success("Question paper generated and verified!");
-          } else if (pollRes.status === "failed") {
-            if (generationPollingRef.current) clearInterval(generationPollingRef.current);
-            setGenerating(false);
-            toast.error("Generation failed", {
-              description: pollRes.error || pollRes.current_message || "Verification checks failed.",
-            });
+            return;
           }
+          if (pollRes.status === "failed") {
+            generationPollingRef.current = null;
+            const failMsg = pollRes.error || pollRes.current_message || "Verification checks failed.";
+            setGenerating(false);
+            setGenerationError(failMsg);
+            toast.error("Generation failed", { description: failMsg });
+            return;
+          }
+          generationPollingRef.current = window.setTimeout(() => void pollGeneration(), 1000);
         } catch (pollErr: any) {
+          consecutiveErrors += 1;
+          const errMsg = pollErr instanceof Error ? pollErr.message : "Unable to reach backend while polling job status.";
           console.error("Polling generation error", pollErr);
+          if (consecutiveErrors >= 6) {
+            generationPollingRef.current = null;
+            setGenerating(false);
+            setGenerationError(errMsg);
+            toast.error("Lost connection to generation job", { description: errMsg });
+            return;
+          }
+          setGenerationMessage(`Reconnecting to server (attempt ${consecutiveErrors}/6): ${errMsg}`);
+          const delayMs = Math.min(6000, 1200 * Math.pow(1.5, consecutiveErrors - 1));
+          generationPollingRef.current = window.setTimeout(() => void pollGeneration(), delayMs);
         }
-      }, 1000);
+      };
+
+      generationPollingRef.current = window.setTimeout(() => void pollGeneration(), 600);
     } catch (err: any) {
       setGenerating(false);
       const detail = err.response?.data?.detail || err.data?.detail || err.detail;
@@ -1147,7 +1184,8 @@ export function QuestionPaperScreen() {
         const errorDescription =
           typeof detail === "object" && Array.isArray(detail.errors) && detail.errors.length > 0
             ? detail.errors.join("\n")
-            : err.message || "Question paper validation failed.";
+            : err.message || "Question paper generation could not be started.";
+        setGenerationError(errorDescription);
         toast.error("Generation failed", { description: errorDescription });
       }
     }
@@ -2673,12 +2711,12 @@ export function QuestionPaperScreen() {
 
                 {generating && (
                   <div className="p-4 rounded-2xl border space-y-2.5" style={{ background: T.status.info.bg, borderColor: T.status.info.border }}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold flex items-center gap-2" style={{ color: T.status.info.text }}>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        {generationMessage || "Running Planner + Generator + Verifier pipeline..."}
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold flex items-center gap-2 min-w-0" style={{ color: T.status.info.text }}>
+                        <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                        <span className="truncate">{generationStepLabel || generationMessage || "Running Planner + Generator + Verifier pipeline..."}</span>
                       </span>
-                      <span className="font-bold font-mono" style={{ color: T.status.info.text }}>{generationProgress}%</span>
+                      <span className="font-bold font-mono flex-shrink-0" style={{ color: T.status.info.text }}>{generationProgress}%</span>
                     </div>
                     <div className="w-full rounded-full h-2 overflow-hidden" style={{ background: T.surfaceSunken }}>
                       <div
@@ -2687,8 +2725,29 @@ export function QuestionPaperScreen() {
                       />
                     </div>
                     <p className="text-[11px]" style={{ color: T.textMuted }}>
-                      Generating questions scoped strictly to uploaded course materials with Jaccard uniqueness checks, term grounding, and zero cross-domain leakage.
+                      {generationMessage || "Generating questions scoped strictly to uploaded course materials with Jaccard uniqueness checks, term grounding, and zero cross-domain leakage."}
                     </p>
+                  </div>
+                )}
+
+                {!generating && generationError && (
+                  <div
+                    role="alert"
+                    className="p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs"
+                    style={{ background: T.status.danger.bg, borderColor: T.status.danger.border, color: T.status.danger.text }}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                      <span className="break-words">{generationError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerate(true)}
+                      className="px-3 py-1.5 rounded-lg font-semibold border flex-shrink-0"
+                      style={{ borderColor: T.status.danger.border, background: T.cardBg, color: T.text }}
+                    >
+                      Retry
+                    </button>
                   </div>
                 )}
 

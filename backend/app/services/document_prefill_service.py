@@ -728,71 +728,15 @@ def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[st
     }
 
 
-def prefill_document_sections(db: Session, course: Course, doc_type: str) -> List[AAPSection]:
-    """Retrieves existing sections or pre-populates grounded sections for doc_type."""
-    existing_sections = (
-        db.query(AAPSection)
-        .filter(AAPSection.course_id == course.id, AAPSection.document_type == doc_type)
-        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
-        .all()
-    )
-
-    canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
-    # Deduplicate in-memory by section_key keeping the latest/approved row
-    existing_dict: Dict[str, AAPSection] = {}
-    for s in existing_sections:
-        if s.section_key not in existing_dict:
-            existing_dict[s.section_key] = s
-
-    # Build context from DB
-    aap_sec_rows = db.query(AAPSection).filter(AAPSection.course_id == course.id, AAPSection.document_type == "aap").all()
-    context = build_context_from_db(course, aap_sec_rows)
-
-    existing_keys = set(existing_dict.keys())
-    if existing_sections and all(d["key"] in existing_keys for d in canonical_defs):
-        # Refresh any unapproved/empty sections
-        updated = False
-        if doc_type == "mapping" and "curriculum_mapping" in existing_dict:
-            m_sec = existing_dict["curriculum_mapping"]
-            content = m_sec.content or {}
-            derived = content.get("derived") or {}
-            has_na_crit = any(
-                c.get("criteria") == "NA"
-                for c in derived.get("annexure_criteria", [])
-            )
-            if not m_sec.approved or has_na_crit or not content.get("badge"):
-                data = prefill_mapping_sections(course, context)
-                m_sec.content = data["curriculum_mapping"]
-                m_sec.status = "approved"
-                m_sec.approved = True
-                updated = True
-        elif doc_type == "question_paper" and "questions" in existing_dict:
-            q_sec = existing_dict["questions"]
-            if not q_sec.content or len(q_sec.content) == 0:
-                gen_q, bp, ma = generate_sample_questions_for_paper(course, context)
-                q_sec.content = gen_q
-                if "blueprint" in existing_dict and (not existing_dict["blueprint"].content or not existing_dict["blueprint"].content.get("modules_covered")):
-                    existing_dict["blueprint"].content = bp
-                if "model_answers" in existing_dict and not existing_dict["model_answers"].content:
-                    existing_dict["model_answers"].content = ma
-                updated = True
-
-        if updated:
-            try:
-                db.commit()
-                for s in existing_dict.values():
-                    db.refresh(s)
-            except Exception:
-                db.rollback()
-
-        # Already populated; order according to canonical_defs without duplicating rows
-        return [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
-
-    paper = db.query(QuestionPaper).filter(QuestionPaper.course_id == course.id).order_by(QuestionPaper.updated_at.desc()).first()
-
+def _compute_prefill_data_for_doc(
+    db: Session,
+    course: Course,
+    doc_type: str,
+    context: Dict[str, Any],
+    paper: Optional[QuestionPaper],
+) -> Dict[str, Any]:
     c_name = course.course_name or ""
     c_code = course.course_code or ""
-
     if doc_type == "mapping":
         data_by_key = prefill_mapping_sections(course, context)
     elif doc_type == "handbook":
@@ -823,7 +767,6 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
             "model_answers": qp_models,
         }
     else:
-        # Default AAP sections if not exist
         marking = context.get("parsed_marking_scheme") or {}
         components = marking.get("components") or context.get("assessment_plan") or []
         eval_scheme = {
@@ -852,10 +795,211 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
             "nba_annexure": context.get("nba_annexure", {}),
         }
 
-    # Clean residual leaks
-    data_by_key = clean_leak_text(data_by_key, c_name, c_code)
+    return clean_leak_text(data_by_key, c_name, c_code)
+
+
+def prefill_all_documents_batch(
+    db: Session,
+    course: Course,
+    doc_types: List[str],
+) -> Dict[str, List[AAPSection]]:
+    """Loads or prefills all requested document types for a course in a single
+    DB pass (eliminates N+1 queries and repeated build_context_from_db calls)."""
+    all_rows = (
+        db.query(AAPSection)
+        .filter(AAPSection.course_id == course.id)
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
+        .all()
+    )
+
+    by_doc: Dict[str, Dict[str, AAPSection]] = {dt: {} for dt in doc_types}
+    aap_rows: List[AAPSection] = []
+    for row in all_rows:
+        dt = row.document_type or "aap"
+        if dt == "aap":
+            aap_rows.append(row)
+        if dt in by_doc and row.section_key not in by_doc[dt]:
+            by_doc[dt][row.section_key] = row
+
+    # Only build context or query QuestionPaper if at least one document needs prefill/refresh
+    context: Optional[Dict[str, Any]] = None
+    paper_loaded = False
+    paper: Optional[QuestionPaper] = None
+    new_sections: List[AAPSection] = []
+    dirty = False
+
+    def _get_ctx() -> Dict[str, Any]:
+        nonlocal context
+        if context is None:
+            context = build_context_from_db(course, aap_rows, allow_external_network=False)
+        return context
+
+    def _get_paper() -> Optional[QuestionPaper]:
+        nonlocal paper, paper_loaded
+        if not paper_loaded:
+            paper = (
+                db.query(QuestionPaper)
+                .filter(QuestionPaper.course_id == course.id)
+                .order_by(QuestionPaper.updated_at.desc())
+                .first()
+            )
+            paper_loaded = True
+        return paper
+
+    results: Dict[str, List[AAPSection]] = {}
+    for doc_type in doc_types:
+        canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
+        existing_dict = by_doc.get(doc_type, {})
+        existing_keys = set(existing_dict.keys())
+
+        if existing_dict and all(d["key"] in existing_keys for d in canonical_defs):
+            if doc_type == "mapping" and "curriculum_mapping" in existing_dict:
+                m_sec = existing_dict["curriculum_mapping"]
+                content = m_sec.content or {}
+                if not m_sec.approved or not content.get("badge"):
+                    data = prefill_mapping_sections(course, _get_ctx())
+                    m_sec.content = data["curriculum_mapping"]
+                    m_sec.status = "approved"
+                    m_sec.approved = True
+                    dirty = True
+            elif doc_type == "question_paper" and "questions" in existing_dict:
+                q_sec = existing_dict["questions"]
+                if not q_sec.content or len(q_sec.content) == 0:
+                    gen_q, bp, ma = generate_sample_questions_for_paper(course, _get_ctx())
+                    q_sec.content = gen_q
+                    if "blueprint" in existing_dict and (not existing_dict["blueprint"].content or not existing_dict["blueprint"].content.get("modules_covered")):
+                        existing_dict["blueprint"].content = bp
+                    if "model_answers" in existing_dict and not existing_dict["model_answers"].content:
+                        existing_dict["model_answers"].content = ma
+                    dirty = True
+            results[doc_type] = [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
+            continue
+
+        needs_paper = doc_type in ("audit", "question_paper")
+        data_by_key = _compute_prefill_data_for_doc(
+            db, course, doc_type, _get_ctx(), _get_paper() if needs_paper else None
+        )
+
+        doc_list: List[AAPSection] = []
+        for item in canonical_defs:
+            key = item["key"]
+            if key in existing_dict:
+                doc_list.append(existing_dict[key])
+            else:
+                is_auto_appr = (doc_type == "mapping" and key == "curriculum_mapping")
+                new_sec = AAPSection(
+                    id=uuid.uuid4(),
+                    course_id=course.id,
+                    section_key=key,
+                    document_type=doc_type,
+                    content=data_by_key.get(key, {}),
+                    status="approved" if is_auto_appr else "pending",
+                    approved=is_auto_appr,
+                    version=1,
+                )
+                new_sections.append(new_sec)
+                existing_dict[key] = new_sec
+                doc_list.append(new_sec)
+        results[doc_type] = doc_list
+
+    if new_sections or dirty:
+        try:
+            if new_sections:
+                db.add_all(new_sections)
+            db.commit()
+        except Exception:
+            db.rollback()
+            # Re-fetch on concurrent unique-constraint race
+            refreshed = (
+                db.query(AAPSection)
+                .filter(AAPSection.course_id == course.id)
+                .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
+                .all()
+            )
+            by_doc_ref: Dict[str, Dict[str, AAPSection]] = {dt: {} for dt in doc_types}
+            for s in refreshed:
+                dt = s.document_type or "aap"
+                if dt in by_doc_ref and s.section_key not in by_doc_ref[dt]:
+                    by_doc_ref[dt][s.section_key] = s
+            for doc_type in doc_types:
+                canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
+                ref_dict = by_doc_ref.get(doc_type, {})
+                results[doc_type] = [ref_dict[d["key"]] for d in canonical_defs if d["key"] in ref_dict]
+
+    return results
+
+
+def prefill_document_sections(db: Session, course: Course, doc_type: str) -> List[AAPSection]:
+    """Retrieves existing sections or pre-populates grounded sections for doc_type."""
+    needed_types = list({doc_type, "aap"})
+    rows = (
+        db.query(AAPSection)
+        .filter(AAPSection.course_id == course.id, AAPSection.document_type.in_(needed_types))
+        .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
+        .all()
+    )
+
+    canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
+    existing_dict: Dict[str, AAPSection] = {}
+    aap_sec_rows: List[AAPSection] = []
+    for s in rows:
+        if (s.document_type or "aap") == "aap":
+            aap_sec_rows.append(s)
+        if s.document_type == doc_type and s.section_key not in existing_dict:
+            existing_dict[s.section_key] = s
+
+    existing_keys = set(existing_dict.keys())
+    if existing_dict and all(d["key"] in existing_keys for d in canonical_defs):
+        # Fast path: only build_context_from_db when a refresh is genuinely needed
+        updated = False
+        if doc_type == "mapping" and "curriculum_mapping" in existing_dict:
+            m_sec = existing_dict["curriculum_mapping"]
+            content = m_sec.content or {}
+            derived = content.get("derived") or {}
+            has_na_crit = any(
+                c.get("criteria") == "NA"
+                for c in derived.get("annexure_criteria", [])
+            )
+            if not m_sec.approved or has_na_crit or not content.get("badge"):
+                context = build_context_from_db(course, aap_sec_rows, allow_external_network=False)
+                data = prefill_mapping_sections(course, context)
+                m_sec.content = data["curriculum_mapping"]
+                m_sec.status = "approved"
+                m_sec.approved = True
+                updated = True
+        elif doc_type == "question_paper" and "questions" in existing_dict:
+            q_sec = existing_dict["questions"]
+            if not q_sec.content or len(q_sec.content) == 0:
+                context = build_context_from_db(course, aap_sec_rows, allow_external_network=False)
+                gen_q, bp, ma = generate_sample_questions_for_paper(course, context)
+                q_sec.content = gen_q
+                if "blueprint" in existing_dict and (not existing_dict["blueprint"].content or not existing_dict["blueprint"].content.get("modules_covered")):
+                    existing_dict["blueprint"].content = bp
+                if "model_answers" in existing_dict and not existing_dict["model_answers"].content:
+                    existing_dict["model_answers"].content = ma
+                updated = True
+
+        if updated:
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+
+        return [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
+
+    context = build_context_from_db(course, aap_sec_rows, allow_external_network=False)
+    paper = (
+        db.query(QuestionPaper)
+        .filter(QuestionPaper.course_id == course.id)
+        .order_by(QuestionPaper.updated_at.desc())
+        .first()
+        if doc_type in ("audit", "question_paper")
+        else None
+    )
+    data_by_key = _compute_prefill_data_for_doc(db, course, doc_type, context, paper)
 
     result_sections: List[AAPSection] = []
+    new_sections: List[AAPSection] = []
 
     for item in canonical_defs:
         key = item["key"]
@@ -874,25 +1018,25 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
                 approved=is_auto_appr,
                 version=1,
             )
-            db.add(new_sec)
+            new_sections.append(new_sec)
             result_sections.append(new_sec)
 
-    try:
-        db.commit()
-        for s in result_sections:
-            db.refresh(s)
-    except Exception:
-        db.rollback()
-        refreshed = (
-            db.query(AAPSection)
-            .filter(AAPSection.course_id == course.id, AAPSection.document_type == doc_type)
-            .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
-            .all()
-        )
-        ref_dict = {}
-        for s in refreshed:
-            if s.section_key not in ref_dict:
-                ref_dict[s.section_key] = s
-        result_sections = [ref_dict[d["key"]] for d in canonical_defs if d["key"] in ref_dict]
+    if new_sections:
+        try:
+            db.add_all(new_sections)
+            db.commit()
+        except Exception:
+            db.rollback()
+            refreshed = (
+                db.query(AAPSection)
+                .filter(AAPSection.course_id == course.id, AAPSection.document_type == doc_type)
+                .order_by(AAPSection.approved.desc(), AAPSection.updated_at.desc(), AAPSection.created_at.asc())
+                .all()
+            )
+            ref_dict = {}
+            for s in refreshed:
+                if s.section_key not in ref_dict:
+                    ref_dict[s.section_key] = s
+            result_sections = [ref_dict[d["key"]] for d in canonical_defs if d["key"] in ref_dict]
 
     return result_sections

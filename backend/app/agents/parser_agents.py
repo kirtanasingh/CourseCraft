@@ -1,6 +1,6 @@
 """
-A1 — Syllabus parser        (llama-3.1-8b)
-A2 — Marking scheme parser  (llama-3.1-8b)
+A1 — Syllabus parser
+A2 — Marking scheme parser
 
 Both pull their source text via rag_service.build_agent_context() rather than
 re-reading the full PDF, then ask the LLM to structure it into the
@@ -11,22 +11,38 @@ from sqlalchemy.orm import Session
 
 from app.agents.base import BaseAgent
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.schemas.aap_context import AAPContext, ParsedSyllabus, ParsedMarkingScheme
 from app.services.rag_service import build_agent_context
+
+
+def _load_context_threadsafe(course_id: str, query: str, top_k: int, source_type: str) -> str:
+    """Use a dedicated short-lived DB session so parallel parser threads never
+    share a single SQLAlchemy Session concurrently."""
+    local_db = SessionLocal()
+    try:
+        return build_agent_context(
+            local_db,
+            course_id=course_id,
+            agent_query=query,
+            top_k=top_k,
+            source_type=source_type,
+        )
+    finally:
+        local_db.close()
 
 
 class SyllabusParserAgent(BaseAgent):
     name = "A1_SyllabusParser"
     model = settings.GROQ_MODEL
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session | None = None):
         self.db = db
 
     def run(self, context: AAPContext) -> AAPContext:
-        raw_context = build_agent_context(
-            self.db,
+        raw_context = _load_context_threadsafe(
             course_id=context.course.course_id,
-            agent_query="course units, topics, textbooks, references, prerequisites",
+            query="course units, topics, textbooks, references, prerequisites",
             top_k=10,
             source_type="syllabus",
         )
@@ -50,14 +66,13 @@ class MarkingSchemeParserAgent(BaseAgent):
     name = "A2_MarkingSchemeParser"
     model = settings.GROQ_MODEL
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session | None = None):
         self.db = db
 
     def run(self, context: AAPContext) -> AAPContext:
-        raw_context = build_agent_context(
-            self.db,
+        raw_context = _load_context_threadsafe(
             course_id=context.course.course_id,
-            agent_query="marking scheme, assessment weightage, internal external marks",
+            query="marking scheme, assessment weightage, internal external marks",
             top_k=10,
             source_type="marking_scheme",
         )

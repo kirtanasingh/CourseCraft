@@ -17,7 +17,7 @@ from app.services.question_paper_naming import (
     get_model_answers_filename,
 )
 
-EXPORTS_DIR = Path("storage") / "exports"
+from app.core.paths import EXPORTS_DIR
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 

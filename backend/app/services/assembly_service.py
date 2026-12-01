@@ -28,7 +28,12 @@ def _effective_content(section: AAPSection) -> Any:
     return section.content
 
 
-def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
+def build_context_from_db(
+    course: Course,
+    sections: list[AAPSection],
+    *,
+    allow_external_network: bool = False,
+) -> dict:
     ctx: dict[str, Any] = dict(course.context_snapshot or {})
     ctx["course"] = {
         **(ctx.get("course") or {}),
@@ -85,7 +90,11 @@ def build_context_from_db(course: Course, sections: list[AAPSection]) -> dict:
     try:
         from app.services.external_verifier_service import get_or_create_verified_context
         c_id = str(course.id) if hasattr(course, "id") else str((ctx.get("course") or {}).get("course_id", "default"))
-        verified_data = get_or_create_verified_context(c_id, ctx)
+        verified_data = get_or_create_verified_context(
+            c_id,
+            ctx,
+            allow_network=allow_external_network,
+        )
         if verified_data:
             ctx["verified_context"] = verified_data
             ctx["verification_audit"] = verified_data.get("audit_trail", [])

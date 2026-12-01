@@ -21,10 +21,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import docx
-import openpyxl
 import fitz  # PyMuPDF
 
-CATALOGUE_DIR = Path(__file__).resolve().parent.parent.parent / "storage" / "program_catalogues"
+from app.core.paths import PROGRAM_CATALOGUES_DIR, LEGACY_CATALOGUES_DIR
+
+CATALOGUE_DIR = PROGRAM_CATALOGUES_DIR
 
 
 def _ensure_dir():
@@ -334,14 +335,16 @@ def get_catalogue(program_name: Optional[str]) -> Optional[Dict[str, Any]]:
     """Retrieves catalogue for programme or fallback normalized programme."""
     _ensure_dir()
     slug = normalize_program_name(program_name)
-    target = CATALOGUE_DIR / f"{slug}.json"
-    if target.exists():
-        try:
-            with open(target, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
+    for base_dir in (CATALOGUE_DIR, LEGACY_CATALOGUES_DIR):
+        target = base_dir / f"{slug}.json"
+        if target.exists():
+            try:
+                with open(target, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
 
+    target = CATALOGUE_DIR / f"{slug}.json"
     # Ensure defaults are seeded in case it's a standard programme
     seed_default_catalogues()
     if target.exists():
@@ -439,6 +442,7 @@ def parse_catalogue_file(file_path: Path, program_name: str) -> Dict[str, Any]:
                     all_text.append(line.strip())
 
     elif suffix in (".xlsx", ".xls"):
+        import openpyxl
         wb = openpyxl.load_workbook(str(file_path), data_only=True)
         for sheetname in wb.sheetnames:
             ws = wb[sheetname]

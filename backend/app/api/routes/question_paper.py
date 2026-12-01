@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.paths import REFERENCE_MATERIALS_DIR
 from app.models.course import Course
 from app.models.question_paper import QuestionPaper, ReferenceMaterial, QuestionPaperWorkflowDraft
 from app.models.aap_section import AAPSection
@@ -43,7 +45,7 @@ from app.services.analytics_service import log_activity_event
 router = APIRouter(prefix="/question-paper", tags=["question-paper"])
 papers_router = APIRouter(prefix="/question-papers", tags=["question-papers"])
 
-UPLOAD_DIR = Path("storage") / "reference_materials"
+UPLOAD_DIR = REFERENCE_MATERIALS_DIR
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
@@ -201,7 +203,7 @@ async def analyze_materials(
     Accepts multiple PDF/PPTX reference materials (up to 10 files, max 50 MB each),
     validates format/size, persists records, and enqueues background analysis.
     """
-    course = _assert_course_owner(db, course_id, user)
+    course = await run_in_threadpool(_assert_course_owner, db, course_id, user)
 
     # 1. Validate file count
     if not files:
@@ -252,20 +254,24 @@ async def analyze_materials(
 
         dest_filename = f"{uuid.uuid4()}_{fname}"
         dest_path = UPLOAD_DIR / dest_filename
-        with open(dest_path, "wb") as buffer:
-            buffer.write(contents)
 
-        material = ReferenceMaterial(
-            course_id=course_id,
-            session_id=sid,
-            filename=fname,
-            file_path=str(dest_path),
-            file_type="slides" if ext in (".pptx", ".ppt") else "textbook",
-            status="queued",
-        )
-        db.add(material)
-        db.commit()
-        db.refresh(material)
+        def _persist_material_row():
+            with open(dest_path, "wb") as buffer:
+                buffer.write(contents)
+            mat = ReferenceMaterial(
+                course_id=course_id,
+                session_id=sid,
+                filename=fname,
+                file_path=str(dest_path),
+                file_type="slides" if ext in (".pptx", ".ppt") else "textbook",
+                status="queued",
+            )
+            db.add(mat)
+            db.commit()
+            db.refresh(mat)
+            return mat
+
+        material = await run_in_threadpool(_persist_material_row)
 
         file_records.append({
             "material_id": material.id,
@@ -665,7 +671,7 @@ async def upload_reference_material(
     user: User = Depends(get_current_user),
 ):
     """Uploads a textbook PDF or PPT/PPTX slide deck, extracts text/notes, and indexes chunks."""
-    _assert_course_owner(db, course_id, user)
+    await run_in_threadpool(_assert_course_owner, db, course_id, user)
 
     # 1. Validate file extension and path traversal sanitization
     raw_filename = file.filename or "uploaded_file"
@@ -710,31 +716,35 @@ async def upload_reference_material(
 
     dest_filename = f"{uuid.uuid4()}_{safe_filename}"
     dest_path = UPLOAD_DIR / dest_filename
-    dest_path.write_bytes(contents)
 
-    material = ReferenceMaterial(
-        course_id=course_id,
-        filename=safe_filename,
-        file_path=str(dest_path),
-        file_type=file_type,
-        modules_covered=mods,
-        status="processing",
-    )
-    db.add(material)
-    db.commit()
-    db.refresh(material)
+    def _save_and_process_material():
+        dest_path.write_bytes(contents)
+        mat = ReferenceMaterial(
+            course_id=course_id,
+            filename=safe_filename,
+            file_path=str(dest_path),
+            file_type=file_type,
+            modules_covered=mods,
+            status="processing",
+        )
+        db.add(mat)
+        db.commit()
+        db.refresh(mat)
 
-    try:
-        chunks = process_material_file(dest_path, file_type, mods)
-        material.chunks = chunks
-        material.status = "ready"
-        material.extracted_text = "\n\n".join([c["text"] for c in chunks[:10]])
-    except Exception as e:
-        material.status = "error"
-        material.error_message = str(e)
+        try:
+            chunks = process_material_file(dest_path, file_type, mods)
+            mat.chunks = chunks
+            mat.status = "ready"
+            mat.extracted_text = "\n\n".join([c["text"] for c in chunks[:10]])
+        except Exception as e:
+            mat.status = "error"
+            mat.error_message = str(e)
 
-    db.commit()
-    db.refresh(material)
+        db.commit()
+        db.refresh(mat)
+        return mat
+
+    material = await run_in_threadpool(_save_and_process_material)
 
     return {
         "id": str(material.id),
@@ -1162,12 +1172,8 @@ def start_question_generation_job_endpoint(
             },
         )
 
-    materials = get_scoped_reference_materials(db, course_id, user.id, session_id)
-    all_chunks = extract_chunks_from_materials(materials)
-
-    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
-    context = build_context_from_db(course, sections)
-
+    # Hand off chunk loading, context assembly, and per-question LLM generation
+    # to the background worker so this HTTP endpoint returns in <200ms.
     job = start_question_generation_job(
         course_id=course_id,
         user_id=user.id,
@@ -1175,14 +1181,17 @@ def start_question_generation_job_endpoint(
         exam_type=exam_type,
         course_name=paper_details.get("subject") or course.course_name,
         structure_settings=structure,
-        all_chunks=all_chunks,
-        course_context=context,
+        all_chunks=None,
+        course_context=None,
     )
 
     return {
         "job_id": job.job_id,
         "status": job.status,
         "progress": job.progress,
+        "completed_questions": job.completed_questions,
+        "total_questions": job.total_questions,
+        "current_step_label": job.current_step_label,
         "message": job.current_message,
     }
 

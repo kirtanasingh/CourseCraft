@@ -127,7 +127,7 @@ async def _handle_upload(
     db: Session,
     user: User,
 ) -> UploadResponse:
-    _ = _get_owned_course(db, course_id, user)
+    await asyncio.to_thread(_get_owned_course, db, course_id, user)
     file_path = await _save_upload(file, course_id, kind)
 
     try:
@@ -192,7 +192,7 @@ async def upload_bundle(
 
 
 @router.get("/status/{course_id}", response_model=ExtractionStatus)
-async def extraction_status(
+def extraction_status(
     course_id: uuid.UUID,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),

@@ -4,6 +4,7 @@ __pycache__/
 *.env
 .venv/
 backend/.venv/
+backend/venv/
 node_modules/
 dist/
 storage/uploads/
@@ -14,6 +15,7 @@ storage/exports/
 storage/ocr_cache/
 storage/extraction_cache/
 backend/storage/
+runtime_data/
 debug_outputs/
 *.zip
 scratch/

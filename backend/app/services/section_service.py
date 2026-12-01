@@ -386,9 +386,18 @@ def approve_all_document_sections(
         s.approved = True
         s.needs_review = False
     db.commit()
-    for s in sections:
-        db.refresh(s)
-    return sections
+    # Single batched reload instead of N sequential db.refresh(s) round-trips
+    reloaded = list(
+        db.execute(
+            select(AAPSection)
+            .where(
+                AAPSection.course_id == course_id,
+                AAPSection.document_type == doc_type,
+                AAPSection.id.in_([s.id for s in sections]),
+            )
+        ).scalars().all()
+    )
+    return reloaded or sections
 
 
 

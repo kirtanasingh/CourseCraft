@@ -108,23 +108,30 @@ def list_courses(
 @router.get("/{course_id}", response_model=CourseDetailResponse)
 def get_course(
     course_id: uuid.UUID,
+    include_sections: bool = True,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     course = _get_owned_course(db, course_id, user)
 
-    section_stmt = select(AAPSection).where(AAPSection.course_id == course_id)
-    section_rows = db.execute(section_stmt).scalars().all()
-
-    sections = {
-        row.section_key: SectionSummary(
-            content=row.content,
-            status=row.status,
-            version=row.version,
-            needs_review=getattr(row, "needs_review", False),
+    sections: dict[str, SectionSummary] = {}
+    if include_sections:
+        section_stmt = (
+            select(AAPSection)
+            .where(AAPSection.course_id == course_id, AAPSection.document_type == "aap")
         )
-        for row in section_rows
-    }
+        section_rows = db.execute(section_stmt).scalars().all()
+
+        sections = {
+            row.section_key: SectionSummary(
+                content=row.content,
+                status=row.status,
+                version=row.version,
+                needs_review=getattr(row, "needs_review", False),
+            )
+            for row in section_rows
+            if row.section_key != "verification_audit"
+        }
 
     return CourseDetailResponse(
         id=course.id,

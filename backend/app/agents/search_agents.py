@@ -6,9 +6,8 @@ A14 — Guest speaker finder    (Tavily search)
 A15 — Competition finder      (Tavily search)
 
 Each agent builds a query from the course topic/keywords, calls Tavily, then
-asks a small LLM pass to distill raw search results into the structured
-fields AAPContext expects (search results are noisy — raw URLs/snippets
-aren't directly usable in a DOCX table).
+asks a small LLM pass to distill compact search results into the structured
+fields AAPContext expects.
 """
 
 import json
@@ -24,6 +23,24 @@ def _course_topic(context) -> str:
     return f"{context.course.course_name} ({', '.join(kw[:5])})"
 
 
+def _compact_search_results(raw: list[dict]) -> list[dict]:
+    """Keep only title, url, and a concise snippet so prompts stay lean and fast
+    without dropping real URLs or factual grounding."""
+    compact = []
+    for item in raw[:6]:
+        if not isinstance(item, dict):
+            continue
+        snippet = str(item.get("content") or "").strip()
+        if len(snippet) > 260:
+            snippet = snippet[:260] + "..."
+        compact.append({
+            "title": str(item.get("title") or "").strip(),
+            "url": str(item.get("url") or "").strip(),
+            "snippet": snippet,
+        })
+    return compact
+
+
 class ResearchPaperAgent(BaseAgent):
     """A11 — depends on: parsed_syllabus.keywords"""
 
@@ -32,7 +49,7 @@ class ResearchPaperAgent(BaseAgent):
 
     def run(self, context):
         topic = _course_topic(context)
-        raw = self.call_search(f"recent research papers {topic}", max_results=8)
+        raw = _compact_search_results(self.call_search(f"recent research papers {topic}", max_results=6))
 
         result = self.call_llm(
             system_prompt=(
@@ -55,7 +72,7 @@ class IndustryMapperAgent(BaseAgent):
 
     def run(self, context):
         topic = _course_topic(context)
-        raw = self.call_search(f"industry applications use cases {topic}", max_results=8)
+        raw = _compact_search_results(self.call_search(f"industry applications use cases {topic}", max_results=6))
 
         result = self.call_llm(
             system_prompt=(
@@ -80,7 +97,7 @@ class MOOCAgent(BaseAgent):
 
     def run(self, context):
         topic = _course_topic(context)
-        raw = self.call_search(f"MOOC course NPTEL Coursera edX {topic}", max_results=8)
+        raw = _compact_search_results(self.call_search(f"MOOC course NPTEL Coursera edX {topic}", max_results=6))
 
         result = self.call_llm(
             system_prompt=(
@@ -102,7 +119,7 @@ class GuestSpeakerAgent(BaseAgent):
 
     def run(self, context):
         topic = _course_topic(context)
-        raw = self.call_search(f"industry expert speaker {topic} conference talk", max_results=8)
+        raw = _compact_search_results(self.call_search(f"industry expert speaker {topic} conference talk", max_results=6))
 
         result = self.call_llm(
             system_prompt=(
@@ -126,7 +143,7 @@ class CompetitionFinderAgent(BaseAgent):
 
     def run(self, context):
         topic = _course_topic(context)
-        raw = self.call_search(f"student competition hackathon {topic}", max_results=8)
+        raw = _compact_search_results(self.call_search(f"student competition hackathon {topic}", max_results=6))
 
         result = self.call_llm(
             system_prompt=(

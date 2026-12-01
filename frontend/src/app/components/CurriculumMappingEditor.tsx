@@ -1117,8 +1117,8 @@ export function CurriculumMappingEditor({
                             }}
                           >
                             <option value="">Select Primary PI...</option>
-                            {pis.map((p) => (
-                              <option key={p.id} value={p.id}>
+                            {pis.map((p, pIdx) => (
+                              <option key={`${p.id}-${pIdx}`} value={p.id}>
                                 {p.id}: {p.text.slice(0, 50)}...
                               </option>
                             ))}

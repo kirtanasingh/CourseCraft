@@ -27,10 +27,15 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+import threading
+
+from app.core.paths import VERIFICATION_CACHE_DIR, LEGACY_STORAGE_DIR
 
 logger = logging.getLogger(__name__)
 
-CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "storage"
+CACHE_DIR = VERIFICATION_CACHE_DIR
+_WARMING_COURSES: set[str] = set()
+_WARMING_LOCK = threading.Lock()
 USER_AGENT = "CourseCraft-Verifier/1.0 (academic document verification; contact@coursecraft.internal)"
 DEFAULT_TIMEOUT = 8.0
 DEFAULT_RETRIES = 2
@@ -670,13 +675,17 @@ def get_or_create_verified_context(
     db_session: Any = None,
     ttl_days: int = CACHE_TTL_DAYS,
     force_refresh: bool = False,
+    allow_network: bool = True,
 ) -> Dict[str, Any]:
     """
     Orchestrates external verification across all sections.
     Uses DB AAPSection or local JSON cache to prevent redundant API calls.
-    Returns populated verification dictionary.
+    When `allow_network=False`, returns cached data immediately if present or
+    returns an empty dict while kicking off a background refresh so HTTP
+    requests never block on external verification network calls.
     """
     cache_file = CACHE_DIR / f"verification_cache_{course_id}.json"
+    legacy_cache_file = LEGACY_STORAGE_DIR / f"verification_cache_{course_id}.json"
     
     # Check course domain
     course_info = context.get("course") or {}
@@ -684,7 +693,7 @@ def get_or_create_verified_context(
     course_code = str(course_info.get("course_code") or "").strip()
     is_ml = any(k in course_name.lower() for k in ["machine learning", "deep learning", "artificial intelligence"]) or any(k in course_code.lower() for k in ["ml005", "ml101", "cs401"])
 
-    # Check cache in DB or file
+    # Check cache in DB or file (new runtime_data path first, then legacy backend/storage)
     cached_data = None
     if not force_refresh:
         if db_session:
@@ -700,13 +709,15 @@ def get_or_create_verified_context(
             except Exception as e:
                 logger.debug("DB cache check skipped: %s", e)
 
-        if not cached_data and cache_file.exists():
-            try:
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    file_data = json.load(f)
-                    cached_data = file_data
-            except Exception as e:
-                logger.debug("File cache read failed: %s", e)
+        if not cached_data:
+            for candidate_file in (cache_file, legacy_cache_file):
+                if candidate_file.exists():
+                    try:
+                        with open(candidate_file, "r", encoding="utf-8") as f:
+                            cached_data = json.load(f)
+                        break
+                    except Exception as e:
+                        logger.debug("File cache read failed (%s): %s", candidate_file, e)
 
     if cached_data and isinstance(cached_data, dict):
         cached_is_ml = cached_data.get("_is_ml")
@@ -723,6 +734,10 @@ def get_or_create_verified_context(
                         return cached_data
                 except Exception:
                     pass
+
+    if not allow_network and not force_refresh:
+        warm_verified_context_async(course_id, context)
+        return {}
 
     # Fast deterministic path for automated test suites
     if os.environ.get("TESTING") == "1" and not force_refresh:
@@ -1044,3 +1059,25 @@ def get_or_create_verified_context(
             db_session.rollback()
 
     return verified_data
+
+
+def warm_verified_context_async(course_id: str, context: Dict[str, Any]) -> None:
+    """Kick off external verification in a background daemon thread (deduplicated per course)
+    so HTTP endpoints never block on live external URL checks."""
+    with _WARMING_LOCK:
+        if course_id in _WARMING_COURSES:
+            return
+        _WARMING_COURSES.add(course_id)
+
+    ctx_copy = dict(context)
+
+    def _worker():
+        try:
+            get_or_create_verified_context(course_id, ctx_copy, allow_network=True)
+        except Exception as exc:
+            logger.warning("Background external verification failed for %s: %s", course_id, exc)
+        finally:
+            with _WARMING_LOCK:
+                _WARMING_COURSES.discard(course_id)
+
+    threading.Thread(target=_worker, daemon=True, name=f"verify-{course_id[:8]}").start()

@@ -23,7 +23,7 @@ from PIL import Image
 
 logger = logging.getLogger(__name__)
 
-EXTRACTION_CACHE_DIR = Path(os.getenv("EXTRACTION_CACHE_DIR", "storage/extraction_cache"))
+from app.core.paths import EXTRACTION_CACHE_DIR
 EXTRACTION_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 _ocr_instance = None

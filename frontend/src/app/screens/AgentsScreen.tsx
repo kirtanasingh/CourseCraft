@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { AlertCircle, ArrowRight, Bot, CheckCircle2, Clock, Loader2, Zap } from "lucide-react";
+import { AlertCircle, ArrowRight, Bot, CheckCircle2, Clock, Loader2, RefreshCw } from "lucide-react";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { useTheme } from "../context/ThemeContext";
 import { StatusBadge, StepChip } from "../components/ThemeComponents";
@@ -38,6 +38,7 @@ const AGENT_LAYERS: Array<{ title: string; agents: AgentDefinition[] }> = [
   ]},
 ];
 const ALL_AGENTS = AGENT_LAYERS.flatMap((layer) => layer.agents);
+const AGENT_LABEL_BY_KEY = Object.fromEntries(ALL_AGENTS.map((a) => [a.key, `${a.id} ${a.label}`]));
 
 function resolveStatus(value: string | undefined, jobStatus: GenerationJobStatus["status"] | undefined): AgentStatus {
   if (value?.startsWith("failed:")) return "failed";
@@ -45,6 +46,14 @@ function resolveStatus(value: string | undefined, jobStatus: GenerationJobStatus
   if (value === "running") return "running";
   if (jobStatus === "complete") return "completed";
   return "pending";
+}
+
+function formatSeconds(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}m ${r}s`;
 }
 
 function AgentCard({ agent }: { agent: AgentCardData }) {
@@ -65,7 +74,7 @@ function AgentCard({ agent }: { agent: AgentCardData }) {
 
   return (
     <div
-      className="p-4 flex flex-col gap-2 relative overflow-hidden"
+      className="p-4 flex flex-col gap-2 relative overflow-hidden transition-colors duration-300"
       style={{
         background: T.cardBg,
         borderRadius: 12,
@@ -128,7 +137,14 @@ export function AgentsScreen() {
   const jobId = searchParams.get("job") ?? getActiveGenerationJob(courseId);
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
   const [job, setJob] = useState<GenerationJobStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [pollWarning, setPollWarning] = useState<string | null>(null);
+  const [pollRetries, setPollRetries] = useState(0);
+  const [displayElapsed, setDisplayElapsed] = useState<number>(0);
+  const [displayEta, setDisplayEta] = useState<number | null>(null);
+
+  const pollTimerRef = useRef<number | undefined>(undefined);
+  const inFlightRef = useRef<boolean>(false);
+  const retriesRef = useRef<number>(0);
 
   useEffect(() => {
     if (!courseId) return;
@@ -136,32 +152,76 @@ export function AgentsScreen() {
     void courseApi.get(courseId).then((value) => {
       if (!cancelled) setCourse(value);
     }).catch((reason) => {
-      if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load the course.");
+      if (!cancelled) setPollWarning(reason instanceof Error ? reason.message : "Unable to load course metadata.");
     });
     return () => { cancelled = true; };
   }, [courseId]);
 
+  // Smooth 1-second elapsed & ETA ticker between polls while job is active
+  useEffect(() => {
+    if (!job || job.status === "complete" || job.status === "failed") return;
+    const id = window.setInterval(() => {
+      setDisplayElapsed((prev) => prev + 1);
+      setDisplayEta((prev) => (prev !== null && prev > 1 ? prev - 1 : prev));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [job?.status]);
+
+  const pollOnce = useCallback(async (cancelledRef: { current: boolean }) => {
+    if (!jobId || cancelledRef.current || inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const next = await generateApi.status(jobId);
+      if (cancelledRef.current) return;
+      retriesRef.current = 0;
+      setPollRetries(0);
+      setPollWarning(null);
+      setJob(next);
+      if (typeof next.elapsed_seconds === "number") {
+        setDisplayElapsed(Math.round(next.elapsed_seconds));
+      }
+      if (typeof next.estimated_remaining_seconds === "number") {
+        setDisplayEta(Math.round(next.estimated_remaining_seconds));
+      }
+      if (next.status === "complete" || next.status === "failed") {
+        if (courseId) {
+          void courseApi.get(courseId).then((c) => {
+            if (!cancelledRef.current) setCourse(c);
+          }).catch(() => {});
+        }
+        return; // Stop polling cleanly on terminal state
+      }
+      pollTimerRef.current = window.setTimeout(() => void pollOnce(cancelledRef), 1200);
+    } catch (reason) {
+      if (cancelledRef.current) return;
+      retriesRef.current += 1;
+      setPollRetries(retriesRef.current);
+      const msg = reason instanceof Error ? reason.message : "Connection lost while refreshing progress.";
+      setPollWarning(msg);
+      // Exponential backoff (1.5s -> 3s -> 5s -> max 8s) so backend restarts recover seamlessly
+      const backoffMs = Math.min(8000, 1500 * Math.pow(1.6, Math.min(retriesRef.current - 1, 4)));
+      pollTimerRef.current = window.setTimeout(() => void pollOnce(cancelledRef), backoffMs);
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [courseId, jobId]);
+
   useEffect(() => {
     if (!jobId) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    const poll = async () => {
-      try {
-        const next = await generateApi.status(jobId);
-        if (cancelled) return;
-        setJob(next);
-        if (next.status === "complete" || next.status === "failed") {
-          if (courseId) setCourse(await courseApi.get(courseId));
-          return;
-        }
-      } catch (reason) {
-        if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to refresh generation progress.");
-      }
-      if (!cancelled) timer = window.setTimeout(poll, 1500);
+    const cancelledRef = { current: false };
+    void pollOnce(cancelledRef);
+    return () => {
+      cancelledRef.current = true;
+      if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
+      inFlightRef.current = false;
     };
-    void poll();
-    return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
-  }, [courseId, jobId]);
+  }, [jobId, pollOnce]);
+
+  const handleManualRetry = () => {
+    if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
+    const cancelledRef = { current: false };
+    void pollOnce(cancelledRef);
+  };
 
   const cards = useMemo<AgentCardData[]>(() => ALL_AGENTS.map((agent) => {
     const raw = job?.progress?.[agent.key];
@@ -172,10 +232,10 @@ export function AgentsScreen() {
       detail: raw?.startsWith("failed:")
         ? raw.replace(/^failed:\s*/, "")
         : status === "running"
-        ? "Working now — this updates automatically."
+        ? "Working now — updating automatically."
         : status === "completed"
         ? "Completed successfully."
-        : "Waiting for earlier pipeline steps.",
+        : "Waiting for prerequisite agents.",
     };
   }), [job]);
 
@@ -186,9 +246,27 @@ export function AgentsScreen() {
     failed: cards.filter((card) => card.status === "failed").length,
   };
   const finished = counts.completed + counts.failed;
-  const percentage = Math.round((finished / cards.length) * 100);
+  // Credit in-flight running agents partially so the bar progresses smoothly without stalling at 0%
+  const rawPct = job?.status === "complete"
+    ? 100
+    : Math.min(99, Math.round(((finished + counts.running * 0.35) / cards.length) * 100));
+  const percentage = Math.max(job?.status === "running" ? 4 : 0, rawPct);
   const terminal = job?.status === "complete" || job?.status === "failed";
-  const statusText = error ?? (job?.status === "failed" ? "Generation stopped — see the failed agent below." : job?.status === "complete" ? "Generation complete" : job ? "Live updates every 1.5 seconds" : "Waiting for generation status");
+
+  const activeLabels = cards.filter((c) => c.status === "running").map((c) => `${c.id} ${c.label}`);
+  const currentAgentText =
+    activeLabels.length > 0
+      ? `Running: ${activeLabels.slice(0, 3).join(", ")}${activeLabels.length > 3 ? ` (+${activeLabels.length - 3} more)` : ""}`
+      : job?.current_agent
+      ? `Last completed: ${AGENT_LABEL_BY_KEY[job.current_agent] ?? job.current_agent}`
+      : null;
+
+  const statusText =
+    job?.status === "failed"
+      ? `Generation stopped${job.error ? ` — ${job.error}` : " — see the failed agent below."}`
+      : job?.status === "complete"
+      ? `Generation complete in ${formatSeconds(displayElapsed)}`
+      : currentAgentText ?? (job ? "Live updates every 1.2 seconds" : "Connecting to pipeline...");
 
   const statCards = [
     { label: "Pipeline Steps", value: cards.length, color: T.text, icon: Bot, bg: T.status.info.bg, iconColor: T.status.info.text },
@@ -203,25 +281,64 @@ export function AgentsScreen() {
       <PipelineStepper currentStep={2} />
       <div className="flex-1 p-8 overflow-auto">
         <div className="max-w-6xl mx-auto">
-          <div className="flex items-start justify-between mb-4">
+          <div className="flex items-start justify-between mb-4 gap-4">
             <div>
               <h1 className="text-2xl font-semibold" style={{ color: T.text }}>AI Agent Pipeline</h1>
               <p className="text-sm mt-0.5" style={{ color: T.textSecondary }}>{statusText}</p>
             </div>
-            <div className="flex items-center gap-1.5" style={{ color: T.textSecondary, fontSize: 13 }}>
-              <Clock className="w-4 h-4" />
-              {job?.status ?? "connecting"}
+            <div className="flex items-center gap-3 text-xs" style={{ color: T.textSecondary }}>
+              {displayElapsed > 0 && (
+                <span className="px-2.5 py-1 rounded-lg border" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                  Elapsed: <strong>{formatSeconds(displayElapsed)}</strong>
+                </span>
+              )}
+              {!terminal && displayEta !== null && displayEta > 0 && (
+                <span className="px-2.5 py-1 rounded-lg border" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                  ETA: <strong>~{formatSeconds(displayEta)}</strong>
+                </span>
+              )}
+              <div className="flex items-center gap-1.5 font-medium">
+                <Clock className="w-4 h-4" />
+                {job?.status ?? "connecting"}
+              </div>
             </div>
           </div>
 
+          {pollWarning && (
+            <div
+              role="alert"
+              className="mb-4 p-3 rounded-xl border flex items-center justify-between gap-3 text-xs"
+              style={{
+                background: T.status.warning.bg,
+                borderColor: T.status.warning.border,
+                color: T.status.warning.text,
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span className="truncate">
+                  {pollWarning} {pollRetries > 0 ? `(retrying automatically — attempt ${pollRetries})` : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleManualRetry}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium border flex-shrink-0"
+                style={{ borderColor: T.status.warning.border, background: T.cardBg, color: T.text }}
+              >
+                <RefreshCw className="w-3 h-3" /> Retry now
+              </button>
+            </div>
+          )}
+
           <div className="mb-7">
             <div className="flex justify-between text-xs mb-2" style={{ color: T.textSecondary }}>
-              <span>{finished} of {cards.length} agents finished</span>
+              <span>{finished} of {cards.length} agents finished{counts.running > 0 ? ` (${counts.running} active)` : ""}</span>
               <span>{percentage}%</span>
             </div>
-            <div className="h-2 rounded-full overflow-hidden" style={{ background: T.divider }}>
+            <div className="h-2.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
               <div
-                className="h-full rounded-full transition-all duration-500"
+                className="h-full rounded-full transition-all duration-500 ease-out"
                 style={{ width: `${percentage}%`, background: counts.failed ? T.status.danger.border : T.accent }}
               />
             </div>

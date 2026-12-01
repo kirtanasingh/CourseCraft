@@ -1,13 +1,18 @@
 
 
+import logging
+import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
-from app.agents.base import AgentError
+from app.agents.base import AgentError, reset_agent_metrics, get_agent_metrics
+
+logger = logging.getLogger("coursecraft.orchestrator")
 from app.agents.parser_agents import SyllabusParserAgent, MarkingSchemeParserAgent
 from app.agents.generation_agents import (
     CourseObjectiveAgent,
@@ -48,69 +53,51 @@ SECTION_KEYS = [
 ]
 
 
-def _save_sections(context, course_id: uuid.UUID, db: Session) -> None:
-    """Persists every currently-populated section to aap_sections, so
-    partial progress survives even if a later stage fails."""
-    for key in SECTION_KEYS:
+def _save_sections(
+    context,
+    course_id: uuid.UUID,
+    db: Session,
+    keys: Optional[list[str]] = None,
+) -> None:
+    """Persists populated sections to aap_sections in a single batched query
+    (eliminating 14 sequential SELECT round-trips per stage)."""
+    target_keys = keys or SECTION_KEYS
+    to_write = {}
+    for key in target_keys:
         value = context.section_content(key)
-        if not value:
-            continue
-        existing = (
-            db.query(AAPSection)
-            .filter(AAPSection.course_id == course_id, AAPSection.section_key == key)
-            .first()
+        if value:
+            to_write[key] = value
+    if not to_write:
+        return
+
+    existing_rows = (
+        db.query(AAPSection)
+        .filter(
+            AAPSection.course_id == course_id,
+            AAPSection.document_type == "aap",
+            AAPSection.section_key.in_(list(to_write.keys())),
         )
+        .all()
+    )
+    existing_map = {row.section_key: row for row in existing_rows}
+
+    new_rows = []
+    for key, value in to_write.items():
+        existing = existing_map.get(key)
         if existing:
             existing.content = value
             existing.status = "generated"
         else:
-            db.add(AAPSection(
+            new_rows.append(AAPSection(
                 course_id=course_id,
+                document_type="aap",
                 section_key=key,
                 content=value,
                 status="generated",
             ))
+    if new_rows:
+        db.add_all(new_rows)
     db.commit()
-
-def _run_stage(agents: list, context: AAPContext, job: GenerationJob, db: Session) -> list[str]:
-    """Runs a list of agents in parallel threads (I/O-bound: LLM/search
-    calls). Returns list of agent names that failed. Context mutation from
-    each agent is applied sequentially after the threads complete, since
-    AAPContext isn't thread-safe to write concurrently."""
-    failed: list[str] = []
-
-    # Persist "running" before submitting work. The progress endpoint can
-    # now report parallel agents live instead of only reporting completions.
-    job.progress = {
-        **(job.progress or {}),
-        **{agent.name: "running" for agent in agents},
-    }
-    db.commit()
-
-    with ThreadPoolExecutor(max_workers=max(len(agents), 1)) as pool:
-        futures = {pool.submit(agent.run, context.model_copy(deep=True)): agent for agent in agents}
-
-        for future in as_completed(futures):
-            agent = futures[future]
-            try:
-                result = future.result()
-                # Merge this agent's writes back into the shared context.
-                # Each agent only writes its own field(s), so last-write-wins
-                # per field across a parallel stage is safe.
-                updated = result[0] if isinstance(result, tuple) else result
-                for field in updated.model_fields_set:
-                    setattr(context, field, getattr(updated, field))
-
-                job.current_agent = agent.name
-                job.progress = {**(job.progress or {}), agent.name: "complete"}
-                db.commit()
-
-            except AgentError as e:
-                failed.append(agent.name)
-                job.progress = {**(job.progress or {}), agent.name: f"failed: {e}"}
-                db.commit()
-
-    return failed
 
 
 def run_pipeline(
@@ -118,53 +105,177 @@ def run_pipeline(
     job_id: uuid.UUID,
     course_meta: CourseMeta,
 ) -> tuple[AAPContext, Optional[str]]:
+    """Dependency-driven DAG pipeline executor.
+
+    Each agent is dispatched the moment its exact data prerequisites finish,
+    so long Tavily searches (A11, A13, A14, A15) overlap completely with the
+    core Groq generation chain (A3 -> A4 -> A5/A6/A8/A9 -> A7/A16 -> A10).
+    """
+    pipeline_start = time.perf_counter()
     job = db.get(GenerationJob, job_id)
     job.status = "running"
+    job.started_at = datetime.now(timezone.utc)
+    job.completed_at = None
+    job.error = None
     job.progress = {}
     db.commit()
 
     context = AAPContext(course=course_meta)
     all_failed: list[str] = []
+    profile_rows: list[dict] = []
 
-    stages = [
-        [SyllabusParserAgent(db), MarkingSchemeParserAgent(db)],
-        [CourseObjectiveAgent()],
-        [COGeneratorAgent()],
-        [
-            COPOMapperAgent(),
-            ResearchPaperAgent(),
-            IndustryMapperAgent(),
-            MOOCAgent(),
-            GuestSpeakerAgent(),
-            CompetitionFinderAgent(),
-        ],
-        [LessonPlannerAgent(), AssessmentPlannerAgent()],
-        [AssignmentGeneratorAgent(), LabActivityAgent()],
-        [RubricBuilderAgent()],
-        [NBAComplianceAgent()],
+    # True dependency DAG matching each agent's exact reads from AAPContext
+    dag_spec = [
+        (SyllabusParserAgent(db), []),
+        (MarkingSchemeParserAgent(db), []),
+        (CourseObjectiveAgent(), ["A1_SyllabusParser"]),
+        (ResearchPaperAgent(), ["A1_SyllabusParser"]),
+        (MOOCAgent(), ["A1_SyllabusParser"]),
+        (GuestSpeakerAgent(), ["A1_SyllabusParser"]),
+        (CompetitionFinderAgent(), ["A1_SyllabusParser"]),
+        (COGeneratorAgent(), ["A1_SyllabusParser", "A3_CourseObjective"]),
+        (COPOMapperAgent(), ["A4_COGenerator"]),
+        (IndustryMapperAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
+        (LessonPlannerAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
+        (AssessmentPlannerAgent(), ["A2_MarkingSchemeParser", "A4_COGenerator"]),
+        (LabActivityAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
+        (AssignmentGeneratorAgent(), ["A4_COGenerator", "A6_LessonPlanner"]),
+        (RubricBuilderAgent(), ["A7_AssignmentGenerator", "A9_LabActivity"]),
+        (NBAComplianceAgent(), ["A4_COGenerator", "A5_COPOMapper", "A8_AssessmentPlanner"]),
     ]
 
-    for stage in stages:
-        failed = _run_stage(stage, context, job, db)
-        all_failed.extend(failed)
-        _save_sections(context, uuid.UUID(context.course.course_id), db)
-        if failed:
-            job.status = "failed"
-            db.commit()
-            raise OrchestratorError(all_failed)
+    agents_by_name = {agent.name: agent for agent, _ in dag_spec}
+    deps_by_name = {agent.name: set(deps) for agent, deps in dag_spec}
+    pending = set(agents_by_name.keys())
+    completed: set[str] = set()
+    running_futures: dict = {}
 
-    
+    def _run_instrumented(agent, ctx_copy):
+        reset_agent_metrics()
+        t0 = time.perf_counter()
+        try:
+            res = agent.run(ctx_copy)
+            dur_ms = (time.perf_counter() - t0) * 1000.0
+            return res, dur_ms, get_agent_metrics(), None
+        except AgentError as err:
+            dur_ms = (time.perf_counter() - t0) * 1000.0
+            return None, dur_ms, get_agent_metrics(), err
+        except Exception as err:
+            dur_ms = (time.perf_counter() - t0) * 1000.0
+            return None, dur_ms, get_agent_metrics(), AgentError(agent.name, f"{type(err).__name__}: {err}")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        while pending or running_futures:
+            # Dispatch every pending agent whose prerequisites have all completed
+            ready = [name for name in list(pending) if deps_by_name[name].issubset(completed)]
+            if ready and not all_failed:
+                progress_copy = dict(job.progress or {})
+                for name in ready:
+                    pending.remove(name)
+                    progress_copy[name] = "running"
+                    fut = pool.submit(_run_instrumented, agents_by_name[name], context.model_copy(deep=True))
+                    running_futures[fut] = name
+                job.current_agent = ready[0]
+                job.progress = progress_copy
+                db.commit()
+
+            if not running_futures:
+                break
+
+            done, _ = wait(list(running_futures.keys()), return_when=FIRST_COMPLETED)
+            progress_copy = dict(job.progress or {})
+            for fut in done:
+                name = running_futures.pop(fut)
+                result, dur_ms, metrics, err = fut.result()
+                row = {
+                    "agent": name,
+                    "duration_ms": round(dur_ms, 1),
+                    "wait_ms": round(metrics["throttle_wait_ms"], 1),
+                    "api_ms": round(metrics["api_latency_ms"], 1),
+                    "search_ms": round(metrics["search_ms"], 1),
+                    "retry_sleep_ms": round(metrics["retry_sleep_ms"], 1),
+                    "llm_calls": metrics["llm_calls"],
+                    "prompt_tokens": metrics["prompt_tokens"],
+                    "completion_tokens": metrics["completion_tokens"],
+                    "total_tokens": metrics["total_tokens"],
+                    "api_retries": metrics["api_retries"],
+                    "json_retries": metrics["json_retries"],
+                    "json_repairs": metrics["json_repairs"],
+                    "status": "failed" if err else "complete",
+                }
+                profile_rows.append(row)
+                logger.info(
+                    "[AGENT_PROFILE] agent=%s status=%s total=%.1fms wait=%.1fms api=%.1fms search=%.1fms tok=%d(p=%d,c=%d) retries=(api=%d,json=%d) repairs=%d",
+                    name, row["status"], dur_ms, metrics["throttle_wait_ms"],
+                    metrics["api_latency_ms"], metrics["search_ms"], metrics["total_tokens"],
+                    metrics["prompt_tokens"], metrics["completion_tokens"],
+                    metrics["api_retries"], metrics["json_retries"], metrics["json_repairs"],
+                )
+                if err is None:
+                    updated = result[0] if isinstance(result, tuple) else result
+                    for field in updated.model_fields_set:
+                        setattr(context, field, getattr(updated, field))
+                    completed.add(name)
+                    progress_copy[name] = "complete"
+                    job.current_agent = name
+                else:
+                    all_failed.append(name)
+                    progress_copy[name] = f"failed: {err}"
+
+            job.progress = progress_copy
+            db.commit()
+
+            if all_failed and not running_futures:
+                break
+
+    t_save = time.perf_counter()
+    _save_sections(context, uuid.UUID(context.course.course_id), db)
+    save_ms = (time.perf_counter() - t_save) * 1000.0
+
+    if all_failed:
+        job.status = "failed"
+        job.error = f"Agents failed: {', '.join(all_failed)}"
+        job.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        raise OrchestratorError(all_failed)
+
+    t_asm = time.perf_counter()
     job.current_agent = "A17_DocumentAssembler"
     job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "running"}
     db.commit()
 
-    course = db.get(Course, uuid.UUID(context.course.course_id))
-    course.context_snapshot = context.model_dump(mode="json")
+    course_uuid = uuid.UUID(context.course.course_id)
+    course = db.get(Course, course_uuid)
+    snapshot = context.model_dump(mode="json")
+    course.context_snapshot = snapshot
+
+    # Pre-warm external verification asynchronously so Review Hub opens immediately
+    try:
+        from app.services.external_verifier_service import warm_verified_context_async
+        warm_verified_context_async(str(course_uuid), snapshot)
+    except Exception as warm_err:
+        logger.debug("Verification warm-up skipped: %s", warm_err)
 
     job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "complete"}
     job.status = "complete"
     job.current_agent = None
+    job.completed_at = datetime.now(timezone.utc)
     db.commit()
+    asm_ms = (time.perf_counter() - t_asm) * 1000.0
+    total_ms = (time.perf_counter() - pipeline_start) * 1000.0
+
+    tot_wait = sum(r["wait_ms"] for r in profile_rows)
+    tot_api = sum(r["api_ms"] for r in profile_rows)
+    tot_search = sum(r["search_ms"] for r in profile_rows)
+    tot_tokens = sum(r["total_tokens"] for r in profile_rows)
+    tot_api_ret = sum(r["api_retries"] for r in profile_rows)
+    tot_json_ret = sum(r["json_retries"] for r in profile_rows)
+    tot_repairs = sum(r["json_repairs"] for r in profile_rows)
+    logger.info(
+        "[PIPELINE_PROFILE_SUMMARY] course=%s wall=%.1fms asm=%.1fms db_save=%.1fms sum_agent_wait=%.1fms sum_agent_api=%.1fms sum_agent_search=%.1fms total_tokens=%d retries=(api=%d,json=%d) repairs=%d",
+        course_meta.course_code, total_ms, asm_ms, save_ms, tot_wait, tot_api, tot_search,
+        tot_tokens, tot_api_ret, tot_json_ret, tot_repairs,
+    )
 
     return context, None
 
