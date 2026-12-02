@@ -828,6 +828,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # ==========================================
     # 4.a Textbooks (Table 36) & 4.b References (Table 38) & 4.c E-books (Table 40)
+    # Library availability defaults to "Faculty to confirm" (never "No" or "NA").
     # ==========================================
     canonical_books = get_canonical_course_books(context)
     textbooks = canonical_books.get("textbooks") or []
@@ -835,448 +836,628 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     online_refs_from_syllabus = canonical_books.get("online_references") or []
     all_mods_span = f"1 to {len(modules)}" if modules else "All Modules"
 
-    # Build clean unique textbooks list (zero ML-specific Sutton/module hardcoding)
+    def _strip_suggested(s: str) -> str:
+        return re.sub(r"\s*\(suggested\)\s*$", "", str(s or ""), flags=re.IGNORECASE).strip()
+
+    def _lib_confirm(val: Any) -> str:
+        s = str(val or "").strip()
+        if not s or s.lower() in ("na", "none", "no", "-"):
+            return "Faculty to confirm"
+        return s
+
+    # Build clean unique textbooks list (deduplicate by parsed book title too)
     tb_candidates: List[Any] = []
-    seen_tb = set()
+    seen_tb: set = set()
+    seen_tb_titles: set = set()
     for b in textbooks:
-        b_key = str(b.get("title") if isinstance(b, dict) else b).strip()
+        b_key = _strip_suggested(b.get("title") if isinstance(b, dict) else b)
+        b_title_only = _strip_suggested(b.get("title") if isinstance(b, dict) else parse_textbook_citation(str(b))["title"]).lower()
         if b_key and b_key.lower() not in seen_tb and not is_uploaded_notes_or_test_file(b_key):
             tb_candidates.append(b)
             seen_tb.add(b_key.lower())
+            if b_title_only:
+                seen_tb_titles.add(b_title_only)
 
     t36 = doc.tables[36]
-    for b_idx in range(len(t36.rows) - 1):
-        r = t36.rows[b_idx + 1]
-        if b_idx < len(tb_candidates):
-            tb_item = tb_candidates[b_idx]
+    target_tb_rows = max(1, len(tb_candidates))
+    while len(t36.rows) - 1 < target_tb_rows:
+        clone_table_row(t36, len(t36.rows) - 1)
+    while len(t36.rows) - 1 > target_tb_rows and len(t36.rows) > 2:
+        remove_row(t36, len(t36.rows) - 1)
+    if tb_candidates:
+        for b_idx, tb_item in enumerate(tb_candidates):
+            r = t36.rows[b_idx + 1]
             t_code = f"T{b_idx+1}"
             if isinstance(tb_item, dict):
-                tb_title = _safe_str(tb_item.get("title"), "NA")
+                tb_title = _strip_suggested(tb_item.get("title")) or "Faculty to enter: Textbook Title"
                 tb_url = tb_item.get("url") or extract_first_url(tb_title)
                 set_cell_text(r.cells[0], t_code)
-                set_cell_hyperlink(r.cells[1], tb_title, tb_url, default="NA")
-                set_cell_text(r.cells[2], _safe_str(tb_item.get("authors") or tb_item.get("author"), "NA"))
+                set_cell_hyperlink(r.cells[1], tb_title, tb_url, default=tb_title)
+                set_cell_text(r.cells[2], _safe_str(tb_item.get("authors") or tb_item.get("author"), "Faculty to confirm"))
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(tb_item.get("publisher"), "-"))
+                    set_cell_text(r.cells[3], _safe_str(tb_item.get("publisher"), "Faculty to confirm"))
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(tb_item.get("edition"), "-"))
+                    set_cell_text(r.cells[4], _safe_str(tb_item.get("edition") or tb_item.get("year"), "Faculty to confirm"))
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], _safe_str(tb_item.get("modules"), all_mods_span))
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], _safe_str(tb_item.get("available_in_library"), "NA"))
+                    set_cell_text(r.cells[6], _lib_confirm(tb_item.get("available_in_library")))
             else:
                 tb_url = extract_first_url(str(tb_item))
                 b_parsed = parse_textbook_citation(str(tb_item))
                 set_cell_text(r.cells[0], t_code)
-                set_cell_hyperlink(r.cells[1], b_parsed["title"], tb_url, default="NA")
-                set_cell_text(r.cells[2], b_parsed["authors"])
+                set_cell_hyperlink(r.cells[1], _strip_suggested(b_parsed["title"]), tb_url, default=b_parsed["title"])
+                set_cell_text(r.cells[2], b_parsed["authors"] if b_parsed["authors"] != "NA" else "Faculty to confirm")
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], b_parsed["publisher"])
+                    set_cell_text(r.cells[3], b_parsed["publisher"] if b_parsed["publisher"] != "NA" else "Faculty to confirm")
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], b_parsed["edition"])
+                    ed_val = b_parsed["edition"] if b_parsed["edition"] != "NA" else (b_parsed["year"] if b_parsed["year"] != "NA" else "Faculty to confirm")
+                    set_cell_text(r.cells[4], ed_val)
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], all_mods_span)
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], "NA")
-        else:
-            set_cell_text(r.cells[0], str(b_idx + 1) if b_idx == 0 and not tb_candidates else "-")
-            set_cell_text(r.cells[1], "NA" if (b_idx == 0 and not tb_candidates) else "-")
-            for c_i in range(2, len(r.cells)):
-                set_cell_text(r.cells[c_i], "-")
+                    set_cell_text(r.cells[6], "Faculty to confirm")
+    else:
+        r = t36.rows[1]
+        set_cell_text(r.cells[0], "T1")
+        set_cell_text(r.cells[1], "Faculty to enter: Textbook Title")
+        for c_i in range(2, len(r.cells)):
+            set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "Faculty to enter")
 
+    # 4.b Reference Books (Table 38): prefer syllabus references first; deduplicate against textbooks
     t38 = doc.tables[38]
-    verified_refs = context.get("reference_books") or []
-    ref_list = verified_refs if verified_refs else references
-    for b_idx in range(len(t38.rows) - 1):
-        r = t38.rows[b_idx + 1]
-        if b_idx < len(ref_list):
-            item = ref_list[b_idx]
+    ref_list: List[Any] = []
+    seen_ref: set = set()
+    for src in (references, context.get("reference_books") or []):
+        for item in src:
+            raw_t = _strip_suggested(item.get("title") if isinstance(item, dict) else parse_textbook_citation(str(item))["title"])
+            if not raw_t or raw_t.lower() == "na" or is_uploaded_notes_or_test_file(str(item)):
+                continue
+            if raw_t.lower() in seen_ref:
+                continue
+            # Avoid duplicating exact or prefix-matching textbook/reference titles from secondary verifier cache
+            if references and src is not references:
+                low_t = raw_t.lower()
+                if low_t in seen_tb_titles or any(low_t in existing or existing in low_t for existing in (seen_tb_titles | seen_ref) if len(existing) >= 12):
+                    continue
+            seen_ref.add(raw_t.lower())
+            ref_list.append(item)
+
+    target_ref_rows = max(1, len(ref_list))
+    while len(t38.rows) - 1 < target_ref_rows:
+        clone_table_row(t38, len(t38.rows) - 1)
+    while len(t38.rows) - 1 > target_ref_rows and len(t38.rows) > 2:
+        remove_row(t38, len(t38.rows) - 1)
+    if ref_list:
+        for b_idx, item in enumerate(ref_list):
+            r = t38.rows[b_idx + 1]
             r_code = f"R{b_idx+1}"
             set_cell_text(r.cells[0], r_code)
             if isinstance(item, dict):
-                r_title = _safe_str(item.get("title"), "NA")
+                r_title = _strip_suggested(item.get("title")) or "Faculty to enter: Reference Book"
                 r_url = item.get("url") or extract_first_url(r_title)
-                set_cell_hyperlink(r.cells[1], r_title, r_url, default="NA")
-                set_cell_text(r.cells[2], _safe_str(item.get("authors") or item.get("author"), "NA"))
+                set_cell_hyperlink(r.cells[1], r_title, r_url, default=r_title)
+                set_cell_text(r.cells[2], _safe_str(item.get("authors") or item.get("author"), "Faculty to confirm"))
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(item.get("publisher"), "-"))
+                    set_cell_text(r.cells[3], _safe_str(item.get("publisher"), "Faculty to confirm"))
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(item.get("edition"), "-"))
+                    set_cell_text(r.cells[4], _safe_str(item.get("edition") or item.get("year"), "Faculty to confirm"))
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], _safe_str(item.get("modules"), all_mods_span))
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], _safe_str(item.get("available_in_library"), "NA"))
+                    set_cell_text(r.cells[6], _lib_confirm(item.get("available_in_library")))
             else:
                 r_url = extract_first_url(str(item))
                 r_parsed = parse_textbook_citation(str(item))
-                set_cell_hyperlink(r.cells[1], r_parsed["title"], r_url, default="NA")
-                set_cell_text(r.cells[2], r_parsed["authors"])
+                set_cell_hyperlink(r.cells[1], _strip_suggested(r_parsed["title"]), r_url, default=r_parsed["title"])
+                set_cell_text(r.cells[2], r_parsed["authors"] if r_parsed["authors"] != "NA" else "Faculty to confirm")
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], r_parsed["publisher"])
+                    set_cell_text(r.cells[3], r_parsed["publisher"] if r_parsed["publisher"] != "NA" else "Faculty to confirm")
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], r_parsed["edition"])
+                    ed_val = r_parsed["edition"] if r_parsed["edition"] != "NA" else (r_parsed["year"] if r_parsed["year"] != "NA" else "Faculty to confirm")
+                    set_cell_text(r.cells[4], ed_val)
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], all_mods_span)
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], "NA")
-        else:
-            set_cell_text(r.cells[0], str(b_idx + 1) if b_idx == 0 and not ref_list else "-")
-            set_cell_text(r.cells[1], "NA" if (b_idx == 0 and not ref_list) else "-")
-            for c_i in range(2, len(r.cells)):
-                set_cell_text(r.cells[c_i], "-")
+                    set_cell_text(r.cells[6], "Faculty to confirm")
+    else:
+        r = t38.rows[1]
+        set_cell_text(r.cells[0], "R1")
+        set_cell_text(r.cells[1], "Faculty to enter: Reference Book Title")
+        for c_i in range(2, len(r.cells)):
+            set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "Faculty to enter")
 
+    # 4.c E-books (Table 40)
     t40 = doc.tables[40]
-    ebooks = context.get("ebooks") or context.get("e_books") or []
-    for b_idx in range(len(t40.rows) - 1):
-        r = t40.rows[b_idx + 1]
-        if b_idx < len(ebooks):
-            eb = ebooks[b_idx]
+    ebooks = [
+        eb for eb in (context.get("ebooks") or context.get("e_books") or [])
+        if not is_uploaded_notes_or_test_file(str(eb))
+    ]
+    target_eb_rows = max(1, len(ebooks))
+    while len(t40.rows) - 1 < target_eb_rows:
+        clone_table_row(t40, len(t40.rows) - 1)
+    while len(t40.rows) - 1 > target_eb_rows and len(t40.rows) > 2:
+        remove_row(t40, len(t40.rows) - 1)
+    if ebooks:
+        for b_idx, eb in enumerate(ebooks):
+            r = t40.rows[b_idx + 1]
             if isinstance(eb, dict):
-                eb_title_raw = _safe_str(eb.get("title"), "NA")
+                eb_title_raw = _strip_suggested(eb.get("title")) or "Faculty to enter: E-book Title"
                 eb_url = eb.get("url") or eb.get("link") or extract_first_url(eb_title_raw)
                 set_cell_text(r.cells[0], str(b_idx + 1))
-                set_cell_hyperlink(r.cells[1], eb_title_raw, eb_url, default="NA")
-                set_cell_text(r.cells[2], _safe_str(eb.get("authors") or eb.get("author"), "NA"))
+                set_cell_hyperlink(r.cells[1], eb_title_raw, eb_url, default=eb_title_raw)
+                set_cell_text(r.cells[2], _safe_str(eb.get("authors") or eb.get("author"), "Faculty to confirm"))
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(eb.get("publisher"), "-"))
+                    set_cell_text(r.cells[3], _safe_str(eb.get("publisher"), "Faculty to confirm"))
                 if len(r.cells) > 4:
                     set_cell_text(r.cells[4], _safe_str(eb.get("edition"), "Online Edition"))
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], _safe_str(eb.get("modules"), all_mods_span))
                 if len(r.cells) > 6:
                     if is_valid_http_url(eb_url) and str(eb.get("available_in_library") or "").strip().lower() in ("", "na", "no"):
-                        set_cell_hyperlink(r.cells[6], "Open E-Book Link", eb_url, default="NA")
+                        set_cell_hyperlink(r.cells[6], "Open E-Book Link", eb_url, default="Faculty to confirm")
                     else:
-                        set_cell_text(r.cells[6], _safe_str(eb.get("available_in_library"), "NA"))
+                        set_cell_text(r.cells[6], _lib_confirm(eb.get("available_in_library")))
             else:
-                eb_str = str(eb)
+                eb_str = _strip_suggested(str(eb))
                 eb_url = extract_first_url(eb_str)
                 set_cell_text(r.cells[0], str(b_idx + 1))
-                set_cell_hyperlink(r.cells[1], eb_str, eb_url, default="NA")
+                set_cell_hyperlink(r.cells[1], eb_str, eb_url, default=eb_str)
                 for c_i in range(2, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "-")
-        else:
-            set_cell_text(r.cells[0], str(b_idx + 1) if b_idx == 0 and not ebooks else "-")
-            set_cell_text(r.cells[1], "NA" if (b_idx == 0 and not ebooks) else "-")
-            for c_i in range(2, len(r.cells)):
-                set_cell_text(r.cells[c_i], "-")
+                    set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "-")
+    else:
+        r = t40.rows[1]
+        set_cell_text(r.cells[0], "1")
+        set_cell_text(r.cells[1], "Faculty to enter: E-book Title & URL")
+        for c_i in range(2, len(r.cells)):
+            set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "Faculty to enter")
 
     # ==========================================
-    # 4.d Research Papers (Table 42) & 4.e Problem Statements (Table 44)
+    # 4.d Research Papers (Table 42) — >=5 verified papers (HTTP 200 DOI/URL), else verified + "Faculty to add"
     # ==========================================
     raw_papers = context.get("research_papers", []) or []
-    papers = [enrich_research_paper(p) for p in raw_papers if isinstance(p, dict)]
+    papers = [enrich_research_paper(p) for p in raw_papers if isinstance(p, dict) and str(p.get("paper_name") or p.get("title") or "").strip()]
     t42 = doc.tables[42]
-    needed_p_rows = max(len(t42.rows), len(papers) + 2)
-    while len(t42.rows) < needed_p_rows:
+    target_p_rows = max(5, len(papers))
+    while len(t42.rows) - 2 < target_p_rows:
         clone_table_row(t42, len(t42.rows) - 1)
-    for r_idx in range(2, len(t42.rows)):
-        p_idx = r_idx - 2
-        r = t42.rows[r_idx]
+    while len(t42.rows) - 2 > target_p_rows and len(t42.rows) > 3:
+        remove_row(t42, len(t42.rows) - 1)
+    for p_idx in range(target_p_rows):
+        r = t42.rows[p_idx + 2]
         _allow_row_auto_height(r)
         if p_idx < len(papers):
             p = papers[p_idx]
             p_title = str(p.get("paper_name") or p.get("title") or "").strip()
             p_authors = str(p.get("authors") or "").strip()
-            if p_title:
-                p_url = p.get("url") or p.get("doi") or extract_first_url(str(p.get("journal") or ""))
-                set_cell_hyperlink(r.cells[0], p_title, p_url, default="NA")
-                set_cell_text(r.cells[1], _safe_str(p_authors, "NA"))
-                set_cell_text(r.cells[2], _safe_str(p.get("published_date") or p.get("year"), "NA"))
-                journal_raw = _safe_str(p.get("journal") or p.get("published_in"), "NA")
-                set_cell_text(r.cells[3], friendly_link_label(journal_raw, p_url) if is_valid_http_url(p_url) and extract_first_url(journal_raw) else journal_raw)
-                if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(p.get("problem_statement"), "NA"))
-                if len(r.cells) > 5:
-                    if is_valid_http_url(p_url):
-                        link_lbl = "View Paper (DOI)" if "doi.org" in p_url.lower() else ("View Paper (arXiv)" if "arxiv.org" in p_url.lower() else "View Source Paper")
-                        set_cell_hyperlink(r.cells[5], link_lbl, p_url, default="NA")
-                    else:
-                        set_cell_text(r.cells[5], _safe_str(p.get("available_in_library"), "NA"))
-            else:
-                for cell in r.cells:
-                    set_cell_text(cell, "NA")
+            p_url = p.get("url") or p.get("doi") or extract_first_url(str(p.get("journal") or ""))
+            set_cell_hyperlink(r.cells[0], p_title, p_url, default=p_title)
+            set_cell_text(r.cells[1], _safe_str(p_authors, "Faculty to confirm"))
+            set_cell_text(r.cells[2], _safe_str(p.get("published_date") or p.get("year"), "Faculty to confirm"))
+            journal_raw = _safe_str(p.get("journal") or p.get("published_in"), "Faculty to confirm")
+            set_cell_text(r.cells[3], friendly_link_label(journal_raw, p_url) if is_valid_http_url(p_url) and extract_first_url(journal_raw) else journal_raw)
+            if len(r.cells) > 4:
+                set_cell_text(r.cells[4], _safe_str(p.get("problem_statement"), f"Investigate and apply methods from '{p_title}' to course problem scenarios."))
+            if len(r.cells) > 5:
+                if is_valid_http_url(p_url):
+                    link_lbl = "View Paper (DOI)" if "doi.org" in p_url.lower() else ("View Paper (arXiv)" if "arxiv.org" in p_url.lower() else "View Source Paper")
+                    set_cell_hyperlink(r.cells[5], link_lbl, p_url, default="Faculty to confirm")
+                else:
+                    set_cell_text(r.cells[5], _lib_confirm(p.get("available_in_library")))
         else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+            set_cell_text(r.cells[0], "Faculty to add: Verified recent research paper")
+            set_cell_text(r.cells[1], "Faculty to add: Authors")
+            set_cell_text(r.cells[2], "Faculty to add: Year")
+            set_cell_text(r.cells[3], "Faculty to add: Venue / Journal")
+            if len(r.cells) > 4:
+                set_cell_text(r.cells[4], "Faculty to add: Problem statement")
+            if len(r.cells) > 5:
+                set_cell_text(r.cells[5], "Faculty to add: DOI / URL")
+
+    # ==========================================
+    # 4.e Problem Statements (Table 44) — ONE concise line per verified paper + "✔" ticks per assessment plan
+    # ==========================================
+    def _one_line_problem_stmt(raw_stmt: str, paper_title: str = "") -> str:
+        s = " ".join(str(raw_stmt or "").split()).strip()
+        if not s or "full abstract/problem details not available" in s.lower() or s.lower().startswith("source paper:"):
+            if paper_title:
+                return f"Formulate and evaluate an engineering solution based on '{paper_title}' for {course_name}."
+            return "Faculty to add: One-line problem statement derived from verified paper."
+        # Take first complete sentence (<= 200 chars) so each row stays strictly one line
+        first_sent = re.split(r"(?<=[.!?])\s+", s)[0].strip()
+        if len(first_sent) > 200:
+            first_sent = first_sent[:197].rsplit(" ", 1)[0].rstrip(",;:") + "."
+        return first_sent
 
     t44 = doc.tables[44]
-    p_stmts = context.get("problem_statements") or []
-    if not p_stmts and papers:
+    p_stmts: List[Dict[str, Any]] = []
+    if papers:
         for idx, p in enumerate(papers):
-            if isinstance(p, dict) and p.get("problem_statement"):
-                p_stmts.append({
-                    "statement": p["problem_statement"],
-                    "used_in_assignment": "Assignment",
-                    "used_in_mini_project": "Mini Project" if idx % 2 == 0 else "NA",
-                })
-    for r_idx in range(2, len(t44.rows)):
-        s_idx = r_idx - 2
-        r = t44.rows[r_idx]
-        _allow_row_auto_height(r)
-        if s_idx < len(p_stmts):
-            ps = p_stmts[s_idx]
-            stmt_text = ps.get("statement") or ps.get("problem_statement") if isinstance(ps, dict) else str(ps)
-            set_cell_text(r.cells[0], _safe_str(stmt_text, "NA"))
-            if len(r.cells) > 1:
-                set_cell_text(r.cells[1], _safe_str(ps.get("used_in_quiz") if isinstance(ps, dict) else "NA", "NA"))
-            if len(r.cells) > 2:
-                set_cell_text(r.cells[2], _safe_str(ps.get("used_in_assignment") if isinstance(ps, dict) else "Assignment", "Assignment"))
-            if len(r.cells) > 3:
-                set_cell_text(r.cells[3], _safe_str(ps.get("used_in_mini_project") if isinstance(ps, dict) else ("Mini Project" if s_idx % 2 == 0 else "NA"), "NA"))
-            if len(r.cells) > 4:
-                set_cell_text(r.cells[4], _safe_str(ps.get("used_in_poster") if isinstance(ps, dict) else "NA", "NA"))
-            if len(r.cells) > 5:
-                set_cell_text(r.cells[5], _safe_str(ps.get("used_in_test") if isinstance(ps, dict) else "NA", "NA"))
-            if len(r.cells) > 6:
-                set_cell_text(r.cells[6], _safe_str(ps.get("used_in_any_other") if isinstance(ps, dict) else "NA", "NA"))
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+            p_title = str(p.get("paper_name") or p.get("title") or "").strip()
+            p_stmts.append({
+                "statement": _one_line_problem_stmt(str(p.get("problem_statement") or ""), p_title),
+                "quiz": "✔" if (has_theory and idx == 0) else "",
+                "assignment": "✔" if has_theory else "",
+                "mini_project": "✔" if (has_practicals and idx % 2 == 0) else "",
+                "poster": "✔" if (has_theory and idx % 3 == 0) else "",
+                "test": "✔" if (has_theory and idx % 2 == 1) else "",
+                "any_other": "",
+            })
+    elif context.get("problem_statements"):
+        for idx, ps in enumerate(context.get("problem_statements") or []):
+            raw_s = ps.get("statement") or ps.get("problem_statement") if isinstance(ps, dict) else str(ps)
+            p_stmts.append({
+                "statement": _one_line_problem_stmt(str(raw_s)),
+                "quiz": "✔" if (isinstance(ps, dict) and str(ps.get("used_in_quiz") or "").strip().lower() not in ("", "na", "no", "-")) else "",
+                "assignment": "✔",
+                "mini_project": "✔" if (has_practicals and idx % 2 == 0) else "",
+                "poster": "",
+                "test": "",
+                "any_other": "",
+            })
+
+    target_ps_rows = max(1, len(p_stmts))
+    while len(t44.rows) - 2 < target_ps_rows:
+        clone_table_row(t44, len(t44.rows) - 1)
+    while len(t44.rows) - 2 > target_ps_rows and len(t44.rows) > 3:
+        remove_row(t44, len(t44.rows) - 1)
+    if p_stmts:
+        for s_idx, ps in enumerate(p_stmts):
+            r = t44.rows[s_idx + 2]
+            _allow_row_auto_height(r)
+            set_cell_text(r.cells[0], ps["statement"])
+            if len(r.cells) > 1: set_cell_text(r.cells[1], ps["quiz"])
+            if len(r.cells) > 2: set_cell_text(r.cells[2], ps["assignment"])
+            if len(r.cells) > 3: set_cell_text(r.cells[3], ps["mini_project"])
+            if len(r.cells) > 4: set_cell_text(r.cells[4], ps["poster"])
+            if len(r.cells) > 5: set_cell_text(r.cells[5], ps["test"])
+            if len(r.cells) > 6: set_cell_text(r.cells[6], ps["any_other"])
+    else:
+        r = t44.rows[2]
+        set_cell_text(r.cells[0], "Faculty to add: Problem statements derived from verified papers")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "")
 
     # ==========================================
-    # 4.f Companies (Table 46) & 4.g Guest Speakers (Table 48)
+    # 4.f Companies (Table 46) & 4.g Guest Speakers (Table 48) — live URL/profile only, else "Faculty to enter"
     # ==========================================
-    companies = context.get("companies") or context.get("industry_map") or []
+    raw_companies = context.get("companies") or context.get("industry_map") or []
+    companies = [
+        c for c in raw_companies
+        if isinstance(c, dict)
+        and str(c.get("name") or c.get("company") or c.get("company_or_domain") or "").strip()
+        and is_valid_http_url(c.get("url") or c.get("website") or extract_first_url(str(c.get("name") or "")))
+    ]
     t46 = doc.tables[46]
-    for r_idx in range(2, len(t46.rows)):
-        c_idx = r_idx - 2
-        r = t46.rows[r_idx]
-        if c_idx < len(companies):
-            c = companies[c_idx]
-            if isinstance(c, dict):
-                c_name_txt = _safe_str(c.get("name") or c.get("company") or c.get("company_or_domain"), "NA")
-                c_url = c.get("url") or c.get("website") or extract_first_url(c_name_txt)
-                set_cell_hyperlink(r.cells[0], c_name_txt, c_url, default="NA")
-                if len(r.cells) > 1:
-                    set_cell_text(r.cells[1], _safe_str(c.get("student_internship"), "NA"))
-                if len(r.cells) > 2:
-                    set_cell_text(r.cells[2], _safe_str(c.get("student_placement"), "NA"))
-                if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(c.get("faculty_internship"), "NA"))
-            else:
-                c_str = str(c)
-                set_cell_hyperlink(r.cells[0], c_str, extract_first_url(c_str), default="NA")
-                for c_i in range(1, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "NA")
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+    target_comp_rows = max(1, len(companies))
+    while len(t46.rows) - 2 < target_comp_rows:
+        clone_table_row(t46, len(t46.rows) - 1)
+    while len(t46.rows) - 2 > target_comp_rows and len(t46.rows) > 3:
+        remove_row(t46, len(t46.rows) - 1)
+    if companies:
+        for c_idx, c in enumerate(companies):
+            r = t46.rows[c_idx + 2]
+            c_name_txt = _safe_str(c.get("name") or c.get("company") or c.get("company_or_domain"), "")
+            c_url = c.get("url") or c.get("website") or extract_first_url(c_name_txt)
+            set_cell_hyperlink(r.cells[0], c_name_txt, c_url, default=c_name_txt)
+            if len(r.cells) > 1: set_cell_text(r.cells[1], _lib_confirm(c.get("student_internship")))
+            if len(r.cells) > 2: set_cell_text(r.cells[2], _lib_confirm(c.get("student_placement")))
+            if len(r.cells) > 3: set_cell_text(r.cells[3], _lib_confirm(c.get("faculty_internship")))
+    else:
+        r = t46.rows[2]
+        set_cell_text(r.cells[0], "Faculty to enter: Target companies (with live website URL)")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "Faculty to enter")
 
-    speakers = context.get("guest_speakers") or []
+    raw_speakers = context.get("guest_speakers") or []
+    speakers = [
+        s for s in raw_speakers
+        if isinstance(s, dict)
+        and str(s.get("name") or "").strip()
+        and str(s.get("company") or s.get("organization") or "").strip().lower() not in ("", "na", "none")
+        and is_valid_http_url(s.get("reference_url") or s.get("url"))
+    ]
     t48 = doc.tables[48]
-    for r_idx in range(1, len(t48.rows)):
-        s_idx = r_idx - 1
-        r = t48.rows[r_idx]
-        if s_idx < len(speakers):
-            s = speakers[s_idx]
-            if isinstance(s, dict) and s.get("name") and (s.get("company") or s.get("organization") or s.get("affiliation")):
-                s_url = s.get("reference_url") or s.get("url")
-                set_cell_hyperlink(r.cells[0], _safe_str(s.get("name"), "NA"), s_url, default="NA")
-                set_cell_text(r.cells[1], _safe_str(s.get("designation") or s.get("affiliation"), "NA"))
-                set_cell_text(r.cells[2], _safe_str(s.get("company") or s.get("organization"), "NA"))
-            else:
-                for cell in r.cells:
-                    set_cell_text(cell, "NA")
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+    target_sp_rows = max(1, len(speakers))
+    while len(t48.rows) - 1 < target_sp_rows:
+        clone_table_row(t48, len(t48.rows) - 1)
+    while len(t48.rows) - 1 > target_sp_rows and len(t48.rows) > 2:
+        remove_row(t48, len(t48.rows) - 1)
+    if speakers:
+        for s_idx, s in enumerate(speakers):
+            r = t48.rows[s_idx + 1]
+            s_url = s.get("reference_url") or s.get("url")
+            set_cell_hyperlink(r.cells[0], _safe_str(s.get("name"), ""), s_url, default=str(s.get("name")))
+            set_cell_text(r.cells[1], _safe_str(s.get("designation") or s.get("affiliation"), "Faculty to confirm"))
+            set_cell_text(r.cells[2], _safe_str(s.get("company") or s.get("organization"), "Faculty to confirm"))
+    else:
+        r = t48.rows[1]
+        set_cell_text(r.cells[0], "Faculty to enter: Guest speaker name (with verified profile URL)")
+        set_cell_text(r.cells[1], "Faculty to enter: Designation")
+        set_cell_text(r.cells[2], "Faculty to enter: Organization / Company")
 
     # ==========================================
-    # 4.h Technical Competitions (Table 50) & 4.i Collaborations (Table 52)
+    # 4.h Technical Competitions (Table 50) — MUST have a real date (never invent one!)
     # ==========================================
-    competitions = context.get("technical_competitions") or context.get("competitions") or []
+    raw_comps = context.get("technical_competitions") or context.get("competitions") or []
+    competitions = []
+    for comp in raw_comps:
+        if isinstance(comp, dict):
+            c_name_v = str(comp.get("name") or "").strip()
+            c_date = str(comp.get("date") or "").strip()
+            # Must have a real event date (containing a month or year/digits, never NA/TBD)
+            has_real_date = bool(c_date) and c_date.lower() not in ("na", "none", "tbd", "tba", "-", "annual") and bool(re.search(r"\d", c_date))
+            if c_name_v and has_real_date:
+                competitions.append(comp)
     t50 = doc.tables[50]
-    for r_idx in range(1, len(t50.rows)):
-        c_idx = r_idx - 1
-        r = t50.rows[r_idx]
-        if c_idx < len(competitions):
-            comp = competitions[c_idx]
-            if isinstance(comp, dict):
-                comp_name = _safe_str(comp.get("name"), "NA")
-                comp_url = comp.get("url") or extract_first_url(comp_name)
-                set_cell_hyperlink(r.cells[0], comp_name, comp_url, default="NA")
-                set_cell_text(r.cells[1], _safe_str(comp.get("organized_by") or comp.get("organizer"), "NA"))
-                set_cell_text(r.cells[2], _safe_str(comp.get("date"), "NA"))
-            else:
-                comp_str = str(comp)
-                set_cell_hyperlink(r.cells[0], comp_str, extract_first_url(comp_str), default="NA")
-                for c_i in range(1, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "NA")
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
-
-    t52 = doc.tables[52]
-    uni_courses = context.get("top_university_courses") or []
-    for r_idx in range(2, len(t52.rows)):
-        u_idx = r_idx - 2
-        r = t52.rows[r_idx]
-        if u_idx < len(uni_courses) and isinstance(uni_courses[u_idx], dict):
-            uc = uni_courses[u_idx]
-            uc_url = uc.get("url") or extract_first_url(str(uc.get("remarks") or ""))
-            set_cell_text(r.cells[0], _safe_str(uc.get("university"), "NA"))
-            set_cell_hyperlink(r.cells[1], _safe_str(uc.get("course_name"), "NA"), uc_url, default="NA")
-            set_cell_text(r.cells[2], _safe_str(uc.get("faculty"), "NA"))
-            if len(r.cells) > 3:
-                if is_valid_http_url(uc_url):
-                    set_cell_hyperlink(r.cells[3], "Course Materials", uc_url, default="Yes")
-                else:
-                    set_cell_text(r.cells[3], _safe_str(uc.get("collab_type"), "NA"))
-            if len(r.cells) > 4:
-                set_cell_text(r.cells[4], _safe_str(uc.get("joint_research"), "NA"))
-            if len(r.cells) > 5:
-                set_cell_text(r.cells[5], _safe_str(uc.get("other"), "NA"))
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+    target_tc_rows = max(1, len(competitions))
+    while len(t50.rows) - 1 < target_tc_rows:
+        clone_table_row(t50, len(t50.rows) - 1)
+    while len(t50.rows) - 1 > target_tc_rows and len(t50.rows) > 2:
+        remove_row(t50, len(t50.rows) - 1)
+    if competitions:
+        for c_idx, comp in enumerate(competitions):
+            r = t50.rows[c_idx + 1]
+            comp_name = _safe_str(comp.get("name"), "")
+            comp_url = comp.get("url") or extract_first_url(comp_name)
+            set_cell_hyperlink(r.cells[0], comp_name, comp_url, default=comp_name)
+            set_cell_text(r.cells[1], _safe_str(comp.get("organized_by") or comp.get("organizer"), "Faculty to confirm"))
+            set_cell_text(r.cells[2], _safe_str(comp.get("date"), ""))
+    else:
+        r = t50.rows[1]
+        set_cell_text(r.cells[0], "Faculty to enter: Technical competition (with verified URL)")
+        set_cell_text(r.cells[1], "Faculty to enter: Organizer")
+        set_cell_text(r.cells[2], "Faculty to enter: Verified event date")
 
     # ==========================================
-    # 4.j Module Best Resource (Table 54)
+    # 4.i University Collaborations (Table 52) — live URL only, else "Faculty to enter"
+    # ==========================================
+    raw_unis = context.get("top_university_courses") or []
+    uni_courses = [
+        uc for uc in raw_unis
+        if isinstance(uc, dict)
+        and is_valid_http_url(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")))
+    ]
+    t52 = doc.tables[52]
+    target_u_rows = max(1, len(uni_courses))
+    while len(t52.rows) - 2 < target_u_rows:
+        clone_table_row(t52, len(t52.rows) - 1)
+    while len(t52.rows) - 2 > target_u_rows and len(t52.rows) > 3:
+        remove_row(t52, len(t52.rows) - 1)
+    if uni_courses:
+        for u_idx, uc in enumerate(uni_courses):
+            r = t52.rows[u_idx + 2]
+            uc_url = uc.get("url") or extract_first_url(str(uc.get("remarks") or ""))
+            set_cell_text(r.cells[0], _safe_str(uc.get("university"), "Faculty to confirm"))
+            set_cell_hyperlink(r.cells[1], _safe_str(uc.get("course_name"), "View Course"), uc_url, default="View Course")
+            set_cell_text(r.cells[2], _safe_str(uc.get("faculty"), "Faculty to enter: Instructor"))
+            if len(r.cells) > 3:
+                set_cell_hyperlink(r.cells[3], "Course Materials", uc_url, default="Yes")
+            if len(r.cells) > 4:
+                set_cell_text(r.cells[4], _safe_str(uc.get("joint_research"), "Faculty to enter"))
+            if len(r.cells) > 5:
+                set_cell_text(r.cells[5], _safe_str(uc.get("other"), "-"))
+    else:
+        r = t52.rows[2]
+        set_cell_text(r.cells[0], "Faculty to enter: Top University")
+        set_cell_text(r.cells[1], "Faculty to enter: Equivalent Course & live URL")
+        set_cell_text(r.cells[2], "Faculty to enter: Faculty Name")
+        for c_i in range(3, len(r.cells)):
+            set_cell_text(r.cells[c_i], "Faculty to enter")
+
+    # ==========================================
+    # 4.j Module Best Resource (Table 54) — ONE row per module, FULL titles, ticks from 4.a-4.d, remove "Mention the Tile"
     # ==========================================
     t54 = doc.tables[54]
-    t54_headers = [
-        "Module No.", "Title of the Module", "Textbook", "Reference Book",
-        "E-books", "Journal", "E-Journal", "Available in our Library", "V-refer"
-    ]
-    for c_i, h in enumerate(t54_headers):
-        if c_i < len(t54.rows[0].cells):
-            set_cell_text(t54.rows[0].cells[c_i], h)
+    # Fix merged header row 0 ("Mention the Tile" -> clean heading) while preserving row 1 column names
+    if len(t54.rows) > 0:
+        for cell in unique_cells(t54.rows[0]):
+            if "mention" in cell.text.lower() or "tile" in cell.text.lower():
+                set_cell_text(cell, "Resources Mapped (from Sections 4.a–4.d)")
+    if len(t54.rows) > 1:
+        t54_subhdr = [
+            "Module No.", "Title of the Module", "Textbook", "Reference Book",
+            "E-books", "Journal", "E-Journal", "Available in our Library", "V-refer"
+        ]
+        for c_i, h in enumerate(t54_subhdr):
+            if c_i < len(t54.rows[1].cells):
+                set_cell_text(t54.rows[1].cells[c_i], h)
 
-    tb_display_list = [
-        (b.get("title") if isinstance(b, dict) else parse_textbook_citation(str(b))["title"])
-        for b in tb_candidates
-    ]
-    ref_display_list = [
-        (b.get("title") if isinstance(b, dict) else parse_textbook_citation(str(b))["title"])
-        for b in ref_list
-    ]
-    for m_idx in range(len(t54.rows) - 2):
-        r_idx = m_idx + 2
-        r = t54.rows[r_idx]
+    target_m54 = max(1, len(modules))
+    while len(t54.rows) - 2 < target_m54:
+        clone_table_row(t54, len(t54.rows) - 1)
+    while len(t54.rows) - 2 > target_m54 and len(t54.rows) > 3:
+        remove_row(t54, len(t54.rows) - 1)
+
+    has_ebooks_4c = len(ebooks) > 0
+    has_papers_4d = len(papers) > 0
+    has_online_papers_4d = any(is_valid_http_url(p.get("url") or p.get("doi")) for p in papers)
+    tb_codes = [f"T{i+1}" for i in range(len(tb_candidates))]
+    ref_codes = [f"R{i+1}" for i in range(len(ref_list))]
+
+    for m_idx in range(target_m54):
+        r = t54.rows[m_idx + 2]
         if m_idx < len(modules):
-            m_num = m_idx + 1
-            m_title = modules[m_idx].get("title", f"Module {m_num}")
-            tb_full = tb_display_list[m_idx % len(tb_display_list)] if tb_display_list else "NA"
-            ref_full = ref_display_list[m_idx % len(ref_display_list)] if ref_display_list else "NA"
+            m_num = int(modules[m_idx].get("module_no") or (m_idx + 1))
+            m_title = str(modules[m_idx].get("title") or f"Module {m_num}").strip()
+            tb_tick = ", ".join(tb_codes[:2]) if tb_codes else "Faculty to enter"
+            ref_tick = ", ".join(ref_codes[:2]) if ref_codes else "Faculty to enter"
             set_cell_text(r.cells[0], str(m_num))
-            set_cell_text(r.cells[1], m_title)
-            if len(r.cells) > 2:
-                set_cell_text(r.cells[2], tb_full)
-            if len(r.cells) > 3:
-                set_cell_text(r.cells[3], ref_full)
-            for c_i in range(4, len(r.cells)):
-                set_cell_text(r.cells[c_i], "NA")
+            set_cell_text(r.cells[1], m_title)  # Full module title, zero truncation
+            if len(r.cells) > 2: set_cell_text(r.cells[2], tb_tick)
+            if len(r.cells) > 3: set_cell_text(r.cells[3], ref_tick)
+            if len(r.cells) > 4: set_cell_text(r.cells[4], "✔" if has_ebooks_4c else "")
+            if len(r.cells) > 5: set_cell_text(r.cells[5], "✔" if has_papers_4d else "")
+            if len(r.cells) > 6: set_cell_text(r.cells[6], "✔" if has_online_papers_4d else "")
+            if len(r.cells) > 7: set_cell_text(r.cells[7], "Faculty to confirm")
+            if len(r.cells) > 8: set_cell_text(r.cells[8], "Faculty to enter")
         else:
             for cell in r.cells:
-                set_cell_text(cell, "-")
+                set_cell_text(cell, "")
 
     # ==========================================
-    # 4.k Top University Courses (Table 56) & 4.l, 4.m Faculty Training/Certs (Tables 58, 60)
+    # 4.k Top University Courses (Table 56) — live URL only, else "Faculty to enter"
     # ==========================================
     t56 = doc.tables[56]
-    for r_idx in range(1, len(t56.rows)):
-        u_idx = r_idx - 1
-        r = t56.rows[r_idx]
-        if u_idx < len(uni_courses) and isinstance(uni_courses[u_idx], dict):
-            uc = uni_courses[u_idx]
+    target_u56_rows = max(1, len(uni_courses))
+    while len(t56.rows) - 1 < target_u56_rows:
+        clone_table_row(t56, len(t56.rows) - 1)
+    while len(t56.rows) - 1 > target_u56_rows and len(t56.rows) > 2:
+        remove_row(t56, len(t56.rows) - 1)
+    if uni_courses:
+        for u_idx, uc in enumerate(uni_courses):
+            r = t56.rows[u_idx + 1]
             uc_url = uc.get("url") or extract_first_url(str(uc.get("remarks") or ""))
-            set_cell_text(r.cells[0], _safe_str(uc.get("university"), "NA"))
-            set_cell_hyperlink(r.cells[1], _safe_str(uc.get("course_name"), "NA"), uc_url, default="NA")
-            set_cell_text(r.cells[2], _safe_str(uc.get("faculty"), "NA"))
+            set_cell_text(r.cells[0], _safe_str(uc.get("university"), "Faculty to confirm"))
+            set_cell_hyperlink(r.cells[1], _safe_str(uc.get("course_name"), "View Course"), uc_url, default="View Course")
+            set_cell_text(r.cells[2], _safe_str(uc.get("faculty"), "Faculty to enter: Instructor"))
             if len(r.cells) > 3:
-                set_cell_text(r.cells[3], _safe_str(uc.get("date_of_delivery"), "NA"))
+                set_cell_text(r.cells[3], _safe_str(uc.get("date_of_delivery"), "Faculty to confirm"))
             if len(r.cells) > 4:
-                if is_valid_http_url(uc_url):
-                    set_cell_hyperlink(r.cells[4], _safe_str(uc.get("remarks") or "View Course Page", "View Course Page"), uc_url, default="NA")
-                else:
-                    set_cell_text(r.cells[4], _safe_str(uc.get("remarks"), "NA"))
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
-
-    # Keep faculty-only items as NA by design: 4.l certifications (Table 58), 4.m refresher/training (Table 60)
-    for tbl in [doc.tables[58], doc.tables[60]]:
-        for r in tbl.rows[1:]:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+                set_cell_hyperlink(r.cells[4], _safe_str(uc.get("remarks") or "View Course Page", "View Course Page"), uc_url, default="View Course Page")
+    else:
+        r = t56.rows[1]
+        set_cell_text(r.cells[0], "Faculty to enter: Top University")
+        set_cell_text(r.cells[1], "Faculty to enter: Equivalent Course & live URL")
+        set_cell_text(r.cells[2], "Faculty to enter: Faculty Name")
+        if len(r.cells) > 3: set_cell_text(r.cells[3], "Faculty to enter: Delivery Term")
+        if len(r.cells) > 4: set_cell_text(r.cells[4], "Faculty to enter: Live URL / Remarks")
 
     # ==========================================
-    # 4.n Best Practices (Table 62) - Clear Subheader & All Data Rows (NA by design)
+    # 4.l Certifications (Table 58), 4.m Faculty Training (Table 60), 4.n Best Practices (Table 62)
+    # Preserve 2-row merged headers; populate data row with "Faculty to enter: <field>" (not blank/NA)
     # ==========================================
+    t58 = doc.tables[58]
+    while len(t58.rows) > 3:
+        remove_row(t58, len(t58.rows) - 1)
+    if len(t58.rows) > 2:
+        t58_prompts = [
+            "Faculty to enter: Certification course",
+            "Faculty to enter: Certifying agency",
+            "Faculty to enter: Hours",
+            "Faculty to enter",
+            "Faculty to enter",
+            "Faculty to enter: Date",
+            "Faculty to enter: Proposed date",
+            "Faculty to enter: Remarks",
+        ]
+        for c_i, cell in enumerate(t58.rows[2].cells):
+            set_cell_text(cell, t58_prompts[c_i] if c_i < len(t58_prompts) else "Faculty to enter")
+
+    t60 = doc.tables[60]
+    while len(t60.rows) > 3:
+        remove_row(t60, len(t60.rows) - 1)
+    if len(t60.rows) > 2:
+        t60_prompts = [
+            "Faculty to enter: Refresher / training course",
+            "Faculty to enter: Certifying agency",
+            "Faculty to enter: Done on",
+            "Faculty to enter: Proposed date",
+            "Faculty to enter: Remarks",
+        ]
+        for c_i, cell in enumerate(t60.rows[2].cells):
+            set_cell_text(cell, t60_prompts[c_i] if c_i < len(t60_prompts) else "Faculty to enter")
+
     t62 = doc.tables[62]
     if len(t62.rows) > 1:
         set_cell_text(t62.rows[1].cells[0], "No.")
         set_cell_text(t62.rows[1].cells[1], "Item")
-        set_cell_text(t62.rows[1].cells[2], "NA")
-        set_cell_text(t62.rows[1].cells[3], "NA")
-        set_cell_text(t62.rows[1].cells[4], "NA")
-    for r in t62.rows[2:]:
-        for cell in r.cells:
-            set_cell_text(cell, "NA")
+        if len(t62.rows[1].cells) > 2: set_cell_text(t62.rows[1].cells[2], "Benchmark Institute 1")
+        if len(t62.rows[1].cells) > 3: set_cell_text(t62.rows[1].cells[3], "Benchmark Institute 2")
+        if len(t62.rows[1].cells) > 4: set_cell_text(t62.rows[1].cells[4], "Benchmark Institute 3")
+    while len(t62.rows) > 3:
+        remove_row(t62, len(t62.rows) - 1)
+    if len(t62.rows) > 2:
+        set_cell_text(t62.rows[2].cells[0], "1")
+        set_cell_text(t62.rows[2].cells[1], "Faculty to enter: Best practice item")
+        for c_i in range(2, len(t62.rows[2].cells)):
+            set_cell_text(t62.rows[2].cells[c_i], "Faculty to enter: Best practice & live URL")
 
     # ==========================================
-    # 4.o Web Links (Table 64) & 4.p MOOC Courses (Table 66) — real clickable hyperlinks
+    # 4.o NPTEL / YouTube / Web Links (Table 64) & 4.p MOOC Courses (Table 66)
+    # Verified HTTP 200 links ONLY, rendered as real clickable Word hyperlinks; NO interview pages!
     # ==========================================
     t64 = doc.tables[64]
     web_links: List[Dict[str, Any]] = []
+    seen_wl_urls: set = set()
     for wl in (context.get("web_links") or []):
         if isinstance(wl, dict):
-            web_links.append(wl)
+            u = str(wl.get("url") or extract_first_url(str(wl.get("website") or "")) or "").strip()
+            t_lbl = str(wl.get("title") or wl.get("website") or u).strip()
+            if is_valid_http_url(u) and not is_uploaded_notes_or_test_file(f"{t_lbl} {u}") and u.lower() not in seen_wl_urls:
+                web_links.append({"title": t_lbl, "url": u, "modules": _safe_str(wl.get("modules"), all_mods_span)})
+                seen_wl_urls.add(u.lower())
         elif isinstance(wl, str) and wl.strip():
-            web_links.append({"website": wl.strip(), "url": extract_first_url(wl.strip()), "modules": "All Modules"})
-    # Also include verified online references extracted from the course's uploaded syllabus
-    seen_wl_urls = {(w.get("url") or "").strip().lower() for w in web_links if w.get("url")}
+            u = extract_first_url(wl.strip())
+            if u and not is_uploaded_notes_or_test_file(wl) and u.lower() not in seen_wl_urls:
+                web_links.append({"title": wl.strip(), "url": u, "modules": all_mods_span})
+                seen_wl_urls.add(u.lower())
     for oref in online_refs_from_syllabus:
         o_url = extract_first_url(str(oref))
-        if o_url and o_url.lower() not in seen_wl_urls:
-            web_links.append({"title": str(oref), "website": str(oref), "url": o_url, "modules": all_mods_span})
+        if o_url and not is_uploaded_notes_or_test_file(str(oref)) and o_url.lower() not in seen_wl_urls:
+            web_links.append({"title": str(oref), "url": o_url, "modules": all_mods_span})
             seen_wl_urls.add(o_url.lower())
 
-    needed_wl_rows = max(len(t64.rows), len(web_links) + 1)
-    while len(t64.rows) < needed_wl_rows:
+    target_wl_rows = max(1, len(web_links))
+    while len(t64.rows) - 1 < target_wl_rows:
         clone_table_row(t64, len(t64.rows) - 1)
-    for r_idx in range(1, len(t64.rows)):
-        l_idx = r_idx - 1
-        r = t64.rows[r_idx]
-        if l_idx < len(web_links):
-            wl = web_links[l_idx]
-            wl_raw = _safe_str(wl.get("title") or wl.get("website") or wl.get("url"), "NA")
-            wl_url = wl.get("url") or extract_first_url(wl_raw)
-            set_cell_text(r.cells[0], str(r_idx))
-            set_cell_hyperlink(r.cells[1], wl_raw, wl_url, default="NA")
-            set_cell_text(r.cells[2], _safe_str(wl.get("modules"), all_mods_span))
-        else:
-            set_cell_text(r.cells[0], str(r_idx) if r_idx == 1 and not web_links else "-")
-            set_cell_text(r.cells[1], "NA")
-            set_cell_text(r.cells[2], "NA")
+    while len(t64.rows) - 1 > target_wl_rows and len(t64.rows) > 2:
+        remove_row(t64, len(t64.rows) - 1)
+    if web_links:
+        for l_idx, wl in enumerate(web_links):
+            r = t64.rows[l_idx + 1]
+            set_cell_text(r.cells[0], str(l_idx + 1))
+            set_cell_hyperlink(r.cells[1], wl["title"], wl["url"], default=wl["title"])
+            set_cell_text(r.cells[2], wl["modules"])
+    else:
+        r = t64.rows[1]
+        set_cell_text(r.cells[0], "1")
+        set_cell_text(r.cells[1], "Faculty to enter: Verified NPTEL / YouTube link (HTTP 200)")
+        set_cell_text(r.cells[2], all_mods_span)
 
-    moocs = context.get("mooc_courses") or context.get("mooc_recommendations") or []
+    raw_moocs = context.get("mooc_courses") or context.get("mooc_recommendations") or []
+    moocs: List[Dict[str, Any]] = []
+    seen_m_urls: set = set()
+    for m in raw_moocs:
+        if isinstance(m, dict):
+            m_url = str(m.get("url") or m.get("link") or extract_first_url(str(m.get("title") or "")) or "").strip()
+            m_lbl = str(m.get("title") or m.get("name") or m.get("link") or m_url).strip()
+            if is_valid_http_url(m_url) and not is_uploaded_notes_or_test_file(f"{m_lbl} {m_url}") and m_url.lower() not in seen_m_urls:
+                seen_m_urls.add(m_url.lower())
+                moocs.append({
+                    "title": m_lbl,
+                    "url": m_url,
+                    "conducted_by": _safe_str(m.get("conducted_by") or m.get("platform"), "Faculty to confirm"),
+                    "duration": _safe_str(m.get("duration"), "Faculty to confirm"),
+                    "certificate": _safe_str(m.get("certificate"), "Y"),
+                })
+        elif isinstance(m, str) and m.strip():
+            m_url = extract_first_url(m)
+            if m_url and not is_uploaded_notes_or_test_file(m) and m_url.lower() not in seen_m_urls:
+                seen_m_urls.add(m_url.lower())
+                moocs.append({"title": m.strip(), "url": m_url, "conducted_by": "Faculty to confirm", "duration": "Faculty to confirm", "certificate": "Y"})
+
     t66 = doc.tables[66]
-    needed_mooc_rows = max(len(t66.rows), len(moocs) + 1)
-    while len(t66.rows) < needed_mooc_rows:
+    target_mooc_rows = max(1, len(moocs))
+    while len(t66.rows) - 1 < target_mooc_rows:
         clone_table_row(t66, len(t66.rows) - 1)
-    for m_idx in range(len(t66.rows) - 1):
-        r = t66.rows[m_idx + 1]
-        if m_idx < len(moocs):
-            m = moocs[m_idx]
-            if isinstance(m, dict):
-                m_url = m.get("url") or m.get("link") or extract_first_url(str(m.get("title") or ""))
-                m_label = _safe_str(m.get("title") or m.get("name") or m.get("link") or m.get("url"), "NA")
-                set_cell_text(r.cells[0], str(m_idx + 1))
-                set_cell_hyperlink(r.cells[1], m_label, m_url, default="NA")
-                set_cell_text(r.cells[2], _safe_str(m.get("conducted_by") or m.get("platform"), "NA"))
-                set_cell_text(r.cells[3], _safe_str(m.get("duration"), "NA"))
-                set_cell_text(r.cells[4], _safe_str(m.get("certificate"), "Y"))
-            else:
-                m_str = str(m)
-                set_cell_text(r.cells[0], str(m_idx + 1))
-                set_cell_hyperlink(r.cells[1], m_str, extract_first_url(m_str), default="NA")
-                for c_i in range(2, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "NA")
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "NA")
+    while len(t66.rows) - 1 > target_mooc_rows and len(t66.rows) > 2:
+        remove_row(t66, len(t66.rows) - 1)
+    if moocs:
+        for m_idx, m in enumerate(moocs):
+            r = t66.rows[m_idx + 1]
+            set_cell_text(r.cells[0], str(m_idx + 1))
+            set_cell_hyperlink(r.cells[1], m["title"], m["url"], default=m["title"])
+            set_cell_text(r.cells[2], m["conducted_by"])
+            set_cell_text(r.cells[3], m["duration"])
+            set_cell_text(r.cells[4], m["certificate"])
+    else:
+        r = t66.rows[1]
+        set_cell_text(r.cells[0], "1")
+        set_cell_text(r.cells[1], "Faculty to enter: Verified MOOC course & HTTP 200 URL")
+        set_cell_text(r.cells[2], "Faculty to enter: Platform / University")
+        set_cell_text(r.cells[3], "Faculty to enter: Duration")
+        set_cell_text(r.cells[4], "Y")
 
     # ==========================================
     # 5 Consolidated Lesson Plan (Table 68 Dates & Table 69 Topics)
