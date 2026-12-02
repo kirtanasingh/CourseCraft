@@ -356,6 +356,175 @@ def trim_table_columns(table: Table, max_cols: int) -> None:
             tr.remove(tcs.pop())
 
 
+def append_table_column(table: Table, header_text: str, width_twips: int = 1200) -> None:
+    """Cleanly appends a new trailing column to a Word table, preserving borders & styles."""
+    tbl = table._tbl
+    tbl_grid = tbl.find(qn("w:tblGrid"))
+    if tbl_grid is not None:
+        new_gc = OxmlElement("w:gridCol")
+        new_gc.set(qn("w:w"), str(width_twips))
+        tbl_grid.append(new_gc)
+    for r_idx, tr in enumerate(tbl.findall(qn("w:tr"))):
+        tcs = tr.findall(qn("w:tc"))
+        if tcs:
+            new_tc = copy.deepcopy(tcs[-1])
+            # Strip gridSpan/vMerge from copied cell so it stays a clean single cell
+            tcPr = new_tc.find(qn("w:tcPr"))
+            if tcPr is not None:
+                for tag in ("w:gridSpan", "w:vMerge"):
+                    el = tcPr.find(qn(tag))
+                    if el is not None:
+                        tcPr.remove(el)
+                tcW = tcPr.find(qn("w:tcW"))
+                if tcW is not None:
+                    tcW.set(qn("w:w"), str(width_twips))
+            # Clear text runs
+            for p in new_tc.findall(qn("w:p")):
+                for r_el in p.findall(qn("w:r")):
+                    for t_el in r_el.findall(qn("w:t")):
+                        t_el.text = ""
+            tr.append(new_tc)
+    if len(table.rows) > 0:
+        set_cell_text(table.rows[0].cells[-1], header_text)
+
+
+_BLOOM_VERB_MAP = [
+    ("Creating", ("create", "design", "develop", "formulate", "synthesize", "architect", "invent", "devise", "compose", "propose", "build")),
+    ("Evaluating", ("evaluate", "assess", "validate", "critique", "judge", "justify", "appraise", "recommend", "verify", "defend", "prioritize", "select")),
+    ("Analysing", ("analyze", "analyse", "differentiate", "examine", "deconstruct", "investigate", "inspect", "diagnose", "categorize", "distinguish", "compare", "contrast")),
+    ("Applying", ("apply", "implement", "solve", "demonstrate", "execute", "calculate", "compute", "construct", "use", "employ", "perform", "generate", "prepare", "sketch", "model", "simulate", "train")),
+    ("Understanding", ("explain", "describe", "summarize", "discuss", "classify", "illustrate", "interpret", "understand", "paraphrase", "outline", "recognize", "review")),
+    ("Remembering", ("remember", "recall", "define", "list", "state", "identify", "name", "memorize", "label", "enumerate")),
+]
+
+_BLOOM_NORMALIZE = {
+    "remember": "Remembering",
+    "remembering": "Remembering",
+    "understand": "Understanding",
+    "understanding": "Understanding",
+    "apply": "Applying",
+    "applying": "Applying",
+    "analyze": "Analysing",
+    "analyse": "Analysing",
+    "analyzing": "Analysing",
+    "analysing": "Analysing",
+    "evaluate": "Evaluating",
+    "evaluating": "Evaluating",
+    "create": "Creating",
+    "creating": "Creating",
+}
+
+
+def classify_bloom_from_verb(statement: str, fallback: str = "") -> str:
+    """Classifies Bloom's cognitive level (Remembering/Understanding/Applying/Analysing/Evaluating/Creating)
+    strictly from the CO action verb(s) in `statement`, NOT from the CO number.
+    """
+    text = (statement or "").strip()
+    if text:
+        # Strip leading boilerplates like "Students will be able to " / "Learner will be able to "
+        cleaned = re.sub(
+            r"^(?:on\s+completion[^,:]*[,:]\s*)?(?:students?|learners?|the\s+learner)\s+(?:will\s+be\s+able\s+to|will|can)\s+",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).strip()
+        words = [w.lower() for w in re.findall(r"[A-Za-z]+", cleaned)[:6]]
+        # Prioritize opening action verb (first 2 words), then check first 6 words
+        for window in (words[:2], words[:6]):
+            for level, verbs in _BLOOM_VERB_MAP:
+                for w in window:
+                    if w in verbs or any(w.startswith(v) and len(w) <= len(v) + 3 for v in verbs if len(v) >= 5):
+                        return level
+    fb_low = (fallback or "").strip().lower()
+    if fb_low in _BLOOM_NORMALIZE:
+        return _BLOOM_NORMALIZE[fb_low]
+    return "Applying"
+
+
+def normalize_vertical_subvertical(raw_vertical: Any, course_code: str = "") -> str:
+    """Returns a valid VIT Vertical/Sub-Vertical code (e.g. PC_PCC, PE_PEC, OE, VSEC).
+    Never returns a degree/programme name like 'B.Tech in Computer Engineering'.
+    """
+    v = str(raw_vertical or "").strip()
+    v_low = v.lower()
+    is_programme_name = any(
+        tok in v_low
+        for tok in ("b.tech", "btech", "m.tech", "mtech", "bachelor", "master", "information technology", "computer engineering", "engineering", "program core", "programme core")
+    )
+    if v and not is_programme_name and v_low not in ("na", "none", "-"):
+        return v
+    code_up = (course_code or "").strip().upper()
+    if code_up.startswith(("PC", "PCC")):
+        return "PC_PCC"
+    if code_up.startswith(("PE", "PEC")):
+        return "PE_PEC"
+    if code_up.startswith(("OE", "OEC")):
+        return "OE"
+    if code_up.startswith(("VSEC", "VSC", "SEC")):
+        return "VSEC"
+    if code_up.startswith(("AEC", "IKS", "VEC")):
+        return code_up[:3]
+    # Standard VIT Programme Core default when raw_vertical was 'Program Core' or programme name
+    return "PC_PCC"
+
+
+def format_course_code_name_list(items: Any, field_label: str) -> str:
+    """Formats prerequisites / future courses strictly as 'CODE (Course Name)'.
+    Returns 'Faculty to enter: <field_label>' when missing (never 'NA').
+    """
+    formatted: List[str] = []
+
+    def _fmt_one(raw: str) -> Optional[str]:
+        s = (raw or "").strip()
+        if not s or s.lower() in ("na", "none", "n/a", "-", "nil"):
+            return None
+        # Already "CODE (Course Name)"?
+        m1 = re.match(r"^([A-Z]{2,6}\d{2,5}[A-Z]?)\s*\(([^)]+)\)$", s)
+        if m1:
+            return f"{m1.group(1)} ({m1.group(2).strip()})"
+        # "Course Name (CODE)" -> invert to "CODE (Course Name)"!
+        m2 = re.match(r"^(.+?)\s*\(([A-Z]{2,6}\d{2,5}[A-Z]?)\)$", s)
+        if m2:
+            return f"{m2.group(2)} ({m2.group(1).strip()})"
+        # "CODE - Course Name" or "CODE: Course Name"
+        m3 = re.match(r"^([A-Z]{2,6}\d{2,5}[A-Z]?)\s*[\-–—:]\s*(.+)$", s)
+        if m3:
+            return f"{m3.group(1)} ({m3.group(2).strip()})"
+        return s
+
+    if isinstance(items, list):
+        for it in items:
+            if isinstance(it, dict):
+                code = str(it.get("course_code") or it.get("code") or "").strip()
+                name = str(it.get("course_name") or it.get("name") or it.get("title") or "").strip()
+                if code and name and code not in name:
+                    formatted.append(f"{code} ({name})")
+                elif name:
+                    cand = _fmt_one(name)
+                    if cand:
+                        formatted.append(cand)
+            elif isinstance(it, str):
+                cand = _fmt_one(it)
+                if cand:
+                    formatted.append(cand)
+    elif isinstance(items, str) and items.strip():
+        # Split on comma/semicolon only outside parentheses
+        parts = [p.strip() for p in re.split(r"[;,]\s*(?![^()]*\))", items) if p.strip()]
+        for p in parts:
+            cand = _fmt_one(p)
+            if cand:
+                formatted.append(cand)
+
+    # Deduplicate preserving order
+    seen: set = set()
+    uniq: List[str] = []
+    for x in formatted:
+        if x.lower() not in seen:
+            seen.add(x.lower())
+            uniq.append(x)
+    return ", ".join(uniq) if uniq else f"Faculty to enter: {field_label}"
+
+
 def replace_in_paragraph(paragraph: Paragraph, placeholder: str, replacement: str) -> bool:
     """Replaces placeholder in paragraph while keeping styles AND preserving <w:hyperlink> elements."""
     has_hyperlink = any(child.tag.endswith("hyperlink") for child in paragraph._element)
@@ -757,6 +926,10 @@ def get_canonical_modules(context: Dict[str, Any]) -> List[Dict[str, Any]]:
         elif not content_val:
             content_val = "NA"
 
+        self_learning = str(
+            item.get("self_learning_topics") or item.get("self_learning") or ""
+        ).strip()
+
         canonical.append({
             "module_no": m_num,
             "title": clean_title,
@@ -764,7 +937,49 @@ def get_canonical_modules(context: Dict[str, Any]) -> List[Dict[str, Any]]:
             "hours": hrs,
             "topics": topics_list,
             "content": content_val,
+            "self_learning_topics": self_learning,
         })
+
+    # If course explicitly declares theory contact hours/credits (e.g. 2 credits -> 30 hrs = 2*15),
+    # align module hours ONLY when raw hours don't already sum to target_hours and credits were explicitly set.
+    course_meta = context.get("course", {}) if isinstance(context, dict) else {}
+    raw_theory_hrs_wk = course_meta.get("theory_hours_per_week") or course_meta.get("theory_contact_hours")
+    raw_credits = course_meta.get("theory_credits") or course_meta.get("credits")
+    target_total_hrs = None
+    if raw_theory_hrs_wk is not None:
+        try:
+            tw = int(float(str(raw_theory_hrs_wk).strip()))
+            if 1 <= tw <= 6:
+                target_total_hrs = tw * 15
+        except Exception:
+            pass
+    elif raw_credits is not None:
+        try:
+            cr = int(float(str(raw_credits).strip()))
+            # For 2-credit or 3-credit theory courses, theory contact hours * 15 = credits * 15
+            if cr in (1, 2, 3):
+                target_total_hrs = cr * 15
+        except Exception:
+            pass
+
+    if canonical and target_total_hrs:
+        cur_sum = sum(m["hours"] for m in canonical)
+        if cur_sum > 0 and cur_sum != target_total_hrs:
+            scaled_hrs: List[int] = []
+            acc = 0
+            for idx_m, m in enumerate(canonical):
+                if idx_m == len(canonical) - 1:
+                    h_new = max(1, target_total_hrs - acc)
+                else:
+                    h_new = max(1, int(round((m["hours"] / cur_sum) * target_total_hrs)))
+                    acc += h_new
+                scaled_hrs.append(h_new)
+            # Final exactness guard
+            diff = target_total_hrs - sum(scaled_hrs)
+            if diff != 0 and scaled_hrs:
+                scaled_hrs[-1] = max(1, scaled_hrs[-1] + diff)
+            for m, h_new in zip(canonical, scaled_hrs):
+                m["hours"] = h_new
 
     return canonical
 
@@ -833,23 +1048,21 @@ def parse_textbook_citation(item: Any) -> Dict[str, str]:
 
 
 def is_uploaded_notes_or_test_file(entry: Any, draft_files: Optional[List[str]] = None, allow_online_resources: bool = False) -> bool:
-    """Detects whether an entry corresponds to an uploaded raw test/notes/interview PDF/URL
-    rather than a legitimate published textbook or reference book.
+    """Detects whether an entry corresponds to an uploaded raw test/notes PDF OR
+    an interview-question page (e.g. GeeksforGeeks interview questions) rather than
+    a legitimate textbook, reference book, or academic online reference.
     """
     s = str(entry or "").lower()
     if draft_files:
         for df in draft_files:
             if df and str(df).lower() in s:
                 return True
-    if allow_online_resources:
-        bad_tokens = (
-            "notes.pdf", "syllabus.pdf", "sample.pdf", "scanned_sample",
-        )
-    else:
-        bad_tokens = (
-            "notes.pdf", "syllabus.pdf", "sample.pdf", "scanned_sample",
-            "interview questions", "interview-questions", "geeksforgeeks.org/machine-learning/machine-learning-interview",
-        )
+    bad_tokens = (
+        "notes.pdf", "syllabus.pdf", "sample.pdf", "scanned_sample",
+        "interview questions", "interview-questions", "interview_questions",
+        "geeksforgeeks.org/machine-learning/machine-learning-interview",
+        "top-50-interview", "top-interview-questions",
+    )
     return any(token in s for token in bad_tokens)
 
 
@@ -1013,6 +1226,8 @@ def get_canonical_course_books(context: Dict[str, Any]) -> Dict[str, List[Any]]:
                 extracted_tb = _parse_bulleted_items(tb_m.group(1))
             if ref_m:
                 for it in _parse_bulleted_items(ref_m.group(1)):
+                    if is_uploaded_notes_or_test_file(it):
+                        continue
                     if any(k in it.lower() for k in ("http://", "https://", "www.", "geeksforgeeks")):
                         extracted_online.append(it)
                     else:
@@ -1035,23 +1250,79 @@ def get_canonical_course_books(context: Dict[str, Any]) -> Dict[str, List[Any]]:
             if isinstance(r, dict):
                 r_title = str(r.get("title") or "").strip()
                 r_url = str(r.get("url") or "").strip()
+                if is_uploaded_notes_or_test_file(f"{r_title} {r_url}"):
+                    continue
                 if r_url and is_valid_http_url(r_url) and not r.get("authors"):
                     extracted_online.append(f"{r_title}: {r_url}" if r_title else r_url)
-                elif r_title and not is_uploaded_notes_or_test_file(r_title):
+                elif r_title:
                     extracted_ref.append(r)
             else:
                 r_str = str(r).strip()
+                if not r_str or is_uploaded_notes_or_test_file(r_str):
+                    continue
                 if any(k in r_str.lower() for k in ("http://", "https://", "www.")):
                     extracted_online.append(r_str)
-                elif r_str and not is_uploaded_notes_or_test_file(r_str):
+                else:
                     extracted_ref.append(r_str)
 
-    # Zero hardcoded course/ML fallback books — return strictly what was extracted from uploaded syllabus/context
+    # Filter out any interview-question pages from online references as well
+    extracted_online = [x for x in extracted_online if not is_uploaded_notes_or_test_file(x)]
+
     return {
         "textbooks": extracted_tb,
         "reference_books": extracted_ref,
         "online_references": extracted_online,
     }
+
+
+def get_verified_online_references(context: Dict[str, Any], target_count: int = 3) -> List[Dict[str, str]]:
+    """Collects up to `target_count` clean academic online references with valid http(s) URLs.
+    Strictly excludes interview-question pages (e.g. GeeksforGeeks interview questions)
+    and never fabricates URLs.
+    """
+    candidates: List[Dict[str, str]] = []
+    seen_urls: set = set()
+
+    def _add(title: str, url: str) -> None:
+        u = (url or "").strip()
+        if not is_valid_http_url(u):
+            return
+        if is_uploaded_notes_or_test_file(f"{title} {u}"):
+            return
+        u_key = u.lower().rstrip("/")
+        if u_key in seen_urls:
+            return
+        seen_urls.add(u_key)
+        candidates.append({
+            "title": friendly_link_label(title, u, fallback_prefix="Online Course Resource"),
+            "url": u,
+        })
+
+    # 1. Syllabus / canonical non-interview online references with valid URLs
+    books = get_canonical_course_books(context)
+    for item in books.get("online_references") or []:
+        u = extract_first_url(str(item))
+        if u:
+            _add(str(item), u)
+
+    # 2. Verified MOOCs / web_links / top_university_courses from external verifier (exclude book/ebook suggestions)
+    for key in ("mooc_courses", "web_links", "top_university_courses"):
+        for item in context.get(key) or []:
+            if isinstance(item, dict):
+                # Prefer explicitly HTTP-verified links when status metadata exists
+                if item.get("verified") is False and item.get("http_status") not in (200, 301, 302):
+                    continue
+                u = str(item.get("url") or item.get("link") or item.get("course_url") or "").strip()
+                t = str(item.get("title") or item.get("name") or item.get("course_name") or item.get("platform") or "").strip()
+                t = re.sub(r"\s*\(suggested\)\s*$", "", t, flags=re.IGNORECASE).strip()
+                if u:
+                    _add(t, u)
+            elif isinstance(item, str):
+                u = extract_first_url(item)
+                if u:
+                    _add(item, u)
+
+    return candidates[:target_count]
 
 
 def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1127,23 +1398,113 @@ def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict
     return plan[: max(1, total_hours)]
 
 
+def _build_real_assessment_criterion(lo_statement: str) -> str:
+    """Converts an LO statement into an observable assessment criterion in VIT reference style:
+    '<Action verb> <topic/concept> correctly in a given problem/scenario' (never a verbatim
+    'The Learner can <lo>' paraphrase and zero mapping-rule text).
+    """
+    clean = re.sub(r"\s*\((?:PI|CO|PSO)[^)]*\)", "", lo_statement or "", flags=re.IGNORECASE).strip()
+    clean = re.sub(r"^LO\s*[\d\.]+[\s:\-\–]+", "", clean, flags=re.IGNORECASE).strip()
+    clean = re.sub(r"\s+to\s+solve\s+domain-specific\s+engineering\s+problems\.?$", "", clean, flags=re.IGNORECASE).strip()
+    clean = clean.rstrip(".")
+    if not clean:
+        return "Demonstrate and apply the module concepts correctly in a given problem."
+
+    words = clean.split()
+    first = words[0].lower()
+    rest = " ".join(words[1:]).strip() if len(words) > 1 else clean
+
+    # Map LO verb to observable assessment task phrasing (distinct from bare LO paraphrase)
+    verb_action = {
+        "explain": f"Explain and illustrate {rest} with clear examples in a given scenario.",
+        "describe": f"Describe and contrast key aspects of {rest} accurately in a given problem.",
+        "distinguish": f"Distinguish between {rest} and justify the right choice for a given scenario.",
+        "illustrate": f"Illustrate {rest} using step-by-step worked examples for a given problem.",
+        "summarize": f"Summarize and interpret {rest} accurately for a given engineering task.",
+        "discuss": f"Discuss trade-offs and applicability of {rest} in a given engineering scenario.",
+        "apply": f"Apply {rest} step-by-step and compute accurate results in a given problem.",
+        "implement": f"Implement and test {rest} correctly on a given problem input.",
+        "construct": f"Construct and verify {rest} accurately for a given specification.",
+        "solve": f"Solve numerical and practical problems involving {rest} correctly.",
+        "demonstrate": f"Demonstrate correct execution of {rest} on a given problem.",
+        "analyze": f"Analyze {rest} and interpret performance metrics accurately in a given case study.",
+        "analyse": f"Analyse {rest} and interpret performance metrics accurately in a given case study.",
+        "compare": f"Compare {rest} on efficiency, accuracy, and constraints in a given problem.",
+        "differentiate": f"Differentiate between {rest} and identify suitable use cases in a given problem.",
+        "deconstruct": f"Deconstruct {rest} into core components and trace behavior on a given problem.",
+        "examine": f"Examine {rest} critically to diagnose issues in a given problem.",
+        "evaluate": f"Evaluate {rest} quantitatively and justify selection criteria for a given problem.",
+        "assess": f"Assess strengths and limitations of {rest} accurately in a given problem.",
+        "validate": f"Validate outputs and assumptions of {rest} correctly in a given experiment.",
+        "critique": f"Critique {rest} and recommend justified improvements for a given problem.",
+        "design": f"Design and verify a complete solution using {rest} for a given problem specification.",
+        "formulate": f"Formulate mathematical or algorithmic models for {rest} correctly in a given problem.",
+        "develop": f"Develop and evaluate a working solution applying {rest} to a given problem.",
+        "synthesize": f"Synthesize {rest} into an integrated solution for a given engineering problem.",
+    }
+    if first in verb_action:
+        return verb_action[first]
+    return f"Apply and verify {clean[0].lower() + clean[1:] if len(clean) > 1 else clean} correctly in a given problem."
+
+
 def generate_annexure_lo_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Generates the shared Annexure Learning Outcomes table data used identically
-    in AAP Table 88 and Detailed Syllabus Table 8, strictly from the single-source
-    Phase 1 derived_mappings (never hardcoded ML-specific LO lists).
+    """Generates the shared Annexure table data used IDENTICALLY in BOTH Detailed Syllabus (Table 8)
+    and AAP (Table 88), following R24NEP_PCIT03T Table 7:
+    - ONE ROW PER MODULE.
+    - Col 1 (`lo`): all LOs of that module, one per line ('LOx.y <statement>').
+    - Col 2 (`criteria`): bulleted observable assessment criteria per LO ('• <verb> ... correctly in a given problem.').
+    - Col 3 (`evaluated_in`): ISA/MSE/ESE/LAB per module based on course scheme & exam plan.
+    Zero mapping-rule text ever appears in Assessment Criteria.
     """
     derived = get_shared_mapping_data(context)
+    scheme = resolve_course_assessment_scheme(context)
+    modules = get_canonical_modules(context)
+    has_lab = bool(scheme.get("has_practical"))
+    n_mods = len(modules) or 6
+    mse_cutoff = 4 if n_mods >= 6 else max(2, n_mods)
+
+    module_los = (derived.get("module_los") or {}) if derived else {}
+    rows: List[Dict[str, Any]] = []
+
+    if modules and module_los:
+        for idx, mod in enumerate(modules):
+            m_num = int(mod.get("module_no") or mod.get("module_number") or (idx + 1))
+            m_los = module_los.get(m_num) or module_los.get(str(m_num)) or []
+            if not m_los:
+                continue
+            lo_lines: List[str] = []
+            crit_lines: List[str] = []
+            for entry in m_los:
+                lid = str(entry.get("lo_id") or "").replace("LO ", "").strip()
+                stmt = str(entry.get("statement") or "").strip()
+                lo_lines.append(f"LO{lid} {stmt}")
+                crit_lines.append(f"• {_build_real_assessment_criterion(stmt)}")
+
+            parts = ["ISA"]
+            if scheme.get("has_theory"):
+                if m_num <= mse_cutoff:
+                    parts.append("MSE")
+                parts.append("ESE")
+            if has_lab:
+                parts.append("LAB")
+            rows.append({
+                "module_no": m_num,
+                "lo": "\n".join(lo_lines),
+                "criteria": "\n".join(crit_lines),
+                "evaluated_in": "/".join(parts),
+            })
+        if rows:
+            return rows
+
+    # Fallback when modules absent but derived annexure_criteria exists
     raw_los = (derived.get("annexure_criteria") if derived else None) or context.get("annexure") or []
-    lo_data: List[Dict[str, Any]] = []
     for idx, item in enumerate(raw_los):
         if isinstance(item, dict):
-            lo_txt = item.get("lo") or f"LO {idx+1}"
-            c_txt = item.get("criteria") or "The Learner can apply course concepts."
-            if "Auto-generated using assumed hours-based" in c_txt or c_txt == "NA":
-                c_txt = "The Learner can understand and apply concepts."
-            e_txt = item.get("evaluated_in") or ("ISA, MSE" if idx < 3 else "ISA, ESE")
-            lo_data.append({"lo": lo_txt, "criteria": c_txt, "evaluated_in": e_txt})
-    return lo_data
+            lo_txt = str(item.get("lo") or f"LO {idx+1}").strip()
+            c_txt = _build_real_assessment_criterion(lo_txt)
+            e_txt = "ISA/MSE/ESE/LAB" if has_lab else "ISA/MSE/ESE"
+            rows.append({"module_no": idx + 1, "lo": lo_txt, "criteria": f"• {c_txt}", "evaluated_in": e_txt})
+    return rows
 
 
 # =========================================================================
@@ -1316,9 +1677,9 @@ def resolve_course_assessment_scheme(context: Dict[str, Any]) -> Dict[str, Any]:
 
     eff_isa = scheme_isa_theory if scheme_isa_theory is not None else THEORY_ISA_TOTAL
     if scheme_isa_practical and has_practical and scheme_total == (eff_isa + eff_mse + eff_ese + scheme_isa_practical):
-        # Integrated theory+lab single-head scheme (e.g. ML005 100M: 15 MSE + 10 MiniProj + 10 Lab + 5 CP + 60 ESE)
-        combined_isa = eff_isa + scheme_isa_practical
-        eff_total = scheme_total
+        # Integrated theory+lab scheme: keep Theory ISA separate from Practical ISA so no marks are double-counted
+        combined_isa = eff_isa
+        eff_total = eff_isa + eff_mse + eff_ese
     else:
         combined_isa = eff_isa
         eff_total = scheme_total if scheme_total is not None else (combined_isa + eff_mse + eff_ese)

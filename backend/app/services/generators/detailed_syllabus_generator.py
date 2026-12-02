@@ -6,9 +6,11 @@ import docx
 from app.services.generators.base_generator import (
     prepare_document_from_template,
     set_cell_text,
+    add_hyperlink,
     clone_table_row,
     remove_row,
     trim_table_columns,
+    append_table_column,
     unique_cells,
     replace_in_paragraph,
     insert_paragraph_after,
@@ -21,7 +23,12 @@ from app.services.generators.base_generator import (
     get_shared_co_matrices,
     sanitize_document_text,
     get_canonical_course_books,
+    get_verified_online_references,
     generate_annexure_lo_data,
+    resolve_course_assessment_scheme,
+    classify_bloom_from_verb,
+    normalize_vertical_subvertical,
+    format_course_code_name_list,
 )
 
 
@@ -43,29 +50,59 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     course_name = _safe_str(course.get("course_name"), "Course Name")
     course_code = deduplicate_course_code(_safe_str(course.get("course_code"), "CS101"))
     semester = _safe_str(course.get("semester"), "V")
-    vertical = _safe_str(course.get("vertical"), "Program Core")
-    prereqs = _safe_str(course.get("prerequisites"), "Basic Programming, Data Structures and Algorithms")
-    faculty_name = _safe_str(course.get("faculty_list") or course.get("faculty_name"), "Course Faculty")
+    raw_vertical = course.get("vertical") or course.get("sub_vertical") or ""
+    raw_prereqs = course.get("prerequisites") or context.get("prerequisites") or ""
+    raw_prereq_for = course.get("prerequisite_for") or course.get("future_courses") or context.get("future_courses") or ""
+    faculty_name = _safe_str(course.get("faculty_list") or course.get("faculty_name"), "")
 
     if "course_info" in ds_secs and isinstance(ds_secs["course_info"], dict):
         ci = ds_secs["course_info"]
         course_name = _safe_str(ci.get("course_name"), course_name)
         course_code = deduplicate_course_code(_safe_str(ci.get("course_code"), course_code))
         semester = _safe_str(ci.get("recommended_semester"), semester)
-        vertical = _safe_str(ci.get("vertical"), vertical)
-        prereqs = _safe_str(ci.get("prerequisites"), prereqs)
+        if ci.get("vertical"):
+            raw_vertical = ci.get("vertical")
+        if ci.get("prerequisites") and str(ci.get("prerequisites")).strip().lower() not in ("na", "none", ""):
+            ci_pr = str(ci.get("prerequisites")).strip()
+            # Prefer structured syllabus/form prerequisites with real course codes over generic legacy strings
+            if not raw_prereqs or re.search(r"[A-Z]{2,6}\d{2,5}", ci_pr):
+                raw_prereqs = ci_pr
+        if ci.get("prerequisite_for") and str(ci.get("prerequisite_for")).strip().lower() not in ("na", "none", ""):
+            raw_prereq_for = ci.get("prerequisite_for")
 
-    # Update top paragraphs
+    vertical = normalize_vertical_subvertical(raw_vertical, course_code)
+    scheme = resolve_course_assessment_scheme(context)
+    has_theory = bool(scheme.get("has_theory"))
+    has_practical = bool(scheme.get("has_practical"))
+    canonical_modules = get_canonical_modules(context)
+    tot_hours_plan = sum(int(m.get("hours") or 0) for m in canonical_modules)
+
+    raw_ksa = str(course.get("ksa_mapping") or "").strip()
+    if raw_ksa and raw_ksa.lower() not in ("na", "none"):
+        ksa_mapping = raw_ksa
+    elif has_theory and has_practical:
+        ksa_mapping = "Knowledge & Skill"
+    elif has_practical:
+        ksa_mapping = "Skill"
+    else:
+        ksa_mapping = "Knowledge"
+
+    prereqs_str = format_course_code_name_list(raw_prereqs, "Pre-requisite required (CODE (Course Name))")
+    prereq_for_str = format_course_code_name_list(raw_prereq_for, "Pre-requisite for (CODE (Course Name))")
+
+    # Update top paragraphs (matching R24NEP_PCIT03T header fields)
     if len(doc.paragraphs) > 0:
         doc.paragraphs[0].text = f"Course Name: {course_name}"
     if len(doc.paragraphs) > 1:
         doc.paragraphs[1].text = f"Course Code: {course_code}"
     if len(doc.paragraphs) > 2:
         doc.paragraphs[2].text = f"Vertical/ Sub-Vertical: {vertical}"
+    if len(doc.paragraphs) > 3:
+        doc.paragraphs[3].text = f"K-S-A Mapping: {ksa_mapping}"
     if len(doc.paragraphs) > 4:
-        doc.paragraphs[4].text = f"Pre-requisite required: {prereqs}"
+        doc.paragraphs[4].text = f"Pre-requisite required: {prereqs_str}"
     if len(doc.paragraphs) > 5:
-        doc.paragraphs[5].text = "Pre-requisite for: NA"
+        doc.paragraphs[5].text = f"Pre-requisite for: {prereq_for_str}"
     if len(doc.paragraphs) > 6:
         doc.paragraphs[6].text = f"Recommended Semester: {semester}"
 
@@ -81,6 +118,12 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         f"To develop analytical skills for designing, implementing, and optimizing solutions in {course_name}.",
         f"To enable students to evaluate complex trade-offs, architecture patterns, and real-world system deployments in {course_name}."
     ]
+    if isinstance(objectives, dict):
+        objectives = [
+            objectives.get("cognitive") or f"To introduce the foundational concepts of {course_name}.",
+            objectives.get("affective") or f"To appreciate the practical significance of {course_name}.",
+            objectives.get("behavioural") or f"To apply {course_name} techniques to solve engineering problems.",
+        ]
     if isinstance(objectives, list):
         if len(doc.paragraphs) > 13 and len(objectives) > 0:
             doc.paragraphs[13].text = str(objectives[0])
@@ -89,20 +132,106 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         if len(doc.paragraphs) > 15 and len(objectives) > 2:
             doc.paragraphs[15].text = str(objectives[2])
 
-    # Table 0: Course Scheme
+    # Table 0: Course Scheme (strictly from marking scheme & contact hours — never template sample numbers)
     t0 = doc.tables[0]
-    set_cell_text(t0.rows[2].cells[0], course_code)
-    set_cell_text(t0.rows[3].cells[0], f"{course_code}P" if not course_code.endswith("P") else course_code)
+    lab_code = f"{course_code}P" if not course_code.endswith("P") else course_code
+    theory_hrs_wk = (
+        int(course.get("theory_hours_per_week"))
+        if course.get("theory_hours_per_week")
+        else (max(1, round(tot_hours_plan / 15)) if tot_hours_plan > 0 else 2)
+    )
+    theory_credits = (
+        int(course.get("theory_credits") or course.get("credits"))
+        if (course.get("theory_credits") or course.get("credits"))
+        else theory_hrs_wk
+    )
+    prac_hrs_wk = int(course.get("practical_hours_per_week") or 2)
+    prac_credits = int(course.get("practical_credits") or 1)
 
-    # Table 1: Assessment Guidelines
+    if has_theory and has_practical:
+        while len(t0.rows) < 4:
+            clone_table_row(t0, len(t0.rows) - 1)
+        set_cell_text(t0.rows[2].cells[0], course_code)
+        set_cell_text(t0.rows[2].cells[1], str(theory_hrs_wk))
+        set_cell_text(t0.rows[2].cells[2], "--")
+        set_cell_text(t0.rows[2].cells[3], str(theory_credits))
+        set_cell_text(t0.rows[2].cells[4], "--")
+        set_cell_text(t0.rows[3].cells[0], lab_code)
+        set_cell_text(t0.rows[3].cells[1], "--")
+        set_cell_text(t0.rows[3].cells[2], str(prac_hrs_wk))
+        set_cell_text(t0.rows[3].cells[3], "--")
+        set_cell_text(t0.rows[3].cells[4], str(prac_credits))
+    elif has_theory:
+        while len(t0.rows) > 3:
+            remove_row(t0, len(t0.rows) - 1)
+        set_cell_text(t0.rows[2].cells[0], course_code)
+        set_cell_text(t0.rows[2].cells[1], str(theory_hrs_wk))
+        set_cell_text(t0.rows[2].cells[2], "--")
+        set_cell_text(t0.rows[2].cells[3], str(theory_credits))
+        set_cell_text(t0.rows[2].cells[4], "--")
+    else:
+        while len(t0.rows) > 3:
+            remove_row(t0, len(t0.rows) - 1)
+        set_cell_text(t0.rows[2].cells[0], lab_code)
+        set_cell_text(t0.rows[2].cells[1], "--")
+        set_cell_text(t0.rows[2].cells[2], str(prac_hrs_wk))
+        set_cell_text(t0.rows[2].cells[3], "--")
+        set_cell_text(t0.rows[2].cells[4], str(prac_credits))
+
+    # Table 1: Assessment Guidelines (strictly from marking scheme — never template sample marks)
     t1 = doc.tables[1]
-    set_cell_text(t1.rows[1].cells[0], f"Theory ({course_code})")
-    set_cell_text(t1.rows[2].cells[0], f"Practical ({course_code}P)")
+
+    def _fmt_mark_pct(m_val: Optional[int], tot: Optional[int]) -> str:
+        if m_val is None or m_val <= 0:
+            return "--"
+        if tot and tot > 0:
+            pct = round((m_val / tot) * 100)
+            return f"{m_val} ({pct}%)"
+        return str(m_val)
+
+    t_isa = scheme.get("theory_isa_marks")
+    t_mse = scheme.get("mse_effective_marks")
+    t_ese = scheme.get("ese_marks")
+    t_tot = scheme.get("theory_total_marks")
+    p_isa = scheme.get("practical_isa_marks")
+    p_ese = scheme.get("practical_oral_marks") or (scheme.get("ese_marks") if not has_theory else None)
+    p_tot = scheme.get("practical_total_marks")
+
+    if has_theory and has_practical:
+        while len(t1.rows) < 3:
+            clone_table_row(t1, len(t1.rows) - 1)
+        set_cell_text(t1.rows[1].cells[0], f"Theory ({course_code})")
+        set_cell_text(t1.rows[1].cells[1], _fmt_mark_pct(t_isa, t_tot))
+        set_cell_text(t1.rows[1].cells[2], _fmt_mark_pct(t_mse, t_tot))
+        set_cell_text(t1.rows[1].cells[3], _fmt_mark_pct(t_ese, t_tot))
+        set_cell_text(t1.rows[1].cells[4], f"{t_tot} (100%)" if t_tot else "--")
+
+        set_cell_text(t1.rows[2].cells[0], f"Practical ({lab_code})")
+        set_cell_text(t1.rows[2].cells[1], _fmt_mark_pct(p_isa, p_tot))
+        set_cell_text(t1.rows[2].cells[2], "--")
+        set_cell_text(t1.rows[2].cells[3], _fmt_mark_pct(p_ese, p_tot))
+        set_cell_text(t1.rows[2].cells[4], f"{p_tot} (100%)" if p_tot else "--")
+    elif has_theory:
+        while len(t1.rows) > 2:
+            remove_row(t1, len(t1.rows) - 1)
+        set_cell_text(t1.rows[1].cells[0], f"Theory ({course_code})")
+        set_cell_text(t1.rows[1].cells[1], _fmt_mark_pct(t_isa, t_tot))
+        set_cell_text(t1.rows[1].cells[2], _fmt_mark_pct(t_mse, t_tot))
+        set_cell_text(t1.rows[1].cells[3], _fmt_mark_pct(t_ese, t_tot))
+        set_cell_text(t1.rows[1].cells[4], f"{t_tot} (100%)" if t_tot else "--")
+    else:
+        while len(t1.rows) > 2:
+            remove_row(t1, len(t1.rows) - 1)
+        set_cell_text(t1.rows[1].cells[0], f"Practical ({lab_code})")
+        set_cell_text(t1.rows[1].cells[1], _fmt_mark_pct(p_isa, p_tot))
+        set_cell_text(t1.rows[1].cells[2], "--")
+        set_cell_text(t1.rows[1].cells[3], _fmt_mark_pct(p_ese, p_tot))
+        set_cell_text(t1.rows[1].cells[4], f"{p_tot} (100%)" if p_tot else "--")
 
     # Derived curriculum mappings — single source of truth shared with AAP
     derived = get_shared_mapping_data(context)
 
-    # Table 2: Course Outcomes Table (Dynamic rows — never fabricates COs when missing)
+    # Table 2: Course Outcomes Table — Bloom's level chosen from CO action verb (NOT CO number!)
     t2 = doc.tables[2]
     cos = ds_secs.get("outcomes_with_blooms") or context.get("course_outcomes", []) or []
     cos = [c for c in cos if isinstance(c, dict)]
@@ -119,18 +248,23 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         for idx, co in enumerate(cos):
             r_idx = idx + 1
             if r_idx < len(t2.rows):
-                set_cell_text(t2.rows[r_idx].cells[0], co.get("co_id", f"CO{idx+1}"))
-                set_cell_text(t2.rows[r_idx].cells[1], co.get("statement") or "NA")
-                set_cell_text(t2.rows[r_idx].cells[2], co.get("blooms_level") or co.get("bloom_level") or "-")
+                stmt = str(co.get("statement") or co.get("text") or "").strip()
+                bloom_verb = classify_bloom_from_verb(stmt, str(co.get("blooms_level") or co.get("bloom_level") or ""))
+                set_cell_text(t2.rows[r_idx].cells[0], str(co.get("co_id") or co.get("code") or f"CO{idx+1}").strip().upper())
+                set_cell_text(t2.rows[r_idx].cells[1], stmt or "Faculty to enter: Course Outcome statement")
+                set_cell_text(t2.rows[r_idx].cells[2], bloom_verb)
     else:
         set_cell_text(t2.rows[1].cells[0], "-")
-        set_cell_text(t2.rows[1].cells[1], "NA")
+        set_cell_text(t2.rows[1].cells[1], "Faculty to enter: Course Outcomes")
         set_cell_text(t2.rows[1].cells[2], "-")
 
-    # Table 3: Detailed Syllabus Table (Dynamic module rows before Total row)
-    # Includes inline Learning Outcomes + valid PI/CO tags from the shared evidence chain
+    # Table 3: Detailed Syllabus Table — 5 columns including "CO's Mapped" (matching R24NEP_PCIT03T)
     t3 = doc.tables[3]
-    canonical_modules = get_canonical_modules(context)
+    if len(t3.columns) < 5:
+        append_table_column(t3, "CO's Mapped", width_twips=1100)
+    else:
+        set_cell_text(t3.rows[0].cells[4], "CO's Mapped")
+
     if not canonical_modules:
         import logging
         logging.getLogger(__name__).warning("Missing data: no modules found for %s (%s)", course_name, course_code)
@@ -145,40 +279,49 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         remove_row(t3, len(t3.rows) - 2)
         current_mod -= 1
 
-    derived_mod_los = (derived.get("module_los") or {}) if derived else {}
+    # Build module_no -> mapped CO(s) from Phase A co_module_map
+    mod_to_cos: Dict[int, List[str]] = {}
+    co_mod_map = (derived.get("co_module_map") or {}) if derived else {}
+    for cid, m_nums in co_mod_map.items():
+        for mn in m_nums:
+            mod_to_cos.setdefault(int(mn), [])
+            if cid not in mod_to_cos[int(mn)]:
+                mod_to_cos[int(mn)].append(cid)
+
     tot_hours = 0
     if canonical_modules:
         for idx, m in enumerate(canonical_modules):
             r_idx = idx + 1
-            m_num = idx + 1
+            m_num = int(m.get("module_no") or (idx + 1))
             if r_idx < len(t3.rows) - 1:
                 m_title = m.get("title") or f"Module {m_num}"
                 m_hrs = int(m.get("hours") or 0)
                 tot_hours += m_hrs
                 topics_list = m.get("topics") or []
-                content_desc = m.get("content") or (", ".join(topics_list) if topics_list else "NA")
-                mod_los = derived_mod_los.get(m_num) or derived_mod_los.get(str(m_num)) or []
-                if mod_los:
-                    lo_lines = [
-                        f"LO {entry.get('lo_id')}: {entry.get('formatted') or entry.get('statement')}"
-                        for entry in mod_los
-                    ]
-                    content_full = f"Contents:\n{content_desc}\nLearning Outcomes:\n" + "\n".join(lo_lines)
+                content_desc = m.get("content") or (", ".join(topics_list) if topics_list else "Faculty to enter: Module topics")
+                self_learn = str(m.get("self_learning_topics") or "").strip()
+                if self_learn and "self-learning" not in content_desc.lower():
+                    content_full = f"{content_desc}\nSelf-Learning Topics: {self_learn}"
                 else:
                     content_full = content_desc
+                mapped_cos_str = ", ".join(mod_to_cos.get(m_num) or [f"CO{min(m_num, max(1, len(cos) or 6))}"])
                 set_cell_text(t3.rows[r_idx].cells[0], str(m_num))
                 set_cell_text(t3.rows[r_idx].cells[1], m_title)
                 set_cell_text(t3.rows[r_idx].cells[2], content_full)
                 set_cell_text(t3.rows[r_idx].cells[3], str(m_hrs))
+                set_cell_text(t3.rows[r_idx].cells[4], mapped_cos_str)
     else:
         if len(t3.rows) > 2:
             set_cell_text(t3.rows[1].cells[0], "1")
-            set_cell_text(t3.rows[1].cells[1], "NA")
-            set_cell_text(t3.rows[1].cells[2], "NA")
-            set_cell_text(t3.rows[1].cells[3], "NA")
+            set_cell_text(t3.rows[1].cells[1], "Faculty to enter: Module Name")
+            set_cell_text(t3.rows[1].cells[2], "Faculty to enter: Module Content")
+            set_cell_text(t3.rows[1].cells[3], "0")
+            set_cell_text(t3.rows[1].cells[4], "")
 
     if len(t3.rows) > 1:
-        set_cell_text(t3.rows[-1].cells[3], str(tot_hours) if tot_hours > 0 else "NA")
+        set_cell_text(t3.rows[-1].cells[3], str(tot_hours) if tot_hours > 0 else "0")
+        if len(t3.rows[-1].cells) >= 5:
+            set_cell_text(t3.rows[-1].cells[4], "")
 
 
     # Table 4: Suggested List of Practicals (Dynamic rows)
@@ -253,6 +396,9 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
 
     # Table 5: CO to LO mapping (identical to AAP Table 7 — "LOx.y <statement> <PI code>" one per line)
     t5 = doc.tables[5]
+    if len(t5.rows) > 0 and len(t5.rows[0].cells) >= 2:
+        set_cell_text(t5.rows[0].cells[0], "CO")
+        set_cell_text(t5.rows[0].cells[1], "Mapped to Learning Outcomes")
     while len(t5.rows) - 1 < target_map_rows:
         clone_table_row(t5, len(t5.rows) - 1)
     while len(t5.rows) - 1 > target_map_rows and len(t5.rows) > 2:
@@ -323,12 +469,11 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         for pso_num in range(1, t7_pso_cols + 1):
             set_cell_text(t7.rows[1].cells[pso_num], "")
 
-    # Textbooks & References in body paragraphs (STRICT GROUNDING: only from uploaded syllabus)
-    # Locate headings dynamically so inserting extra PI paragraphs above never shifts indices
+    # Textbooks, Reference Books & Online References (STRICT GROUNDING; NO interview-question pages!)
     canonical_books = get_canonical_course_books(context)
     clean_textbooks = canonical_books.get("textbooks") or []
     clean_references = canonical_books.get("reference_books") or []
-    online_candidates = canonical_books.get("online_references") or []
+    verified_online = get_verified_online_references(context, target_count=3)
 
     def _find_heading_idx(prefix: str, fallback_idx: int) -> int:
         p_low = prefix.lower()
@@ -341,52 +486,68 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     ref_start = _find_heading_idx("reference books", 47) + 1
     onl_start = _find_heading_idx("online reference", 51) + 1
 
-    # Textbooks: 6 slots after "Textbooks:" heading
+    # Textbooks: up to 6 slots (target 3 real textbooks; never fabricate)
     for idx in range(6):
         p_idx = tb_start + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(clean_textbooks):
                 raw_tb = clean_textbooks[idx]
-                clean_tb = re.sub(r"^[•\-\*\s\d\.]+", "", raw_tb).strip()
+                clean_tb = re.sub(r"^[•\-\*\s\d\.]+", "", str(raw_tb)).strip()
                 doc.paragraphs[p_idx].text = f"{idx+1}. {clean_tb}"
             elif idx == 0 and not clean_textbooks:
-                doc.paragraphs[p_idx].text = "1. NA"
+                doc.paragraphs[p_idx].text = "Faculty to enter: Textbooks (target 3)"
             else:
                 doc.paragraphs[p_idx].text = ""
 
-    # Reference Books: 3 slots after "Reference Books:" heading
+    # Reference Books: target 3-4 real reference books (insert extra paragraph if 4th exists)
+    ref_entries = clean_references[:4]
     for idx in range(3):
         p_idx = ref_start + idx
         if p_idx < len(doc.paragraphs):
-            if idx < len(clean_references):
-                raw_ref = clean_references[idx]
-                clean_ref = re.sub(r"^[•\-\*\s\d\.]+", "", raw_ref).strip()
+            if idx < len(ref_entries):
+                raw_ref = ref_entries[idx]
+                if isinstance(raw_ref, dict):
+                    parts = [p for p in [raw_ref.get("authors"), raw_ref.get("title"), raw_ref.get("edition"), raw_ref.get("publisher"), raw_ref.get("year")] if p and str(p).strip() not in ("", "NA")]
+                    clean_ref = ", ".join(str(p).strip() for p in parts)
+                else:
+                    clean_ref = re.sub(r"^[•\-\*\s\d\.]+", "", str(raw_ref)).strip()
                 doc.paragraphs[p_idx].text = f"{idx+1}. {clean_ref}"
-            elif idx == 0 and not clean_references:
-                doc.paragraphs[p_idx].text = "1. NA"
+            elif idx == 0 and not ref_entries:
+                doc.paragraphs[p_idx].text = "Faculty to enter: Reference books (target 3-4)"
             else:
                 doc.paragraphs[p_idx].text = ""
+    if len(ref_entries) > 3 and ref_start + 2 < len(doc.paragraphs):
+        raw_ref4 = ref_entries[3]
+        clean_ref4 = re.sub(r"^[•\-\*\s\d\.]+", "", str(raw_ref4)).strip()
+        insert_paragraph_after(doc.paragraphs[ref_start + 2], f"4. {clean_ref4}")
 
-    # Online References: 8 slots after "Online Reference Material:" heading
+    # Re-locate Online Reference heading in case a 4th reference book was inserted
+    onl_start = _find_heading_idx("online reference", 51) + 1
     for idx in range(8):
         p_idx = onl_start + idx
         if p_idx < len(doc.paragraphs):
-            if idx < len(online_candidates):
-                raw_onl = online_candidates[idx]
-                clean_onl = re.sub(r"^[•\-\*\s\d\.]+", "", raw_onl).strip()
-                doc.paragraphs[p_idx].text = f"{idx+1}. {clean_onl}"
-            elif idx == 0 and not online_candidates:
-                doc.paragraphs[p_idx].text = "1. NA"
+            p = doc.paragraphs[p_idx]
+            if idx < len(verified_online):
+                entry = verified_online[idx]
+                p.text = ""
+                p.add_run(f"{idx+1}. ")
+                add_hyperlink(p, entry["url"], entry["title"])
+            elif idx == 0 and not verified_online:
+                p.text = "Faculty to enter: Online reference material (target 3 verified HTTP 200 links)"
             else:
-                doc.paragraphs[p_idx].text = ""
+                p.text = ""
 
-    # Table 8: Annexure Assessment Criteria - shared single function with AAP
+    # Table 8: Annexure Assessment Criteria — ONE ROW PER MODULE, identical to AAP Table 88
     t8 = doc.tables[8]
+    if len(t8.rows) > 0 and len(t8.rows[0].cells) >= 3:
+        set_cell_text(t8.rows[0].cells[0], "Learning Outcomes:\nThe Learner will:")
+        set_cell_text(t8.rows[0].cells[1], "Assessment Criteria:\nThe Learner can:")
+        set_cell_text(t8.rows[0].cells[2], "Evaluated under ISA/MSE/ESE/LAB")
     annexure_data = generate_annexure_lo_data(context)
-    needed_lo_rows = len(annexure_data) + 1
+    needed_lo_rows = max(1, len(annexure_data)) + 1
     while len(t8.rows) < needed_lo_rows:
         clone_table_row(t8, t8.rows[-1])
-    while len(t8.rows) > needed_lo_rows:
+    while len(t8.rows) > needed_lo_rows and len(t8.rows) > 2:
         remove_row(t8, t8.rows[-1])
 
     for a_idx, item in enumerate(annexure_data):

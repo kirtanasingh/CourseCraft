@@ -591,10 +591,15 @@ def test_phase1_mappings_unchanged_after_phase2a_on_ml005(tmp_path):
                 pso_num_sum += int(cell.split("/")[0])
     assert pso_num_sum == 27
 
-    # All 27 LOs in AAP Table 24 AND Annexure Table 88 (no longer capped at 19 hardcoded ML LOs!)
+    # All 27 LOs in AAP Table 24 AND Annexure Table 88 (one row per module == 6 rows, identical to DS Table 8!)
     t24_los = [r.cells[0].text.strip() for r in aap_doc.tables[24].rows if r.cells[0].text.strip().startswith("Learning Outcome-")]
     assert len(t24_los) == 27
-    assert len(aap_doc.tables[88].rows) - 1 == 27
+    assert len(aap_doc.tables[88].rows) - 1 == 6
+    assert _rows(aap_doc, 88, 0) == _rows(ds_doc, 8, 0)
+    annexure_lo_lines = [
+        ln for r in aap_doc.tables[88].rows[1:] for ln in r.cells[0].text.splitlines() if ln.strip().startswith("LO")
+    ]
+    assert len(annexure_lo_lines) == 27
 
     # Real owner faculty name resolved cleanly (not "Course Faculty")
     assert "Course Faculty" not in aap_doc.tables[0].rows[0].cells[1].text

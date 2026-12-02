@@ -1422,10 +1422,14 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t86.rows[0].cells[0], "Faculty 1: NA")
 
     # ==========================================
-    # Annexure: Assessment Criteria (Table 88)
+    # Annexure: Assessment Criteria (Table 88) — identical to Detailed Syllabus Table 8
     # ==========================================
     annexure_data = generate_annexure_lo_data(context)
     t88 = doc.tables[88]
+    if len(t88.rows) > 0 and len(t88.rows[0].cells) >= 3:
+        set_cell_text(t88.rows[0].cells[0], "Learning Outcomes:\nThe Learner will:")
+        set_cell_text(t88.rows[0].cells[1], "Assessment Criteria:\nThe Learner can:")
+        set_cell_text(t88.rows[0].cells[2], "Evaluated under ISA/MSE/ESE/LAB")
     needed_lo_rows = max(2, len(annexure_data) + 1)
     while len(t88.rows) < needed_lo_rows:
         clone_table_row(t88, t88.rows[-1])
