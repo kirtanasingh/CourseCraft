@@ -453,18 +453,11 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
         p_title = p.get("title") or p.get("experiment_name") if isinstance(p, dict) else str(p)
         practicals_table.append({"sr_no": idx + 1, "topic": p_title})
 
-    # Derived curriculum mappings single source of truth
-    derived = context.get("derived_mappings")
-    if not derived:
-        from app.services.catalogue_service import get_catalogue
-        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
-        cat = get_catalogue(course.program or context.get("program"))
-        if cat:
-            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
-            derived = derive_curriculum_mappings(chain, context, cat)
-            context["derived_mappings"] = derived
+    # Derived curriculum mappings — single source of truth shared with AAP
+    from app.services.generators.base_generator import get_shared_mapping_data
+    derived = get_shared_mapping_data(context)
 
-    # 9. Performance Indicators (only PIs actually used in this course from catalogue)
+    # 9. Performance Indicators (only valid catalogue PIs actually used in this course)
     pis = []
     if derived and derived.get("active_pis"):
         for p in derived["active_pis"]:
@@ -474,10 +467,12 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
                 "statement": p.get("text", ""),
             })
 
-    # 10. Mappings (from single shared derived mappings)
+    # 10. Mappings (from single shared derived mappings — includes CO-LO, LO-PO, LO-PSO, CO-PO, CO-PSO)
     co_lo_mapping = []
     co_po_mapping = []
     co_pso_mapping = []
+    lo_po_mapping = []
+    lo_pso_mapping = []
     if derived:
         for co_id, los in (derived.get("co_to_los") or {}).items():
             co_lo_mapping.append({"co_id": co_id, "lo_mapped": los})
@@ -485,6 +480,8 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
             co_po_mapping.append({"co_id": co_id, "mappings": m})
         for co_id, m in (derived.get("co_pso_matrix") or {}).items():
             co_pso_mapping.append({"co_id": co_id, "mappings": m})
+        lo_po_mapping = derived.get("lo_po_mapping") or []
+        lo_pso_mapping = derived.get("lo_pso_mapping") or []
     else:
         for co in outcomes:
             co_id = co["co_id"]
@@ -519,8 +516,14 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
         "performance_indicators": pis,
         "mappings": {
             "co_lo_mapping": co_lo_mapping,
+            "lo_po_mapping": lo_po_mapping,
+            "lo_pso_mapping": lo_pso_mapping,
             "co_po_mapping": co_po_mapping,
             "co_pso_mapping": co_pso_mapping,
+            "aggregation_mode": (derived.get("aggregation_mode") if derived else "n_over_N"),
+            "denominator": (derived.get("denominator") if derived else 0),
+            "co_po_denominator": (derived.get("co_po_denominator") if derived else 0),
+            "co_pso_denominator": (derived.get("co_pso_denominator") if derived else 0),
         },
         "textbooks": {
             "textbooks": tb_list,
@@ -687,9 +690,70 @@ def generate_sample_questions_for_paper(course: Course, context: Dict[str, Any])
     return gen_questions, blueprint, model_answers
 
 
+def _mapping_section_needs_refresh(m_sec: AAPSection, course: Course) -> bool:
+    """Checks whether a persisted curriculum_mapping section has stale/legacy derived data."""
+    from app.services.catalogue_service import get_catalogue
+    from app.services.mapping_engine import chain_has_legacy_pollution
+
+    content = m_sec.content or {}
+    if not isinstance(content, dict):
+        return True
+    derived = content.get("derived") or {}
+    chain = content.get("chain") or {}
+    los = chain.get("learning_outcomes") or []
+    expected_mode = str(chain.get("aggregation_mode") or "n_over_N")
+    has_na_crit = any(
+        isinstance(c, dict) and c.get("criteria") == "NA"
+        for c in derived.get("annexure_criteria", [])
+    )
+    stale_denom = (
+        expected_mode == "n_over_N"
+        and len(los) > 0
+        and (
+            int(derived.get("co_po_denominator") or derived.get("denominator") or 0) != len(los)
+            or int(derived.get("co_pso_denominator") or 0) != len(los)
+        )
+    )
+    has_pso4 = any(
+        isinstance(row, dict) and "PSO4" in row
+        for row in (derived.get("co_pso_matrix") or {}).values()
+    )
+    has_dash_cells = any(
+        str(v).strip() == "-"
+        for row in (derived.get("co_po_matrix") or {}).values()
+        if isinstance(row, dict)
+        for v in row.values()
+    )
+    if (
+        not m_sec.approved
+        or has_na_crit
+        or not content.get("badge")
+        or derived.get("aggregation_mode") != expected_mode
+        or "co_lo_pi" not in derived
+        or "lo_po_mapping" not in derived
+        or "lo_pso_mapping" not in derived
+        or "denominator" not in derived
+        or "co_po_denominator" not in derived
+        or "co_pso_denominator" not in derived
+        or stale_denom
+        or has_pso4
+        or has_dash_cells
+    ):
+        return True
+    cat = get_catalogue(course.program)
+    if cat and chain_has_legacy_pollution(chain, cat):
+        return True
+    return False
+
+
 def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.catalogue_service import get_catalogue
-    from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings, validate_mapping_chain
+    from app.services.mapping_engine import (
+        chain_has_legacy_pollution,
+        derive_curriculum_mappings,
+        draft_evidence_chain,
+        validate_mapping_chain,
+    )
     cat = get_catalogue(course.program or context.get("program"))
     if not cat:
         return {
@@ -706,7 +770,7 @@ def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[st
             }
         }
     chain = context.get("curriculum_mapping")
-    if not chain or not chain.get("learning_outcomes"):
+    if not chain or not chain.get("learning_outcomes") or chain_has_legacy_pollution(chain, cat):
         chain = draft_evidence_chain(context, cat)
         context["curriculum_mapping"] = chain
 
@@ -714,16 +778,17 @@ def prefill_mapping_sections(course: Course, context: Dict[str, Any]) -> Dict[st
     val = validate_mapping_chain(chain, context, cat)
     context["derived_mappings"] = derived
 
+    is_approvable = bool(val.get("is_valid") and derived.get("approved"))
     return {
         "curriculum_mapping": {
             "chain": chain,
             "derived": derived,
             "catalogue": cat,
             "validation": val,
-            "status": "approved",
-            "approved": True,
-            "approved_by": "system-auto",
-            "badge": "Auto-approved",
+            "status": "approved" if is_approvable else "pending",
+            "approved": is_approvable,
+            "approved_by": "system-auto" if is_approvable else None,
+            "badge": "Auto-approved" if is_approvable else "Needs review",
         }
     }
 
@@ -777,9 +842,13 @@ def _compute_prefill_data_for_doc(
 
         from app.services.generators.base_generator import get_shared_co_matrices
         po_dict, pso_dict = get_shared_co_matrices(context)
+        co_keys = list(po_dict.keys()) or [
+            str(co.get("co_id") or f"CO{i+1}").strip().upper()
+            for i, co in enumerate(context.get("course_outcomes") or [])
+            if isinstance(co, dict)
+        ] or [f"CO{i}" for i in range(1, 7)]
         matrix = []
-        for i in range(1, 7):
-            co_k = f"CO{i}"
+        for co_k in co_keys:
             matrix.append({
                 "co_id": co_k,
                 "po_mappings": po_dict.get(co_k, {}),
@@ -787,7 +856,13 @@ def _compute_prefill_data_for_doc(
             })
 
         data_by_key = {
-            "course_details": {"course_name": c_name, "course_code": c_code, "semester": course.semester or "VI"},
+            "course_details": {
+                "course_name": c_name,
+                "course_code": c_code,
+                "semester": course.semester or "VI",
+                "faculty_name": (context.get("course") or {}).get("faculty_name") or context.get("faculty_name") or "",
+                "office_hours": context.get("office_hours") or (context.get("course") or {}).get("office_hours") or [],
+            },
             "course_outcomes": context.get("course_outcomes", []),
             "lesson_plan": context.get("lesson_plan", []),
             "evaluation_scheme": eval_scheme,
@@ -831,7 +906,7 @@ def prefill_all_documents_batch(
     def _get_ctx() -> Dict[str, Any]:
         nonlocal context
         if context is None:
-            context = build_context_from_db(course, aap_rows, allow_external_network=False)
+            context = build_context_from_db(course, aap_rows, allow_external_network=False, db=db)
         return context
 
     def _get_paper() -> Optional[QuestionPaper]:
@@ -855,12 +930,12 @@ def prefill_all_documents_batch(
         if existing_dict and all(d["key"] in existing_keys for d in canonical_defs):
             if doc_type == "mapping" and "curriculum_mapping" in existing_dict:
                 m_sec = existing_dict["curriculum_mapping"]
-                content = m_sec.content or {}
-                if not m_sec.approved or not content.get("badge"):
+                if _mapping_section_needs_refresh(m_sec, course):
                     data = prefill_mapping_sections(course, _get_ctx())
                     m_sec.content = data["curriculum_mapping"]
-                    m_sec.status = "approved"
-                    m_sec.approved = True
+                    is_appr = bool(data["curriculum_mapping"].get("approved"))
+                    m_sec.status = "approved" if is_appr else "pending"
+                    m_sec.approved = is_appr
                     dirty = True
             elif doc_type == "question_paper" and "questions" in existing_dict:
                 q_sec = existing_dict["questions"]
@@ -954,23 +1029,18 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
         updated = False
         if doc_type == "mapping" and "curriculum_mapping" in existing_dict:
             m_sec = existing_dict["curriculum_mapping"]
-            content = m_sec.content or {}
-            derived = content.get("derived") or {}
-            has_na_crit = any(
-                c.get("criteria") == "NA"
-                for c in derived.get("annexure_criteria", [])
-            )
-            if not m_sec.approved or has_na_crit or not content.get("badge"):
-                context = build_context_from_db(course, aap_sec_rows, allow_external_network=False)
+            if _mapping_section_needs_refresh(m_sec, course):
+                context = build_context_from_db(course, aap_sec_rows, allow_external_network=False, db=db)
                 data = prefill_mapping_sections(course, context)
                 m_sec.content = data["curriculum_mapping"]
-                m_sec.status = "approved"
-                m_sec.approved = True
+                is_appr = bool(data["curriculum_mapping"].get("approved"))
+                m_sec.status = "approved" if is_appr else "pending"
+                m_sec.approved = is_appr
                 updated = True
         elif doc_type == "question_paper" and "questions" in existing_dict:
             q_sec = existing_dict["questions"]
             if not q_sec.content or len(q_sec.content) == 0:
-                context = build_context_from_db(course, aap_sec_rows, allow_external_network=False)
+                context = build_context_from_db(course, aap_sec_rows, allow_external_network=False, db=db)
                 gen_q, bp, ma = generate_sample_questions_for_paper(course, context)
                 q_sec.content = gen_q
                 if "blueprint" in existing_dict and (not existing_dict["blueprint"].content or not existing_dict["blueprint"].content.get("modules_covered")):
@@ -987,7 +1057,7 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
 
         return [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
 
-    context = build_context_from_db(course, aap_sec_rows, allow_external_network=False)
+    context = build_context_from_db(course, aap_sec_rows, allow_external_network=False, db=db)
     paper = (
         db.query(QuestionPaper)
         .filter(QuestionPaper.course_id == course.id)

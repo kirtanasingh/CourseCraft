@@ -33,8 +33,14 @@ def build_context_from_db(
     sections: list[AAPSection],
     *,
     allow_external_network: bool = False,
+    db: Any = None,
 ) -> dict:
     ctx: dict[str, Any] = dict(course.context_snapshot or {})
+    resolved_faculty = get_faculty_name(course, db=db)
+    existing_oh = ctx.get("office_hours")
+    if existing_oh is None and isinstance(ctx.get("course"), dict):
+        existing_oh = ctx["course"].get("office_hours")
+
     ctx["course"] = {
         **(ctx.get("course") or {}),
         "course_id": str(course.id),
@@ -44,8 +50,17 @@ def build_context_from_db(
         "academic_year": course.academic_year or "2026-27",
         "program": course.program or "",
         "department": course.department or "",
+        "teaching_hours": course.teaching_hours,
+        "credits": course.credits,
         "prerequisites": course.prerequisites or "",
     }
+    if resolved_faculty:
+        ctx["course"]["faculty_name"] = resolved_faculty
+        ctx["course"]["faculty_list"] = resolved_faculty
+        ctx["faculty_name"] = resolved_faculty
+    if existing_oh is not None:
+        ctx["office_hours"] = existing_oh
+        ctx["course"]["office_hours"] = existing_oh
 
     per_doc: dict[str, dict[str, Any]] = {k: {} for k in _DOC_SECTION_CONTEXT_KEYS}
 
@@ -77,6 +92,18 @@ def build_context_from_db(
         if per_doc[doc_type] and doc_type in ("handbook", "detailed_syllabus", "audit"):
             ctx[ctx_key] = per_doc[doc_type]
     ctx["_document_sections"] = per_doc
+
+    # Merge faculty_name / office_hours edited in aap.course_details section if present
+    c_details = ctx.get("course_details")
+    if isinstance(c_details, dict):
+        cd_fac = c_details.get("faculty_name") or c_details.get("faculty_list")
+        if cd_fac and str(cd_fac).strip() and str(cd_fac).strip().lower() not in ("course faculty", "faculty member", "na"):
+            ctx["course"]["faculty_name"] = str(cd_fac).strip()
+            ctx["course"]["faculty_list"] = str(cd_fac).strip()
+            ctx["faculty_name"] = str(cd_fac).strip()
+        if c_details.get("office_hours") is not None:
+            ctx["office_hours"] = c_details["office_hours"]
+            ctx["course"]["office_hours"] = c_details["office_hours"]
 
 
     from app.services.generators.base_generator import get_canonical_modules
@@ -113,27 +140,27 @@ def build_context_from_db(
                 "future_courses",
                 "real_life_scenarios",
             ]:
-                if verified_data.get(vk) is not None:
+                if verified_data.get(vk):
                     ctx[vk] = verified_data[vk]
     except Exception as exc:
         logger.warning("Could not run external verification layer: %s", exc)
 
     from app.services.catalogue_service import get_catalogue
-    from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
+    from app.services.mapping_engine import compute_mappings
     prog = course.program or (ctx.get("course") or {}).get("program") or ctx.get("program")
     cat = get_catalogue(prog)
     mapping_sec = per_doc.get("mapping", {}).get("curriculum_mapping") or ctx.get("curriculum_mapping")
-    chain = None
     if isinstance(mapping_sec, dict):
-        chain = mapping_sec.get("chain") or mapping_sec
-    if not chain and cat:
-        chain = draft_evidence_chain(ctx, cat)
-    if chain and cat:
-        derived = derive_curriculum_mappings(chain, ctx, cat)
+        chain = mapping_sec.get("chain") or (mapping_sec if "learning_outcomes" in mapping_sec else None)
+        if chain:
+            ctx["curriculum_mapping"] = chain
+    if cat:
+        derived = compute_mappings(ctx, cat)
         ctx["derived_mappings"] = derived
-        ctx["curriculum_mapping"] = chain
+        ctx["catalogue"] = cat
     else:
         ctx["derived_mappings"] = None
+        ctx["catalogue_missing"] = True
 
     return ctx
 
@@ -222,7 +249,7 @@ def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
     from app.models.question_paper import QuestionPaper
 
     sections = db.query(AAPSection).filter(AAPSection.course_id == course.id).all()
-    context = build_context_from_db(course, sections)
+    context = build_context_from_db(course, sections, db=db)
     doc_sections = context.get("_document_sections") or {}
 
     papers = (

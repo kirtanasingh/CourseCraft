@@ -8,13 +8,16 @@ from app.services.generators.base_generator import (
     set_cell_text,
     clone_table_row,
     remove_row,
+    trim_table_columns,
     unique_cells,
     replace_in_paragraph,
+    insert_paragraph_after,
     scrub_template_residuals,
     get_canonical_modules,
     parse_textbook_citation,
     is_uploaded_notes_or_test_file,
     deduplicate_course_code,
+    get_shared_mapping_data,
     get_shared_co_matrices,
     sanitize_document_text,
     get_canonical_course_books,
@@ -96,13 +99,14 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     set_cell_text(t1.rows[1].cells[0], f"Theory ({course_code})")
     set_cell_text(t1.rows[2].cells[0], f"Practical ({course_code}P)")
 
-    # Table 2: Course Outcomes Table (Dynamic rows)
+    # Derived curriculum mappings — single source of truth shared with AAP
+    derived = get_shared_mapping_data(context)
+
+    # Table 2: Course Outcomes Table (Dynamic rows — never fabricates COs when missing)
     t2 = doc.tables[2]
-    cos = ds_secs.get("outcomes_with_blooms") or context.get("course_outcomes", []) or [
-        {"co_id": f"CO{i}", "statement": f"Master core principles and applied methods of {course_name} Module {i}.", "blooms_level": "Apply"}
-        for i in range(1, 7)
-    ]
-    target_co = len(cos)
+    cos = ds_secs.get("outcomes_with_blooms") or context.get("course_outcomes", []) or []
+    cos = [c for c in cos if isinstance(c, dict)]
+    target_co = max(1, len(cos))
     current_co = len(t2.rows) - 1
     while current_co < target_co:
         clone_table_row(t2, len(t2.rows) - 1)
@@ -111,14 +115,20 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         remove_row(t2, len(t2.rows) - 1)
         current_co -= 1
 
-    for idx, co in enumerate(cos):
-        r_idx = idx + 1
-        if r_idx < len(t2.rows):
-            set_cell_text(t2.rows[r_idx].cells[0], co.get("co_id", f"CO{idx+1}"))
-            set_cell_text(t2.rows[r_idx].cells[1], co.get("statement", f"Course Outcome {idx+1} for {course_name}"))
-            set_cell_text(t2.rows[r_idx].cells[2], co.get("blooms_level") or co.get("bloom_level", "Understand"))
+    if cos:
+        for idx, co in enumerate(cos):
+            r_idx = idx + 1
+            if r_idx < len(t2.rows):
+                set_cell_text(t2.rows[r_idx].cells[0], co.get("co_id", f"CO{idx+1}"))
+                set_cell_text(t2.rows[r_idx].cells[1], co.get("statement") or "NA")
+                set_cell_text(t2.rows[r_idx].cells[2], co.get("blooms_level") or co.get("bloom_level") or "-")
+    else:
+        set_cell_text(t2.rows[1].cells[0], "-")
+        set_cell_text(t2.rows[1].cells[1], "NA")
+        set_cell_text(t2.rows[1].cells[2], "-")
 
     # Table 3: Detailed Syllabus Table (Dynamic module rows before Total row)
+    # Includes inline Learning Outcomes + valid PI/CO tags from the shared evidence chain
     t3 = doc.tables[3]
     canonical_modules = get_canonical_modules(context)
     if not canonical_modules:
@@ -135,19 +145,30 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
         remove_row(t3, len(t3.rows) - 2)
         current_mod -= 1
 
+    derived_mod_los = (derived.get("module_los") or {}) if derived else {}
     tot_hours = 0
     if canonical_modules:
         for idx, m in enumerate(canonical_modules):
             r_idx = idx + 1
+            m_num = idx + 1
             if r_idx < len(t3.rows) - 1:
-                m_title = m.get("title") or f"Module {idx+1}"
+                m_title = m.get("title") or f"Module {m_num}"
                 m_hrs = int(m.get("hours") or 0)
                 tot_hours += m_hrs
                 topics_list = m.get("topics") or []
                 content_desc = m.get("content") or (", ".join(topics_list) if topics_list else "NA")
-                set_cell_text(t3.rows[r_idx].cells[0], str(idx + 1))
+                mod_los = derived_mod_los.get(m_num) or derived_mod_los.get(str(m_num)) or []
+                if mod_los:
+                    lo_lines = [
+                        f"LO {entry.get('lo_id')}: {entry.get('formatted') or entry.get('statement')}"
+                        for entry in mod_los
+                    ]
+                    content_full = f"Contents:\n{content_desc}\nLearning Outcomes:\n" + "\n".join(lo_lines)
+                else:
+                    content_full = content_desc
+                set_cell_text(t3.rows[r_idx].cells[0], str(m_num))
                 set_cell_text(t3.rows[r_idx].cells[1], m_title)
-                set_cell_text(t3.rows[r_idx].cells[2], content_desc)
+                set_cell_text(t3.rows[r_idx].cells[2], content_full)
                 set_cell_text(t3.rows[r_idx].cells[3], str(m_hrs))
     else:
         if len(t3.rows) > 2:
@@ -187,118 +208,142 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
             set_cell_text(t4.rows[1].cells[0], "1.")
             set_cell_text(t4.rows[1].cells[1], "NA - Not specified in uploaded syllabus")
 
-    # Derived curriculum mappings single source of truth
-    derived = context.get("derived_mappings")
-    if not derived:
-        from app.services.catalogue_service import get_catalogue
-        from app.services.mapping_engine import draft_evidence_chain, derive_curriculum_mappings
-        prog = (context.get("course") or {}).get("program") or context.get("program")
-        cat = get_catalogue(prog)
-        if cat:
-            chain = context.get("curriculum_mapping") or draft_evidence_chain(context, cat)
-            derived = derive_curriculum_mappings(chain, context, cat)
-            context["derived_mappings"] = derived
-
-    # Performance Indicators: paragraphs 22-32 (strictly domain-appropriate PIs, deduplicated, no CAD/ethics/GD)
+    # Performance Indicators: paragraphs 22-32 (STRICTLY verified catalogue PIs from shared derived_mappings;
+    # zero hardcoded ML fallback PIs; preserves all active PIs without truncating at 11)
     active_pis = derived.get("active_pis", []) if derived else []
-    clean_active_pis = []
+    clean_active_pis: List[Dict[str, Any]] = []
     seen_pi_ids = set()
-    banned_pi_keywords = (
-        "isometric", "cad", "drawing", "line work", "resume", "face gds", "group discussion",
-        "unethical", "engineering graphics", "technical communication", "corporate ethics",
-        "professional ethics", "employment skills", "inter-personal", "inter- personal", "interpersonal",
-        "cycloid", "helix", "projections", "inclined planes", "first angle", "sketchbook",
-        "surveys and project work", "presentation skills", "formal presentations", "conflict resolution",
-        "moral & ethical", "communication strategies",
-    )
     for pi_item in active_pis:
-        p_id = pi_item.get("id") or pi_item.get("pi_code", "").replace("PI ", "").strip()
-        p_text = (pi_item.get("text") or pi_item.get("statement") or "").lower()
-        if any(bad in p_text for bad in banned_pi_keywords):
-            continue
+        p_id = str(pi_item.get("id") or pi_item.get("pi_code", "").replace("PI ", "")).strip()
         if p_id and p_id not in seen_pi_ids:
             seen_pi_ids.add(p_id)
             clean_active_pis.append(pi_item)
 
-    if len(clean_active_pis) < 5:
-        default_ml_pis = [
-            {"id": "1.1.1", "blooms_level": "Applying", "text": "Apply mathematical principles of linear algebra, statistics, and optimization to model algorithms."},
-            {"id": "1.1.2", "blooms_level": "Applying", "text": "Apply probability distributions and loss functions in machine learning modeling."},
-            {"id": "1.4.1", "blooms_level": "Applying", "text": "Apply theory and algorithmic principles of computer science to develop machine learning solutions."},
-            {"id": "2.1.2", "blooms_level": "Analyzing", "text": "Identify processes, modules, and parameters to diagnose and solve predictive modeling problems."},
-            {"id": "2.2.1", "blooms_level": "Analyzing", "text": "Reframe complex data science systems into interconnected preprocessing and learning subsystems."},
-            {"id": "2.2.3", "blooms_level": "Analyzing", "text": "Identify and compare alternative algorithms and loss formulations to solve the problem."},
-            {"id": "2.4.5", "blooms_level": "Evaluating", "text": "Evaluate and validate predictive performance using empirical metrics and cross-validation."},
-            {"id": "3.1.1", "blooms_level": "Defining", "text": "Define a precise learning problem statement with formal objectives and performance metrics."},
-            {"id": "3.2.1", "blooms_level": "Creating", "text": "Produce architectural and model designs that satisfy functional prediction requirements."},
-            {"id": "4.2.1", "blooms_level": "Analyzing", "text": "Design and conduct computational experiments and interpret empirical results on datasets."},
-            {"id": "5.3.1", "blooms_level": "Applying", "text": "Select and apply modern machine learning frameworks, Python libraries, and evaluation tools."},
-        ]
-        for d_pi in default_ml_pis:
-            if d_pi["id"] not in seen_pi_ids:
-                seen_pi_ids.add(d_pi["id"])
-                clean_active_pis.append(d_pi)
+    if clean_active_pis:
+        for idx in range(11):
+            p_idx = 22 + idx
+            if p_idx < len(doc.paragraphs):
+                if idx < len(clean_active_pis):
+                    pi_item = clean_active_pis[idx]
+                    bl = str(pi_item.get("blooms_level") or "").strip().title()
+                    prefix = f"PI {pi_item['id']} {bl}:" if bl else f"PI {pi_item['id']}:"
+                    doc.paragraphs[p_idx].text = f"{prefix} {pi_item.get('text', '')}"
+                else:
+                    doc.paragraphs[p_idx].text = ""
+        if len(clean_active_pis) > 11 and len(doc.paragraphs) > 32:
+            anchor_p = doc.paragraphs[32]
+            for extra_pi in clean_active_pis[11:]:
+                bl = str(extra_pi.get("blooms_level") or "").strip().title()
+                prefix = f"PI {extra_pi['id']} {bl}:" if bl else f"PI {extra_pi['id']}:"
+                anchor_p = insert_paragraph_after(anchor_p, f"{prefix} {extra_pi.get('text', '')}")
+    else:
+        if len(doc.paragraphs) > 22:
+            doc.paragraphs[22].text = "NA — No Performance Indicators mapped in programme catalogue."
+        for idx in range(1, 11):
+            if 22 + idx < len(doc.paragraphs):
+                doc.paragraphs[22 + idx].text = ""
 
-    for idx in range(11):
-        p_idx = 22 + idx
-        if p_idx < len(doc.paragraphs):
-            if idx < len(clean_active_pis):
-                pi_item = clean_active_pis[idx]
-                bl = str(pi_item.get("blooms_level") or "Apply").title()
-                doc.paragraphs[p_idx].text = f"PI {pi_item['id']} {bl}: {pi_item.get('text', '')}"
-            else:
-                doc.paragraphs[p_idx].text = ""
-
-    # Table 5: CO to LO mapping (identical to AAP Table 7)
+    # Determine canonical CO keys shared with AAP (dynamic count, never hardcoded to 6)
     co_to_los = derived.get("co_to_los", {}) if derived else {}
-    t5 = doc.tables[5]
-    for idx in range(6):
-        r_idx = idx + 1
-        if r_idx < len(t5.rows):
-            co_id = f"CO{idx+1}"
-            if idx < len(cos):
-                co = cos[idx]
-                co_id = co.get("co_id", f"CO{idx+1}")
-            los_str = co_to_los.get(co_id, "-")
-            set_cell_text(t5.rows[r_idx].cells[0], co_id)
-            set_cell_text(t5.rows[r_idx].cells[1], los_str)
+    co_lo_pi_text = derived.get("co_lo_pi_text", {}) if derived else {}
+    co_keys = (derived.get("co_keys") if derived else None) or [
+        str(c.get("co_id") or f"CO{idx+1}").strip().upper() for idx, c in enumerate(cos)
+    ]
+    target_map_rows = max(1, len(co_keys))
 
-    # Table 6: CO to PO Matrix - single shared function with AAP (identical values)
+    # Table 5: CO to LO mapping (identical to AAP Table 7 — "LOx.y <statement> <PI code>" one per line)
+    t5 = doc.tables[5]
+    while len(t5.rows) - 1 < target_map_rows:
+        clone_table_row(t5, len(t5.rows) - 1)
+    while len(t5.rows) - 1 > target_map_rows and len(t5.rows) > 2:
+        remove_row(t5, len(t5.rows) - 1)
+
+    if co_keys:
+        for idx, co_id in enumerate(co_keys):
+            r_idx = idx + 1
+            set_cell_text(t5.rows[r_idx].cells[0], co_id)
+            set_cell_text(t5.rows[r_idx].cells[1], co_lo_pi_text.get(co_id) or co_to_los.get(co_id, ""))
+    else:
+        set_cell_text(t5.rows[1].cells[0], "")
+        set_cell_text(t5.rows[1].cells[1], "")
+
+    # Table 6: CO to PO Matrix - single shared function with AAP (identical values; empty cells blank "")
     t6 = doc.tables[6]
     po_dict, pso_dict = get_shared_co_matrices(context)
-    for r_idx in range(2, 8):
-        co_key = f"CO{r_idx - 1}"
-        m = po_dict.get(co_key, {})
-        for po_num in range(1, 13):
-            val = m.get(f"PO{po_num}")
-            if val is not None and str(val).strip() not in ("", "None", "-", "NA", "0"):
-                val_str = str(val).strip()
-                set_cell_text(t6.rows[r_idx].cells[po_num], val_str)
-            else:
-                set_cell_text(t6.rows[r_idx].cells[po_num], "-")
+    while len(t6.rows) - 2 < target_map_rows:
+        clone_table_row(t6, len(t6.rows) - 1)
+    while len(t6.rows) - 2 > target_map_rows and len(t6.rows) > 3:
+        remove_row(t6, len(t6.rows) - 1)
 
-    # Table 7: CO to PSO Matrix - single shared function with AAP (identical values)
+    if co_keys:
+        for idx, co_key in enumerate(co_keys):
+            r_idx = idx + 2
+            set_cell_text(t6.rows[r_idx].cells[0], co_key)
+            m = po_dict.get(co_key, {})
+            for po_num in range(1, 13):
+                val = m.get(f"PO{po_num}")
+                s_val = "" if val is None else str(val).strip()
+                if s_val not in ("", "None", "-", "NA", "0") and not s_val.startswith("0/"):
+                    set_cell_text(t6.rows[r_idx].cells[po_num], s_val)
+                else:
+                    set_cell_text(t6.rows[r_idx].cells[po_num], "")
+    else:
+        set_cell_text(t6.rows[2].cells[0], "")
+        for po_num in range(1, 13):
+            set_cell_text(t6.rows[2].cells[po_num], "")
+
+    # Table 7: CO to PSO Matrix - 3 PSO columns only (identical to AAP Table 11; empty cells blank "")
     t7 = doc.tables[7]
-    for r_idx in range(1, 7):
-        co_key = f"CO{r_idx}"
-        m = pso_dict.get(co_key, {})
-        for pso_num in range(1, 5):
-            val = m.get(f"PSO{pso_num}")
-            if val is not None and str(val).strip() not in ("", "None", "-", "NA", "0"):
-                val_str = str(val).strip()
-                set_cell_text(t7.rows[r_idx].cells[pso_num], val_str)
-            else:
-                set_cell_text(t7.rows[r_idx].cells[pso_num], "-")
+    trim_table_columns(t7, 4)
+    if len(t7.rows) > 0 and len(t7.rows[0].cells) >= 4:
+        set_cell_text(t7.rows[0].cells[0], "")
+        set_cell_text(t7.rows[0].cells[1], "PSO 1")
+        set_cell_text(t7.rows[0].cells[2], "PSO 2")
+        set_cell_text(t7.rows[0].cells[3], "PSO 3")
+    while len(t7.rows) - 1 < target_map_rows:
+        clone_table_row(t7, len(t7.rows) - 1)
+    while len(t7.rows) - 1 > target_map_rows and len(t7.rows) > 2:
+        remove_row(t7, len(t7.rows) - 1)
+
+    t7_pso_cols = min(3, max(0, len(t7.rows[0].cells) - 1))
+    if co_keys:
+        for idx, co_key in enumerate(co_keys):
+            r_idx = idx + 1
+            set_cell_text(t7.rows[r_idx].cells[0], co_key)
+            m = pso_dict.get(co_key, {})
+            for pso_num in range(1, t7_pso_cols + 1):
+                val = m.get(f"PSO{pso_num}")
+                s_val = "" if val is None else str(val).strip()
+                if s_val not in ("", "None", "-", "NA", "0") and not s_val.startswith("0/"):
+                    set_cell_text(t7.rows[r_idx].cells[pso_num], s_val)
+                else:
+                    set_cell_text(t7.rows[r_idx].cells[pso_num], "")
+    else:
+        set_cell_text(t7.rows[1].cells[0], "")
+        for pso_num in range(1, t7_pso_cols + 1):
+            set_cell_text(t7.rows[1].cells[pso_num], "")
 
     # Textbooks & References in body paragraphs (STRICT GROUNDING: only from uploaded syllabus)
+    # Locate headings dynamically so inserting extra PI paragraphs above never shifts indices
     canonical_books = get_canonical_course_books(context)
     clean_textbooks = canonical_books.get("textbooks") or []
     clean_references = canonical_books.get("reference_books") or []
     online_candidates = canonical_books.get("online_references") or []
 
-    # Textbooks: paragraphs 41 to 46 (single numbering, zero empty numbered items)
+    def _find_heading_idx(prefix: str, fallback_idx: int) -> int:
+        p_low = prefix.lower()
+        for i, para in enumerate(doc.paragraphs):
+            if para.text.strip().lower().startswith(p_low):
+                return i
+        return fallback_idx
+
+    tb_start = _find_heading_idx("textbooks", 40) + 1
+    ref_start = _find_heading_idx("reference books", 47) + 1
+    onl_start = _find_heading_idx("online reference", 51) + 1
+
+    # Textbooks: 6 slots after "Textbooks:" heading
     for idx in range(6):
-        p_idx = 41 + idx
+        p_idx = tb_start + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(clean_textbooks):
                 raw_tb = clean_textbooks[idx]
@@ -309,9 +354,9 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
             else:
                 doc.paragraphs[p_idx].text = ""
 
-    # Reference Books: paragraphs 48 to 50
+    # Reference Books: 3 slots after "Reference Books:" heading
     for idx in range(3):
-        p_idx = 48 + idx
+        p_idx = ref_start + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(clean_references):
                 raw_ref = clean_references[idx]
@@ -322,9 +367,9 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
             else:
                 doc.paragraphs[p_idx].text = ""
 
-    # Online References: paragraphs 52 to 59
+    # Online References: 8 slots after "Online Reference Material:" heading
     for idx in range(8):
-        p_idx = 52 + idx
+        p_idx = onl_start + idx
         if p_idx < len(doc.paragraphs):
             if idx < len(online_candidates):
                 raw_onl = online_candidates[idx]

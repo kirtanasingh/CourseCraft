@@ -18,7 +18,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import docx
 import fitz  # PyMuPDF
@@ -119,31 +119,28 @@ DEFAULT_NBA_POS = [
     },
 ]
 
-# Official IT / Computer Engineering PSOs
+# Official 3-PSO Programme Specification (aligned with VIT R24NEP / R23 B.Tech IT & CE 3-PSO tables)
 DEFAULT_IT_PSOS = [
     {
         "id": "PSO1",
         "pso_num": 1,
         "name": "Core Software and Algorithmic Systems",
         "description": "Analyze, design, and develop secure and efficient software applications, algorithmic solutions, and database architectures using modern programming paradigms.",
+        "source": "VIT B.Tech IT/CE 3-PSO Programme Specification (catalogue_service.py DEFAULT_IT_PSOS)",
     },
     {
         "id": "PSO2",
         "pso_num": 2,
         "name": "Data Intelligence and Applied Analytics",
         "description": "Apply machine learning, data engineering, statistical modeling, and analytical frameworks to solve complex, multidisciplinary domain problems.",
+        "source": "VIT B.Tech IT/CE 3-PSO Programme Specification (catalogue_service.py DEFAULT_IT_PSOS)",
     },
     {
         "id": "PSO3",
         "pso_num": 3,
         "name": "Cloud, Systems and Network Infrastructure",
         "description": "Design, deploy, and manage enterprise systems, operating platforms, cloud infrastructure, and network protocols ensuring high reliability and scalability.",
-    },
-    {
-        "id": "PSO4",
-        "pso_num": 4,
-        "name": "Professional Engineering and Societal Impact",
-        "description": "Apply software engineering principles, project management, and ethical standards to deliver sustainable technological solutions for industry and society.",
+        "source": "VIT B.Tech IT/CE 3-PSO Programme Specification (catalogue_service.py DEFAULT_IT_PSOS)",
     },
 ]
 
@@ -241,6 +238,13 @@ def parse_syllabus_fixtures(fixtures_dir: Optional[Path] = None) -> List[Dict[st
 
                 full_desc = " ".join([text_raw] + cont)
                 full_desc = " ".join(full_desc.split())
+                if is_other_subject_pi(full_desc):
+                    i += 1
+                    continue
+                full_desc = sanitize_official_pi_text(full_desc)
+                if not full_desc:
+                    i += 1
+                    continue
                 key = (code, full_desc)
                 if key not in seen:
                     seen.add(key)
@@ -331,6 +335,136 @@ def add_faculty_pi(
     return save_catalogue(program_name, cat)
 
 
+PI_COMMENTARY_MARKERS = (
+    "fit this indicator",
+    "exactly",
+    "intermediary base",
+    "reverse conversion",
+    "base-conversion",
+    "negative-integer",
+    "directly measures the required depth",
+    "matches this analytical requirement",
+)
+
+PI_OTHER_SUBJECT_MARKERS = (
+    "involute of a circle",
+    "involute",
+    "gear tooth",
+    "cycloid",
+    "helix",
+    "isometric",
+    "orthographic",
+    "cad ",
+    "cad software",
+    "cad features",
+    "cad operations",
+    "first angle",
+    "inclined planes",
+    "inclined to both",
+    "engineering graphics",
+    "engineering drawings",
+    "technical drawing",
+    "drawing instruments",
+    "line work",
+    "sketchbook",
+    "reference planes",
+    "iso planes",
+    "iso circles",
+    "quadrants and methods of projection",
+    "true length and true inclinations",
+    "campus placement",
+    "resume writing",
+    "face gds",
+    "group discussions",
+    "employment skills",
+    "corporate ethics and etiquettes",
+    "inter-personal skills",
+    "inter- personal skills",
+    "professional presentation skills",
+    "formal presentations using modern ict",
+    "surveys and project work",
+    "communication strategies to build their inter",
+    "inculcate professional ethics to build stronger relationships",
+)
+
+
+def is_other_subject_pi(text: str) -> bool:
+    """Returns True when a PI entry comes from Mechanical/Engineering-Drawing or Soft-Skills duplicates."""
+    low = (text or "").lower().strip()
+    if any(m in low for m in PI_OTHER_SUBJECT_MARKERS):
+        return True
+    if low.startswith(("students will ", "student will ", "students can ")):
+        return True
+    return False
+
+
+def sanitize_official_pi_text(text: str) -> str:
+    """Keeps ONLY the official VIT / AICTE Examination Reform Policy PI wording.
+    Strips course-specific commentary sentences (e.g. 'fit this indicator', 'exactly',
+    'intermediary base', 'negative-integer', 'base-conversion') without altering the
+    official PI sentence itself.
+    """
+    raw = " ".join(str(text or "").replace("..", ".").split()).strip()
+    if not raw:
+        return ""
+    sentences = re.split(r"(?<=[.!?])\s+", raw)
+    kept = [
+        s.strip()
+        for s in sentences
+        if s.strip() and not any(marker in s.lower() for marker in PI_COMMENTARY_MARKERS)
+    ]
+    cleaned = " ".join(kept).strip()
+    cleaned = re.sub(r"\.\.+", ".", cleaned)
+    return cleaned
+
+
+def sanitize_catalogue_data(cat: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Normalizes a loaded programme catalogue to:
+    - Exactly 3 PSOs (PSO1, PSO2, PSO3) with explicit source metadata (removes PSO4).
+    - Strictly clean official AICTE/VIT PIs (zero commentary tails, zero other-subject duplicates).
+    """
+    if not isinstance(cat, dict):
+        return cat
+    out = dict(cat)
+    # Enforce max 3 PSOs (PSO1..PSO3) matching VIT R24NEP/R23 3-PSO structure
+    raw_psos = out.get("psos") or []
+    clean_psos: List[Dict[str, Any]] = []
+    for idx, pso in enumerate(raw_psos):
+        if not isinstance(pso, dict):
+            continue
+        p_num = int(pso.get("pso_num") or (idx + 1))
+        if 1 <= p_num <= 3:
+            p_copy = dict(pso)
+            p_copy.setdefault("source", "VIT B.Tech IT/CE 3-PSO Programme Specification (catalogue_service.py DEFAULT_IT_PSOS)")
+            clean_psos.append(p_copy)
+    out["psos"] = clean_psos[:3]
+
+    # Clean & deduplicate PIs (never keep other-subject PIs or commentary sentences)
+    clean_pis: List[Dict[str, Any]] = []
+    seen_codes: set[str] = set()
+    for p in out.get("pis") or []:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or p.get("code") or "").strip()
+        raw_txt = str(p.get("text") or "")
+        if not pid or is_other_subject_pi(raw_txt):
+            continue
+        clean_txt = sanitize_official_pi_text(raw_txt)
+        if not clean_txt or is_other_subject_pi(clean_txt):
+            continue
+        if pid in seen_codes:
+            continue
+        seen_codes.add(pid)
+        p_copy = dict(p)
+        p_copy["id"] = pid
+        p_copy["code"] = pid
+        p_copy["text"] = clean_txt
+        clean_pis.append(p_copy)
+    out["pis"] = clean_pis
+    out["missing_pos"] = get_missing_pos(clean_pis)
+    return out
+
+
 def get_catalogue(program_name: Optional[str]) -> Optional[Dict[str, Any]]:
     """Retrieves catalogue for programme or fallback normalized programme."""
     _ensure_dir()
@@ -340,7 +474,7 @@ def get_catalogue(program_name: Optional[str]) -> Optional[Dict[str, Any]]:
         if target.exists():
             try:
                 with open(target, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    return sanitize_catalogue_data(json.load(f))
             except Exception:
                 pass
 
@@ -350,7 +484,7 @@ def get_catalogue(program_name: Optional[str]) -> Optional[Dict[str, Any]]:
     if target.exists():
         try:
             with open(target, "r", encoding="utf-8") as f:
-                return json.load(f)
+                return sanitize_catalogue_data(json.load(f))
         except Exception:
             pass
 
@@ -360,7 +494,7 @@ def get_catalogue(program_name: Optional[str]) -> Optional[Dict[str, Any]]:
         if gen_path.exists():
             try:
                 with open(gen_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    return sanitize_catalogue_data(json.load(f))
             except Exception:
                 pass
 

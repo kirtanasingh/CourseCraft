@@ -138,6 +138,8 @@ def apply_document_faculty_edit(
             derived = derive_curriculum_mappings(chain, ctx_snap, cat)
             val = validate_mapping_chain(chain, ctx_snap, cat)
             chain["approved"] = False
+            chain["faculty_edited"] = True
+            chain["status"] = "faculty_edited"
             new_content = {
                 "chain": chain,
                 "derived": derived,
@@ -178,8 +180,23 @@ def apply_document_faculty_edit(
                     # Also update content with fresh derived mapping data
                     if dep_key == "mappings" and isinstance(dep_sec.content, dict):
                         dep_sec.content["co_lo_mapping"] = [{"co_id": co, "lo_mapped": los} for co, los in derived.get("co_to_los", {}).items()]
+                        dep_sec.content["lo_po_mapping"] = derived.get("lo_po_mapping", [])
+                        dep_sec.content["lo_pso_mapping"] = derived.get("lo_pso_mapping", [])
                         dep_sec.content["co_po_mapping"] = [{"co_id": co, "mappings": m} for co, m in derived.get("co_po_matrix", {}).items()]
                         dep_sec.content["co_pso_mapping"] = [{"co_id": co, "mappings": m} for co, m in derived.get("co_pso_matrix", {}).items()]
+                        dep_sec.content["aggregation_mode"] = derived.get("aggregation_mode", "n_over_N")
+                        dep_sec.content["denominator"] = derived.get("denominator", 0)
+                        dep_sec.content["co_po_denominator"] = derived.get("co_po_denominator", 0)
+                        dep_sec.content["co_pso_denominator"] = derived.get("co_pso_denominator", 0)
+                    elif dep_key == "mapping_matrix":
+                        dep_sec.content = [
+                            {
+                                "co_id": co,
+                                "po_mappings": derived.get("co_po_matrix", {}).get(co, {}),
+                                "pso_mappings": derived.get("co_pso_matrix", {}).get(co, {}),
+                            }
+                            for co in derived.get("co_keys", [])
+                        ]
                     elif dep_key == "performance_indicators":
                         dep_sec.content = [
                             {"pi_code": f"PI {p['id']}", "level": str(p.get("blooms_level") or "Apply").title(), "statement": p.get("text", "")}
@@ -208,7 +225,13 @@ OPTIONAL_OR_AUTO_FIELDS = {
     "assessment_criteria", "modified_question", "criteria", "po_justifications", "justification",
     "comments", "notes", "badge", "approved_by", "hours_based_rule", "flag_reason", "regenerate_error",
     "subtopic", "archetype", "category", "source_file", "source_page", "model_answer_outline",
-    "marking_rubric", "solution_outline", "author", "authors", "publisher"
+    "marking_rubric", "solution_outline", "author", "authors", "publisher",
+    # Blank CO-PO / CO-PSO matrix cells are valid by design (empty cell stays blank "")
+    "co_po", "co_pso", "co_po_matrix", "co_pso_matrix", "co_po_levels", "co_pso_levels",
+    "co_po_binary", "co_pso_binary", "po_mappings", "pso_mappings",
+    "PO1", "PO2", "PO3", "PO4", "PO5", "PO6", "PO7", "PO8", "PO9", "PO10", "PO11", "PO12",
+    "PSO1", "PSO2", "PSO3", "primary_pi_id", "primary_po", "primary_pso",
+    "co_to_los", "co_lo_pi_text", "faculty_name", "office_hours",
 }
 
 
@@ -216,7 +239,10 @@ def _is_acceptable_str(s: str) -> bool:
     s_clean = s.strip().lower()
     return (
         s_clean in ("auto", "not found in marking scheme", "-", "none")
-        or s_clean.startswith(("na:", "na (", "na -", "n/a:", "n/a (", "n/a -", "no pis available", "auto-generated"))
+        or s_clean.startswith((
+            "na:", "na (", "na -", "n/a:", "n/a (", "n/a -",
+            "no pis available", "auto-generated", "faculty to enter", "faculty to confirm", "faculty to add",
+        ))
     )
 
 

@@ -49,20 +49,25 @@ def test_mapping_auto_approves_and_criteria_filled():
         content = m_sec.content
         assert isinstance(content, dict)
         derived = content.get("derived") or {}
+        assert derived.get("aggregation_mode") == "n_over_N"
+        assert derived.get("denominator") == 27
+        assert derived.get("co_po_denominator") == 27
+        assert derived.get("co_pso_denominator") == 27
         criteria = derived.get("criteria", "")
-        assert "Auto-generated using assumed hours-based rule" in criteria
-        assert ">40%" in criteria
+        assert "CO -> LO -> PI -> PO/PSO" in criteria
         assert content.get("badge") == "Auto-approved"
         assert content.get("approved_by") == "system-auto"
 
-        # Missing PO6, PO7, PO11 must show note and '-' cells without blocking
+        # Missing PO6, PO7, PO11 must show note and blank '' cells without blocking
         note = derived.get("missing_pis_note", "")
-        assert "No PIs available for PO6, PO7, PO11; not mapped" in note
+        assert "PO6" in note and "PO7" in note and "PO11" in note
         hb_rule = derived.get("hours_based_rule", {})
         po_summary = hb_rule.get("po_summary", {})
         for p in ["PO6", "PO7", "PO11"]:
             assert po_summary[p]["strength"] == "-"
             assert po_summary[p]["hours"] == 0
+            for co_row in (derived.get("co_po_matrix") or {}).values():
+                assert co_row[p] == ""
     finally:
         db.close()
 
@@ -131,20 +136,39 @@ def test_question_paper_sample_questions_populated_and_na_free():
 
 
 def test_single_source_matrix_consistency():
-    """Verifies that AAP, Detailed Syllabus, and Handbook read the single source hours-based matrix."""
+    """Verifies that AAP, Detailed Syllabus, and Handbook read the single-source fractional n/N matrix."""
     db = SessionLocal()
     try:
         course = db.get(Course, ML005_COURSE_ID)
-        sections = db.query(Course).filter(Course.id == ML005_COURSE_ID).first()
         context = build_context_from_db(course, [])
         po_dict, pso_dict = get_shared_co_matrices(context)
 
-        # Confirm non-empty matrices with hours-based values
+        # Confirm non-empty fractional n/N matrices with exact denominator integrity
         assert len(po_dict) == 6
-        assert po_dict["CO1"]["PO1"] == "3"
-        assert po_dict["CO1"]["PO2"] == "3"
-        assert po_dict["CO1"]["PO6"] == "-"
-        assert po_dict["CO1"]["PO7"] == "-"
-        assert po_dict["CO1"]["PO11"] == "-"
+        assert len(pso_dict) == 6
+        total_po_pts = 0
+        denoms = set()
+        for co_k, row in po_dict.items():
+            assert row["PO6"] == ""
+            assert row["PO7"] == ""
+            assert row["PO11"] == ""
+            for val in row.values():
+                if "/" in val:
+                    n_s, d_s = val.split("/")
+                    total_po_pts += int(n_s)
+                    denoms.add(int(d_s))
+        assert len(denoms) == 1
+        assert next(iter(denoms)) == 27
+        assert total_po_pts >= 27
+        # Confirm CO-PSO uses 3 PSOs and the same denominator (27 = total LOs)
+        for row in pso_dict.values():
+            assert list(row.keys()) == ["PSO1", "PSO2", "PSO3"]
+        pso_denoms = {
+            int(val.split("/")[1])
+            for row in pso_dict.values()
+            for val in row.values()
+            if "/" in val
+        }
+        assert pso_denoms == {27}
     finally:
         db.close()
