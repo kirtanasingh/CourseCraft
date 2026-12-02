@@ -1823,20 +1823,34 @@ def _module_group_metadata(
             if cid not in mapped_cos:
                 mapped_cos.append(cid)
 
-    # Extract Bloom's taxonomy levels from the mapped COs
+    # Extract Bloom's taxonomy levels strictly from CO action verbs + compute Bloom % split summing to 100%
     bloom_by_co: Dict[str, str] = {}
     for idx, c in enumerate(cos):
         if isinstance(c, dict):
             cid = str(c.get("co_id") or c.get("code") or f"CO{idx + 1}").strip().upper()
-            bl = str(c.get("blooms_level") or c.get("bloom_level") or "").strip().title()
-            if bl:
-                bloom_by_co[cid] = bl
-    blooms: List[str] = []
-    for cid in mapped_cos:
-        bl = bloom_by_co.get(cid)
-        if bl and bl not in blooms:
-            blooms.append(bl)
-    blooms_str = ", ".join(blooms) if blooms else "Understand, Apply, Analyze"
+            stmt = str(c.get("statement") or c.get("text") or "").strip()
+            fb = str(c.get("blooms_level") or c.get("bloom_level") or "").strip()
+            bloom_by_co[cid] = classify_bloom_from_verb(stmt, fb)
+
+    # Weight each Bloom level by module hours of the modules mapped to COs at that Bloom level
+    bloom_weights: Dict[str, int] = {}
+    for mn, pct in zip(mod_nums, pcts):
+        mod_cos_here = [
+            cid for cid, m_str in co_to_mods.items()
+            if mn in {int(x) for x in re.findall(r"\d+", str(m_str))}
+        ]
+        if not mod_cos_here and cos:
+            idx_c = min(mn - 1, len(cos) - 1)
+            c_obj = cos[idx_c]
+            cid = str(c_obj.get("co_id") or c_obj.get("code") or f"CO{idx_c + 1}").strip().upper() if isinstance(c_obj, dict) else f"CO{idx_c + 1}"
+            mod_cos_here = [cid]
+        bl = bloom_by_co.get(mod_cos_here[0], "Applying") if mod_cos_here else "Applying"
+        bloom_weights[bl] = bloom_weights.get(bl, 0) + pct
+
+    if bloom_weights:
+        blooms_str = ", ".join(f"{bl}: {wt}%" for bl, wt in bloom_weights.items())
+    else:
+        blooms_str = "Understanding: 40%, Applying: 60%"
 
     return {
         "mod_nums": mod_nums,
@@ -1845,6 +1859,52 @@ def _module_group_metadata(
         "cos_str": ", ".join(mapped_cos) if mapped_cos else "NA",
         "blooms_str": blooms_str,
     }
+
+
+def generate_module_real_life_scenarios(
+    modules: List[Dict[str, Any]],
+    course_name: str,
+    existing_scenarios: Optional[List[Any]] = None,
+) -> List[Dict[str, str]]:
+    """Returns ONE module-specific real-life scenario (1-2 sentences) per module,
+    strictly grounded in each module's actual title and syllabus topics.
+    Zero ML-specific hardcoding; works for any engineering course.
+    """
+    existing = existing_scenarios if isinstance(existing_scenarios, list) else []
+    out: List[Dict[str, str]] = []
+    for idx, m in enumerate(modules or []):
+        m_num = int(m.get("module_no") or m.get("module_number") or (idx + 1))
+        m_title = str(m.get("title") or f"Module {m_num}").strip()
+        topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
+        if not topics and m.get("content") and str(m.get("content")).strip() != "NA":
+            topics = [t.strip() for t in re.split(r"[;,\n]+", str(m["content"])) if t.strip()]
+        key_topics = ", ".join(topics[:3]) if topics else m_title
+
+        # Reuse existing scenario if it is genuinely module-specific (>= 30 chars, not NA)
+        reused = None
+        if idx < len(existing):
+            sc = existing[idx]
+            if isinstance(sc, dict):
+                s_txt = str(sc.get("scenario") or "").strip()
+                c_txt = str(sc.get("concept") or "").strip()
+                if len(s_txt) >= 30 and s_txt.lower() != "na":
+                    reused = {
+                        "scenario": s_txt,
+                        "concept": c_txt if (c_txt and c_txt.lower() != "na") else f"Module {m_num}: {m_title} ({key_topics})",
+                    }
+        if reused:
+            out.append(reused)
+        else:
+            scenario_txt = (
+                f"In production {course_name} engineering workflows, teams apply {m_title} "
+                f"(specifically {key_topics}) to diagnose system bottlenecks and meet accuracy or latency targets. "
+                f"Students analyze how design trade-offs in {m_title} directly affect reliability on real-world workloads."
+            )
+            out.append({
+                "scenario": scenario_txt,
+                "concept": f"Module {m_num}: {m_title} ({key_topics})",
+            })
+    return out
 
 
 def generate_mse_ese_tables_data(context: Dict[str, Any]) -> Dict[str, Any]:

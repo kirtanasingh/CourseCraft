@@ -183,10 +183,11 @@ def test_missing_faculty_and_office_hours_never_invent_sample_names(tmp_path):
     assert "Course Faculty" not in title_txt
     assert "Santosh" not in title_txt
     assert "Neha" not in title_txt
-    assert "Faculty - NA" in title_txt
+    assert "Faculty to enter: Theory Faculty" in title_txt
+    assert "Cluster Mentor:" in title_txt
 
     t22_r1 = [c.text.strip() for c in doc.tables[22].rows[1].cells]
-    assert t22_r1 == ["-", "-", "-", "NA"]
+    assert all(c.startswith("Faculty to enter:") for c in t22_r1)
     assert "E 105" not in " ".join(t22_r1)
 
 

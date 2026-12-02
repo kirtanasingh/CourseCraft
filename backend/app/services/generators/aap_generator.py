@@ -38,6 +38,8 @@ from app.services.generators.base_generator import (
     generate_assignments_data,
     generate_practicals_data,
     generate_tests_data,
+    generate_module_real_life_scenarios,
+    format_course_code_name_list,
 )
 from app.services.external_verifier_service import enrich_research_paper
 
@@ -189,7 +191,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     program = _safe_str(course.get("program"), course.get("department") or "Engineering")
     academic_year = _safe_str(course.get("academic_year"), "2026-27")
     faculty_name = _clean_faculty_name(course, context)
-    faculty_display = faculty_name if faculty_name else "NA"
+    faculty_display = faculty_name if faculty_name else "Faculty to enter: Theory Faculty"
+    cluster_mentor = str(course.get("cluster_mentor") or context.get("cluster_mentor") or "").strip()
+    if cluster_mentor.lower() in ("", "na", "none"):
+        cluster_mentor = "Faculty to enter: Cluster Mentor"
 
     # Roman numeral semester if integer string
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
@@ -230,7 +235,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             p6.add_run("The v-Refer Link: ")
             add_hyperlink(p6, v_refer, f"{course_code} v-Refer Portal")
         else:
-            p6.text = f"The v-Refer Link: {v_refer or 'NA'}"
+            p6.text = f"The v-Refer Link: {v_refer or 'Faculty to enter: v-Refer link'}"
     if len(doc.paragraphs) > 7:
         teams_link = str(course.get("teams_link") or course.get("microsite_link") or "").strip()
         p7 = doc.paragraphs[7]
@@ -239,17 +244,17 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             p7.add_run("Creation of microsite or teams link – (Division wise): ")
             add_hyperlink(p7, teams_link, f"{course_code} Microsoft Teams / Microsite")
         else:
-            p7.text = f"Creation of microsite or teams link – (Division wise): {teams_link or 'NA'}"
+            p7.text = f"Creation of microsite or teams link – (Division wise): {teams_link or 'Faculty to enter: Teams / microsite link'}"
 
     # ==========================================
-    # Table 0: Title Block (cell 0,1)
+    # Table 0: Title Block (cell 0,1) — Course, Semester, Programme, Theory Faculty, Cluster Mentor
     # ==========================================
     t0 = doc.tables[0]
     title_cell = t0.rows[0].cells[1]
     title_text = (
         f"Consolidated Academic Administration Plan for the Course {course_name} "
         f"({course_code}) Sem. {sem_roman} - Program {program}  {academic_year}\n"
-        f"Faculty - {faculty_display}"
+        f"Theory Faculty: {faculty_display} | Cluster Mentor: {cluster_mentor}"
     )
     set_cell_text(title_cell, title_text)
 
@@ -323,6 +328,9 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Table 7 (1.c CO mapped to Learning Outcomes with PI codes): 1 header row + dynamic CO rows
     t7 = doc.tables[7]
+    if len(t7.rows) > 0 and len(t7.rows[0].cells) >= 2:
+        set_cell_text(t7.rows[0].cells[0], "CO")
+        set_cell_text(t7.rows[0].cells[1], "Mapped to Learning Outcomes")
     co_lo_pi_text = derived.get("co_lo_pi_text", {}) if derived else {}
     while len(t7.rows) - 1 < target_co_rows:
         clone_table_row(t7, len(t7.rows) - 1)
@@ -410,11 +418,15 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # 1.f Teaching & Exam Schemes (Tables 14, 15, 16, 17, 18)
     # ==========================================
     t14 = doc.tables[14]
+    t_hrs_wk_num = int(course.get("theory_hours_per_week")) if course.get("theory_hours_per_week") else (max(1, round(total_teaching_hours / 15)) if total_teaching_hours else 2)
+    t_credits_num = int(course.get("theory_credits") or course.get("credits")) if (course.get("theory_credits") or course.get("credits")) else t_hrs_wk_num
+    p_hrs_wk_str = str(course.get("practical_hours_per_week") or "02")
+    p_credits_str = str(course.get("practical_credits") or "01")
     if has_theory:
         set_cell_text(t14.rows[2].cells[0], course_code)
         set_cell_text(t14.rows[2].cells[1], course_name)
-        t_hrs_wk = str(course.get("theory_hours_per_week") or (round(total_teaching_hours / 15) if total_teaching_hours else "-"))
-        t_credits = str(course.get("credits") or "-")
+        t_hrs_wk = str(t_hrs_wk_num)
+        t_credits = str(t_credits_num)
         if len(t14.rows[2].cells) >= 9:
             set_cell_text(t14.rows[2].cells[2], t_hrs_wk)
             set_cell_text(t14.rows[2].cells[3], "-")
@@ -433,12 +445,12 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t14.rows[3].cells[1], f"{course_name} Laboratory" if "lab" not in course_name.lower() else course_name)
         if len(t14.rows[3].cells) >= 9:
             set_cell_text(t14.rows[3].cells[2], "-")
-            set_cell_text(t14.rows[3].cells[3], str(course.get("practical_hours_per_week") or "02"))
+            set_cell_text(t14.rows[3].cells[3], p_hrs_wk_str)
             set_cell_text(t14.rows[3].cells[4], "-")
             set_cell_text(t14.rows[3].cells[5], "-")
-            set_cell_text(t14.rows[3].cells[6], str(course.get("practical_credits") or "01"))
+            set_cell_text(t14.rows[3].cells[6], p_credits_str)
             set_cell_text(t14.rows[3].cells[7], "-")
-            set_cell_text(t14.rows[3].cells[8], str(course.get("practical_credits") or "01"))
+            set_cell_text(t14.rows[3].cells[8], p_credits_str)
     else:
         set_cell_text(t14.rows[3].cells[0], "-")
         set_cell_text(t14.rows[3].cells[1], "NA")
@@ -511,13 +523,26 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     oh_entries = _normalize_office_hours_list(
         context.get("office_hours") if context.get("office_hours") is not None else course.get("office_hours")
     )
-    divs_from_oh = ", ".join(dict.fromkeys(e["division"] for e in oh_entries if e["division"] not in ("", "-")))
-    set_cell_text(t20.rows[2].cells[0], divs_from_oh or "NA")
-    set_cell_text(t20.rows[2].cells[1], faculty_display if has_theory else "-")
-    if len(t20.rows[2].cells) > 2:
-        set_cell_text(t20.rows[2].cells[2], faculty_display if has_practicals else "-")
-        for c_i in range(3, len(t20.rows[2].cells)):
-            set_cell_text(t20.rows[2].cells[c_i], "-")
+    divs_from_oh = [e["division"] for e in oh_entries if e["division"] not in ("", "-")]
+    unique_divs = list(dict.fromkeys(divs_from_oh))
+    if not unique_divs:
+        unique_divs = ["Faculty to enter: Division"]
+
+    while len(t20.rows) - 2 < len(unique_divs):
+        clone_table_row(t20, len(t20.rows) - 1)
+    while len(t20.rows) - 2 > len(unique_divs) and len(t20.rows) > 3:
+        remove_row(t20, len(t20.rows) - 1)
+
+    lect_fac_cell = f"{t_hrs_wk_num} ({faculty_name})" if faculty_name else "Faculty to enter: Theory Faculty & hrs"
+    prac_fac_cell = f"{p_hrs_wk_str} ({faculty_name})" if faculty_name else "Faculty to enter: Practical Faculty"
+    for d_idx, div_lbl in enumerate(unique_divs):
+        r = t20.rows[2 + d_idx]
+        set_cell_text(r.cells[0], div_lbl)
+        set_cell_text(r.cells[1], lect_fac_cell if has_theory else "--")
+        if len(r.cells) > 2:
+            set_cell_text(r.cells[2], prac_fac_cell if has_practicals else "--")
+            for c_i in range(3, len(r.cells)):
+                set_cell_text(r.cells[c_i], "Faculty to enter: Batch" if (has_practicals and c_i <= 5) else "--")
 
     t22 = doc.tables[22]
     if oh_entries:
@@ -534,10 +559,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     else:
         while len(t22.rows) > 2:
             remove_row(t22, len(t22.rows) - 1)
-        set_cell_text(t22.rows[1].cells[0], "-")
-        set_cell_text(t22.rows[1].cells[1], "-")
-        set_cell_text(t22.rows[1].cells[2], "-")
-        set_cell_text(t22.rows[1].cells[3], "NA")
+        set_cell_text(t22.rows[1].cells[0], "Faculty to enter: Division")
+        set_cell_text(t22.rows[1].cells[1], "Faculty to enter: Day")
+        set_cell_text(t22.rows[1].cells[2], "Faculty to enter: Time")
+        set_cell_text(t22.rows[1].cells[3], "Faculty to enter: Venue")
 
     # ==========================================
     # 2.a Syllabus Module Wise (Table 24)
@@ -680,80 +705,126 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                     set_cell_text(r.cells[6], "-")
 
     # ==========================================
-    # 2.b Prerequisites (Table 26) & 2.c Future courses (Table 28) & 2.d Real-life (Table 30)
-    # ==========================================
     # 2.b Prerequisites (Table 26) & 2.c Future Courses (Table 28) & 2.d Real-Life Scenarios (Table 30)
     # ==========================================
-    prereqs = context.get("prerequisites", []) or []
+    prereqs = context.get("prerequisites") or course.get("prerequisites") or []
     if isinstance(prereqs, str):
-        prereqs = [prereqs] if prereqs.lower() != "none" else []
+        prereqs = [p.strip() for p in re.split(r"[;,]\s*(?![^()]*\))", prereqs) if p.strip() and p.strip().lower() not in ("none", "na")]
     t26 = doc.tables[26]
-    for p_idx in range(len(t26.rows) - 1):
-        r = t26.rows[p_idx + 1]
-        if p_idx < len(prereqs):
-            p = prereqs[p_idx]
+    target_p_rows = max(1, len(prereqs))
+    while len(t26.rows) - 1 < target_p_rows:
+        clone_table_row(t26, len(t26.rows) - 1)
+    while len(t26.rows) - 1 > target_p_rows and len(t26.rows) > 2:
+        remove_row(t26, len(t26.rows) - 1)
+    if prereqs:
+        for p_idx, p in enumerate(prereqs):
+            r = t26.rows[p_idx + 1]
             if isinstance(p, dict):
+                sem_p = str(p.get("semester") or "").strip()
+                sem_p = sem_p if sem_p and sem_p.lower() not in ("na", "none", "-") else "Faculty to enter: Semester"
+                cname = format_course_code_name_list([p], "Prerequisite Course")
+                topics_p = str(p.get("topics") or "").strip() or "Faculty to enter: Prerequisite topics"
                 set_cell_text(r.cells[0], str(p_idx + 1))
-                set_cell_text(r.cells[1], _safe_str(p.get("semester"), "NA"))
-                set_cell_text(r.cells[2], _safe_str(p.get("course_name"), "Prerequisite Course"))
-                set_cell_text(r.cells[3], _safe_str(p.get("topics"), "Fundamental Concepts"))
+                set_cell_text(r.cells[1], sem_p)
+                set_cell_text(r.cells[2], cname)
+                set_cell_text(r.cells[3], topics_p)
             else:
                 set_cell_text(r.cells[0], str(p_idx + 1))
-                set_cell_text(r.cells[1], "NA")
-                set_cell_text(r.cells[2], str(p))
-                set_cell_text(r.cells[3], "Foundational knowledge")
-        else:
-            set_cell_text(r.cells[0], str(p_idx + 1) if p_idx == 0 and not prereqs else "-")
-            set_cell_text(r.cells[1], "-")
-            set_cell_text(r.cells[2], "NA")
-            set_cell_text(r.cells[3], "NA")
+                set_cell_text(r.cells[1], "Faculty to enter: Semester")
+                set_cell_text(r.cells[2], format_course_code_name_list([str(p)], "Prerequisite Course"))
+                set_cell_text(r.cells[3], "Faculty to enter: Prerequisite topics")
+    else:
+        r = t26.rows[1]
+        set_cell_text(r.cells[0], "1")
+        set_cell_text(r.cells[1], "Faculty to enter: Semester")
+        set_cell_text(r.cells[2], "Faculty to enter: Prerequisite course (CODE (Course Name))")
+        set_cell_text(r.cells[3], "Faculty to enter: Prerequisite topics")
 
     t28 = doc.tables[28]
-    future_courses = context.get("future_courses", []) or []
-    for f_idx in range(len(t28.rows) - 1):
-        r = t28.rows[f_idx + 1]
-        if f_idx < len(future_courses):
-            fc = future_courses[f_idx]
+    future_courses = context.get("future_courses") or course.get("future_courses") or []
+    if isinstance(future_courses, str):
+        future_courses = [f.strip() for f in re.split(r"[;,]\s*(?![^()]*\))", future_courses) if f.strip() and f.strip().lower() not in ("none", "na")]
+    target_f_rows = max(1, len(future_courses))
+    while len(t28.rows) - 1 < target_f_rows:
+        clone_table_row(t28, len(t28.rows) - 1)
+    while len(t28.rows) - 1 > target_f_rows and len(t28.rows) > 2:
+        remove_row(t28, len(t28.rows) - 1)
+    if future_courses:
+        for f_idx, fc in enumerate(future_courses):
+            r = t28.rows[f_idx + 1]
             set_cell_text(r.cells[0], str(f_idx + 1))
-            set_cell_text(r.cells[1], _safe_str(fc.get("semester") if isinstance(fc, dict) else "-", "-"))
-            set_cell_text(r.cells[2], _safe_str(fc.get("course_name") if isinstance(fc, dict) else str(fc), "NA"))
-        else:
-            set_cell_text(r.cells[0], str(f_idx + 1) if f_idx == 0 and not future_courses else "-")
-            set_cell_text(r.cells[1], "-")
-            set_cell_text(r.cells[2], "NA")
+            if isinstance(fc, dict):
+                sem_f = str(fc.get("semester") or "").strip()
+                sem_f = sem_f if sem_f and sem_f.lower() not in ("na", "none", "-") else "Faculty to enter: Semester"
+                set_cell_text(r.cells[1], sem_f)
+                set_cell_text(r.cells[2], format_course_code_name_list([fc], "Future Course"))
+            else:
+                set_cell_text(r.cells[1], "Faculty to enter: Semester")
+                set_cell_text(r.cells[2], format_course_code_name_list([str(fc)], "Future Course"))
+    else:
+        r = t28.rows[1]
+        set_cell_text(r.cells[0], "1")
+        set_cell_text(r.cells[1], "Faculty to enter: Semester")
+        set_cell_text(r.cells[2], "Faculty to enter: Future course (CODE (Course Name))")
 
+    # 2.d Real-Life Scenarios (Table 30): ONE per module, 1-2 sentences, module-specific
     t30 = doc.tables[30]
-    scenarios = context.get("real_life_scenarios", []) or []
-    needed_sc_rows = len(scenarios) + 1
+    scenarios = generate_module_real_life_scenarios(modules, course_name, context.get("real_life_scenarios"))
+    needed_sc_rows = max(1, len(scenarios)) + 1
     while len(t30.rows) < needed_sc_rows:
-        t30.add_row()
-    for s_idx in range(len(t30.rows) - 1):
+        clone_table_row(t30, len(t30.rows) - 1)
+    while len(t30.rows) > needed_sc_rows and len(t30.rows) > 2:
+        remove_row(t30, len(t30.rows) - 1)
+    for s_idx, sc in enumerate(scenarios):
         r = t30.rows[s_idx + 1]
-        if s_idx < len(scenarios):
-            sc = scenarios[s_idx]
-            set_cell_text(r.cells[0], _safe_str(sc.get("scenario") if isinstance(sc, dict) else str(sc), "NA"))
-            set_cell_text(r.cells[1], _safe_str(sc.get("concept") if isinstance(sc, dict) else "NA", "NA"))
-        else:
-            set_cell_text(r.cells[0], "NA")
-            set_cell_text(r.cells[1], "NA")
+        set_cell_text(r.cells[0], sc["scenario"])
+        set_cell_text(r.cells[1], sc["concept"])
 
     # ==========================================
-    # 3 Past Results (Tables 32 & 33) - Blank by Default
+    # 3 Past Results (Tables 32 & 33) — from faculty form, else "Faculty to enter: past pass % and target %"
     # ==========================================
     t32 = doc.tables[32]
     t33 = doc.tables[33]
-    past_results = context.get("past_results")
-    if past_results and isinstance(past_results, dict) and past_results.get("history"):
-        # Populated if faculty provided
-        pass
+    past_results = context.get("past_results") or course.get("past_results")
+    if isinstance(past_results, dict) and (past_results.get("target_pass_pct") or past_results.get("history")):
+        target_pass = str(past_results.get("target_pass_pct") or "Faculty to enter: target %")
+        target_topper = str(past_results.get("target_topper") or "Faculty to enter: target topper marks")
+        hist = past_results.get("history") or []
+        if len(t32.rows) > 1:
+            set_cell_text(t32.rows[1].cells[1], target_pass)
+            for idx_h, cell in enumerate(t32.rows[1].cells[2:]):
+                h_item = hist[idx_h] if idx_h < len(hist) and isinstance(hist[idx_h], dict) else {}
+                set_cell_text(cell, str(h_item.get("pass_pct") or "Faculty to enter: past pass %"))
+        if len(t32.rows) > 2:
+            set_cell_text(t32.rows[2].cells[1], target_topper)
+            for idx_h, cell in enumerate(t32.rows[2].cells[2:]):
+                h_item = hist[idx_h] if idx_h < len(hist) and isinstance(hist[idx_h], dict) else {}
+                set_cell_text(cell, str(h_item.get("topper_marks") or "Faculty to enter: topper marks"))
+        div_hist = past_results.get("division_history") or []
+        for r_i, r in enumerate(t33.rows[2:]):
+            if r_i < len(div_hist) and isinstance(div_hist[r_i], dict):
+                dh = div_hist[r_i]
+                set_cell_text(r.cells[0], str(dh.get("year") or ""))
+                for c_i in range(1, len(r.cells)):
+                    set_cell_text(r.cells[c_i], str(dh.get(f"col_{c_i}") or "Faculty to enter"))
+            else:
+                for c in r.cells:
+                    set_cell_text(c, "")
     else:
-        # Clear all sample results (e.g. May 2025 | NKR | 100% | topper 72)
-        for r in t32.rows[1:]:
-            for c in r.cells[1:]:
-                set_cell_text(c, "NA")
-        for r in t33.rows[1:]:
-            for c in r.cells:
-                set_cell_text(c, "NA")
+        if len(t32.rows) > 1:
+            set_cell_text(t32.rows[1].cells[1], "Faculty to enter: target %")
+            for c in t32.rows[1].cells[2:]:
+                set_cell_text(c, "Faculty to enter: past pass % and target %")
+        if len(t32.rows) > 2:
+            set_cell_text(t32.rows[2].cells[1], "Faculty to enter: target topper marks")
+            for c in t32.rows[2].cells[2:]:
+                set_cell_text(c, "Faculty to enter: past topper marks")
+        while len(t33.rows) > 3:
+            remove_row(t33, len(t33.rows) - 1)
+        if len(t33.rows) > 2:
+            set_cell_text(t33.rows[2].cells[0], "Faculty to enter: past academic year")
+            for c in t33.rows[2].cells[1:]:
+                set_cell_text(c, "Faculty to enter: past pass % and target %")
 
     # ==========================================
     # 4.a Textbooks (Table 36) & 4.b References (Table 38) & 4.c E-books (Table 40)
