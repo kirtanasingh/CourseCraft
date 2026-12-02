@@ -38,6 +38,7 @@ from app.services.generators.base_generator import (
     generate_assignments_data,
     generate_practicals_data,
     generate_tests_data,
+    generate_pedagogical_activities_data,
     generate_module_real_life_scenarios,
     format_course_code_name_list,
 )
@@ -1464,8 +1465,12 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     t68 = doc.tables[68]
     sem_duration = context.get("semester_duration") or {}
-    set_cell_text(t68.rows[1].cells[1], _safe_str(sem_duration.get("from_date"), "As per Academic Calendar"))
-    set_cell_text(t68.rows[1].cells[2], _safe_str(sem_duration.get("to_date"), "As per Academic Calendar"))
+    if len(t68.rows) > 0 and len(t68.rows[0].cells) >= 3:
+        set_cell_text(t68.rows[0].cells[2], "To (date/month/year)")
+    from_d = str(sem_duration.get("from_date") or "").strip()
+    to_d = str(sem_duration.get("to_date") or "").strip()
+    set_cell_text(t68.rows[1].cells[1], from_d if (from_d and from_d.lower() != "na") else "Faculty to enter: Semester start date")
+    set_cell_text(t68.rows[1].cells[2], to_d if (to_d and to_d.lower() != "na") else "Faculty to enter: Semester end date")
     set_cell_text(t68.rows[1].cells[3], str(sem_duration.get("total_weeks") or "15"))
 
     t69 = doc.tables[69]
@@ -1475,25 +1480,26 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 vm.getparent().remove(vm)
 
     lesson_plan = generate_consolidated_lesson_plan_data(context)
-    needed_rows = len(lesson_plan) + 2
+    needed_rows = max(1, len(lesson_plan)) + 2
     while len(t69.rows) < needed_rows:
         clone_table_row(t69, t69.rows[-1])
-    while len(t69.rows) > needed_rows:
+    while len(t69.rows) > needed_rows and len(t69.rows) > 3:
         remove_row(t69, t69.rows[-1])
 
     for idx, lp in enumerate(lesson_plan):
         r = t69.rows[idx + 2]
+        is_mse_row = bool(lp.get("is_mse"))
         set_cell_text(r.cells[0], str(lp.get("week", (idx // 3) + 1)))
         set_cell_text(r.cells[1], str(lp.get("lec", idx + 1)))
-        set_cell_text(r.cells[2], str(lp.get("mod", f"M{(idx // 8) + 1}")))
-        set_cell_text(r.cells[3], str(lp.get("topic", "NA")))
+        set_cell_text(r.cells[2], "" if is_mse_row else str(lp.get("mod", "")))
+        set_cell_text(r.cells[3], str(lp.get("topic", "")))
         set_cell_text(r.cells[4], "")  # Handwritten completion date
-        set_cell_text(r.cells[5], str(lp.get("co", "CO1")))
-        set_cell_text(r.cells[6], str(lp.get("bloom", "Understand/Apply")))
+        set_cell_text(r.cells[5], "" if is_mse_row else str(lp.get("co", "")))
+        set_cell_text(r.cells[6], "" if is_mse_row else str(lp.get("bloom", "")))
         if len(r.cells) > 7:
-            set_cell_text(r.cells[7], f"L{idx+1}")
+            set_cell_text(r.cells[7], "" if is_mse_row else str(lp.get("lms", "--")))
         if len(r.cells) > 8:
-            set_cell_text(r.cells[8], str(lp.get("reading", "T1, T2")))
+            set_cell_text(r.cells[8], "" if is_mse_row else str(lp.get("reading", "T1")))
 
     # ==========================================
     # 6 Rubric for Grading & Marking (Tables 71, 72, 73) — Official Reference Structure
@@ -1539,30 +1545,39 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     set_cell_text(t73.rows[1].cells[4], rubrics["t73_total"])
 
     # ==========================================
-    # 7 Assignments / Tutorials (Tables 75 & 76)
+    # 7 Assignments / Tutorials (Tables 75 & 76) — dynamic row count synced 1-to-1
     # ==========================================
     assignments_t75, analysis_t76 = generate_assignments_data(context)
     t75 = doc.tables[75]
-    for a_idx in range(len(t75.rows) - 1):
+    target_a_rows = max(1, len(assignments_t75))
+    while len(t75.rows) - 1 < target_a_rows:
+        clone_table_row(t75, len(t75.rows) - 1)
+    while len(t75.rows) - 1 > target_a_rows and len(t75.rows) > 2:
+        remove_row(t75, len(t75.rows) - 1)
+    for a_idx in range(target_a_rows):
         r = t75.rows[a_idx + 1]
         if a_idx < len(assignments_t75):
             a = assignments_t75[a_idx]
             set_cell_text(r.cells[0], str(a.get("no", a_idx + 1)))
             set_cell_text(r.cells[1], str(a.get("title", f"Assignment {a_idx+1}")))
             set_cell_text(r.cells[2], str(a.get("co", "CO1")))
-            set_cell_text(r.cells[3], str(a.get("bloom", "Apply")))
+            set_cell_text(r.cells[3], str(a.get("bloom", "Applying")))
             if len(r.cells) > 4:
                 set_cell_text(r.cells[4], str(a.get("given_week", "")))
             if len(r.cells) > 5:
                 set_cell_text(r.cells[5], str(a.get("submit_week", "")))
         else:
-            set_cell_text(r.cells[0], "-")
-            set_cell_text(r.cells[1], "NA")
+            set_cell_text(r.cells[0], "1")
+            set_cell_text(r.cells[1], "Faculty to enter: Assignment details")
             for c_i in range(2, len(r.cells)):
-                set_cell_text(r.cells[c_i], "-")
+                set_cell_text(r.cells[c_i], "")
 
     t76 = doc.tables[76]
-    for r_idx in range(len(t76.rows) - 2):
+    while len(t76.rows) - 2 < target_a_rows:
+        clone_table_row(t76, len(t76.rows) - 1)
+    while len(t76.rows) - 2 > target_a_rows and len(t76.rows) > 3:
+        remove_row(t76, len(t76.rows) - 1)
+    for r_idx in range(target_a_rows):
         r = t76.rows[r_idx + 2]
         if r_idx < len(analysis_t76):
             row_data = analysis_t76[r_idx]
@@ -1579,7 +1594,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[10], str(row_data["thought"]))
         else:
             for c in r.cells:
-                set_cell_text(c, "-")
+                set_cell_text(c, "")
 
     # ==========================================
     # 8 In Semester Assessment (ISE) (Table 78)
@@ -1601,14 +1616,18 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(c, "-")
 
     # ==========================================
-    # 9 Practical Activities (Table 80) — strictly only populated when course has practicals
+    # 9 Practical Activities (Table 80) — topic-matched to module & owning CO
     # ==========================================
     t80 = doc.tables[80]
     practicals_list = generate_practicals_data(context) if has_practicals else []
-    for p_idx in range(len(t80.rows) - 2):
-        r = t80.rows[p_idx + 2]
-        if p_idx < len(practicals_list):
-            p = practicals_list[p_idx]
+    target_pr_rows = max(1, len(practicals_list))
+    while len(t80.rows) - 2 < target_pr_rows:
+        clone_table_row(t80, len(t80.rows) - 1)
+    while len(t80.rows) - 2 > target_pr_rows and len(t80.rows) > 3:
+        remove_row(t80, len(t80.rows) - 1)
+    if practicals_list:
+        for p_idx, p in enumerate(practicals_list):
+            r = t80.rows[p_idx + 2]
             set_cell_text(r.cells[0], str(p["no"]))
             set_cell_text(r.cells[1], str(p["mod"]))
             set_cell_text(r.cells[2], str(p["title"]))
@@ -1616,62 +1635,62 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[4], str(p["newly_added"]))
             set_cell_text(r.cells[5], str(p["topic"]))
             set_cell_text(r.cells[6], str(p["co"]))
-        else:
-            for c_i, c in enumerate(r.cells):
-                set_cell_text(c, "NA" if (p_idx == 0 and not has_practicals and c_i == 2) else "-")
+    else:
+        r = t80.rows[2]
+        for c_i, c in enumerate(r.cells):
+            set_cell_text(c, "NA (Theory-only course — no practicals)" if c_i == 2 else "-")
 
     # ==========================================
-    # 10 Uncovering Syllabus Pedagogical Activities (Table 82)
+    # 10 Uncovering Syllabus Pedagogical Activities (Table 82) — ticked with one-line details from plan
     # ==========================================
     t82 = doc.tables[82]
-    ped_acts = context.get("pedagogical_activities") or []
-    for idx in range(len(t82.rows) - 1):
-        r = t82.rows[idx + 1]
-        if idx < len(ped_acts):
-            pa = ped_acts[idx]
+    # Strip vertical merges from template T82 data rows so each activity row has independent cells
+    for r in t82.rows[1:]:
+        for tc in r._tr.xpath(".//w:tc"):
+            for vm in tc.xpath(".//w:vMerge"):
+                vm.getparent().remove(vm)
+    ped_acts = generate_pedagogical_activities_data(
+        context, assignments_t75, test_rows, practicals_list, papers, moocs
+    )
+    target_pa_rows = max(1, len(ped_acts))
+    while len(t82.rows) - 1 < target_pa_rows:
+        clone_table_row(t82, len(t82.rows) - 1)
+    while len(t82.rows) - 1 > target_pa_rows and len(t82.rows) > 2:
+        remove_row(t82, len(t82.rows) - 1)
+    if ped_acts:
+        for idx, pa in enumerate(ped_acts):
+            r = t82.rows[idx + 1]
             set_cell_text(r.cells[0], str(idx + 1))
-            set_cell_text(r.cells[1], _safe_str(pa.get("type"), "NA"))
-            set_cell_text(r.cells[2], _safe_str(pa.get("type"), "NA"))
-            set_cell_text(r.cells[3], _safe_str(pa.get("activity"), "NA"))
-            set_cell_text(r.cells[4], _safe_str(pa.get("beneficiaries"), "NA"))
+            set_cell_text(r.cells[1], pa["type"])
+            set_cell_text(r.cells[2], pa["type"])
+            set_cell_text(r.cells[3], pa["activity"])
+            set_cell_text(r.cells[4], pa["beneficiaries"])
             if len(r.cells) > 5:
-                set_cell_text(r.cells[5], _safe_str(pa.get("remarks"), "NA"))
-        else:
-            # Row 22 is residual template text ['11', '11', 'AAP', 'AAP', 'AAP'] - clean to '-'
-            set_cell_text(r.cells[0], str(idx + 1) if idx == 0 and not ped_acts else "-")
-            for c_i in range(1, len(r.cells)):
-                set_cell_text(r.cells[c_i], "NA" if (idx == 0 and not ped_acts) else "-")
+                set_cell_text(r.cells[5], pa["remarks"])
+    else:
+        r = t82.rows[1]
+        set_cell_text(r.cells[0], "1")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "Faculty to enter: Pedagogical activity")
 
     # ==========================================
-    # 11 & 12 Upload Records (Tables 83, 85) & Signatures (Tables 86, 87)
+    # 11 & 12 V-refer Upload Records (Tables 83, 85) & Signatures (Table 86)
     # ==========================================
-    t83 = doc.tables[83]
-    if len(t83.rows) > 1:
-        set_cell_text(t83.rows[1].cells[0], "1")
-        set_cell_text(t83.rows[1].cells[1], program)
-        set_cell_text(t83.rows[1].cells[2], f"{course_name} ({course_code})")
-        set_cell_text(t83.rows[1].cells[3], "Yes")
-        set_cell_text(t83.rows[1].cells[4], "As per Academic Calendar")
-        for r in t83.rows[2:]:
-            for c in r.cells:
-                set_cell_text(c, "-")
-
-    t85 = doc.tables[85]
-    if len(t85.rows) > 1:
-        set_cell_text(t85.rows[1].cells[0], "1")
-        set_cell_text(t85.rows[1].cells[1], program)
-        set_cell_text(t85.rows[1].cells[2], f"{course_name} ({course_code})")
-        set_cell_text(t85.rows[1].cells[3], "Yes")
-        set_cell_text(t85.rows[1].cells[4], "As per Academic Calendar")
-        for r in t85.rows[2:]:
-            for c in r.cells:
-                set_cell_text(c, "-")
+    for tbl_u in (doc.tables[83], doc.tables[85]):
+        while len(tbl_u.rows) > 2:
+            remove_row(tbl_u, len(tbl_u.rows) - 1)
+        if len(tbl_u.rows) > 1:
+            set_cell_text(tbl_u.rows[1].cells[0], "1")
+            set_cell_text(tbl_u.rows[1].cells[1], program)
+            set_cell_text(tbl_u.rows[1].cells[2], f"{course_name} ({course_code})")
+            set_cell_text(tbl_u.rows[1].cells[3], "Faculty to confirm")
+            set_cell_text(tbl_u.rows[1].cells[4], "Faculty to enter")
 
     t86 = doc.tables[86]
     if faculty_name:
         set_cell_text(t86.rows[0].cells[0], f"Faculty 1: {faculty_name}")
     else:
-        set_cell_text(t86.rows[0].cells[0], "Faculty 1: NA")
+        set_cell_text(t86.rows[0].cells[0], "Faculty 1: Faculty to enter")
 
     # ==========================================
     # Annexure: Assessment Criteria (Table 88) — identical to Detailed Syllabus Table 8

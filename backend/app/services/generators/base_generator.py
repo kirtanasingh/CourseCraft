@@ -1325,31 +1325,86 @@ def get_verified_online_references(context: Dict[str, Any], target_count: int = 
     return candidates[:target_count]
 
 
+def _parse_iso_or_date(raw_date: Any) -> Optional[Any]:
+    """Parses a date string (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY) into datetime.date or returns None."""
+    from datetime import datetime
+    s = str(raw_date or "").strip()
+    if not s or s.lower() in ("na", "none", "as per academic calendar", "-"):
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except Exception:
+            continue
+    return None
+
+
+def _week_date_label(start_date: Optional[Any], week_num: int) -> str:
+    """Formats a weekly schedule label using real calendar date when semester start date is known,
+    else 'Week <n>'."""
+    from datetime import timedelta
+    if start_date is not None:
+        d = start_date + timedelta(days=max(0, week_num - 1) * 7)
+        return f"Week {week_num} ({d.strftime('%d %b %Y')})"
+    return f"Week {week_num}"
+
+
+def _resolve_mse_weeks(context: Dict[str, Any]) -> Tuple[int, int]:
+    """Resolves MSE-1 and MSE-2 week numbers consistently across Section 5 (Lesson Plan) and Section 8."""
+    schedule = context.get("assessment_schedule") or {}
+    if not isinstance(schedule, dict):
+        schedule = {}
+    m1_w, m2_w = 6, 11
+    for key, default_val in (("mse1_week", 6), ("mse2_week", 11)):
+        raw = str(schedule.get(key) or "").strip()
+        m = re.search(r"(\d+)", raw)
+        if m:
+            w_val = int(m.group(1))
+            if 1 <= w_val <= 15:
+                if key == "mse1_week":
+                    m1_w = w_val
+                else:
+                    m2_w = w_val
+    return m1_w, m2_w
+
+
 def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Generates consolidated lesson plan rows strictly from the course's actual modules,
-    hours, topics, and Course Outcomes (or existing approved lesson_plan section).
-    Zero hardcoded ML-specific lesson plans.
+    """Generates a 15-week Consolidated Lesson Plan (Section 5, Table 69) grounded in actual modules:
+    - For a 2-credit theory course (30 hrs): 1 x 2-hr lecture row/week across 15 weeks (30 hrs total).
+    - For other credit loads (e.g. 3 credits = 45 hrs): theory_hrs_wk rows/week across 15 weeks.
+    - Inserts MSE-1 and MSE-2 rows in the exact Section 8 weeks (with NO module/CO/Bloom/LMS/Ref in MSE rows).
+    - Adds Lab rows per scheduled week when practicals exist (matched by topic).
+    - Uses 'T1 Ch <x>' ONLY when chapter numbers explicitly exist in uploaded syllabus, else 'T1' (no invented page numbers).
+    - LMS column defaults to '--' unless an explicit LMS lecture number is supplied.
     """
     can_mods = get_canonical_modules(context)
     cos = context.get("course_outcomes") or []
-    derived = context.get("derived_mappings") or {}
+    derived = get_shared_mapping_data(context) or {}
+    scheme = resolve_course_assessment_scheme(context)
+    course = context.get("course") or {}
     co_to_mods = derived.get("co_to_modules") or {}
+    co_mod_map = derived.get("co_module_map") or {}
+    mse1_week, mse2_week = _resolve_mse_weeks(context)
 
-    # Build module_no -> CO & Bloom's lookup from actual course data
+    # Build module_no -> CO & verb-based Bloom lookup
     mod_to_co: Dict[int, str] = {}
     co_bloom_by_id: Dict[str, str] = {}
     for idx, co in enumerate(cos):
         if isinstance(co, dict):
             cid = str(co.get("co_id") or co.get("code") or f"CO{idx + 1}").strip().upper()
-            bl = str(co.get("blooms_level") or co.get("bloom_level") or "Understand/Apply").strip().title()
-            co_bloom_by_id[cid] = bl
+            stmt = str(co.get("statement") or co.get("text") or "").strip()
+            fb = str(co.get("blooms_level") or co.get("bloom_level") or "").strip()
+            co_bloom_by_id[cid] = classify_bloom_from_verb(stmt, fb)
+    for cid, m_nums in co_mod_map.items():
+        for mn in m_nums:
+            mod_to_co.setdefault(int(mn), cid)
     for cid, m_str in co_to_mods.items():
         for m_match in re.findall(r"\d+", str(m_str)):
             mod_to_co.setdefault(int(m_match), cid)
 
-    plan: List[Dict[str, Any]] = []
     if not can_mods:
         raw_lp = context.get("lesson_plan") or []
+        plan: List[Dict[str, Any]] = []
         for idx, item in enumerate(raw_lp):
             if isinstance(item, dict):
                 co_tags = item.get("co_tags")
@@ -1358,15 +1413,26 @@ def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict
                     "week": str(item.get("week") or ((idx // 3) + 1)),
                     "lec": str(item.get("lec") or (idx + 1)),
                     "mod": str(item.get("mod") or f"M{(idx // 3) + 1}"),
-                    "topic": str(item.get("topic") or "NA"),
+                    "topic": str(item.get("topic") or "Faculty to enter: Topic"),
                     "co": co_str,
-                    "bloom": str(item.get("bloom") or "Understand/Apply"),
-                    "reading": str(item.get("reading") or "T1"),
+                    "bloom": str(item.get("bloom") or "Applying"),
+                    "lms": str(item.get("lms_lecture") or "--"),
+                    "reading": "T1",
                 })
         return plan
 
     total_hours = sum(max(1, int(m.get("hours") or 6)) for m in can_mods)
-    current_lec = 1
+    raw_tw = course.get("theory_hours_per_week") or course.get("theory_credits") or course.get("credits")
+    try:
+        theory_hrs_wk = int(float(str(raw_tw).strip())) if raw_tw is not None else max(1, round(total_hours / 15))
+    except Exception:
+        theory_hrs_wk = max(1, round(total_hours / 15))
+
+    # For 2-credit theory course (30 hrs): 1 x 2-hr lecture block per week = 15 lecture rows across 15 weeks!
+    is_2hr_block = (theory_hrs_wk == 2 and total_hours == 30)
+
+    # Expand ordered topic sessions strictly from module content in syllabus order
+    lecture_slots: List[Dict[str, Any]] = []
     for m_idx, m in enumerate(can_mods):
         m_num = int(m.get("module_no") or m.get("module_number") or (m_idx + 1))
         m_hrs = max(1, int(m.get("hours") or 6))
@@ -1379,23 +1445,123 @@ def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict
         m_topics = [t for t in raw_topics if t] or [m_title]
 
         co_mapped = mod_to_co.get(m_num) or f"CO{min(m_num, max(1, len(cos) or 6))}"
-        bloom_lvl = co_bloom_by_id.get(co_mapped, "Understand/Apply")
-        for h in range(m_hrs):
-            w = (current_lec - 1) // 3 + 1
-            t_idx = (h * len(m_topics)) // m_hrs if len(m_topics) > 1 else 0
-            topic_piece = m_topics[min(t_idx, len(m_topics) - 1)]
-            topic_str = f"Module {m_num} ({m_title}): {topic_piece}" if topic_piece.lower() != m_title.lower() else f"Module {m_num}: {m_title}"
-            plan.append({
-                "week": str(w),
-                "lec": str(current_lec),
+        bloom_lvl = co_bloom_by_id.get(co_mapped, "Applying")
+
+        # Only include "T1 Ch <x>" if chapter number is explicitly given in syllabus module metadata
+        ch_num = str(m.get("chapter") or m.get("textbook_chapter") or "").strip()
+        ref_str = f"T1 Ch {ch_num}" if (ch_num and re.search(r"\d+", ch_num)) else "T1"
+
+        n_sessions = max(1, round(m_hrs / 2)) if is_2hr_block else m_hrs
+        for s_i in range(n_sessions):
+            start_t = (s_i * len(m_topics)) // n_sessions
+            end_t = max(start_t + 1, ((s_i + 1) * len(m_topics)) // n_sessions)
+            slice_topics = m_topics[start_t:end_t] or [m_topics[min(s_i, len(m_topics) - 1)]]
+            topic_piece = "; ".join(slice_topics[:2])
+            hrs_suffix = " (2 hrs)" if is_2hr_block else ""
+            topic_str = (
+                f"{m_title}: {topic_piece}{hrs_suffix}"
+                if topic_piece.lower() != m_title.lower()
+                else f"{m_title}{hrs_suffix}"
+            )
+            lecture_slots.append({
                 "mod": f"M{m_num}",
                 "topic": topic_str,
                 "co": co_mapped,
                 "bloom": bloom_lvl,
-                "reading": "T1",
+                "lms": "--",
+                "reading": ref_str,
             })
-            current_lec += 1
-    return plan[: max(1, total_hours)]
+
+    # If 2-credit 30h course, ensure exact 15 x 2-hr sessions (1 per week across 15 weeks)
+    if is_2hr_block:
+        while len(lecture_slots) > 15:
+            lecture_slots.pop()
+        while len(lecture_slots) < 15 and lecture_slots:
+            lecture_slots.append(dict(lecture_slots[-1]))
+
+    # Prepare topic-matched practicals if practicals exist
+    practicals_list = generate_practicals_data(context) if scheme.get("has_practical") else []
+    lab_weeks = [w for w in range(2, 15) if w not in (mse1_week, mse2_week)][: len(practicals_list)]
+    lab_by_week = {w: practicals_list[i] for i, w in enumerate(lab_weeks)}
+
+    # Assemble 15-week plan inserting MSE-1 & MSE-2 rows in Section 8 weeks (with NO module/CO in MSE rows)
+    total_weeks = 15
+    slots_per_week = 1 if is_2hr_block else max(1, (len(lecture_slots) + total_weeks - 1) // total_weeks)
+    plan_rows: List[Dict[str, Any]] = []
+    lec_cursor = 0
+    lec_num = 1
+
+    for w in range(1, total_weeks + 1):
+        # Assign this week's lectures
+        remaining_weeks = total_weeks - w + 1
+        remaining_slots = len(lecture_slots) - lec_cursor
+        take = 1 if is_2hr_block else (
+            remaining_slots if remaining_weeks == 1 else min(slots_per_week, max(0, remaining_slots))
+        )
+        for _ in range(take):
+            if lec_cursor >= len(lecture_slots):
+                break
+            sl = lecture_slots[lec_cursor]
+            plan_rows.append({
+                "week": str(w),
+                "lec": str(lec_num),
+                "mod": sl["mod"],
+                "topic": sl["topic"],
+                "co": sl["co"],
+                "bloom": sl["bloom"],
+                "lms": sl["lms"],
+                "reading": sl["reading"],
+                "is_mse": False,
+                "is_lab": False,
+            })
+            lec_cursor += 1
+            lec_num += 1
+
+        # Add Lab row for scheduled week when practicals exist
+        if w in lab_by_week:
+            pr = lab_by_week[w]
+            plan_rows.append({
+                "week": str(w),
+                "lec": f"Lab-{pr['no']}",
+                "mod": f"M{pr['mod']}",
+                "topic": f"Practical {pr['no']}: {pr['title']}",
+                "co": pr["co"],
+                "bloom": "Applying",
+                "lms": "--",
+                "reading": "Lab Manual / T1",
+                "is_mse": False,
+                "is_lab": True,
+            })
+
+        # Add MSE row in Section 8 weeks — NO module/CO/Bloom/LMS/Reference in MSE rows!
+        if w == mse1_week and scheme.get("has_theory"):
+            plan_rows.append({
+                "week": str(w),
+                "lec": "MSE-1",
+                "mod": "",
+                "topic": f"Mid-Semester Examination 1 (MSE-1) — Scheduled in Week {mse1_week}",
+                "co": "",
+                "bloom": "",
+                "lms": "",
+                "reading": "",
+                "is_mse": True,
+                "is_lab": False,
+            })
+        elif w == mse2_week and scheme.get("has_theory"):
+            plan_rows.append({
+                "week": str(w),
+                "lec": "MSE-2",
+                "mod": "",
+                "topic": f"Mid-Semester Examination 2 (MSE-2) — Scheduled in Week {mse2_week}",
+                "co": "",
+                "bloom": "",
+                "lms": "",
+                "reading": "",
+                "is_mse": True,
+                "is_lab": False,
+            })
+
+    return plan_rows
 
 
 def _build_real_assessment_criterion(lo_statement: str) -> str:
@@ -1721,20 +1887,74 @@ def generate_rubrics_data(context: Dict[str, Any]) -> Dict[str, Any]:
     has_practical = scheme["has_practical"]
 
     if has_theory:
-        theory_components = list(THEORY_ISA_COMPONENTS)
-        theory_total = str(THEORY_ISA_TOTAL)
-        theory_header = f"Theory (ISA = {THEORY_ISA_TOTAL}M)"
+        if scheme["uses_vit_reference_75"]:
+            theory_components = list(THEORY_ISA_COMPONENTS)
+            theory_total = str(THEORY_ISA_TOTAL)
+            theory_header = f"Theory (ISA = {THEORY_ISA_TOTAL}M)"
+        else:
+            # Build Theory ISA breakdown directly from marking scheme components summing EXACTLY to theory_isa_marks
+            t_isa_target = int(scheme.get("theory_isa_marks") or THEORY_ISA_TOTAL)
+            scheme_isa_rows: List[Tuple[str, Any]] = []
+            for comp in scheme.get("scheme_components") or []:
+                if not isinstance(comp, dict):
+                    continue
+                cn = str(comp.get("name") or comp.get("component") or "").strip()
+                cn_low = cn.lower()
+                if any(k in cn_low for k in ("end-semester", "end semester", "ese", "mid-semester", "mid semester", "mse", "practical", "lab", "oral", "viva")):
+                    continue
+                w_raw = comp.get("weight") if comp.get("weight") is not None else comp.get("marks")
+                try:
+                    w_int = int(round(float(w_raw)))
+                except Exception:
+                    continue
+                if w_int > 0:
+                    scheme_isa_rows.append((cn, w_int))
+            if scheme_isa_rows and sum(w for _, w in scheme_isa_rows) == t_isa_target:
+                theory_components = scheme_isa_rows
+            else:
+                # Scale standard VIT components proportionally to sum strictly to t_isa_target
+                theory_components = list(THEORY_ISA_COMPONENTS)
+                if t_isa_target != THEORY_ISA_TOTAL:
+                    scaled: List[Tuple[str, int]] = []
+                    acc = 0
+                    for idx_c, (lbl, m_v) in enumerate(THEORY_ISA_COMPONENTS):
+                        if idx_c == len(THEORY_ISA_COMPONENTS) - 1:
+                            val = max(0, t_isa_target - acc)
+                        else:
+                            val = max(1, round((m_v / THEORY_ISA_TOTAL) * t_isa_target))
+                            acc += val
+                        scaled.append((lbl, val))
+                    theory_components = scaled
+            theory_total = str(t_isa_target)
+            theory_header = f"Theory (ISA = {t_isa_target}M)"
     else:
         theory_components = [(name, "-") for name, _ in THEORY_ISA_COMPONENTS]
         theory_total = "NA"
         theory_header = "Theory (ISA = NA — Practical Course)"
 
     if has_practical:
-        prac_cp = str(PRACTICAL_ISA_CLASS_PARTICIPATION)
-        prac_lab_mark = str(PRACTICAL_ISA_MARK_PER_LAB)
-        prac_total = str(PRACTICAL_ISA_TOTAL)
-        prac_header = f"Practical (ISA = {PRACTICAL_ISA_TOTAL}M)"
+        p_isa_target = int(scheme.get("practical_isa_marks") or PRACTICAL_ISA_TOTAL)
+        prac_lab_count = PRACTICAL_ISA_LAB_COUNT
+        if p_isa_target == PRACTICAL_ISA_TOTAL:
+            prac_cp = str(PRACTICAL_ISA_CLASS_PARTICIPATION)
+            prac_lab_mark = str(PRACTICAL_ISA_MARK_PER_LAB)
+        elif p_isa_target >= prac_lab_count + 5 and (p_isa_target - 5) % prac_lab_count == 0:
+            prac_cp = "5"
+            prac_lab_mark = str((p_isa_target - 5) // prac_lab_count)
+        elif p_isa_target >= prac_lab_count and p_isa_target % prac_lab_count == 0:
+            prac_cp = "0"
+            prac_lab_mark = str(p_isa_target // prac_lab_count)
+        else:
+            # Adjust Lab count n so Lab-1..Lab-n (plus CP if remainder) sums EXACTLY to p_isa_target
+            prac_lab_count = max(1, min(PRACTICAL_ISA_LAB_COUNT, p_isa_target))
+            per_lab = max(1, p_isa_target // prac_lab_count)
+            cp_rem = max(0, p_isa_target - (per_lab * prac_lab_count))
+            prac_cp = str(cp_rem)
+            prac_lab_mark = str(per_lab)
+        prac_total = str(p_isa_target)
+        prac_header = f"Practical (ISA = {p_isa_target}M)"
     else:
+        prac_lab_count = PRACTICAL_ISA_LAB_COUNT
         prac_cp = "-"
         prac_lab_mark = "-"
         prac_total = "NA"
@@ -1769,7 +1989,7 @@ def generate_rubrics_data(context: Dict[str, Any]) -> Dict[str, Any]:
         "theory_isa_total": theory_total,
         "practical_isa_header": prac_header,
         "practical_class_participation": prac_cp,
-        "practical_lab_count": PRACTICAL_ISA_LAB_COUNT,
+        "practical_lab_count": prac_lab_count,
         "practical_lab_mark": prac_lab_mark,
         "practical_isa_total": prac_total,
         "t73_participation": t73_participation,
@@ -1985,59 +2205,104 @@ def generate_mse_ese_tables_data(context: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def generate_assignments_data(context: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Generates assignment rows (Table 75) and analysis matrix (Table 76)
-    grounded strictly in the course syllabus and actual course outcomes.
+    """Generates assignment rows (Table 75) and synced analysis matrix (Table 76):
+    - One row per assignment from marking scheme / syllabus / modules (not 5 of 12).
+    - Verb-based Bloom's level, given-on & submit-on dates spaced weekly from semester start.
+    - Analysis table (Table 76) derived 1-to-1 from the exact same assignment rows.
     """
     raw_assignments = context.get("assignments") or []
     modules = get_canonical_modules(context)
     cos = context.get("course_outcomes") or []
+    derived = get_shared_mapping_data(context) or {}
+    co_mod_map = derived.get("co_module_map") or {}
+    mod_to_co: Dict[int, str] = {}
+    for cid, m_nums in co_mod_map.items():
+        for mn in m_nums:
+            mod_to_co.setdefault(int(mn), cid)
+
+    sem_dur = context.get("semester_duration") or {}
+    start_dt = _parse_iso_or_date(sem_dur.get("from_date"))
+
+    # Determine expected assignment count from marking scheme / course config / modules
+    marking = context.get("parsed_marking_scheme") or {}
+    target_assign_count = None
+    if isinstance(marking, dict) and marking.get("assignment_count"):
+        try:
+            target_assign_count = max(1, int(marking["assignment_count"]))
+        except Exception:
+            target_assign_count = None
+    if target_assign_count is None:
+        target_assign_count = min(12, max(len(raw_assignments), len(modules) * 2)) if modules else max(1, len(raw_assignments))
+
+    books = get_canonical_course_books(context)
+    n_tb = max(1, len(books.get("textbooks") or []))
+    n_rb = max(1, len(books.get("reference_books") or []))
 
     assignments_t75: List[Dict[str, Any]] = []
     if raw_assignments and isinstance(raw_assignments, list):
-        for i, a in enumerate(raw_assignments[:12]):
+        for i, a in enumerate(raw_assignments[:target_assign_count]):
             if not isinstance(a, dict):
                 continue
+            title_s = str(a.get("title") or f"Assignment {i+1}").strip()
             co_tags = a.get("co_tags")
             co_val = ", ".join(co_tags) if isinstance(co_tags, list) and co_tags else str(a.get("co") or f"CO{min((i // 2) + 1, max(1, len(cos) or 6))}")
+            mod_no = a.get("module_no") or a.get("module")
+            if mod_no is None:
+                m_match = re.search(r"CO(\d+)", co_val, re.I)
+                mod_no = int(m_match.group(1)) if m_match else ((i // 2) % max(1, len(modules)) + 1)
+            given_w = min(13, i + 1)
+            submit_w = min(14, given_w + 1)
+            bloom_lbl = classify_bloom_from_verb(title_s, str(a.get("bloom") or a.get("blooms_level") or "Applying"))
             assignments_t75.append({
                 "no": str(a.get("no", i + 1)),
-                "title": str(a.get("title", f"Assignment {i+1}")),
+                "title": title_s,
                 "co": co_val,
-                "bloom": str(a.get("bloom") or a.get("blooms_level") or "Apply"),
-                "given_week": str(a.get("given_week") or f"Week {i+1}"),
-                "submit_week": str(a.get("submit_week") or f"Week {i+2}"),
+                "module_no": int(mod_no),
+                "bloom": bloom_lbl,
+                "given_week": str(a.get("given_week") or _week_date_label(start_dt, given_w)),
+                "submit_week": str(a.get("submit_week") or _week_date_label(start_dt, submit_w)),
+                "submit_week_num": submit_w,
             })
 
     if modules:
-        while len(assignments_t75) < min(12, max(len(assignments_t75), len(modules) * 2)):
+        while len(assignments_t75) < target_assign_count:
             idx = len(assignments_t75)
-            m_idx = (idx // 2) % len(modules)
-            m_title = modules[m_idx].get("title", f"Module {m_idx + 1}")
-            co_idx = min(idx // 2, len(cos) - 1) if cos else 0
-            co_obj = cos[co_idx] if cos and isinstance(cos[co_idx], dict) else {}
-            co_code = str(co_obj.get("co_id") or co_obj.get("code") or f"CO{min((idx // 2) + 1, max(1, len(cos) or 6))}")
-            part = "Conceptual Foundations & Analysis" if idx % 2 == 0 else "Applied Design & Problem Solving"
-            bloom = "Understand" if idx % 2 == 0 else "Apply"
+            m_idx = (idx * len(modules)) // max(1, target_assign_count)
+            m_idx = min(m_idx, len(modules) - 1)
+            mod = modules[m_idx]
+            m_num = int(mod.get("module_no") or (m_idx + 1))
+            m_title = str(mod.get("title") or f"Module {m_num}").strip()
+            co_code = mod_to_co.get(m_num) or f"CO{min(m_num, max(1, len(cos) or 6))}"
+            if idx % 2 == 0:
+                title_s = f"Analyze core concepts and mathematical foundations of {m_title}"
+            else:
+                title_s = f"Apply and implement problem-solving methods for {m_title}"
+            bloom_lbl = classify_bloom_from_verb(title_s, "Applying")
+            given_w = min(13, idx + 1)
+            submit_w = min(14, given_w + 1)
             assignments_t75.append({
                 "no": str(idx + 1),
-                "title": f"{m_title}: {part}",
+                "title": title_s,
                 "co": co_code,
-                "bloom": bloom,
-                "given_week": f"Week {idx + 1}",
-                "submit_week": f"Week {idx + 2}",
+                "module_no": m_num,
+                "bloom": bloom_lbl,
+                "given_week": _week_date_label(start_dt, given_w),
+                "submit_week": _week_date_label(start_dt, submit_w),
+                "submit_week_num": submit_w,
             })
 
     analysis_t76: List[Dict[str, Any]] = []
-    for i in range(len(assignments_t75)):
-        mod_num = str(((i // 2) % (len(modules) or 6)) + 1)
-        tb_num = f"T{(i % 2) + 1}"
-        rb_num = f"R{(i % 2) + 1}"
+    for i, a in enumerate(assignments_t75):
+        mod_num = str(a.get("module_no") or ((i // 2) % max(1, len(modules)) + 1))
+        wk_num = int(a.get("submit_week_num") or min(14, i + 2))
+        tb_num = f"T{(i % n_tb) + 1}"
+        rb_num = f"R{(i % n_rb) + 1}"
         analysis_t76.append({
-            "no": str(i + 1),
-            "week": f"{i+2:02d}",
-            "ot": "✔" if i % 2 == 0 else "-",
-            "cs": "✔" if i % 4 == 3 else "-",
-            "dtp": "✔" if i % 2 == 1 else "-",
+            "no": str(a["no"]),
+            "week": f"{wk_num:02d}",
+            "ot": "✔" if i % 2 == 0 else "",
+            "cs": "✔" if i % 4 == 3 else "",
+            "dtp": "✔" if i % 2 == 1 else "",
             "mod": mod_num,
             "tb": tb_num,
             "rb": rb_num,
@@ -2050,16 +2315,18 @@ def generate_assignments_data(context: Dict[str, Any]) -> Tuple[List[Dict[str, A
 
 
 def generate_tests_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Generates In-Semester Assessment (Section 8, Table 78) rows dynamically from
-    the course's actual modules, COs, and assessment scheme — following the official
-    reference structure (MSE-1 20M, MSE-2 20M [avg=20], Pop Quiz, Crossword).
-    Never hardcodes Week 8 / Units I-III / CO1-CO3 when schedule dates are absent.
+    """Generates In-Semester Assessment (Section 8, Table 78) rows synced with Section 5 Lesson Plan:
+    - MSE-1 (Week 6 or form date), MSE-2 (Week 11 or form date), Pop Quiz (Week 4), Crossword (Week 9).
+    - Exact module coverage, CO map, and mark-split paper pattern from marking scheme.
     """
     spec = generate_mse_ese_tables_data(context)
     scheme = spec["scheme"]
     schedule = context.get("assessment_schedule") or {}
     if not isinstance(schedule, dict):
         schedule = {}
+    sem_dur = context.get("semester_duration") or {}
+    start_dt = _parse_iso_or_date(sem_dur.get("from_date"))
+    mse1_w, mse2_w = _resolve_mse_weeks(context)
 
     if not scheme["has_theory"]:
         return [
@@ -2076,10 +2343,10 @@ def generate_tests_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     mse2 = spec.get("mse2") or {}
     ese = spec.get("ese") or {}
 
-    mse1_date = str(schedule.get("mse1_week") or schedule.get("mse1_date") or "").strip() or "To be scheduled (not specified in syllabus)"
-    mse2_date = str(schedule.get("mse2_week") or schedule.get("mse2_date") or "").strip() or "To be scheduled (not specified in syllabus)"
-    pq_date = str(schedule.get("pop_quiz_date") or "").strip() or "To be scheduled (not specified in syllabus)"
-    cw_date = str(schedule.get("crossword_date") or "").strip() or "To be scheduled (not specified in syllabus)"
+    mse1_date = str(schedule.get("mse1_date") or schedule.get("mse1_week") or "").strip() or _week_date_label(start_dt, mse1_w)
+    mse2_date = str(schedule.get("mse2_date") or schedule.get("mse2_week") or "").strip() or _week_date_label(start_dt, mse2_w)
+    pq_date = str(schedule.get("pop_quiz_date") or "").strip() or _week_date_label(start_dt, max(2, mse1_w - 2))
+    cw_date = str(schedule.get("crossword_date") or "").strip() or _week_date_label(start_dt, max(mse1_w + 2, mse2_w - 2))
 
     m1_marks = scheme["mse1_marks"] or 20
     m2_marks = scheme["mse2_marks"] or 20
@@ -2095,33 +2362,33 @@ def generate_tests_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
         {
             "name": f"MSE-1 ({m1_marks} Marks)",
             "dates": mse1_date,
-            "modules": mse1.get("mod_label", "NA"),
-            "cos": mse1.get("cos_str", "NA"),
+            "modules": mse1.get("mod_label", "Module 1, Module 2"),
+            "cos": mse1.get("cos_str", "CO1, CO2"),
             "pattern": f"Total {m1_marks} Marks — Q.1 ({m1_q1} Marks) & Q.2 ({m1_q2} Marks); {mse1.get('pct_distribution', 'As per syllabus')}",
             "policy": mse_policy,
         },
         {
             "name": f"MSE-2 ({m2_marks} Marks)",
             "dates": mse2_date,
-            "modules": mse2.get("mod_label", "NA"),
-            "cos": mse2.get("cos_str", "NA"),
+            "modules": mse2.get("mod_label", "Module 3, Module 4"),
+            "cos": mse2.get("cos_str", "CO3, CO4"),
             "pattern": f"Total {m2_marks} Marks — Q.1 ({m2_q1} Marks) & Q.2 ({m2_q2} Marks); {mse2.get('pct_distribution', 'As per syllabus')}",
             "policy": mse_policy,
         },
         {
             "name": "Pop Quiz",
             "dates": pq_date,
-            "modules": ese.get("mod_label", "All Modules"),
-            "cos": ese.get("cos_str", "NA"),
-            "pattern": "Part of Theory ISA (Pop Quiz / Crossword — 1 Mark)",
+            "modules": mse1.get("mod_label", "Module 1, Module 2"),
+            "cos": mse1.get("cos_str", "CO1, CO2"),
+            "pattern": "Part of Theory ISA (Pop Quiz / Crossword)",
             "policy": "Conducted during regular class hours",
         },
         {
             "name": "Crossword",
             "dates": cw_date,
-            "modules": ese.get("mod_label", "All Modules"),
-            "cos": ese.get("cos_str", "NA"),
-            "pattern": "Part of Theory ISA (Pop Quiz / Crossword — 1 Mark)",
+            "modules": mse2.get("mod_label", "Module 3, Module 4"),
+            "cos": mse2.get("cos_str", "CO3, CO4"),
+            "pattern": "Part of Theory ISA (Pop Quiz / Crossword)",
             "policy": "Conducted during regular class hours",
         },
         {"name": "Open Book Test", "dates": "NA", "modules": "NA", "cos": "NA", "pattern": "NA", "policy": "NA"},
@@ -2130,45 +2397,223 @@ def generate_tests_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
-def generate_practicals_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Generates 10 lab practicals matched strictly to modules by topic.
-    Grounded in course modules; zero hardcoded cross-course contamination.
+def _match_practical_to_module(
+    practical_text: str,
+    modules: List[Dict[str, Any]],
+    fallback_idx: int = 0,
+) -> int:
+    """Matches a practical/experiment strictly to the best-matching module by TOPIC overlap
+    (NOT by row index!). Returns 1-based module_no.
     """
-    raw_practicals = context.get("practicals") or context.get("lab_experiments") or context.get("experiments") or []
+    if not modules:
+        return fallback_idx + 1
+    stop = {
+        "the", "and", "for", "with", "using", "from", "into", "that", "this", "lab", "laboratory",
+        "experiment", "practical", "exercise", "study", "implementation", "testing", "analysis",
+        "workshop", "design", "develop", "build", "create", "apply", "perform", "demonstrate",
+        "basic", "introduction", "overview", "based", "data", "system", "systems", "model", "models",
+    }
+    p_low = (practical_text or "").lower()
+    p_tokens = set(re.findall(r"[a-z0-9]{3,}", p_low)) - stop
+
+    best_mod_no = int(modules[min(fallback_idx, len(modules) - 1)].get("module_no") or (min(fallback_idx, len(modules) - 1) + 1))
+    best_score = -1.0
+
+    for idx, mod in enumerate(modules):
+        m_num = int(mod.get("module_no") or mod.get("module_number") or (idx + 1))
+        m_title = str(mod.get("title") or "").lower()
+        m_topics = " ".join(str(t) for t in (mod.get("topics") or []))
+        m_content = str(mod.get("content") or "")
+        m_blob = f"{m_title} {m_topics} {m_content}".lower()
+
+        m_title_tokens = set(re.findall(r"[a-z0-9]{3,}", m_title)) - stop
+        m_all_tokens = set(re.findall(r"[a-z0-9]{3,}", m_blob)) - stop
+
+        score = 0.0
+        # Strong weight for title word matches
+        for tok in (p_tokens & m_title_tokens):
+            score += max(4.0, len(tok) * 1.2)
+        # Good weight for topic/content token matches
+        for tok in (p_tokens & m_all_tokens):
+            score += max(2.0, len(tok) * 0.6)
+        # Stem prefix matching for morphological variants (e.g. "cluster"/"clustering", "regulariz")
+        for pt in p_tokens:
+            if len(pt) >= 5 and any(mt.startswith(pt[:5]) or pt.startswith(mt[:5]) for mt in m_all_tokens if len(mt) >= 5):
+                score += 2.0
+        # Exact phrase bonus for multi-word syllabus topics appearing in practical text
+        for raw_t in (mod.get("topics") or []):
+            rt_low = str(raw_t).strip().lower()
+            if len(rt_low) >= 6 and rt_low in p_low:
+                score += 12.0
+
+        if score > best_score:
+            best_score = score
+            best_mod_no = m_num
+
+    return best_mod_no
+
+
+def generate_practicals_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Generates lab practicals (Section 9, Table 80) mapped to modules strictly by TOPIC MATCHING
+    (never by row index!) and assigned that module's owning CO from Phase A co_module_map.
+    Explicitly marks PBL (Yes/No) and Newly Added (Yes/No).
+    """
+    modules = get_canonical_modules(context)
+    cos = context.get("course_outcomes") or []
+    derived = get_shared_mapping_data(context) or {}
+    co_mod_map = derived.get("co_module_map") or {}
+    mod_to_co: Dict[int, str] = {}
+    for cid, m_nums in co_mod_map.items():
+        for mn in m_nums:
+            mod_to_co.setdefault(int(mn), cid)
+    mod_by_no = {int(m.get("module_no") or (idx + 1)): m for idx, m in enumerate(modules)}
+
+    ds_pracs = (context.get("detailed_syllabus_sections") or {}).get("practicals") or []
+    raw_practicals = (
+        context.get("practicals")
+        or context.get("lab_practicals")
+        or context.get("lab_experiments")
+        or context.get("experiments")
+        or ds_pracs
+        or []
+    )
+
+    def _is_pbl(title_s: str, raw_pbl: Any) -> str:
+        s = str(raw_pbl or "").strip().lower()
+        if s in ("yes", "y", "true", "✔"):
+            return "Yes"
+        if s in ("no", "n", "false"):
+            return "No"
+        if any(k in title_s.lower() for k in ("project", "capstone", "design", "end-to-end", "mini project", "case study", "workshop")):
+            return "Yes"
+        return "No"
+
+    def _is_newly_added(raw_new: Any) -> str:
+        s = str(raw_new or "").strip().lower()
+        return "Yes" if s in ("yes", "y", "true", "✔") else "No"
+
+    res: List[Dict[str, Any]] = []
     if raw_practicals and isinstance(raw_practicals, list):
-        res = []
-        for i, p in enumerate(raw_practicals[:10]):
-            res.append({
-                "no": str(i + 1),
-                "mod": str(p.get("module") or p.get("mod") or ((i // 2) + 1)),
-                "title": str(p.get("title") or p.get("name") or f"Lab Experiment {i+1}"),
-                "pbl": str(p.get("pbl") or "NA"),
-                "newly_added": str(p.get("newly_added") or "NA"),
-                "topic": str(p.get("topic") or p.get("title") or f"Practical Study {i+1}"),
-                "co": str(p.get("co") or f"CO{min((i // 2) + 1, 6)}"),
-            })
-        if len(res) == 10:
+        for i, p in enumerate(raw_practicals[:12]):
+            if isinstance(p, dict):
+                p_title = str(p.get("title") or p.get("name") or p.get("experiment_name") or p.get("topic") or f"Lab Experiment {i+1}").strip()
+                p_topic = str(p.get("topic") or p_title).strip()
+                matched_mod = _match_practical_to_module(f"{p_title} {p_topic}", modules, fallback_idx=i % max(1, len(modules)))
+                mod_co = mod_to_co.get(matched_mod) or f"CO{min(matched_mod, max(1, len(cos) or 6))}"
+                res.append({
+                    "no": str(i + 1),
+                    "mod": str(matched_mod),
+                    "title": p_title,
+                    "pbl": _is_pbl(p_title, p.get("pbl")),
+                    "newly_added": _is_newly_added(p.get("newly_added")),
+                    "topic": p_topic,
+                    "co": mod_co,
+                })
+            elif isinstance(p, str) and p.strip():
+                p_title = p.strip()
+                matched_mod = _match_practical_to_module(p_title, modules, fallback_idx=i % max(1, len(modules)))
+                mod_co = mod_to_co.get(matched_mod) or f"CO{min(matched_mod, max(1, len(cos) or 6))}"
+                res.append({
+                    "no": str(i + 1),
+                    "mod": str(matched_mod),
+                    "title": p_title,
+                    "pbl": _is_pbl(p_title, None),
+                    "newly_added": "No",
+                    "topic": p_title,
+                    "co": mod_co,
+                })
+        if res:
             return res
 
-    modules = context.get("modules") or []
-    cos = context.get("course_outcomes") or []
-
-    res = []
-    for i in range(10):
-        mod_idx = (i % len(modules)) if modules else 0
-        mod_title = modules[mod_idx].get("title", f"Module {mod_idx+1}") if modules else f"Module {mod_idx+1}"
-        co_idx = min(i // 2, len(cos) - 1) if cos else 0
-        co_code = cos[co_idx].get("code", f"CO{min((i // 2) + 1, 6)}") if cos else f"CO{min((i // 2) + 1, 6)}"
-        res.append({
-            "no": str(i + 1),
-            "mod": str(mod_idx + 1),
-            "title": f"Laboratory Exercise {i+1}: Practical Investigation of {mod_title}",
-            "pbl": "NA",
-            "newly_added": "NA",
-            "topic": f"Implementation and testing of {mod_title}",
-            "co": co_code,
-        })
+    # Fallback when no practical list was uploaded: derive module-grounded labs (covering all modules in order)
+    if modules:
+        target_labs = min(10, max(len(modules), 6))
+        for i in range(target_labs):
+            mod = modules[i % len(modules)]
+            m_num = int(mod.get("module_no") or ((i % len(modules)) + 1))
+            m_title = str(mod.get("title") or f"Module {m_num}").strip()
+            topics = [str(t).strip() for t in (mod.get("topics") or []) if str(t).strip()]
+            pick_topic = topics[(i // len(modules)) % len(topics)] if topics else m_title
+            p_title = f"Implement and evaluate {pick_topic} ({m_title})"
+            mod_co = mod_to_co.get(m_num) or f"CO{min(m_num, max(1, len(cos) or 6))}"
+            res.append({
+                "no": str(i + 1),
+                "mod": str(m_num),
+                "title": p_title,
+                "pbl": "Yes" if i >= target_labs - 2 else "No",
+                "newly_added": "No",
+                "topic": pick_topic,
+                "co": mod_co,
+            })
     return res
+
+
+def generate_pedagogical_activities_data(
+    context: Dict[str, Any],
+    assignments: List[Dict[str, Any]],
+    tests: List[Dict[str, Any]],
+    practicals: List[Dict[str, Any]],
+    papers: List[Dict[str, Any]],
+    moocs: List[Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    """Generates Section 10 (Table 82) pedagogical activities with one-line details drawn directly
+    from the course's actual assessment, practical, research-paper, and MOOC plan.
+    """
+    existing = context.get("pedagogical_activities") or []
+    clean_existing: List[Dict[str, str]] = []
+    for pa in existing:
+        if isinstance(pa, dict):
+            act = str(pa.get("activity") or "").strip()
+            if act and act.lower() not in ("na", "none", "-"):
+                clean_existing.append({
+                    "type": str(pa.get("type") or "Active Learning").strip(),
+                    "activity": act,
+                    "beneficiaries": str(pa.get("beneficiaries") or "All enrolled students").strip(),
+                    "remarks": str(pa.get("remarks") or "Planned in AAP").strip(),
+                })
+    if clean_existing:
+        return clean_existing
+
+    rows: List[Dict[str, str]] = []
+    if assignments:
+        rows.append({
+            "type": "✔ Assignments / Problem Sets",
+            "activity": f"{len(assignments)} weekly assignments covering Modules 1–{len(get_canonical_modules(context)) or 6} (Section 7).",
+            "beneficiaries": "All enrolled students",
+            "remarks": f"Spaced weekly ({assignments[0].get('given_week', 'Week 1')} to {assignments[-1].get('submit_week', 'Week 13')})",
+        })
+    pq = next((t for t in tests if t.get("name") == "Pop Quiz" and t.get("dates") != "NA"), None)
+    cw = next((t for t in tests if t.get("name") == "Crossword" and t.get("dates") != "NA"), None)
+    if pq or cw:
+        rows.append({
+            "type": "✔ Pop Quiz & Technical Crossword",
+            "activity": f"In-class Pop Quiz ({pq['dates'] if pq else 'Planned'}) and Technical Crossword ({cw['dates'] if cw else 'Planned'}) (Section 8).",
+            "beneficiaries": "All enrolled students",
+            "remarks": "Part of Theory ISA evaluation",
+        })
+    if practicals:
+        pbl_cnt = sum(1 for p in practicals if p.get("pbl") == "Yes")
+        rows.append({
+            "type": "✔ Hands-on Laboratory & PBL",
+            "activity": f"{len(practicals)} topic-matched lab experiments ({pbl_cnt} PBL-tagged) aligned with module COs (Section 9).",
+            "beneficiaries": "All enrolled lab batches",
+            "remarks": "Assessed under Practical ISA",
+        })
+    if papers:
+        rows.append({
+            "type": "✔ Research Paper Reading & Summary",
+            "activity": f"Guided critique and problem-statement derivation from {len(papers)} verified research papers (Sections 4.d–4.e).",
+            "beneficiaries": "All enrolled students",
+            "remarks": "Mapped to assignments / mini-project",
+        })
+    if moocs:
+        rows.append({
+            "type": "✔ Self-Learning via MOOCs",
+            "activity": f"Curated online course reinforcement across {len(moocs)} verified MOOC platform links (Section 4.p).",
+            "beneficiaries": "All enrolled students",
+            "remarks": "Supports self-learning & lifelong learning",
+        })
+    return rows
 
 
 def sanitize_document_text(doc: docx.Document) -> None:
