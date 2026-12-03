@@ -9,7 +9,12 @@ import { generateApi, saveActiveGenerationJob, getActiveGenerationJob, type Gene
 const POLL_MS = 1500;
 
 function countByStatus(progress: Record<string, string>, want: string): number {
-  return Object.values(progress).filter((v) => v === want || v.startsWith(`${want}:`)).length;
+  return Object.values(progress).filter((v) => {
+    if (want === "complete") {
+      return v === "complete" || v.startsWith("skipped");
+    }
+    return v === want || v.startsWith(`${want}:`);
+  }).length;
 }
 
 export function ProcessingScreen() {
@@ -74,6 +79,12 @@ export function ProcessingScreen() {
         const next = await generateApi.status(jobId);
         if (cancelled) return;
         setJob(next);
+        if (next.status === "complete" || next.status === "failed") {
+          if (pollRef.current) {
+            window.clearInterval(pollRef.current);
+            pollRef.current = null;
+          }
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Unable to fetch generation status.");
@@ -131,12 +142,14 @@ export function ProcessingScreen() {
             )}
           </div>
 
-          {error && (
-            <div className="mb-6 p-4 rounded-xl flex items-center gap-3" style={{ ...T.cardStyle, borderColor: T.status.danger.border, background: T.status.danger.bg }}>
-              <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: T.status.danger.text }} />
-              <div>
-                <p className="text-sm font-medium" style={{ color: T.status.danger.text }}>Something went wrong</p>
-                <p className="text-xs" style={{ color: T.status.danger.text }}>{error}</p>
+          {(error || (isFailed && job?.error)) && (
+            <div className="mb-6 p-4 rounded-xl flex items-start gap-3" style={{ ...T.cardStyle, borderColor: T.status.danger.border, background: T.status.danger.bg }}>
+              <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.danger.text }} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium" style={{ color: T.status.danger.text }}>Generation Error</p>
+                <p className="text-xs mt-1 whitespace-pre-wrap break-words font-mono" style={{ color: T.status.danger.text }}>
+                  {error || job?.error}
+                </p>
               </div>
             </div>
           )}
@@ -162,17 +175,39 @@ export function ProcessingScreen() {
                   >
                     <span style={{ color: T.textPrimary }}>{agent}</span>
                     <StatusBadge
-                      variant={status.startsWith("failed") ? "failed" : status === "complete" ? "success" : "running"}
+                      variant={
+                        status.startsWith("failed")
+                          ? "failed"
+                          : status === "complete" || status.startsWith("skipped")
+                          ? "success"
+                          : "running"
+                      }
                       label={status}
                     />
                   </div>
                 ))}
                 {Object.keys(job.progress).length === 0 && (
-                  <p className="text-sm" style={{ color: T.textSecondary }}>No agents have reported in yet.</p>
+                  <p className="text-sm" style={{ color: T.textSecondary }}>
+                    {isFailed && job.error
+                      ? `Pipeline stopped before dispatching agents: ${job.error}`
+                      : "No agents have reported in yet."}
+                  </p>
                 )}
               </div>
             )}
           </div>
+
+          {isFailed && (
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => navigate(courseId ? `/upload?course=${courseId}` : "/upload")}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium shadow-sm"
+                style={{ background: T.accent, color: T.textOnAccent }}
+              >
+                Back to AAP Setup & Retry
+              </button>
+            </div>
+          )}
 
           {job && (isDone || isRunning) && courseId && (
             <div className="mt-6 flex justify-end">

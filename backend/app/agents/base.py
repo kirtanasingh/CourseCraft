@@ -332,6 +332,7 @@ class BaseAgent(ABC):
         ]
 
         current_completion_tokens = max_completion_tokens or settings.GROQ_MAX_COMPLETION_TOKENS
+        current_json_mode = json_mode
         last_error: Exception | None = None
         raw: str | None = None
 
@@ -342,7 +343,7 @@ class BaseAgent(ABC):
                     model=self.model,
                     messages=messages,
                     temperature=temperature,
-                    json_mode=json_mode,
+                    json_mode=current_json_mode,
                     max_retries=max_retries,
                     max_completion_tokens=current_completion_tokens,
                 )
@@ -378,6 +379,18 @@ class BaseAgent(ABC):
                 })
             except Exception as e:  # Groq API errors, rate limits, etc.
                 last_error = e
+                # Groq server-side JSON mode occasionally rejects valid-ish model output
+                # (e.g. `json_validate_failed`). Fall back to client-side JSON parsing + json_repair.
+                if current_json_mode and "json_validate_failed" in str(e):
+                    get_agent_metrics()["json_retries"] += 1
+                    current_json_mode = False
+                    current_completion_tokens = min(int(current_completion_tokens * 1.5), 8000)
+                    logger.warning(
+                        "[%s] Groq server json_validate_failed on attempt %d; retrying with client-side JSON parsing.",
+                        self.name,
+                        attempt + 1,
+                    )
+                    continue
                 break
 
         raw_snippet = (raw or "").strip()

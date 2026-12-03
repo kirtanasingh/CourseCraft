@@ -5,7 +5,7 @@ import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -127,170 +127,179 @@ def run_pipeline(
     # Phase 3: Check if this course has confirmed Programme Structure facts + Approved Detailed Syllabus.
     # If so, hydrate deterministic sections (parsed_syllabus, parsed_marking_scheme, COs, LOs, PIs,
     # CO-PO, CO-PSO, Annexure) directly and SKIP agents that would invent/regenerate them (A1, A2, A4, A5).
-    course_uuid_pre = uuid.UUID(course_meta.course_id)
-    course_pre = db.get(Course, course_uuid_pre)
-    pre_snap = course_pre.context_snapshot if (course_pre and isinstance(course_pre.context_snapshot, dict)) else {}
-    hydrated_fixed: Optional[dict] = None
-    approved_ds_content: Optional[dict] = None
-    approved_ds_id = pre_snap.get("approved_detailed_syllabus_id")
-    if approved_ds_id:
-        try:
-            from app.models.detailed_syllabus import DetailedSyllabus
-            ds_row = db.get(DetailedSyllabus, uuid.UUID(str(approved_ds_id)))
-            if ds_row and ds_row.status == "Approved" and isinstance(ds_row.content, dict):
-                approved_ds_content = ds_row.content
-        except Exception:
-            approved_ds_content = None
-
-    confirmed_sf_pre = pre_snap.get("confirmed_structure_facts")
-    if not (isinstance(confirmed_sf_pre, dict) and confirmed_sf_pre.get("confirmed")) and approved_ds_content:
-        emb = approved_ds_content.get("confirmed_structure_facts")
-        if isinstance(emb, dict) and emb.get("confirmed"):
-            confirmed_sf_pre = emb
-
-    if confirmed_sf_pre and approved_ds_content:
-        from app.services.aap_deterministic_hydrator import (
-            hydrate_aap_context_deterministically,
-            map_item_to_module_and_co,
-        )
-        from app.schemas.aap_context import (
-            CourseOutcome,
-            POPSOMapping,
-            ParsedMarkingScheme,
-            ParsedSyllabus,
-        )
-
-        hydrated_fixed = hydrate_aap_context_deterministically(
-            confirmed_structure_facts=confirmed_sf_pre,
-            approved_ds_content=approved_ds_content,
-            faculty_details=pre_snap.get("faculty_details"),
-            program=course_pre.program if course_pre else None,
-            academic_year=course_pre.academic_year if course_pre else None,
-            existing_context=pre_snap,
-        )
-
-        def _book_list_to_strs(items: Any) -> list[str]:
-            out: list[str] = []
-            for it in (items or []):
-                if isinstance(it, str) and it.strip():
-                    out.append(it.strip())
-                elif isinstance(it, dict):
-                    parts = [
-                        str(it.get("title") or "").strip(),
-                        str(it.get("authors") or it.get("author") or "").strip(),
-                        str(it.get("publisher") or "").strip(),
-                    ]
-                    joined = ", ".join(p for p in parts if p)
-                    if joined:
-                        out.append(joined)
-            return out
-
-        def _cell_to_corr_int(val: Any) -> int | None:
-            if isinstance(val, int) and val > 0:
-                return min(3, val)
-            s = str(val or "").strip()
-            if not s or s in ("-", "NA", "0"):
-                return None
-            if "/" in s:
-                try:
-                    num, den = s.split("/", 1)
-                    n, d = float(num.strip()), float(den.strip())
-                    if n <= 0 or d <= 0:
-                        return None
-                    ratio = n / d
-                    if ratio >= 0.15:
-                        return 3
-                    if ratio >= 0.08:
-                        return 2
-                    return 1
-                except Exception:
-                    return 1
+    try:
+        course_uuid_pre = uuid.UUID(course_meta.course_id)
+        course_pre = db.get(Course, course_uuid_pre)
+        pre_snap = course_pre.context_snapshot if (course_pre and isinstance(course_pre.context_snapshot, dict)) else {}
+        hydrated_fixed: Optional[dict] = None
+        approved_ds_content: Optional[dict] = None
+        approved_ds_id = pre_snap.get("approved_detailed_syllabus_id")
+        if approved_ds_id:
             try:
-                iv = int(float(s))
-                return min(3, max(1, iv)) if iv > 0 else None
-            except Exception:
-                return None
+                from app.models.detailed_syllabus import DetailedSyllabus
+                ds_row = db.get(DetailedSyllabus, uuid.UUID(str(approved_ds_id)))
+                if ds_row and ds_row.status == "Approved" and isinstance(ds_row.content, dict):
+                    approved_ds_content = ds_row.content
+            except Exception as ds_load_err:
+                logger.warning("Could not load approved DetailedSyllabus %s: %s", approved_ds_id, ds_load_err)
+                approved_ds_content = None
 
-        # Seed FIXED context fields with exact AAPContext Pydantic models so every
-        # downstream LLM agent receives approved facts & Detailed Syllabus cleanly.
-        ps_dict = hydrated_fixed.get("parsed_syllabus") or {}
-        raw_units = []
-        keywords: list[str] = []
-        for m in (hydrated_fixed.get("modules") or []):
-            if not isinstance(m, dict):
-                continue
-            m_topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
-            raw_units.append({
-                "module_number": m.get("module_no") or m.get("module_number"),
-                "title": str(m.get("title") or "").strip(),
-                "hours": int(m.get("hours") or 0),
-                "topics": m_topics,
-                "content": str(m.get("content") or "").strip(),
-            })
-            if m.get("title"):
-                keywords.append(str(m["title"]).strip())
-            keywords.extend(m_topics[:4])
+        confirmed_sf_pre = pre_snap.get("confirmed_structure_facts")
+        if not (isinstance(confirmed_sf_pre, dict) and confirmed_sf_pre.get("confirmed")) and approved_ds_content:
+            emb = approved_ds_content.get("confirmed_structure_facts")
+            if isinstance(emb, dict) and emb.get("confirmed"):
+                confirmed_sf_pre = emb
 
-        context.parsed_syllabus = ParsedSyllabus(
-            raw_units=raw_units,
-            textbooks=_book_list_to_strs(ps_dict.get("textbooks")),
-            references=_book_list_to_strs(ps_dict.get("references")),
-            prerequisites=[str(p).strip() for p in (ps_dict.get("prerequisites") or []) if str(p).strip()],
-            keywords=list(dict.fromkeys(keywords))[:30],
-        )
-
-        pms_dict = hydrated_fixed.get("parsed_marking_scheme") or {}
-        context.parsed_marking_scheme = ParsedMarkingScheme(
-            components=list(pms_dict.get("components") or []),
-            total_marks=pms_dict.get("total_marks"),
-            passing_criteria=str(pms_dict.get("passing_criteria") or "") or None,
-        )
-
-        context.course_outcomes = [
-            CourseOutcome(
-                co_id=str(c.get("co_id") or f"CO{i+1}").upper(),
-                statement=str(c.get("statement") or ""),
-                blooms_level=str(c.get("blooms_level") or c.get("bloom_level") or "apply").lower()[:16],
+        if confirmed_sf_pre and approved_ds_content:
+            from app.services.aap_deterministic_hydrator import (
+                hydrate_aap_context_deterministically,
+                map_item_to_module_and_co,
             )
-            for i, c in enumerate(hydrated_fixed["course_outcomes"])
-            if isinstance(c, dict)
-        ]
+            from app.schemas.aap_context import (
+                CourseOutcome,
+                POPSOMapping,
+                ParsedMarkingScheme,
+                ParsedSyllabus,
+            )
 
-        context.learning_outcomes = [
-            (
-                str(lo.get("formatted") or f"{lo.get('id', '')} {lo.get('text', '')}".strip())
-                if isinstance(lo, dict)
-                else str(lo).strip()
+            hydrated_fixed = hydrate_aap_context_deterministically(
+                confirmed_structure_facts=confirmed_sf_pre,
+                approved_ds_content=approved_ds_content,
+                faculty_details=pre_snap.get("faculty_details") if isinstance(pre_snap.get("faculty_details"), dict) else {},
+                program=course_pre.program if course_pre else None,
+                academic_year=course_pre.academic_year if course_pre else None,
+                existing_context=pre_snap,
             )
-            for lo in (hydrated_fixed.get("learning_outcomes") or [])
-            if lo
-        ]
 
-        derived_m = hydrated_fixed["derived_mappings"]
-        co_po_src = derived_m.get("co_po_matrix") or derived_m.get("co_po") or {}
-        co_pso_src = derived_m.get("co_pso_matrix") or derived_m.get("co_pso") or {}
-        context.co_po_mapping = [
-            POPSOMapping(
-                co_id=str(co),
-                mappings={
-                    str(k): lvl
-                    for k, v in (row.items() if isinstance(row, dict) else [])
-                    if (lvl := _cell_to_corr_int(v)) is not None
-                },
+            def _book_list_to_strs(items: Any) -> list[str]:
+                out: list[str] = []
+                for it in (items or []):
+                    if isinstance(it, str) and it.strip():
+                        out.append(it.strip())
+                    elif isinstance(it, dict):
+                        parts = [
+                            str(it.get("title") or "").strip(),
+                            str(it.get("authors") or it.get("author") or "").strip(),
+                            str(it.get("publisher") or "").strip(),
+                        ]
+                        joined = ", ".join(p for p in parts if p)
+                        if joined:
+                            out.append(joined)
+                return out
+
+            def _cell_to_corr_int(val: Any) -> Optional[int]:
+                if isinstance(val, int) and val > 0:
+                    return min(3, val)
+                s = str(val or "").strip()
+                if not s or s in ("-", "NA", "0"):
+                    return None
+                if "/" in s:
+                    try:
+                        num, den = s.split("/", 1)
+                        n, d = float(num.strip()), float(den.strip())
+                        if n <= 0 or d <= 0:
+                            return None
+                        ratio = n / d
+                        if ratio >= 0.15:
+                            return 3
+                        if ratio >= 0.08:
+                            return 2
+                        return 1
+                    except Exception:
+                        return 1
+                try:
+                    iv = int(float(s))
+                    return min(3, max(1, iv)) if iv > 0 else None
+                except Exception:
+                    return None
+
+            # Seed FIXED context fields with exact AAPContext Pydantic models so every
+            # downstream LLM agent receives approved facts & Detailed Syllabus cleanly.
+            ps_dict = hydrated_fixed.get("parsed_syllabus") or {}
+            raw_units = []
+            keywords: list[str] = []
+            for m in (hydrated_fixed.get("modules") or []):
+                if not isinstance(m, dict):
+                    continue
+                m_topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
+                raw_units.append({
+                    "module_number": m.get("module_no") or m.get("module_number"),
+                    "title": str(m.get("title") or "").strip(),
+                    "hours": int(m.get("hours") or 0),
+                    "topics": m_topics,
+                    "content": str(m.get("content") or "").strip(),
+                })
+                if m.get("title"):
+                    keywords.append(str(m["title"]).strip())
+                keywords.extend(m_topics[:4])
+
+            context.parsed_syllabus = ParsedSyllabus(
+                raw_units=raw_units,
+                textbooks=_book_list_to_strs(ps_dict.get("textbooks")),
+                references=_book_list_to_strs(ps_dict.get("references")),
+                prerequisites=[str(p).strip() for p in (ps_dict.get("prerequisites") or []) if str(p).strip()],
+                keywords=list(dict.fromkeys(keywords))[:30],
             )
-            for co, row in co_po_src.items()
-        ]
-        context.co_pso_mapping = [
-            POPSOMapping(
-                co_id=str(co),
-                mappings={
-                    str(k): lvl
-                    for k, v in (row.items() if isinstance(row, dict) else [])
-                    if (lvl := _cell_to_corr_int(v)) is not None
-                },
+
+            pms_dict = hydrated_fixed.get("parsed_marking_scheme") or {}
+            context.parsed_marking_scheme = ParsedMarkingScheme(
+                components=list(pms_dict.get("components") or []),
+                total_marks=pms_dict.get("total_marks"),
+                passing_criteria=str(pms_dict.get("passing_criteria") or "") or None,
             )
-            for co, row in co_pso_src.items()
-        ]
+
+            context.course_outcomes = [
+                CourseOutcome(
+                    co_id=str(c.get("co_id") or f"CO{i+1}").upper(),
+                    statement=str(c.get("statement") or ""),
+                    blooms_level=str(c.get("blooms_level") or c.get("bloom_level") or "apply").lower()[:16],
+                )
+                for i, c in enumerate(hydrated_fixed.get("course_outcomes") or [])
+                if isinstance(c, dict)
+            ]
+
+            context.learning_outcomes = [
+                (
+                    str(lo.get("formatted") or f"{lo.get('id', '')} {lo.get('text', '')}".strip())
+                    if isinstance(lo, dict)
+                    else str(lo).strip()
+                )
+                for lo in (hydrated_fixed.get("learning_outcomes") or [])
+                if lo
+            ]
+
+            derived_m = hydrated_fixed.get("derived_mappings") or {}
+            co_po_src = derived_m.get("co_po_matrix") or derived_m.get("co_po") or {}
+            co_pso_src = derived_m.get("co_pso_matrix") or derived_m.get("co_pso") or {}
+            context.co_po_mapping = [
+                POPSOMapping(
+                    co_id=str(co),
+                    mappings={
+                        str(k): lvl
+                        for k, v in (row.items() if isinstance(row, dict) else [])
+                        if (lvl := _cell_to_corr_int(v)) is not None
+                    },
+                )
+                for co, row in co_po_src.items()
+            ]
+            context.co_pso_mapping = [
+                POPSOMapping(
+                    co_id=str(co),
+                    mappings={
+                        str(k): lvl
+                        for k, v in (row.items() if isinstance(row, dict) else [])
+                        if (lvl := _cell_to_corr_int(v)) is not None
+                    },
+                )
+                for co, row in co_pso_src.items()
+            ]
+    except Exception as setup_err:
+        logger.exception("Pipeline setup / hydration failed for job %s: %s", job_id, setup_err)
+        job.status = "failed"
+        job.error = f"Pipeline setup failed ({type(setup_err).__name__}): {setup_err}"
+        job.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        raise
 
     # True dependency DAG matching each agent's exact reads from AAPContext
     if hydrated_fixed is not None:
@@ -309,13 +318,17 @@ def run_pipeline(
             (RubricBuilderAgent(), ["A7_AssignmentGenerator", "A9_LabActivity"]),
             (NBAComplianceAgent(), ["A8_AssessmentPlanner"]),
         ]
-        completed: set[str] = {
+        skipped_agents: set[str] = {
             "A1_SyllabusParser",
             "A2_MarkingSchemeParser",
             "A4_COGenerator",
             "A5_COPOMapper",
         }
-        job.progress = {name: "complete" for name in completed}
+        completed: set[str] = set(skipped_agents)
+        job.progress = {
+            name: "skipped (from approved Detailed Syllabus)"
+            for name in sorted(skipped_agents)
+        }
         db.commit()
     else:
         dag_spec = [

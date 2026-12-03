@@ -282,7 +282,11 @@ def generation_status(
     if job.status == "queued" and elapsed_seconds >= 3.0:
         _dispatch_generation_job(str(job.id), str(job.course_id))
 
-    completed_agents = sum(1 for v in progress.values() if v == "complete")
+    def _is_done_agent(val: object) -> bool:
+        s = str(val or "")
+        return s == "complete" or s.startswith("skipped")
+
+    completed_agents = sum(1 for v in progress.values() if _is_done_agent(v))
     total_agents = job.total_agents or 17
     if job.status in ("complete", "failed"):
         est_remaining = 0.0
@@ -291,7 +295,7 @@ def generation_status(
     else:
         # Estimate remaining time from remaining critical-path agents weighted by actual pace
         remaining_weight = sum(
-            secs for key, secs in _AGENT_AVG_SECONDS.items() if progress.get(key) != "complete"
+            secs for key, secs in _AGENT_AVG_SECONDS.items() if not _is_done_agent(progress.get(key))
         )
         # Parallelism factor (~2.8x concurrent DAG execution)
         dag_est = remaining_weight / 2.8

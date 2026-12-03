@@ -42,7 +42,7 @@ const AGENT_LABEL_BY_KEY = Object.fromEntries(ALL_AGENTS.map((a) => [a.key, `${a
 
 function resolveStatus(value: string | undefined, jobStatus: GenerationJobStatus["status"] | undefined): AgentStatus {
   if (value?.startsWith("failed:")) return "failed";
-  if (value === "complete") return "completed";
+  if (value === "complete" || value?.startsWith("skipped")) return "completed";
   if (value === "running") return "running";
   if (jobStatus === "complete") return "completed";
   return "pending";
@@ -231,6 +231,8 @@ export function AgentsScreen() {
       status,
       detail: raw?.startsWith("failed:")
         ? raw.replace(/^failed:\s*/, "")
+        : raw?.startsWith("skipped")
+        ? raw
         : status === "running"
         ? "Working now — updating automatically."
         : status === "completed"
