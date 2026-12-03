@@ -118,6 +118,44 @@ def start_generation(
 ):
     course = _assert_owns_course(db, course_id, user)
 
+    # Phase 3 gate: block AAP generation unless Programme Structure facts are confirmed
+    # AND an Approved Detailed Syllabus is linked (legacy syllabus/marking-scheme upload path
+    # is hidden behind ENABLE_LEGACY_AAP_UPLOAD=1, OFF by default).
+    legacy_mode = os.getenv("ENABLE_LEGACY_AAP_UPLOAD", "").strip().lower() in ("1", "true", "yes")
+    from app.api.routes.structure import (
+        load_saved_structure_facts_for_course,
+        persist_structure_facts_for_job,
+    )
+    from app.models.detailed_syllabus import DetailedSyllabus
+
+    snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    saved_facts = load_saved_structure_facts_for_course(db, course)
+    approved_ds_id = snap.get("approved_detailed_syllabus_id")
+    approved_ds = None
+    if approved_ds_id:
+        try:
+            approved_ds = db.get(DetailedSyllabus, uuid.UUID(str(approved_ds_id)))
+        except (ValueError, TypeError):
+            approved_ds = None
+
+    # If the Approved Detailed Syllabus itself carries confirmed structure facts, reuse them without re-scanning
+    if not saved_facts and approved_ds and isinstance(approved_ds.content, dict):
+        embedded_sf = approved_ds.content.get("confirmed_structure_facts")
+        if isinstance(embedded_sf, dict) and embedded_sf.get("confirmed"):
+            saved_facts = embedded_sf
+
+    if not legacy_mode:
+        if not saved_facts or not saved_facts.get("confirmed"):
+            raise HTTPException(
+                status_code=400,
+                detail="AAP generation is blocked: Programme Structure facts must be confirmed first (via ExtractedFactsCard or an Approved Detailed Syllabus).",
+            )
+        if not approved_ds or approved_ds.status != "Approved":
+            raise HTTPException(
+                status_code=400,
+                detail="AAP generation is blocked: select an Approved Detailed Syllabus version first (approve it in Detailed Syllabus Studio).",
+            )
+
     # A generation is a background job, not a page-bound request. Reuse an
     # already queued/running job so refreshes, back navigation, or double
     # clicks never restart the pipeline at A1 or spend the Groq budget twice.
@@ -142,11 +180,6 @@ def start_generation(
     db.refresh(job)
 
     # Freeze confirmed Programme Structure facts with this job so later steps never re-scan
-    from app.api.routes.structure import (
-        load_saved_structure_facts_for_course,
-        persist_structure_facts_for_job,
-    )
-    saved_facts = load_saved_structure_facts_for_course(db, course)
     if saved_facts:
         persist_structure_facts_for_job(str(job.id), saved_facts)
 

@@ -1,18 +1,45 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { PipelineStepper } from "../components/PipelineStepper";
-import { Upload, FileText, CheckCircle2, X, Copy, AlertCircle, Loader2, Lock, Plus, Trash2, Clock } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  BookOpenCheck,
+  CheckCircle2,
+  Clock,
+  FileText,
+  FileUp,
+  Loader2,
+  Lock,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { courseApi, structureApi, uploadApi, type ConfirmedStructureFacts, type CourseDetailResponse, type OfficeHourEntry } from "../lib/api";
+import {
+  courseApi,
+  detailedSyllabusApi,
+  structureApi,
+  uploadApi,
+  type ConfirmedStructureFacts,
+  type CourseDetailResponse,
+  type DetailedSyllabusListItem,
+  type FacultyDetailsPayload,
+  type OfficeHourEntry,
+} from "../lib/api";
 import { ExtractedFactsCard } from "../components/ExtractedFactsCard";
 import { useAuth } from "../context/AuthContext";
-
 import { StatusBadge } from "../components/ThemeComponents";
+
+// Legacy separate syllabus + marking-scheme upload path is OFF by default.
+const ENABLE_LEGACY_AAP_UPLOAD =
+  String(import.meta.env.VITE_ENABLE_LEGACY_AAP_UPLOAD ?? "").toLowerCase() === "true";
 
 type UploadCourseDetail = CourseDetailResponse & {
   semester?: string;
@@ -28,6 +55,15 @@ const PROGRAMS = [
   "B.Tech in Electronics and Telecommunication",
   "B.Tech in Biomedical Engineering",
 ];
+
+function semesterToEngYear(sem: string): string {
+  const n = Number(sem);
+  if (n === 1 || n === 2) return "FE";
+  if (n === 3 || n === 4) return "SE";
+  if (n === 5 || n === 6) return "TE";
+  if (n === 7 || n === 8) return "BE";
+  return "";
+}
 
 function statusLabel(status: string | undefined): string {
   switch (status) {
@@ -48,9 +84,16 @@ export function UploadScreen() {
   const urlCourseId = searchParams.get("course");
   const T = useTheme();
   const { user } = useAuth();
+
   const INPUT_STYLE = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.inputColor };
   const READONLY_STYLE = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.textSecondary };
-  const SELECT_STYLE: React.CSSProperties = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.inputColor, border: `1px solid ${T.inputBorder}` };
+  const SELECT_STYLE: React.CSSProperties = {
+    background: T.inputBg,
+    borderColor: T.inputBorder,
+    borderRadius: "8px",
+    color: T.inputColor,
+    border: `1px solid ${T.inputBorder}`,
+  };
   const LABEL_STYLE: React.CSSProperties = {
     color: T.textAccent,
     textTransform: "uppercase",
@@ -58,34 +101,49 @@ export function UploadScreen() {
     letterSpacing: "0.08em",
     fontWeight: 600,
   };
-  const [syllabusFile, setSyllabusFile] = useState<File | null>(null);
-  const [markingFile, setMarkingFile] = useState<File | null>(null);
-  const [facultyName, setFacultyName] = useState(user?.full_name ?? "");
+
+  // Approved Detailed Syllabus state
+  const [approvedSyllabi, setApprovedSyllabi] = useState<DetailedSyllabusListItem[]>([]);
+  const [loadingSyllabi, setLoadingSyllabi] = useState(true);
+  const [selectedApprovedDsId, setSelectedApprovedDsId] = useState<string>("");
+  const [importingExistingDs, setImportingExistingDs] = useState(false);
+  const importDsInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Confirmed Programme Structure facts (reused from Approved Detailed Syllabus or scanned per run)
+  const [confirmedStructureFacts, setConfirmedStructureFacts] = useState<ConfirmedStructureFacts | null>(null);
+
+  // Course metadata (NO credit input anywhere — credits come strictly from confirmed structure facts)
   const [courseName, setCourseName] = useState("");
   const [courseCode, setCourseCode] = useState("");
   const [semester, setSemester] = useState("");
   const [academicYear, setAcademicYear] = useState("2026-27");
-  const [teachingHours, setTeachingHours] = useState("");
-  const [credits, setCredits] = useState("");
-  const [prerequisites, setPrerequisites] = useState("");
-  const [program, setProgram] = useState("");
+  const [program, setProgram] = useState("B.Tech in Information Technology");
+
+  // Faculty Details Form (names, divisions, batches, office hours, semester dates, cluster mentor, past results)
+  const [facultyName, setFacultyName] = useState(user?.full_name ?? "");
+  const [divisionsText, setDivisionsText] = useState("");
+  const [batchesText, setBatchesText] = useState("");
+  const [semesterStartDate, setSemesterStartDate] = useState("");
+  const [semesterEndDate, setSemesterEndDate] = useState("");
+  const [clusterMentor, setClusterMentor] = useState("");
+  const [pastResultYear, setPastResultYear] = useState("");
+  const [pastPassPercent, setPastPassPercent] = useState("");
+  const [pastRemarks, setPastRemarks] = useState("");
   const [officeHours, setOfficeHours] = useState<OfficeHourEntry[]>([
     { division: "", day: "", time: "", venue: "" },
   ]);
-  const [courseId, setCourseId] = useState<string | null>(null);
+
+  // Legacy-only file upload state (hidden behind ENABLE_LEGACY_AAP_UPLOAD=true, OFF by default)
+  const [syllabusFile, setSyllabusFile] = useState<File | null>(null);
+  const [markingFile, setMarkingFile] = useState<File | null>(null);
   const [syllabusStatus, setSyllabusStatus] = useState<"idle" | "uploading" | "valid" | "invalid">("idle");
   const [markingStatus, setMarkingStatus] = useState<"idle" | "uploading" | "valid" | "invalid">("idle");
   const [syllabusError, setSyllabusError] = useState<string | null>(null);
   const [markingError, setMarkingError] = useState<string | null>(null);
-  const [syllabusStats, setSyllabusStats] = useState<{ pages: number; chunks: number } | null>(null);
-  const [markingStats, setMarkingStats] = useState<{ pages: number; chunks: number } | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmedStructureFacts, setConfirmedStructureFacts] = useState<ConfirmedStructureFacts | null>(null);
-  const courseCreationRef = useRef<Promise<string> | null>(null);
 
-  // Loading/lock state for when this screen is revisited for a course that
-  // already exists (via the stepper or a saved link), instead of always
-  // rendering a blank "new course" form.
+  const [courseId, setCourseId] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const courseCreationRef = useRef<Promise<string> | null>(null);
   const [loadingExisting, setLoadingExisting] = useState<boolean>(Boolean(urlCourseId));
   const [lockedCourse, setLockedCourse] = useState<UploadCourseDetail | null>(null);
 
@@ -96,6 +154,27 @@ export function UploadScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.full_name]);
 
+  // Load Approved Detailed Syllabi from Detailed Syllabus Studio
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingSyllabi(true);
+    detailedSyllabusApi
+      .list()
+      .then((list) => {
+        if (!cancelled) {
+          setApprovedSyllabi((list || []).filter((item) => item.status === "Approved"));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingSyllabi(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load existing draft/locked course when revisiting via ?course=<id>
   useEffect(() => {
     if (!urlCourseId) {
       setLoadingExisting(false);
@@ -107,32 +186,38 @@ export function UploadScreen() {
         const fetched = (await courseApi.get(urlCourseId)) as UploadCourseDetail;
         if (cancelled) return;
         if (fetched.status && fetched.status !== "draft") {
-          // Generation has already started (or finished) for this course:
-          // show a locked summary instead of an editable form, so Upload
-          // can never be re-triggered or duplicated once Generate AAP has
-          // been clicked.
           setLockedCourse(fetched);
         } else {
-          // Still a draft: resume editing the SAME course instead of
-          // silently creating a duplicate one when Generate AAP is clicked.
           setCourseId(fetched.id);
           setCourseName(fetched.course_name ?? "");
           setCourseCode(fetched.course_code ?? "");
           if (fetched.semester) setSemester(fetched.semester);
           if (fetched.program) setProgram(fetched.program);
           if (fetched.academic_year) setAcademicYear(fetched.academic_year);
-          if (fetched.teaching_hours != null) setTeachingHours(String(fetched.teaching_hours));
-          if (fetched.credits != null) setCredits(String(fetched.credits));
-          if (fetched.prerequisites) setPrerequisites(fetched.prerequisites);
           if (fetched.faculty_name) setFacultyName(fetched.faculty_name);
           if (Array.isArray(fetched.office_hours) && fetched.office_hours.length > 0) {
             setOfficeHours(fetched.office_hours);
           }
-          if (fetched.syllabus_path) setSyllabusStatus("valid");
-          if (fetched.marking_scheme_path) setMarkingStatus("valid");
           if (fetched.confirmed_structure_facts?.confirmed) {
             setConfirmedStructureFacts(fetched.confirmed_structure_facts);
           }
+          if (fetched.approved_detailed_syllabus_id) {
+            setSelectedApprovedDsId(fetched.approved_detailed_syllabus_id);
+          }
+          if (fetched.faculty_details) {
+            const fd = fetched.faculty_details;
+            if (fd.faculty_names) setFacultyName(fd.faculty_names);
+            if (Array.isArray(fd.divisions)) setDivisionsText(fd.divisions.join(", "));
+            if (Array.isArray(fd.batches)) setBatchesText(fd.batches.join(", "));
+            if (fd.semester_start_date) setSemesterStartDate(fd.semester_start_date);
+            if (fd.semester_end_date) setSemesterEndDate(fd.semester_end_date);
+            if (fd.cluster_mentor) setClusterMentor(fd.cluster_mentor);
+            if (fd.past_results?.previous_year) setPastResultYear(fd.past_results.previous_year);
+            if (fd.past_results?.pass_percentage) setPastPassPercent(fd.past_results.pass_percentage);
+            if (fd.past_results?.remarks) setPastRemarks(fd.past_results.remarks);
+          }
+          if (fetched.syllabus_path) setSyllabusStatus("valid");
+          if (fetched.marking_scheme_path) setMarkingStatus("valid");
         }
       } catch (err) {
         if (!cancelled) {
@@ -145,12 +230,62 @@ export function UploadScreen() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlCourseId]);
 
-  const requireCourseFields = () => {
-    if (!courseName.trim() || !courseCode.trim() || !semester.trim() || !program.trim()) {
-      throw new Error("Fill course name, course code, semester, and program before uploading files.");
+  // When faculty selects an Approved Detailed Syllabus, reuse its confirmed structure facts (no re-scan!)
+  const handleSelectApprovedSyllabus = async (syllabusId: string) => {
+    setSelectedApprovedDsId(syllabusId);
+    if (!syllabusId) return;
+    try {
+      const rec = await detailedSyllabusApi.get(syllabusId);
+      const hdr = rec.content?.header || {};
+      const sf = rec.content?.confirmed_structure_facts as ConfirmedStructureFacts | undefined;
+      if (hdr.course_name) setCourseName(String(hdr.course_name));
+      if (hdr.course_code) setCourseCode(String(hdr.course_code));
+      if (hdr.recommended_semester) setSemester(String(hdr.recommended_semester));
+      if (sf?.confirmed) {
+        setConfirmedStructureFacts(sf);
+        if (sf.course?.title) setCourseName(sf.course.title);
+        if (sf.course?.code) setCourseCode(sf.course.code);
+        if (sf.course?.preferred_semester != null) setSemester(String(sf.course.preferred_semester));
+        toast.success(`Loaded Approved Detailed Syllabus v${rec.version} & reused confirmed structure facts (no re-scan).`);
+      } else {
+        toast.info(`Loaded Approved Detailed Syllabus v${rec.version}. Confirm Programme Structure facts below.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load selected Detailed Syllabus.");
+    }
+  };
+
+  // Quick "Upload existing .docx" option inside AAP form
+  const handleImportExistingDsDocx = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportingExistingDs(true);
+    try {
+      const rec = await detailedSyllabusApi.importDocx(file, { program });
+      toast.info(
+        `Imported "${file.name}" as Draft v${rec.version}. Review & approve it in Detailed Syllabus Studio to unlock AAP generation.`,
+        {
+          action: {
+            label: "Open Studio",
+            onClick: () => navigate(`/detailed-syllabus?syllabus=${rec.id}`),
+          },
+        }
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to import Detailed Syllabus .docx.");
+    } finally {
+      setImportingExistingDs(false);
+      if (importDsInputRef.current) importDsInputRef.current.value = "";
+    }
+  };
+
+  const handleApplyStructureFacts = (facts: ConfirmedStructureFacts) => {
+    if (facts.course?.code) setCourseCode(facts.course.code);
+    if (facts.course?.title) setCourseName(facts.course.title);
+    if (facts.course?.preferred_semester != null) {
+      setSemester(String(facts.course.preferred_semester));
     }
   };
 
@@ -163,8 +298,23 @@ export function UploadScreen() {
         venue: oh.venue.trim(),
       }))
       .filter((oh) => oh.division || oh.day || oh.time || oh.venue);
-    const parsedHours = teachingHours.trim() ? Number(teachingHours) : undefined;
-    const parsedCredits = credits.trim() ? Number(credits) : undefined;
+
+    const facultyDetails: FacultyDetailsPayload = {
+      faculty_names: facultyName.trim(),
+      divisions: divisionsText.split(",").map((s) => s.trim()).filter(Boolean),
+      batches: batchesText.split(",").map((s) => s.trim()).filter(Boolean),
+      office_hours: cleanedOfficeHours,
+      semester_start_date: semesterStartDate.trim(),
+      semester_end_date: semesterEndDate.trim(),
+      cluster_mentor: clusterMentor.trim(),
+      past_results: {
+        previous_year: pastResultYear.trim() || undefined,
+        pass_percentage: pastPassPercent.trim() || undefined,
+        remarks: pastRemarks.trim() || undefined,
+      },
+    };
+
+    // NOTE: Intentionally NO `credits` field in payload — credits come strictly from confirmed structure facts.
     return {
       course_name: courseName.trim(),
       code: courseCode.trim(),
@@ -172,30 +322,25 @@ export function UploadScreen() {
       program: program.trim(),
       academic_year: academicYear.trim() || undefined,
       department: user?.department?.trim() || undefined,
-      teaching_hours: Number.isFinite(parsedHours) ? parsedHours : undefined,
-      credits: Number.isFinite(parsedCredits) ? parsedCredits : undefined,
-      prerequisites: prerequisites.trim() || undefined,
       faculty_name: facultyName.trim() || undefined,
       office_hours: cleanedOfficeHours,
       confirmed_structure_facts: confirmedStructureFacts?.confirmed ? confirmedStructureFacts : undefined,
+      approved_detailed_syllabus_id: selectedApprovedDsId || undefined,
+      faculty_details: facultyDetails,
     };
   };
 
   const ensureCourseId = async () => {
     if (courseId) return courseId;
-
-    if (courseCreationRef.current) {
-      return await courseCreationRef.current;
+    if (courseCreationRef.current) return await courseCreationRef.current;
+    if (!courseName.trim() || !courseCode.trim() || !semester.trim() || !program.trim()) {
+      throw new Error("Course name, code, semester, and program are required.");
     }
-
-    requireCourseFields();
-
     courseCreationRef.current = (async () => {
       const created = await courseApi.create(buildCoursePayload());
       setCourseId(created.id);
       return created.id;
     })();
-
     try {
       return await courseCreationRef.current;
     } finally {
@@ -203,160 +348,80 @@ export function UploadScreen() {
     }
   };
 
-  const resetFileState = (kind: "syllabus" | "marking") => {
+  // Legacy-only upload handlers (only mounted when VITE_ENABLE_LEGACY_AAP_UPLOAD === "true")
+  const handleLegacyUpload = async (kind: "syllabus" | "marking", e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     if (kind === "syllabus") {
-      setSyllabusFile(null);
-      setSyllabusStatus("idle");
-      setSyllabusError(null);
-      setSyllabusStats(null);
-    } else {
-      setMarkingFile(null);
-      setMarkingStatus("idle");
-      setMarkingError(null);
-      setMarkingStats(null);
-    }
-  };
-
-  const uploadAndValidate = async (kind: "syllabus" | "marking", file: File) => {
-    const id = await ensureCourseId();
-
-    if (kind === "syllabus") {
+      setSyllabusFile(file);
       setSyllabusStatus("uploading");
       setSyllabusError(null);
-      const result = await uploadApi.syllabus(id, file);
-      setSyllabusStatus("valid");
-      setSyllabusStats({ pages: result.pages_extracted, chunks: result.chunks_created });
-      if (result.validation_confidence !== "high") {
-        toast.info("Syllabus uploaded", { description: `Validation confidence: ${result.validation_confidence}` });
-      } else {
-        toast.success("Syllabus verified", { description: `${result.pages_extracted} page${result.pages_extracted > 1 ? "s" : ""} extracted · ${result.chunks_created} chunks indexed.` });
-      }
-      return result;
-    }
-
-    setMarkingStatus("uploading");
-    setMarkingError(null);
-    const result = await uploadApi.markingScheme(id, file);
-    setMarkingStatus("valid");
-    setMarkingStats({ pages: result.pages_extracted, chunks: result.chunks_created });
-    if (result.validation_confidence !== "high") {
-      toast.info("Marking scheme uploaded", { description: `Validation confidence: ${result.validation_confidence}` });
     } else {
-      toast.success("Marking scheme verified", { description: `${result.pages_extracted} page${result.pages_extracted > 1 ? "s" : ""} extracted · ${result.chunks_created} chunks indexed.` });
+      setMarkingFile(file);
+      setMarkingStatus("uploading");
+      setMarkingError(null);
     }
-    return result;
-  };
-
-  const handleSyllabusUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setSyllabusFile(file);
     try {
-      await uploadAndValidate("syllabus", file);
-    } catch (error) {
-      setSyllabusStatus("invalid");
-      const message = error instanceof Error ? error.message : "Unable to validate syllabus.";
-      setSyllabusError(message);
-      toast.error(message);
+      const id = await ensureCourseId();
+      if (kind === "syllabus") {
+        await uploadApi.syllabus(id, file);
+        setSyllabusStatus("valid");
+      } else {
+        await uploadApi.markingScheme(id, file);
+        setMarkingStatus("valid");
+      }
+      toast.success(`${kind === "syllabus" ? "Syllabus" : "Marking scheme"} uploaded (legacy mode).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Upload failed.";
+      if (kind === "syllabus") {
+        setSyllabusStatus("invalid");
+        setSyllabusError(msg);
+      } else {
+        setMarkingStatus("invalid");
+        setMarkingError(msg);
+      }
+      toast.error(msg);
     }
   };
 
-  const handleMarkingUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const blockReason = !selectedApprovedDsId && !ENABLE_LEGACY_AAP_UPLOAD
+    ? "Select an Approved Detailed Syllabus version (or import and approve one in Detailed Syllabus Studio)."
+    : !confirmedStructureFacts?.confirmed
+    ? "Upload the Programme Structure PDF and confirm the Extracted Facts card (or reuse confirmed facts from an Approved Detailed Syllabus)."
+    : !courseName.trim() || !courseCode.trim() || !semester.trim() || !program.trim()
+    ? "Confirm Course Name, Course Code, Semester, and Program."
+    : null;
 
-    setMarkingFile(file);
-    try {
-      await uploadAndValidate("marking", file);
-    } catch (error) {
-      setMarkingStatus("invalid");
-      const message = error instanceof Error ? error.message : "Unable to validate marking scheme.";
-      setMarkingError(message);
-      toast.error(message);
-    }
-  };
-
-  const handleClone = () => {
-    setCourseName("Data Warehousing and Mining");
-    setCourseCode("DWM301");
-    setSemester("5");
-    setAcademicYear("2025-26");
-    setTeachingHours("60");
-    setCredits("4");
-    setPrerequisites("Database Management Systems, SQL, Data Structures");
-    setProgram("B.Tech in Information Technology");
-    toast.success("Cloned from DWM301 - Data Warehousing and Mining", { description: "Update course details as needed." });
-  };
-
-  const canGenerate = Boolean(
-    courseId &&
-      syllabusStatus === "valid" &&
-      markingStatus === "valid" &&
-      confirmedStructureFacts?.confirmed
-  );
-
-  const handleApplyStructureFacts = (facts: ConfirmedStructureFacts) => {
-    if (facts.course?.code) setCourseCode(facts.course.code);
-    if (facts.course?.title) setCourseName(facts.course.title);
-    if (facts.course?.preferred_semester != null) {
-      setSemester(String(facts.course.preferred_semester));
-    }
-    if (facts.course?.credits != null) {
-      setCredits(String(facts.course.credits));
-    }
-    const resolvedPrereqs = facts.prerequisites_resolved?.prerequisites || [];
-    if (resolvedPrereqs.length > 0 && !prerequisites.trim()) {
-      setPrerequisites(
-        resolvedPrereqs
-          .map((p) => (p.title ? `${p.code} - ${p.title}` : p.code))
-          .join(", ")
-      );
-    }
-  };
+  const canGenerate = ENABLE_LEGACY_AAP_UPLOAD
+    ? Boolean(courseId && syllabusStatus === "valid" && markingStatus === "valid")
+    : blockReason === null;
 
   const handleGenerate = async () => {
-    if (!courseName || !courseCode || !semester || !program) {
-      toast.error("Fill course name, course code, semester, and program first.");
-      return;
-    }
-    if (!confirmedStructureFacts?.confirmed) {
-      toast.error("Upload the Programme Structure PDF and confirm the Extracted Facts card first.");
+    if (blockReason && !ENABLE_LEGACY_AAP_UPLOAD) {
+      toast.error(blockReason);
       return;
     }
 
     setIsSubmitting(true);
     try {
       const id = await ensureCourseId();
-      // Persist latest faculty name, office hours, and course metadata edits before generation
       await courseApi.update(id, buildCoursePayload());
-      // Persist confirmed structure facts with the course/job/Detailed Syllabus so later steps never re-scan
-      await structureApi.confirmForCourse(id, confirmedStructureFacts);
+      if (confirmedStructureFacts?.confirmed) {
+        await structureApi.confirmForCourse(id, confirmedStructureFacts);
+      }
       navigate(`/processing?course=${id}`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to process the course files.");
+      toast.error(error instanceof Error ? error.message : "Unable to start AAP generation.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const updateOfficeHour = (index: number, field: keyof OfficeHourEntry, value: string) => {
-    setOfficeHours((prev) =>
-      prev.map((entry, idx) => (idx === index ? { ...entry, [field]: value } : entry))
-    );
+    setOfficeHours((prev) => prev.map((entry, idx) => (idx === index ? { ...entry, [field]: value } : entry)));
   };
 
-  const addOfficeHourRow = () => {
-    setOfficeHours((prev) => [...prev, { division: "", day: "", time: "", venue: "" }]);
-  };
-
-  const removeOfficeHourRow = (index: number) => {
-    setOfficeHours((prev) =>
-      prev.length <= 1
-        ? [{ division: "", day: "", time: "", venue: "" }]
-        : prev.filter((_, idx) => idx !== index)
-    );
-  };
+  const engYear = semesterToEngYear(semester);
 
   return (
     <>
@@ -365,7 +430,7 @@ export function UploadScreen() {
         <PipelineStepper currentStep={0} />
 
         <div className="flex-1 p-8 overflow-auto">
-          <div className="max-w-3xl mx-auto">
+          <div className="max-w-4xl mx-auto">
             {loadingExisting ? (
               <div className="p-8 rounded-2xl flex items-center justify-center gap-3" style={{ ...T.cardStyle }}>
                 <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
@@ -374,10 +439,7 @@ export function UploadScreen() {
             ) : lockedCourse ? (
               <div className="p-8 rounded-2xl" style={{ ...T.cardStyle }}>
                 <div className="flex items-center gap-3 mb-4">
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center"
-                    style={{ background: T.status.info.bg }}
-                  >
+                  <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: T.status.info.bg }}>
                     <Lock className="w-5 h-5" style={{ color: T.accent }} />
                   </div>
                   <div>
@@ -385,17 +447,14 @@ export function UploadScreen() {
                     <p className="text-sm" style={{ color: T.textSecondary }}>{lockedCourse.course_code}</p>
                   </div>
                 </div>
-
                 <div
                   className="flex items-center justify-between p-4 rounded-xl mb-6"
                   style={{ background: T.subCardBg, border: `1px solid ${T.cardBorder}` }}
                 >
                   <div>
-                    <p className="text-sm font-medium" style={{ color: T.textPrimary }}>
-                      {statusLabel(lockedCourse.status)}
-                    </p>
+                    <p className="text-sm font-medium" style={{ color: T.textPrimary }}>{statusLabel(lockedCourse.status)}</p>
                     <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
-                      Upload is locked because generation has already started for this course.
+                      AAP setup is locked because generation has already started for this course.
                     </p>
                   </div>
                   <StatusBadge
@@ -403,7 +462,6 @@ export function UploadScreen() {
                     label={lockedCourse.status}
                   />
                 </div>
-
                 <div className="flex justify-end">
                   <Button
                     onClick={() => navigate(`/agents?course=${lockedCourse.id}`)}
@@ -414,85 +472,149 @@ export function UploadScreen() {
                 </div>
               </div>
             ) : (
-              <div
-                className="p-8 rounded-2xl"
-                style={{ ...T.cardStyle }}
-              >
+              <div className="p-8 rounded-2xl space-y-8" style={{ ...T.cardStyle }}>
                 {/* Header */}
-                <div className="mb-6">
-                  <h1 className="text-2xl font-semibold mb-1" style={{ color: T.textPrimary }}>Upload Course Materials</h1>
+                <div>
+                  <h1 className="text-2xl font-semibold mb-1" style={{ color: T.textPrimary }}>
+                    AAP Generation Setup
+                  </h1>
                   <p className="text-sm" style={{ color: T.textSecondary }}>
-                    Upload syllabus and marking scheme to start AI-based AAP generation.
+                    Select an Approved Detailed Syllabus, confirm Programme Structure facts (credits, hours, vertical, and marks come strictly from the structure PDF), and enter faculty delivery details.
                   </p>
                 </div>
 
-                {/* Clone button */}
-                <button
-                  onClick={handleClone}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border mb-6 transition-all"
-                  style={{
-                    borderColor: T.border,
-                    color: T.textAccent,
-                    background: T.surfaceSunken,
-                  }}
+                {/* STEP 1: Approved Detailed Syllabus (Dropdown or Upload existing .docx) */}
+                <div
+                  className="rounded-2xl border p-5 space-y-4"
+                  style={{ background: T.subCardBg, borderColor: selectedApprovedDsId ? T.status.success.border : T.cardBorder }}
                 >
-                  <Copy className="w-4 h-4" />
-                  Clone from previous course
-                </button>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                        style={{
+                          background: selectedApprovedDsId ? T.status.success.bg : T.status.info.bg,
+                          color: selectedApprovedDsId ? T.status.success.text : T.accent,
+                        }}
+                      >
+                        <BookOpenCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-semibold" style={{ color: T.textPrimary }}>
+                          1. Approved Detailed Syllabus (Required)
+                        </h2>
+                        <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                          COs, LOs, PIs, CO-PO/PSO matrices, modules, hours, and Annexure are copied verbatim — never regenerated by an LLM.
+                        </p>
+                      </div>
+                    </div>
 
-                {/* Course info form */}
-                <div className="mb-8">
-                  <h3 className="text-lg font-semibold mb-4" style={{ color: T.textPrimary }}>Course Information</h3>
-                  <div className="grid grid-cols-2 gap-4">
-                    {/* Faculty Name (pre-filled from account, editable) & Department */}
-                    <div>
-                      <Label htmlFor="facultyName" className="mb-2 block text-sm" style={LABEL_STYLE}>
-                        Faculty Name
-                        {user?.full_name && facultyName === user.full_name && (
-                          <span
-                            className="ml-2 text-xs px-1.5 py-0.5 rounded"
-                            style={{ background: T.status.info.bg, color: T.textAccent }}
-                          >
-                            auto-filled
-                          </span>
-                        )}
-                      </Label>
-                      <Input
-                        id="facultyName"
-                        placeholder="Enter faculty name"
-                        value={facultyName}
-                        onChange={(e) => setFacultyName(e.target.value)}
-                        style={INPUT_STYLE}
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={importDsInputRef}
+                        type="file"
+                        accept=".docx"
+                        className="hidden"
+                        onChange={handleImportExistingDsDocx}
                       />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={importingExistingDs}
+                        onClick={() => importDsInputRef.current?.click()}
+                        style={{ borderColor: T.border, color: T.textAccent, background: T.inputBg }}
+                      >
+                        {importingExistingDs ? (
+                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        ) : (
+                          <FileUp className="w-3.5 h-3.5 mr-1.5" />
+                        )}
+                        Upload existing .docx
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate("/detailed-syllabus")}
+                        style={{ borderColor: T.border, color: T.textSecondary, background: T.inputBg }}
+                      >
+                        Open Studio
+                      </Button>
                     </div>
-                    <div>
-                      <Label className="mb-2 block text-sm" style={LABEL_STYLE}>
-                        Department
-                        <span
-                          className="ml-2 text-xs px-1.5 py-0.5 rounded"
-                          style={{ background: T.status.info.bg, color: T.textAccent }}
-                        >
-                          auto-filled
-                        </span>
-                      </Label>
-                      <Input value={user?.department ?? ""} placeholder="Not specified" readOnly style={READONLY_STYLE} />
-                    </div>
+                  </div>
 
+                  <div>
+                    <Label htmlFor="approvedDsSelect" className="mb-1.5 block" style={LABEL_STYLE}>
+                      Select Approved Detailed Syllabus Version
+                    </Label>
+                    {loadingSyllabi ? (
+                      <div className="flex items-center gap-2 text-xs py-2" style={{ color: T.textSecondary }}>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading approved syllabi...
+                      </div>
+                    ) : (
+                      <select
+                        id="approvedDsSelect"
+                        value={selectedApprovedDsId}
+                        onChange={(e) => void handleSelectApprovedSyllabus(e.target.value)}
+                        className="w-full px-3 py-2.5 text-sm border rounded-lg outline-none"
+                        style={SELECT_STYLE}
+                      >
+                        <option value="">— Choose an Approved Detailed Syllabus —</option>
+                        {approvedSyllabi.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.title} · v{item.version} (Approved · {item.module_count} modules, {item.lo_count} LOs)
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {!loadingSyllabi && approvedSyllabi.length === 0 && (
+                      <p className="text-xs mt-2 flex items-center gap-1.5" style={{ color: T.status.warning.text }}>
+                        <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                        No approved Detailed Syllabus versions found yet. Create or import &amp; approve one in Detailed Syllabus Studio first.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* STEP 2: Programme Structure PDF -> ExtractedFactsCard */}
+                <div className="space-y-2">
+                  <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textAccent }}>
+                    2. Programme Structure Facts (Credits, Hours, Vertical &amp; Marks — Reused or Scanned Per Run)
+                  </h2>
+                  <ExtractedFactsCard
+                    contextLabel="AAP Generation Form"
+                    courseCode={courseCode}
+                    courseTitle={courseName}
+                    initialConfirmedFacts={confirmedStructureFacts}
+                    courseId={courseId}
+                    onConfirmedChange={setConfirmedStructureFacts}
+                    onApplyToForm={handleApplyStructureFacts}
+                  />
+                </div>
+
+                {/* STEP 3: Course & Faculty Details Form (NO credit input anywhere!) */}
+                <div className="space-y-5">
+                  <h2 className="text-base font-semibold" style={{ color: T.textPrimary }}>
+                    3. Course &amp; Faculty Details
+                  </h2>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <Label htmlFor="courseName" className="mb-2 block" style={LABEL_STYLE}>Course Name</Label>
+                      <Label htmlFor="courseName" className="mb-1.5 block" style={LABEL_STYLE}>Course Name</Label>
                       <Input
                         id="courseName"
-                        placeholder="e.g., Data Structures and Algorithms"
+                        placeholder="Auto-filled from confirmed structure facts"
                         value={courseName}
                         onChange={(e) => setCourseName(e.target.value)}
                         style={INPUT_STYLE}
                       />
                     </div>
                     <div>
-                      <Label htmlFor="courseCode" className="mb-2 block" style={LABEL_STYLE}>Course Code</Label>
+                      <Label htmlFor="courseCode" className="mb-1.5 block" style={LABEL_STYLE}>Course Code</Label>
                       <Input
                         id="courseCode"
-                        placeholder="e.g., CS301"
+                        placeholder="e.g. PCIT15T"
                         value={courseCode}
                         onChange={(e) => setCourseCode(e.target.value)}
                         style={INPUT_STYLE}
@@ -500,7 +622,9 @@ export function UploadScreen() {
                     </div>
 
                     <div>
-                      <Label htmlFor="semester" className="mb-2 block" style={LABEL_STYLE}>Semester</Label>
+                      <Label htmlFor="semester" className="mb-1.5 block" style={LABEL_STYLE}>
+                        Semester {engYear && <span className="ml-1.5 px-1.5 py-0.5 rounded" style={{ background: T.status.info.bg, color: T.textAccent }}>{engYear}</span>}
+                      </Label>
                       <select
                         id="semester"
                         value={semester}
@@ -509,97 +633,158 @@ export function UploadScreen() {
                         style={{ ...SELECT_STYLE, color: semester ? T.inputColor : T.textMuted }}
                       >
                         <option value="" disabled>Select semester</option>
-                        {[1,2,3,4,5,6,7,8].map(n => <option key={n} value={n}>Semester {n}</option>)}
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                          <option key={n} value={n}>
+                            Semester {n} ({semesterToEngYear(String(n))})
+                          </option>
+                        ))}
                       </select>
                     </div>
 
                     <div>
-                      <Label htmlFor="year" className="mb-2 block" style={LABEL_STYLE}>Academic Year</Label>
+                      <Label htmlFor="year" className="mb-1.5 block" style={LABEL_STYLE}>Academic Year</Label>
                       <Input
                         id="year"
-                        placeholder="e.g., 2025-26"
+                        placeholder="e.g., 2026-27"
                         value={academicYear}
                         onChange={(e) => setAcademicYear(e.target.value)}
                         style={INPUT_STYLE}
                       />
                     </div>
 
-                    <div>
-                      <Label htmlFor="hours" className="mb-2 block" style={LABEL_STYLE}>Teaching Hours</Label>
-                      <Input
-                        id="hours"
-                        type="number"
-                        placeholder="e.g., 60"
-                        value={teachingHours}
-                        onChange={(e) => setTeachingHours(e.target.value)}
-                        style={INPUT_STYLE}
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="credits" className="mb-2 block" style={LABEL_STYLE}>Credits</Label>
-                      <Input
-                        id="credits"
-                        type="number"
-                        placeholder="e.g., 4"
-                        value={credits}
-                        onChange={(e) => setCredits(e.target.value)}
-                        style={INPUT_STYLE}
-                      />
-                    </div>
-
-                    <div className="col-span-2">
-                      <Label htmlFor="program" className="mb-2 block" style={LABEL_STYLE}>Program</Label>
+                    <div className="md:col-span-2">
+                      <Label htmlFor="program" className="mb-1.5 block" style={LABEL_STYLE}>Programme</Label>
                       <select
                         id="program"
                         value={program}
                         onChange={(e) => setProgram(e.target.value)}
                         className="w-full px-3 py-2 text-sm border rounded-lg outline-none"
-                        style={{ ...SELECT_STYLE, color: program ? T.inputColor : T.textMuted }}
+                        style={SELECT_STYLE}
                       >
-                        <option value="" disabled>Select program</option>
-                        {PROGRAMS.map(p => <option key={p} value={p}>{p}</option>)}
+                        {PROGRAMS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
                       </select>
                     </div>
 
-                    <div className="col-span-2">
-                      <Label htmlFor="prerequisites" className="mb-2 block" style={LABEL_STYLE}>Prerequisites</Label>
+                    <div>
+                      <Label htmlFor="facultyName" className="mb-1.5 block" style={LABEL_STYLE}>Faculty Name(s)</Label>
                       <Input
-                        id="prerequisites"
-                        placeholder="e.g., Programming Fundamentals, Discrete Mathematics"
-                        value={prerequisites}
-                        onChange={(e) => setPrerequisites(e.target.value)}
+                        id="facultyName"
+                        placeholder="e.g., Prof. A. Sharma, Prof. B. Patel"
+                        value={facultyName}
+                        onChange={(e) => setFacultyName(e.target.value)}
                         style={INPUT_STYLE}
                       />
                     </div>
 
-                    {/* Section 1.h — Office Hours (supports multiple division entries) */}
-                    <div className="col-span-2 pt-2">
+                    <div>
+                      <Label htmlFor="clusterMentor" className="mb-1.5 block" style={LABEL_STYLE}>Cluster Mentor</Label>
+                      <Input
+                        id="clusterMentor"
+                        placeholder="Enter Cluster Mentor name"
+                        value={clusterMentor}
+                        onChange={(e) => setClusterMentor(e.target.value)}
+                        style={INPUT_STYLE}
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="divisions" className="mb-1.5 block" style={LABEL_STYLE}>Divisions (comma-separated)</Label>
+                      <Input
+                        id="divisions"
+                        placeholder="e.g., A, B"
+                        value={divisionsText}
+                        onChange={(e) => setDivisionsText(e.target.value)}
+                        style={INPUT_STYLE}
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="batches" className="mb-1.5 block" style={LABEL_STYLE}>Lab Batches (comma-separated)</Label>
+                      <Input
+                        id="batches"
+                        placeholder="e.g., A1, A2, A3, B1, B2, B3"
+                        value={batchesText}
+                        onChange={(e) => setBatchesText(e.target.value)}
+                        style={INPUT_STYLE}
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="semStart" className="mb-1.5 block" style={LABEL_STYLE}>Semester Start Date</Label>
+                      <Input
+                        id="semStart"
+                        type="date"
+                        value={semesterStartDate}
+                        onChange={(e) => setSemesterStartDate(e.target.value)}
+                        style={INPUT_STYLE}
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="semEnd" className="mb-1.5 block" style={LABEL_STYLE}>Semester End Date</Label>
+                      <Input
+                        id="semEnd"
+                        type="date"
+                        value={semesterEndDate}
+                        onChange={(e) => setSemesterEndDate(e.target.value)}
+                        style={INPUT_STYLE}
+                      />
+                    </div>
+
+                    {/* Past Results */}
+                    <div className="md:col-span-2 rounded-xl border p-4 space-y-3" style={{ background: T.subCardBg, borderColor: T.divider }}>
+                      <Label style={LABEL_STYLE}>Past Results (Optional — AAP Section 3 / Review)</Label>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <Input
+                          placeholder="Previous Academic Year (e.g. 2025-26)"
+                          value={pastResultYear}
+                          onChange={(e) => setPastResultYear(e.target.value)}
+                          style={INPUT_STYLE}
+                        />
+                        <Input
+                          placeholder="Pass % (e.g. 96.4%)"
+                          value={pastPassPercent}
+                          onChange={(e) => setPastPassPercent(e.target.value)}
+                          style={INPUT_STYLE}
+                        />
+                        <Input
+                          placeholder="Key observations / improvement plan"
+                          value={pastRemarks}
+                          onChange={(e) => setPastRemarks(e.target.value)}
+                          style={INPUT_STYLE}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Department (read-only) */}
+                    <div className="md:col-span-2">
+                      <Label className="mb-1.5 block" style={LABEL_STYLE}>Department</Label>
+                      <Input value={user?.department ?? ""} placeholder="Not specified" readOnly style={READONLY_STYLE} />
+                    </div>
+
+                    {/* Office Hours */}
+                    <div className="md:col-span-2 pt-1">
                       <div className="flex items-center justify-between mb-2">
                         <Label className="flex items-center gap-1.5 text-sm" style={LABEL_STYLE}>
-                          <Clock className="w-3.5 h-3.5" />
-                          Office Hours (AAP Section 1.h)
+                          <Clock className="w-3.5 h-3.5" /> Office Hours (AAP Section 1.h)
                         </Label>
                         <button
                           type="button"
-                          onClick={addOfficeHourRow}
-                          className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border transition-opacity hover:opacity-85"
+                          onClick={() => setOfficeHours((prev) => [...prev, { division: "", day: "", time: "", venue: "" }])}
+                          className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border"
                           style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          Add Office Hour
+                          <Plus className="w-3.5 h-3.5" /> Add Office Hour
                         </button>
                       </div>
-                      <p className="text-xs mb-3" style={{ color: T.textSecondary }}>
-                        Add one or more office-hour slots (e.g., per division). Leave blank if not yet finalized.
-                      </p>
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         {officeHours.map((entry, idx) => (
                           <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                             <div className="col-span-2">
                               <Input
-                                aria-label={`Office hour ${idx + 1} division`}
-                                placeholder="Div (e.g. A)"
+                                placeholder="Div (A)"
                                 value={entry.division}
                                 onChange={(e) => updateOfficeHour(idx, "division", e.target.value)}
                                 style={INPUT_STYLE}
@@ -607,8 +792,7 @@ export function UploadScreen() {
                             </div>
                             <div className="col-span-3">
                               <Input
-                                aria-label={`Office hour ${idx + 1} day`}
-                                placeholder="Day (e.g. Friday)"
+                                placeholder="Day (Friday)"
                                 value={entry.day}
                                 onChange={(e) => updateOfficeHour(idx, "day", e.target.value)}
                                 style={INPUT_STYLE}
@@ -616,8 +800,7 @@ export function UploadScreen() {
                             </div>
                             <div className="col-span-3">
                               <Input
-                                aria-label={`Office hour ${idx + 1} time`}
-                                placeholder="Time (e.g. 4:00-5:00 PM)"
+                                placeholder="Time (4:00-5:00 PM)"
                                 value={entry.time}
                                 onChange={(e) => updateOfficeHour(idx, "time", e.target.value)}
                                 style={INPUT_STYLE}
@@ -625,8 +808,7 @@ export function UploadScreen() {
                             </div>
                             <div className="col-span-3">
                               <Input
-                                aria-label={`Office hour ${idx + 1} venue`}
-                                placeholder="Venue (e.g. Room CC2)"
+                                placeholder="Venue (Room CC2)"
                                 value={entry.venue}
                                 onChange={(e) => updateOfficeHour(idx, "venue", e.target.value)}
                                 style={INPUT_STYLE}
@@ -635,9 +817,13 @@ export function UploadScreen() {
                             <div className="col-span-1 flex justify-end">
                               <button
                                 type="button"
-                                onClick={() => removeOfficeHourRow(idx)}
-                                title="Remove office hour entry"
-                                className="p-2 rounded-lg hover:opacity-80 transition-opacity"
+                                onClick={() =>
+                                  setOfficeHours((prev) =>
+                                    prev.length <= 1
+                                      ? [{ division: "", day: "", time: "", venue: "" }]
+                                      : prev.filter((_, i) => i !== idx)
+                                  )
+                                }
                                 style={{ color: T.textMuted, background: "transparent" }}
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -650,155 +836,58 @@ export function UploadScreen() {
                   </div>
                 </div>
 
-                {/* Per-run Programme Structure Scanner & Extracted Facts Card */}
-                <div className="mb-8">
-                  <ExtractedFactsCard
-                    contextLabel="AAP Generation Form"
-                    courseCode={courseCode}
-                    courseTitle={courseName}
-                    prerequisiteCodes={prerequisites}
-                    initialConfirmedFacts={confirmedStructureFacts}
-                    courseId={courseId}
-                    onConfirmedChange={setConfirmedStructureFacts}
-                    onApplyToForm={handleApplyStructureFacts}
-                  />
-                </div>
-
-                {/* File uploads */}
-                <div className="space-y-5 mb-8">
-                  {/* Marking scheme */}
-                  <div>
-                    <Label className="mb-2 block" style={LABEL_STYLE}>Marking Scheme Upload</Label>
-                    <div
-                      className="border-2 rounded-xl p-6 text-center transition-all"
-                      style={{
-                        background: markingFile ? T.status.info.bg : T.inputBg,
-                        borderColor: markingStatus === "invalid" ? T.status.danger.text : markingFile ? T.accent : T.inputBorder,
-                        borderStyle: markingFile ? "solid" : "dashed",
-                      }}
-                    >
-                      {!markingFile ? (
-                        <>
-                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
-                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
-                            {markingStatus === "valid"
-                              ? "Previously uploaded for this course"
-                              : "Click to browse - text-based PDF, up to 15 MB"}
-                          </p>
-                          <input type="file" accept=".pdf,application/pdf" onChange={handleMarkingUpload} className="hidden" id="marking-upload" />
-                          <label htmlFor="marking-upload">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="cursor-pointer"
-                              asChild
-                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
-                            >
-                              <span>{markingStatus === "valid" ? "Replace File" : "Choose File"}</span>
-                            </Button>
-                          </label>
-                        </>
-                      ) : markingStatus === "uploading" ? (
-                        <div className="flex flex-col items-center justify-center gap-2">
-                          <div className="flex items-center gap-2">
-                            <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{markingFile.name}</span>
-                          </div>
-                          <span className="text-xs animate-pulse" style={{ color: T.textSecondary }}>Processing & verifying document...</span>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center gap-1.5">
-                          <div className="flex items-center gap-3">
-                            <FileText className="w-5 h-5" style={{ color: T.accent }} />
-                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{markingFile.name}</span>
-                            {markingStatus === "valid" ? (
-                              <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
-                            ) : (
-                              <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
-                            )}
-                            <button onClick={() => resetFileState("marking")} className="p-1 rounded hover:opacity-80 transition-opacity" style={{ background: "transparent" }}>
-                              <X className="w-4 h-4" style={{ color: T.textMuted }} />
-                            </button>
-                          </div>
-                          {markingStats && (
-                            <span className="text-xs" style={{ color: T.status.success.text }}>
-                              Verified · {markingStats.pages} page{markingStats.pages > 1 ? "s" : ""} · {markingStats.chunks} chunks indexed
-                            </span>
-                          )}
-                        </div>
-                      )}
+                {/* LEGACY UPLOAD PATH — hidden behind flag OFF by default */}
+                {ENABLE_LEGACY_AAP_UPLOAD && (
+                  <div className="space-y-4 pt-4 border-t" style={{ borderColor: T.divider }}>
+                    <p className="text-xs font-semibold uppercase" style={{ color: T.textMuted }}>
+                      Legacy Uploads (Flag Enabled)
+                    </p>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="rounded-xl border p-4 text-center space-y-2" style={{ borderColor: T.inputBorder }}>
+                        <Label style={LABEL_STYLE}>Legacy Marking Scheme PDF</Label>
+                        <input type="file" accept=".pdf" id="legacy-marking" className="hidden" onChange={(e) => void handleLegacyUpload("marking", e)} />
+                        <label htmlFor="legacy-marking">
+                          <Button type="button" size="sm" variant="outline" asChild>
+                            <span className="cursor-pointer"><Upload className="w-3.5 h-3.5 mr-1" /> {markingFile?.name || "Choose PDF"}</span>
+                          </Button>
+                        </label>
+                        {markingStatus === "valid" && <CheckCircle2 className="w-4 h-4 mx-auto" style={{ color: T.status.success.text }} />}
+                        {markingError && <p className="text-xs" style={{ color: T.status.danger.text }}>{markingError}</p>}
+                      </div>
+                      <div className="rounded-xl border p-4 text-center space-y-2" style={{ borderColor: T.inputBorder }}>
+                        <Label style={LABEL_STYLE}>Legacy Syllabus PDF</Label>
+                        <input type="file" accept=".pdf" id="legacy-syllabus" className="hidden" onChange={(e) => void handleLegacyUpload("syllabus", e)} />
+                        <label htmlFor="legacy-syllabus">
+                          <Button type="button" size="sm" variant="outline" asChild>
+                            <span className="cursor-pointer"><Upload className="w-3.5 h-3.5 mr-1" /> {syllabusFile?.name || "Choose PDF"}</span>
+                          </Button>
+                        </label>
+                        {syllabusStatus === "valid" && <CheckCircle2 className="w-4 h-4 mx-auto" style={{ color: T.status.success.text }} />}
+                        {syllabusError && <p className="text-xs" style={{ color: T.status.danger.text }}>{syllabusError}</p>}
+                      </div>
                     </div>
-                    {markingError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{markingError}</p>}
                   </div>
+                )}
 
-                  {/* Syllabus */}
-                  <div>
-                    <Label className="mb-2 block" style={LABEL_STYLE}>Syllabus Upload</Label>
-                    <div
-                      className="border-2 rounded-xl p-6 text-center transition-all"
-                      style={{
-                        background: syllabusFile ? T.status.info.bg : T.inputBg,
-                        borderColor: syllabusStatus === "invalid" ? T.status.danger.text : syllabusFile ? T.accent : T.inputBorder,
-                        borderStyle: syllabusFile ? "solid" : "dashed",
-                      }}
-                    >
-                      {!syllabusFile ? (
-                        <>
-                          <Upload className="w-9 h-9 mx-auto mb-2" style={{ color: T.accent }} />
-                          <p className="text-sm mb-3" style={{ color: T.textSecondary }}>
-                            {syllabusStatus === "valid"
-                              ? "Previously uploaded for this course"
-                              : "Click to browse - text-based PDF, up to 15 MB"}
-                          </p>
-                          <input type="file" accept=".pdf,application/pdf" onChange={handleSyllabusUpload} className="hidden" id="syllabus-upload" />
-                          <label htmlFor="syllabus-upload">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="cursor-pointer"
-                              asChild
-                              style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
-                            >
-                              <span>{syllabusStatus === "valid" ? "Replace File" : "Choose File"}</span>
-                            </Button>
-                          </label>
-                        </>
-                      ) : syllabusStatus === "uploading" ? (
-                        <div className="flex flex-col items-center justify-center gap-2">
-                          <div className="flex items-center gap-2">
-                            <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
-                          </div>
-                          <span className="text-xs animate-pulse" style={{ color: T.textSecondary }}>Processing & verifying document...</span>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center gap-1.5">
-                          <div className="flex items-center gap-3">
-                            <FileText className="w-5 h-5" style={{ color: T.accent }} />
-                            <span className="text-sm font-medium" style={{ color: T.textPrimary }}>{syllabusFile.name}</span>
-                            {syllabusStatus === "valid" ? (
-                              <CheckCircle2 className="w-5 h-5" style={{ color: T.status.success.text }} />
-                            ) : (
-                              <AlertCircle className="w-5 h-5" style={{ color: T.status.danger.text }} />
-                            )}
-                            <button onClick={() => resetFileState("syllabus")} className="p-1 rounded hover:opacity-80 transition-opacity" style={{ background: "transparent" }}>
-                              <X className="w-4 h-4" style={{ color: T.textMuted }} />
-                            </button>
-                          </div>
-                          {syllabusStats && (
-                            <span className="text-xs" style={{ color: T.status.success.text }}>
-                              Verified · {syllabusStats.pages} page{syllabusStats.pages > 1 ? "s" : ""} · {syllabusStats.chunks} chunks indexed
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    {syllabusError && <p className="mt-2 text-xs" style={{ color: T.status.danger.text }}>{syllabusError}</p>}
+                {/* Blocking reason banner */}
+                {blockReason && !ENABLE_LEGACY_AAP_UPLOAD && (
+                  <div
+                    className="rounded-xl border p-3.5 text-xs flex items-start gap-2"
+                    style={{
+                      background: T.status.warning.bg,
+                      borderColor: T.status.warning.border,
+                      color: T.status.warning.text,
+                    }}
+                  >
+                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Generation blocked:</strong> {blockReason}
+                    </span>
                   </div>
-                </div>
+                )}
 
-                {/* CTA */}
-                <div className="text-center">
+                {/* Generate CTA */}
+                <div className="text-center pt-2">
                   <Button
                     onClick={handleGenerate}
                     disabled={!canGenerate || isSubmitting}
@@ -811,12 +900,10 @@ export function UploadScreen() {
                       borderRadius: "10px",
                     }}
                   >
-                    {isSubmitting ? "Extracting & generating..." : "Generate AAP"}
+                    {isSubmitting ? "Starting AAP pipeline..." : "Generate AAP"}
                   </Button>
                   <p className="text-xs mt-3" style={{ color: T.textSecondary }}>
-                    {!confirmedStructureFacts?.confirmed
-                      ? "Upload the Programme Structure PDF and confirm the Extracted Facts card to unlock generation."
-                      : "Your input will be processed through a 17-agent AI system."}
+                    Deterministic sections are copied verbatim from the Approved Detailed Syllabus and confirmed Programme Structure facts.
                   </p>
                 </div>
               </div>

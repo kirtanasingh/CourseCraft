@@ -174,22 +174,52 @@ def build_context_from_db(
     except Exception as exc:
         logger.warning("Could not run external verification layer: %s", exc)
 
+    # Phase 3: If an Approved Detailed Syllabus is linked (or embedded in context_snapshot),
+    # hydrate AAP / Handbook / Audit deterministically from confirmed_structure_facts + approved DS
+    # so COs, modules, LOs, PIs, CO-PO, CO-PSO, scheme, marks, and Annexure are copied verbatim!
+    approved_ds_content = ctx.get("approved_detailed_syllabus") if isinstance(ctx.get("approved_detailed_syllabus"), dict) else None
+    if not approved_ds_content and db is not None and ctx.get("approved_detailed_syllabus_id"):
+        try:
+            import uuid as _uuid
+            from app.models.detailed_syllabus import DetailedSyllabus
+            ds_row = db.get(DetailedSyllabus, _uuid.UUID(str(ctx["approved_detailed_syllabus_id"])))
+            if ds_row and ds_row.status == "Approved" and isinstance(ds_row.content, dict):
+                approved_ds_content = ds_row.content
+        except Exception as ds_exc:
+            logger.debug("Could not load linked approved Detailed Syllabus: %s", ds_exc)
+
+    if isinstance(confirmed_sf, dict) and confirmed_sf.get("confirmed") and isinstance(approved_ds_content, dict):
+        from app.services.aap_deterministic_hydrator import hydrate_aap_context_deterministically
+        ctx = hydrate_aap_context_deterministically(
+            confirmed_structure_facts=confirmed_sf,
+            approved_ds_content=approved_ds_content,
+            faculty_details=ctx.get("faculty_details") if isinstance(ctx.get("faculty_details"), dict) else None,
+            program=course.program or (ctx.get("course") or {}).get("program"),
+            academic_year=course.academic_year or (ctx.get("course") or {}).get("academic_year"),
+            existing_context=ctx,
+        )
+
     from app.services.catalogue_service import get_catalogue
     from app.services.mapping_engine import compute_mappings
     prog = course.program or (ctx.get("course") or {}).get("program") or ctx.get("program")
     cat = get_catalogue(prog)
-    mapping_sec = per_doc.get("mapping", {}).get("curriculum_mapping") or ctx.get("curriculum_mapping")
-    if isinstance(mapping_sec, dict):
-        chain = mapping_sec.get("chain") or (mapping_sec if "learning_outcomes" in mapping_sec else None)
-        if chain:
-            ctx["curriculum_mapping"] = chain
-    if cat:
-        derived = compute_mappings(ctx, cat)
-        ctx["derived_mappings"] = derived
+    # Preserve verbatim copied mappings from Approved Detailed Syllabus (DO NOT recompute!)
+    already_copied = isinstance(ctx.get("derived_mappings"), dict) and ctx["derived_mappings"].get("copied_from_approved_detailed_syllabus")
+    if not already_copied:
+        mapping_sec = per_doc.get("mapping", {}).get("curriculum_mapping") or ctx.get("curriculum_mapping")
+        if isinstance(mapping_sec, dict):
+            chain = mapping_sec.get("chain") or (mapping_sec if "learning_outcomes" in mapping_sec else None)
+            if chain:
+                ctx["curriculum_mapping"] = chain
+        if cat:
+            derived = compute_mappings(ctx, cat)
+            ctx["derived_mappings"] = derived
+            ctx["catalogue"] = cat
+        else:
+            ctx["derived_mappings"] = None
+            ctx["catalogue_missing"] = True
+    elif cat:
         ctx["catalogue"] = cat
-    else:
-        ctx["derived_mappings"] = None
-        ctx["catalogue_missing"] = True
 
     return ctx
 

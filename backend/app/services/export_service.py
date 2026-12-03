@@ -179,10 +179,15 @@ def generate_handbook_docx(context: Dict[str, Any]) -> str:
 
 
 def generate_detailed_syllabus_docx(context: Dict[str, Any]) -> str:
-    """Generates the official VIT Detailed Syllabus docx using the exact template and validates it."""
+    """Generates the official VIT Detailed Syllabus docx (using the approved Studio version when present)."""
     course = context.get("course", {}) or {}
     out_path = EXPORTS_DIR / document_filename(course, "detailed_syllabus")
-    fill_detailed_syllabus_template(context, out_path)
+    approved_ds = context.get("approved_detailed_syllabus")
+    if isinstance(approved_ds, dict) and approved_ds.get("modules"):
+        from app.services.generators.detailed_syllabus_studio_docx import build_studio_detailed_syllabus_docx
+        build_studio_detailed_syllabus_docx(approved_ds, out_path)
+    else:
+        fill_detailed_syllabus_template(context, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
         logger.error(f"Detailed Syllabus validation failed: {err}")

@@ -42,6 +42,21 @@ export type OfficeHourEntry = {
   venue: string;
 };
 
+export type FacultyDetailsPayload = {
+  faculty_names: string;
+  divisions: string[];
+  batches: string[];
+  office_hours: OfficeHourEntry[];
+  semester_start_date: string;
+  semester_end_date: string;
+  cluster_mentor: string;
+  past_results: {
+    previous_year?: string;
+    pass_percentage?: string;
+    remarks?: string;
+  };
+};
+
 export type CourseDetailResponse = {
   id: string;
   course_name: string;
@@ -58,6 +73,8 @@ export type CourseDetailResponse = {
   office_hours?: OfficeHourEntry[];
   syllabus_path?: string | null;
   confirmed_structure_facts?: ConfirmedStructureFacts | null;
+  approved_detailed_syllabus_id?: string | null;
+  faculty_details?: FacultyDetailsPayload | null;
   sections: Record<string, SectionSummary>;
 };
 
@@ -85,11 +102,12 @@ export type CourseCreateRequest = {
   academic_year?: string;
   department?: string;
   teaching_hours?: number;
-  credits?: number;
   prerequisites?: string;
   faculty_name?: string;
   office_hours?: OfficeHourEntry[];
   confirmed_structure_facts?: ConfirmedStructureFacts;
+  approved_detailed_syllabus_id?: string;
+  faculty_details?: FacultyDetailsPayload;
 };
 
 export type CourseUpdateRequest = Partial<CourseCreateRequest> & {

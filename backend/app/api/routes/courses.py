@@ -42,6 +42,8 @@ class CourseCreateRequest(BaseModel):
     faculty_name: Optional[str] = None
     office_hours: Optional[list[OfficeHourEntry]] = None
     confirmed_structure_facts: Optional[dict[str, Any]] = None
+    approved_detailed_syllabus_id: Optional[str] = None
+    faculty_details: Optional[dict[str, Any]] = None
 
 
 class CourseUpdateRequest(BaseModel):
@@ -58,6 +60,8 @@ class CourseUpdateRequest(BaseModel):
     faculty_name: Optional[str] = None
     office_hours: Optional[list[OfficeHourEntry]] = None
     confirmed_structure_facts: Optional[dict[str, Any]] = None
+    approved_detailed_syllabus_id: Optional[str] = None
+    faculty_details: Optional[dict[str, Any]] = None
 
 
 class CourseResponse(BaseModel):
@@ -76,6 +80,8 @@ class CourseResponse(BaseModel):
     office_hours: list[dict[str, Any]] = []
     syllabus_path: Optional[str] = None
     confirmed_structure_facts: Optional[dict[str, Any]] = None
+    approved_detailed_syllabus_id: Optional[str] = None
+    faculty_details: Optional[dict[str, Any]] = None
 
     class Config:
         from_attributes = True
@@ -127,6 +133,8 @@ def _serialize_course(course: Course, user: Optional[User] = None) -> CourseResp
     fac_name, oh_list = _extract_course_faculty_and_office_hours(course, user)
     snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
     confirmed_facts = snap.get("confirmed_structure_facts") if isinstance(snap.get("confirmed_structure_facts"), dict) else None
+    approved_ds_id = snap.get("approved_detailed_syllabus_id")
+    fac_details = snap.get("faculty_details") if isinstance(snap.get("faculty_details"), dict) else None
     return CourseResponse(
         id=course.id,
         course_name=course.course_name,
@@ -143,6 +151,8 @@ def _serialize_course(course: Course, user: Optional[User] = None) -> CourseResp
         office_hours=oh_list,
         syllabus_path=course.syllabus_path,
         confirmed_structure_facts=confirmed_facts,
+        approved_detailed_syllabus_id=str(approved_ds_id) if approved_ds_id else None,
+        faculty_details=fac_details,
     )
 
 
@@ -207,6 +217,21 @@ def create_course(
             initial_snapshot["course"]["paired_lab_course"] = body.confirmed_structure_facts.get("paired_lab_course")
         if body.confirmed_structure_facts.get("assessment"):
             initial_snapshot["course"]["structure_assessment"] = body.confirmed_structure_facts.get("assessment")
+    if body.approved_detailed_syllabus_id:
+        initial_snapshot["approved_detailed_syllabus_id"] = body.approved_detailed_syllabus_id
+    if isinstance(body.faculty_details, dict):
+        initial_snapshot["faculty_details"] = body.faculty_details
+        if body.faculty_details.get("cluster_mentor"):
+            initial_snapshot["cluster_mentor"] = body.faculty_details["cluster_mentor"]
+            initial_snapshot["course"]["cluster_mentor"] = body.faculty_details["cluster_mentor"]
+        if body.faculty_details.get("semester_start_date") or body.faculty_details.get("semester_end_date"):
+            initial_snapshot["semester_duration"] = {
+                "from_date": body.faculty_details.get("semester_start_date") or "",
+                "to_date": body.faculty_details.get("semester_end_date") or "",
+                "total_weeks": "15",
+            }
+        if body.faculty_details.get("past_results"):
+            initial_snapshot["past_results"] = body.faculty_details["past_results"]
     course = Course(
         user_id=user.id,
         course_name=body.course_name,
@@ -276,6 +301,8 @@ def get_course(
     fac_name, oh_list = _extract_course_faculty_and_office_hours(course, user)
     snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
     confirmed_facts = snap.get("confirmed_structure_facts") if isinstance(snap.get("confirmed_structure_facts"), dict) else None
+    approved_ds_id = snap.get("approved_detailed_syllabus_id")
+    fac_details = snap.get("faculty_details") if isinstance(snap.get("faculty_details"), dict) else None
     return CourseDetailResponse(
         id=course.id,
         course_name=course.course_name,
@@ -292,6 +319,8 @@ def get_course(
         office_hours=oh_list,
         syllabus_path=course.syllabus_path,
         confirmed_structure_facts=confirmed_facts,
+        approved_detailed_syllabus_id=str(approved_ds_id) if approved_ds_id else None,
+        faculty_details=fac_details,
         sections=sections,
     )
 
@@ -314,11 +343,15 @@ def update_course(
     has_oh_update = "office_hours" in body.model_fields_set
     structure_facts_update = update_data.pop("confirmed_structure_facts", None) if "confirmed_structure_facts" in update_data else None
     has_structure_update = "confirmed_structure_facts" in body.model_fields_set
+    approved_ds_update = update_data.pop("approved_detailed_syllabus_id", None) if "approved_detailed_syllabus_id" in update_data else None
+    has_ds_update = "approved_detailed_syllabus_id" in body.model_fields_set
+    fac_details_update = update_data.pop("faculty_details", None) if "faculty_details" in update_data else None
+    has_fac_details_update = "faculty_details" in body.model_fields_set
 
     for field, value in update_data.items():
         setattr(course, field, value)
 
-    if has_faculty_update or has_oh_update or has_structure_update or update_data:
+    if has_faculty_update or has_oh_update or has_structure_update or has_ds_update or has_fac_details_update or update_data:
         snap = dict(course.context_snapshot or {})
         c_sub = dict(snap.get("course") or {})
         c_sub.update({
@@ -350,6 +383,21 @@ def update_course(
                 c_sub["paired_lab_course"] = structure_facts_update.get("paired_lab_course")
             if structure_facts_update.get("assessment"):
                 c_sub["structure_assessment"] = structure_facts_update.get("assessment")
+        if has_ds_update:
+            snap["approved_detailed_syllabus_id"] = approved_ds_update
+        if has_fac_details_update and isinstance(fac_details_update, dict):
+            snap["faculty_details"] = fac_details_update
+            if fac_details_update.get("cluster_mentor"):
+                snap["cluster_mentor"] = fac_details_update["cluster_mentor"]
+                c_sub["cluster_mentor"] = fac_details_update["cluster_mentor"]
+            if fac_details_update.get("semester_start_date") or fac_details_update.get("semester_end_date"):
+                snap["semester_duration"] = {
+                    "from_date": fac_details_update.get("semester_start_date") or "",
+                    "to_date": fac_details_update.get("semester_end_date") or "",
+                    "total_weeks": "15",
+                }
+            if fac_details_update.get("past_results"):
+                snap["past_results"] = fac_details_update["past_results"]
         snap["course"] = c_sub
         course.context_snapshot = snap
 

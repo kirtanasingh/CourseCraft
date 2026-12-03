@@ -961,7 +961,14 @@ def prefill_all_documents_batch(
             if key in existing_dict:
                 doc_list.append(existing_dict[key])
             else:
-                is_auto_appr = (doc_type == "mapping" and key == "curriculum_mapping")
+                has_approved_studio_ds = bool(
+                    isinstance(_get_ctx().get("approved_detailed_syllabus"), dict)
+                    or (isinstance(course.context_snapshot, dict) and course.context_snapshot.get("approved_detailed_syllabus_id"))
+                )
+                is_auto_appr = (
+                    (doc_type == "mapping" and key == "curriculum_mapping")
+                    or (doc_type == "detailed_syllabus" and has_approved_studio_ds)
+                )
                 new_sec = AAPSection(
                     id=uuid.uuid4(),
                     course_id=course.id,
@@ -1077,7 +1084,14 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
         if key in existing_dict:
             result_sections.append(existing_dict[key])
         else:
-            is_auto_appr = (doc_type == "mapping" and key == "curriculum_mapping")
+            has_approved_studio_ds = bool(
+                isinstance(context.get("approved_detailed_syllabus"), dict)
+                or (isinstance(course.context_snapshot, dict) and course.context_snapshot.get("approved_detailed_syllabus_id"))
+            )
+            is_auto_appr = (
+                (doc_type == "mapping" and key == "curriculum_mapping")
+                or (doc_type == "detailed_syllabus" and has_approved_studio_ds)
+            )
             new_sec = AAPSection(
                 id=uuid.uuid4(),
                 course_id=course.id,

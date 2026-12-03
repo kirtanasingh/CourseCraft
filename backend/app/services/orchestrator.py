@@ -124,30 +124,117 @@ def run_pipeline(
     all_failed: list[str] = []
     profile_rows: list[dict] = []
 
+    # Phase 3: Check if this course has confirmed Programme Structure facts + Approved Detailed Syllabus.
+    # If so, hydrate deterministic sections (parsed_syllabus, parsed_marking_scheme, COs, LOs, PIs,
+    # CO-PO, CO-PSO, Annexure) directly and SKIP agents that would invent/regenerate them (A1, A2, A4, A5).
+    course_uuid_pre = uuid.UUID(course_meta.course_id)
+    course_pre = db.get(Course, course_uuid_pre)
+    pre_snap = course_pre.context_snapshot if (course_pre and isinstance(course_pre.context_snapshot, dict)) else {}
+    hydrated_fixed: Optional[dict] = None
+    approved_ds_content: Optional[dict] = None
+    approved_ds_id = pre_snap.get("approved_detailed_syllabus_id")
+    if approved_ds_id:
+        try:
+            from app.models.detailed_syllabus import DetailedSyllabus
+            ds_row = db.get(DetailedSyllabus, uuid.UUID(str(approved_ds_id)))
+            if ds_row and ds_row.status == "Approved" and isinstance(ds_row.content, dict):
+                approved_ds_content = ds_row.content
+        except Exception:
+            approved_ds_content = None
+
+    confirmed_sf_pre = pre_snap.get("confirmed_structure_facts")
+    if not (isinstance(confirmed_sf_pre, dict) and confirmed_sf_pre.get("confirmed")) and approved_ds_content:
+        emb = approved_ds_content.get("confirmed_structure_facts")
+        if isinstance(emb, dict) and emb.get("confirmed"):
+            confirmed_sf_pre = emb
+
+    if confirmed_sf_pre and approved_ds_content:
+        from app.services.aap_deterministic_hydrator import (
+            hydrate_aap_context_deterministically,
+            map_item_to_module_and_co,
+        )
+        from app.schemas.aap_context import CourseOutcome, POPSOMapping
+
+        hydrated_fixed = hydrate_aap_context_deterministically(
+            confirmed_structure_facts=confirmed_sf_pre,
+            approved_ds_content=approved_ds_content,
+            faculty_details=pre_snap.get("faculty_details"),
+            program=course_pre.program if course_pre else None,
+            academic_year=course_pre.academic_year if course_pre else None,
+            existing_context=pre_snap,
+        )
+        # Seed FIXED context fields so remaining LLM agents receive approved facts & DS unchanged
+        context.parsed_syllabus = hydrated_fixed["parsed_syllabus"]
+        context.parsed_marking_scheme = hydrated_fixed["parsed_marking_scheme"]
+        context.course_outcomes = [
+            CourseOutcome(
+                co_id=str(c.get("co_id") or f"CO{i+1}").upper(),
+                statement=str(c.get("statement") or ""),
+                bloom_level=str(c.get("blooms_level") or "apply").lower()[:12],
+            )
+            for i, c in enumerate(hydrated_fixed["course_outcomes"])
+            if isinstance(c, dict)
+        ]
+        context.learning_outcomes = hydrated_fixed["learning_outcomes"]
+        derived_m = hydrated_fixed["derived_mappings"]
+        context.co_po_mapping = [
+            POPSOMapping(co_id=co, mappings={k: v for k, v in row.items() if v})
+            for co, row in (derived_m.get("co_po") or {}).items()
+        ]
+        context.co_pso_mapping = [
+            POPSOMapping(co_id=co, mappings={k: v for k, v in row.items() if v})
+            for co, row in (derived_m.get("co_pso") or {}).items()
+        ]
+
     # True dependency DAG matching each agent's exact reads from AAPContext
-    dag_spec = [
-        (SyllabusParserAgent(db), []),
-        (MarkingSchemeParserAgent(db), []),
-        (CourseObjectiveAgent(), ["A1_SyllabusParser"]),
-        (ResearchPaperAgent(), ["A1_SyllabusParser"]),
-        (MOOCAgent(), ["A1_SyllabusParser"]),
-        (GuestSpeakerAgent(), ["A1_SyllabusParser"]),
-        (CompetitionFinderAgent(), ["A1_SyllabusParser"]),
-        (COGeneratorAgent(), ["A1_SyllabusParser", "A3_CourseObjective"]),
-        (COPOMapperAgent(), ["A4_COGenerator"]),
-        (IndustryMapperAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
-        (LessonPlannerAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
-        (AssessmentPlannerAgent(), ["A2_MarkingSchemeParser", "A4_COGenerator"]),
-        (LabActivityAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
-        (AssignmentGeneratorAgent(), ["A4_COGenerator", "A6_LessonPlanner"]),
-        (RubricBuilderAgent(), ["A7_AssignmentGenerator", "A9_LabActivity"]),
-        (NBAComplianceAgent(), ["A4_COGenerator", "A5_COPOMapper", "A8_AssessmentPlanner"]),
-    ]
+    if hydrated_fixed is not None:
+        # Phase 3 DAG: A1, A2, A4, A5 are deterministic copies (NO LLM regeneration of credits/hours/COs/LOs/PIs/matrices!)
+        dag_spec = [
+            (CourseObjectiveAgent(), []),
+            (ResearchPaperAgent(), []),
+            (MOOCAgent(), []),
+            (GuestSpeakerAgent(), []),
+            (CompetitionFinderAgent(), []),
+            (IndustryMapperAgent(), []),
+            (LessonPlannerAgent(), []),
+            (AssessmentPlannerAgent(), []),
+            (LabActivityAgent(), []),
+            (AssignmentGeneratorAgent(), ["A6_LessonPlanner"]),
+            (RubricBuilderAgent(), ["A7_AssignmentGenerator", "A9_LabActivity"]),
+            (NBAComplianceAgent(), ["A8_AssessmentPlanner"]),
+        ]
+        completed: set[str] = {
+            "A1_SyllabusParser",
+            "A2_MarkingSchemeParser",
+            "A4_COGenerator",
+            "A5_COPOMapper",
+        }
+        job.progress = {name: "complete" for name in completed}
+        db.commit()
+    else:
+        dag_spec = [
+            (SyllabusParserAgent(db), []),
+            (MarkingSchemeParserAgent(db), []),
+            (CourseObjectiveAgent(), ["A1_SyllabusParser"]),
+            (ResearchPaperAgent(), ["A1_SyllabusParser"]),
+            (MOOCAgent(), ["A1_SyllabusParser"]),
+            (GuestSpeakerAgent(), ["A1_SyllabusParser"]),
+            (CompetitionFinderAgent(), ["A1_SyllabusParser"]),
+            (COGeneratorAgent(), ["A1_SyllabusParser", "A3_CourseObjective"]),
+            (COPOMapperAgent(), ["A4_COGenerator"]),
+            (IndustryMapperAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
+            (LessonPlannerAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
+            (AssessmentPlannerAgent(), ["A2_MarkingSchemeParser", "A4_COGenerator"]),
+            (LabActivityAgent(), ["A1_SyllabusParser", "A4_COGenerator"]),
+            (AssignmentGeneratorAgent(), ["A4_COGenerator", "A6_LessonPlanner"]),
+            (RubricBuilderAgent(), ["A7_AssignmentGenerator", "A9_LabActivity"]),
+            (NBAComplianceAgent(), ["A4_COGenerator", "A5_COPOMapper", "A8_AssessmentPlanner"]),
+        ]
+        completed = set()
 
     agents_by_name = {agent.name: agent for agent, _ in dag_spec}
     deps_by_name = {agent.name: set(deps) for agent, deps in dag_spec}
     pending = set(agents_by_name.keys())
-    completed: set[str] = set()
     running_futures: dict = {}
 
     def _run_instrumented(agent, ctx_copy):
@@ -258,7 +345,7 @@ def run_pipeline(
     if preserved_oh is not None:
         snapshot["office_hours"] = preserved_oh
         snapshot.setdefault("course", {})["office_hours"] = preserved_oh
-    # Preserve faculty-confirmed Programme Structure facts across pipeline runs
+    # Preserve faculty-confirmed Programme Structure facts, Approved Detailed Syllabus, and faculty details
     preserved_structure = prev_snap.get("confirmed_structure_facts")
     if isinstance(preserved_structure, dict) and preserved_structure.get("confirmed"):
         snapshot["confirmed_structure_facts"] = preserved_structure
@@ -269,6 +356,52 @@ def run_pipeline(
             snapshot.setdefault("course", {})["paired_lab_course"] = preserved_structure.get("paired_lab_course")
         if preserved_structure.get("assessment"):
             snapshot.setdefault("course", {})["structure_assessment"] = preserved_structure.get("assessment")
+    if prev_snap.get("approved_detailed_syllabus_id"):
+        snapshot["approved_detailed_syllabus_id"] = prev_snap["approved_detailed_syllabus_id"]
+    if isinstance(prev_snap.get("faculty_details"), dict):
+        snapshot["faculty_details"] = prev_snap["faculty_details"]
+
+    # If hydrated from Approved Detailed Syllabus + confirmed structure facts, enforce fixed deterministic fields
+    # and map generated assignments / practicals strictly by topic overlap to module & CO (never by row index).
+    if hydrated_fixed is not None:
+        from app.services.aap_deterministic_hydrator import map_item_to_module_and_co
+        approved_mods = hydrated_fixed.get("modules") or []
+        mod_co_map = (approved_ds_content or {}).get("module_co_map") or {}
+        for item in (snapshot.get("assignments") or []):
+            if isinstance(item, dict):
+                txt = str(item.get("title") or item.get("description") or "")
+                m_no, co_id = map_item_to_module_and_co(txt, approved_mods, mod_co_map)
+                item["module_no"] = m_no
+                item["co_id"] = co_id
+                item["co_mapped"] = co_id
+        for item in (snapshot.get("lab_practicals") or []):
+            if isinstance(item, dict):
+                txt = str(item.get("title") or item.get("experiment_name") or item.get("topic") or "")
+                m_no, co_id = map_item_to_module_and_co(txt, approved_mods, mod_co_map)
+                item["module_no"] = m_no
+                item["co_id"] = co_id
+                item["co_mapped"] = co_id
+        for fixed_k in (
+            "confirmed_structure_facts",
+            "approved_detailed_syllabus",
+            "derived_mappings",
+            "approved_annexure",
+            "prerequisites",
+            "future_courses",
+            "weekly_plan",
+            "modules",
+            "canonical_modules",
+            "course_outcomes",
+            "learning_outcomes",
+            "total_hours",
+            "semester_duration",
+            "cluster_mentor",
+            "past_results",
+        ):
+            if fixed_k in hydrated_fixed:
+                snapshot[fixed_k] = hydrated_fixed[fixed_k]
+        snapshot["course"] = {**(snapshot.get("course") or {}), **(hydrated_fixed.get("course") or {})}
+
     course.context_snapshot = snapshot
 
     # Pre-warm external verification asynchronously so Review Hub opens immediately

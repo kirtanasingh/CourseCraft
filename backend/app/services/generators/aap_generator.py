@@ -248,13 +248,15 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             p7.text = f"Creation of microsite or teams link – (Division wise): {teams_link or 'Faculty to enter: Teams / microsite link'}"
 
     # ==========================================
-    # Table 0: Title Block (cell 0,1) — Course, Semester, Programme, Theory Faculty, Cluster Mentor
+    # Table 0: Title Block (cell 0,1) — Course, Semester, Engineering Year (FE/SE/TE/BE), Programme, Theory Faculty, Cluster Mentor
     # ==========================================
+    from app.services.aap_deterministic_hydrator import semester_to_engineering_year
+    eng_year = str(course.get("engineering_year") or semester_to_engineering_year(semester)).strip()
     t0 = doc.tables[0]
     title_cell = t0.rows[0].cells[1]
     title_text = (
         f"Consolidated Academic Administration Plan for the Course {course_name} "
-        f"({course_code}) Sem. {sem_roman} - Program {program}  {academic_year}\n"
+        f"({course_code}) — {eng_year} Sem. {sem_roman} - Program {program}  {academic_year}\n"
         f"Theory Faculty: {faculty_display} | Cluster Mentor: {cluster_mentor}"
     )
     set_cell_text(title_cell, title_text)
@@ -416,22 +418,42 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t11.rows[1].cells[pso_num], "")
 
     # ==========================================
-    # 1.f Teaching & Exam Schemes (Tables 14, 15, 16, 17, 18)
+    # 1.f Teaching & Exam Schemes (Tables 14, 15, 16, 17, 18) — STRICTLY from confirmed_structure_facts when available
     # ==========================================
+    sf_all = context.get("confirmed_structure_facts") if isinstance(context.get("confirmed_structure_facts"), dict) else {}
+    sf_course = sf_all.get("course") if isinstance(sf_all.get("course"), dict) else {}
+    sf_lab = sf_all.get("paired_lab_course") if isinstance(sf_all.get("paired_lab_course"), dict) else (course.get("paired_lab_course") if isinstance(course.get("paired_lab_course"), dict) else None)
+
     t14 = doc.tables[14]
-    t_hrs_wk_num = int(course.get("theory_hours_per_week")) if course.get("theory_hours_per_week") else (max(1, round(total_teaching_hours / 15)) if total_teaching_hours else 2)
-    t_credits_num = int(course.get("theory_credits") or course.get("credits")) if (course.get("theory_credits") or course.get("credits")) else t_hrs_wk_num
-    p_hrs_wk_str = str(course.get("practical_hours_per_week") or "02")
-    p_credits_str = str(course.get("practical_credits") or "01")
+    t_hrs_wk_num = int(round(float(sf_course["theory_hours"]))) if sf_course.get("theory_hours") is not None else (int(course.get("theory_hours_per_week")) if course.get("theory_hours_per_week") else (max(1, round(total_teaching_hours / 15)) if total_teaching_hours else 2))
+    tut_hrs_wk_num = int(round(float(sf_course["tutorial_hours"]))) if sf_course.get("tutorial_hours") is not None else int(course.get("tutorial_hours_per_week") or 0)
+    t_credits_num = int(round(float(sf_course["credits"]))) if sf_course.get("credits") is not None else (int(course.get("theory_credits") or course.get("credits")) if (course.get("theory_credits") or course.get("credits")) else t_hrs_wk_num)
+    p_hrs_wk_val = sf_lab.get("practical_hours") if sf_lab and sf_lab.get("practical_hours") is not None else course.get("practical_hours_per_week")
+    p_credits_val = sf_lab.get("credits") if sf_lab and sf_lab.get("credits") is not None else course.get("practical_credits")
+    p_hrs_wk_str = str(int(round(float(p_hrs_wk_val)))) if p_hrs_wk_val is not None else "02"
+    p_credits_str = str(int(round(float(p_credits_val)))) if p_credits_val is not None else "01"
+
+    def _resolve_paired_lab_code(code: str) -> str:
+        if sf_lab and sf_lab.get("code"):
+            return str(sf_lab["code"]).strip()
+        c = str(code or "").strip()
+        if len(c) >= 4 and c.endswith("T") and c[-2].isdigit():
+            return c[:-1] + "P"
+        return c if c.endswith("P") else f"{c}P"
+
+    lab_code = _resolve_paired_lab_code(course_code)
+    lab_title = (sf_lab.get("title") if sf_lab and sf_lab.get("title") else None) or (f"{course_name} Lab" if "lab" not in course_name.lower() else course_name)
+
     if has_theory:
         set_cell_text(t14.rows[2].cells[0], course_code)
         set_cell_text(t14.rows[2].cells[1], course_name)
         t_hrs_wk = str(t_hrs_wk_num)
         t_credits = str(t_credits_num)
+        tut_str = str(tut_hrs_wk_num) if tut_hrs_wk_num > 0 else "-"
         if len(t14.rows[2].cells) >= 9:
             set_cell_text(t14.rows[2].cells[2], t_hrs_wk)
             set_cell_text(t14.rows[2].cells[3], "-")
-            set_cell_text(t14.rows[2].cells[4], "-")
+            set_cell_text(t14.rows[2].cells[4], tut_str)
             set_cell_text(t14.rows[2].cells[5], t_credits)
             set_cell_text(t14.rows[2].cells[6], "-")
             set_cell_text(t14.rows[2].cells[7], "-")
@@ -441,9 +463,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t14.rows[2].cells[c_i], "NA" if c_i == 1 else "-")
 
     if has_practicals:
-        lab_code = f"{course_code}P" if not course_code.endswith("P") else course_code
         set_cell_text(t14.rows[3].cells[0], lab_code)
-        set_cell_text(t14.rows[3].cells[1], f"{course_name} Laboratory" if "lab" not in course_name.lower() else course_name)
+        set_cell_text(t14.rows[3].cells[1], lab_title)
         if len(t14.rows[3].cells) >= 9:
             set_cell_text(t14.rows[3].cells[2], "-")
             set_cell_text(t14.rows[3].cells[3], p_hrs_wk_str)
@@ -475,9 +496,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(t15.rows[3].cells[c_i], "NA" if c_i == 1 else "-")
 
     if has_practicals:
-        lab_code = f"{course_code}P" if not course_code.endswith("P") else course_code
         set_cell_text(t15.rows[4].cells[0], lab_code)
-        set_cell_text(t15.rows[4].cells[1], f"{course_name} Laboratory" if "lab" not in course_name.lower() else course_name)
+        set_cell_text(t15.rows[4].cells[1], lab_title)
         if len(t15.rows[4].cells) >= 10:
             for c_i in range(2, 6):
                 set_cell_text(t15.rows[4].cells[c_i], "-")
@@ -722,8 +742,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             r = t26.rows[p_idx + 1]
             if isinstance(p, dict):
                 sem_p = str(p.get("semester") or "").strip()
-                sem_p = sem_p if sem_p and sem_p.lower() not in ("na", "none", "-") else "Faculty to enter: Semester"
-                cname = format_course_code_name_list([p], "Prerequisite Course")
+                sem_p = sem_p if sem_p and sem_p.lower() not in ("na", "none", "-") else "Faculty to confirm title/semester"
+                cname = str(p.get("course_name") or "").strip() if "Faculty to confirm" in str(p.get("course_name") or "") else format_course_code_name_list([p], "Prerequisite Course")
                 topics_p = str(p.get("topics") or "").strip() or "Faculty to enter: Prerequisite topics"
                 set_cell_text(r.cells[0], str(p_idx + 1))
                 set_cell_text(r.cells[1], sem_p)
@@ -756,9 +776,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[0], str(f_idx + 1))
             if isinstance(fc, dict):
                 sem_f = str(fc.get("semester") or "").strip()
-                sem_f = sem_f if sem_f and sem_f.lower() not in ("na", "none", "-") else "Faculty to enter: Semester"
+                sem_f = sem_f if sem_f and sem_f.lower() not in ("na", "none", "-") else "Faculty to confirm title/semester"
+                fc_name = str(fc.get("course_name") or "").strip() if "Faculty to confirm" in str(fc.get("course_name") or "") else format_course_code_name_list([fc], "Future Course")
                 set_cell_text(r.cells[1], sem_f)
-                set_cell_text(r.cells[2], format_course_code_name_list([fc], "Future Course"))
+                set_cell_text(r.cells[2], fc_name)
             else:
                 set_cell_text(r.cells[1], "Faculty to enter: Semester")
                 set_cell_text(r.cells[2], format_course_code_name_list([str(fc)], "Future Course"))

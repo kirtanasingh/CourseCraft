@@ -1377,6 +1377,36 @@ def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict
     - Uses 'T1 Ch <x>' ONLY when chapter numbers explicitly exist in uploaded syllabus, else 'T1' (no invented page numbers).
     - LMS column defaults to '--' unless an explicit LMS lecture number is supplied.
     """
+    weekly_plan = context.get("weekly_plan")
+    if isinstance(weekly_plan, dict) and weekly_plan.get("weekly_lectures"):
+        out_rows: List[Dict[str, Any]] = []
+        mse1_wk, mse2_wk = _resolve_mse_weeks(context)
+        labs_by_wk: Dict[str, List[Dict[str, Any]]] = {}
+        for lab in (weekly_plan.get("weekly_labs") or []):
+            labs_by_wk.setdefault(str(lab.get("week") or ""), []).append(lab)
+        for wk_row in weekly_plan["weekly_lectures"]:
+            out_rows.append(dict(wk_row))
+            wk_str = str(wk_row.get("week") or "")
+            for lab in labs_by_wk.get(wk_str, []):
+                out_rows.append({
+                    "week": wk_str,
+                    "lec": f"Lab {lab.get('lab_no', '')} ({lab.get('hours', 2)} hrs)".strip(),
+                    "hours": lab.get("hours", 2),
+                    "mod": lab.get("mod", ""),
+                    "topic": lab.get("topic", ""),
+                    "co": lab.get("co", ""),
+                    "bloom": lab.get("bloom", "Applying"),
+                    "lms": "--",
+                    "reading": "Lab Manual",
+                    "is_mse": False,
+                    "is_lab": True,
+                })
+            if wk_str == str(mse1_wk):
+                out_rows.append({"week": wk_str, "lec": "MSE-1", "mod": "", "topic": "Mid-Semester Examination 1 (MSE-1)", "co": "", "bloom": "", "lms": "", "reading": "", "is_mse": True, "is_lab": False})
+            elif wk_str == str(mse2_wk):
+                out_rows.append({"week": wk_str, "lec": "MSE-2", "mod": "", "topic": "Mid-Semester Examination 2 (MSE-2)", "co": "", "bloom": "", "lms": "", "reading": "", "is_mse": True, "is_lab": False})
+        return out_rows
+
     can_mods = get_canonical_modules(context)
     cos = context.get("course_outcomes") or []
     derived = get_shared_mapping_data(context) or {}
@@ -1622,6 +1652,19 @@ def generate_annexure_lo_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     - Col 3 (`evaluated_in`): ISA/MSE/ESE/LAB per module based on course scheme & exam plan.
     Zero mapping-rule text ever appears in Assessment Criteria.
     """
+    approved_annex = context.get("approved_annexure")
+    if isinstance(approved_annex, list) and approved_annex:
+        return [
+            {
+                "module_no": item.get("module_no", idx + 1),
+                "lo": str(item.get("lo") or ""),
+                "criteria": str(item.get("criteria") or ""),
+                "evaluated_in": str(item.get("evaluated_in") or "ISA/MSE/ESE"),
+            }
+            for idx, item in enumerate(approved_annex)
+            if isinstance(item, dict)
+        ]
+
     derived = get_shared_mapping_data(context)
     scheme = resolve_course_assessment_scheme(context)
     modules = get_canonical_modules(context)
@@ -1707,6 +1750,43 @@ def resolve_course_assessment_scheme(context: Dict[str, Any]) -> Dict[str, Any]:
     practical-only courses.
     """
     course = context.get("course", {}) if isinstance(context, dict) else {}
+
+    confirmed_sf = context.get("confirmed_structure_facts") if isinstance(context, dict) else None
+    if isinstance(confirmed_sf, dict) and confirmed_sf.get("confirmed"):
+        sf_course = confirmed_sf.get("course") or {}
+        sf_lab = confirmed_sf.get("paired_lab_course")
+        sf_assess = confirmed_sf.get("assessment") or {}
+        th_a = sf_assess.get("theory") or {}
+        pr_a = sf_assess.get("practical") or {}
+        has_th = bool((sf_course.get("theory_hours") or 0) > 0 or th_a)
+        has_pr = bool(sf_lab or (sf_course.get("practical_hours") or 0) > 0 or pr_a)
+        t_isa = th_a.get("isa") if has_th else None
+        t_mse = th_a.get("mse") if has_th else None
+        t_ese = th_a.get("ese") if has_th else None
+        t_tot = th_a.get("total") if has_th else None
+        p_isa = pr_a.get("isa") if has_pr else None
+        p_ese = pr_a.get("ese") if has_pr else None
+        p_tot = pr_a.get("total") if has_pr else None
+        return {
+            "course_type": "theory_and_practical" if (has_th and has_pr) else ("practical" if has_pr else "theory"),
+            "has_theory": has_th,
+            "has_practical": has_pr,
+            "is_practical_only": has_pr and not has_th,
+            "uses_vit_reference_75": bool(has_th and t_isa == 15 and t_mse == 20 and t_ese == 40 and t_tot == 75),
+            "theory_isa_marks": t_isa,
+            "mse1_marks": t_mse,
+            "mse2_marks": t_mse,
+            "mse_effective_marks": t_mse,
+            "ese_marks": t_ese,
+            "theory_total_marks": t_tot,
+            "practical_isa_marks": p_isa,
+            "practical_oral_marks": p_ese,
+            "practical_total_marks": p_tot,
+            "total_marks": (t_tot or 0) + (p_tot or 0) if (t_tot or p_tot) else None,
+            "scheme_total_marks": t_tot if has_th else p_tot,
+            "scheme_components": [],
+        }
+
     course_type_raw = str(
         course.get("course_type") or context.get("course_type") or ""
     ).strip().lower()
