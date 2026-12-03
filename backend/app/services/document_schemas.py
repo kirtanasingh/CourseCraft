@@ -25,7 +25,7 @@ MAPPING_SECTIONS = [
     {
         "key": "curriculum_mapping",
         "title": "Curriculum Mapping & Evidence Chain",
-        "description": "Auto-generated using assumed hours-based rule (editable)",
+        "description": "Single-source CO-LO-PI-PO/PSO fractional mapping derived from course outcomes and programme catalogue",
     }
 ]
 

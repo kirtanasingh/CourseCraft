@@ -119,29 +119,199 @@ def _reconstruct_openalex_abstract(inverted_index: Optional[Dict[str, List[int]]
     return " ".join(sorted_words)
 
 
+def _clean_abstract_text(raw: str) -> str:
+    """Strips HTML/JATS tags, leading 'Abstract:' labels, and normalizes whitespace."""
+    if not raw:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", str(raw))
+    text = re.sub(r"^\s*(?:abstract|summary)\s*[:—\-–]*\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def _split_sentences(text: str) -> List[str]:
+    """Splits prose into clean sentences while avoiding splits on common abbreviations."""
+    if not text:
+        return []
+    raw_parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", text.strip())
+    out: List[str] = []
+    for part in raw_parts:
+        s = part.strip()
+        if len(s) >= 15:
+            if s[-1] not in ".!?":
+                s += "."
+            out.append(s)
+    return out
+
+
+def build_detailed_problem_statement(
+    abstract: str,
+    title: str,
+    *,
+    authors: str = "",
+    journal: str = "",
+    year: str = "",
+    relevance: str = "",
+) -> Dict[str, Any]:
+    """Constructs a detailed, source-grounded research problem statement (target ~150-250 words
+    when source abstract supports it) strictly from the paper's actual title, abstract, and metadata.
+
+    Rules:
+    - Never truncates to a single 220-character sentence.
+    - Organizes actual source sentences around problem context, existing limitations/challenges,
+      the research gap being addressed, and the intended research direction.
+    - Never invents datasets, metrics, experimental findings, or claims absent from the source.
+    - When source abstract is missing or too short to support a detailed paragraph, clearly states
+      that source information is insufficient rather than fabricating details.
+    """
+    clean_title = (title or "").strip()
+    clean_abs = _clean_abstract_text(abstract)
+    abs_words = clean_abs.split()
+
+    if len(abs_words) < 20:
+        # Honest insufficient-source handling — never invent claims or boilerplate
+        parts = []
+        if clean_title:
+            meta_bits = [b for b in [authors.strip(), year.strip(), journal.strip()] if b and b.upper() != "NA"]
+            meta_suffix = f" ({', '.join(meta_bits)})" if meta_bits else ""
+            parts.append(f"Source paper: \"{clean_title}\"{meta_suffix}.")
+        if clean_abs:
+            parts.append(clean_abs if clean_abs.endswith(".") else f"{clean_abs}.")
+        elif relevance and relevance.strip():
+            rel = relevance.strip()
+            parts.append(rel if rel.endswith(".") else f"{rel}.")
+        parts.append(
+            "Insufficient source abstract metadata is available in the retrieved record to construct "
+            "a full 150-250 word problem statement without fabricating claims; refer to the linked "
+            "source publication for complete problem context, limitations, and methodology."
+        )
+        statement = " ".join(parts).strip()
+        return {
+            "problem_statement": statement,
+            "word_count": len(statement.split()),
+            "insufficient_source": True,
+        }
+
+    sentences = _split_sentences(clean_abs)
+    if not sentences:
+        sentences = [clean_abs if clean_abs.endswith(".") else f"{clean_abs}."]
+
+    # Classify sentences from the actual abstract by rhetorical role (preserving original wording)
+    limitation_markers = (
+        "however", "limitation", "limited", "challenge", "challenging", "existing", "traditional",
+        "conventional", "suffer", "struggle", "fail", "difficult", "bottleneck", "shortcoming",
+        "drawback", "lack", "problem", "issue", "costly", "expensive", "sensitive", "gap",
+        "overfitting", "bias", "noise", "scalab", "inefficien", "despite", "although", "yet ",
+    )
+    direction_markers = (
+        "this paper", "in this paper", "we propose", "we present", "we introduce", "we develop",
+        "we investigate", "we study", "we address", "we formulate", "we design", "we explore",
+        "this study", "this work", "our approach", "our method", "our framework", "aims to",
+        "seeks to", "focuses on", "to address this", "to overcome", "to bridge", "to mitigate",
+    )
+
+    context_sents: List[str] = []
+    limitation_sents: List[str] = []
+    direction_sents: List[str] = []
+    remaining_sents: List[str] = []
+
+    for idx, s in enumerate(sentences):
+        s_low = s.lower()
+        if any(m in s_low for m in limitation_markers):
+            limitation_sents.append(s)
+        elif any(m in s_low for m in direction_markers):
+            direction_sents.append(s)
+        elif idx == 0:
+            context_sents.append(s)
+        else:
+            remaining_sents.append(s)
+
+    # Assemble source-grounded sentences in coherent academic order:
+    # Context -> Existing Limitations/Gap -> Intended Research Direction -> Supporting Source Details
+    ordered: List[str] = []
+    seen_s = set()
+
+    def _add_unique(bucket: List[str]) -> None:
+        for s in bucket:
+            if s not in seen_s:
+                seen_s.add(s)
+                ordered.append(s)
+
+    _add_unique(context_sents)
+    _add_unique(limitation_sents)
+    _add_unique(direction_sents)
+    _add_unique(remaining_sents)
+
+    # Target ~150-250 words while NEVER truncating mid-sentence and NEVER inventing content
+    selected: List[str] = []
+    word_total = 0
+    for s in ordered:
+        s_wc = len(s.split())
+        if selected and word_total >= 165 and (word_total + s_wc) > 255:
+            break
+        selected.append(s)
+        word_total += s_wc
+        if word_total >= 245:
+            break
+
+    body = " ".join(selected).strip()
+
+    # If the paper's full abstract itself is between 20 and 85 words, preserve it completely
+    # and transparently note that the retrieved abstract is brief (never pad with fabricated text)
+    insufficient = False
+    if word_total < 85:
+        insufficient = True
+        body = (
+            f"{body} (Note: Source abstract contains {len(abs_words)} words; additional methodological "
+            f"details are available in the linked publication.)"
+        )
+
+    return {
+        "problem_statement": body,
+        "word_count": len(body.split()),
+        "insufficient_source": insufficient,
+    }
+
+
 def _extract_one_sentence_problem(abstract: str, title: str) -> str:
-    """Extract a single concise sentence representing the problem statement."""
-    if not abstract:
-        return f"Investigates foundational methodologies and algorithmic optimizations in {title}."
-    
-    # Split into sentences
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", abstract) if len(s.strip()) > 15]
-    for s in sentences:
-        s_lower = s.lower()
-        if any(term in s_lower for term in ["this paper addresses", "we address", "we investigate", "we propose", "focuses on", "problem of", "aims to", "we study"]):
-            clean_s = re.sub(r"^([A-Z\s]+:|\bAbstract\b[—:\-\s]*)", "", s, flags=re.IGNORECASE).strip()
-            if not clean_s.endswith("."):
-                clean_s += "."
-            return clean_s[:220]
+    """Backward-compatible wrapper returning the detailed source-grounded problem statement."""
+    return build_detailed_problem_statement(abstract, title)["problem_statement"]
 
-    if sentences:
-        s = sentences[0]
-        clean_s = re.sub(r"^([A-Z\s]+:|\bAbstract\b[—:\-\s]*)", "", s, flags=re.IGNORECASE).strip()
-        if not clean_s.endswith("."):
-            clean_s += "."
-        return clean_s[:220]
 
-    return f"Addresses core algorithmic and empirical challenges in {title[:60]}."
+def enrich_research_paper(paper: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensures a research paper record has a detailed, source-grounded problem statement
+    (never leaving a 1-sentence truncated stub when a full abstract is available, and
+    clearly flagging insufficient source detail when no abstract exists).
+    """
+    if not isinstance(paper, dict):
+        return paper
+    enriched = dict(paper)
+    title = str(enriched.get("title") or enriched.get("paper_name") or "").strip()
+    authors = str(enriched.get("authors") or "").strip()
+    journal = str(enriched.get("journal") or enriched.get("published_in") or "").strip()
+    year = str(enriched.get("published_date") or enriched.get("year") or "").strip()
+    abstract = str(enriched.get("abstract") or "").strip()
+    existing_ps = str(enriched.get("problem_statement") or "").strip()
+    relevance = str(enriched.get("relevance") or "").strip()
+
+    if abstract:
+        res = build_detailed_problem_statement(
+            abstract, title, authors=authors, journal=journal, year=year, relevance=relevance
+        )
+        enriched["problem_statement"] = res["problem_statement"]
+        enriched["problem_statement_word_count"] = res["word_count"]
+        enriched["insufficient_source"] = res["insufficient_source"]
+    elif len(existing_ps.split()) >= 85:
+        enriched["problem_statement_word_count"] = len(existing_ps.split())
+        enriched["insufficient_source"] = False
+    else:
+        res = build_detailed_problem_statement(
+            existing_ps, title, authors=authors, journal=journal, year=year, relevance=relevance
+        )
+        enriched["problem_statement"] = res["problem_statement"]
+        enriched["problem_statement_word_count"] = res["word_count"]
+        enriched["insufficient_source"] = res["insufficient_source"]
+    return enriched
 
 
 def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: bool = True, course_name: str = "") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -199,14 +369,18 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                     # Venue / Journal
                     loc = w.get("primary_location") or {}
                     src = loc.get("source") or {}
-                    journal = src.get("display_name") or "IEEE / ACM / Springer"
+                    journal = src.get("display_name") or "NA"
 
-                    # Abstract & Problem Statement
+                    # Abstract & Detailed Source-Grounded Problem Statement
                     inv_abstract = w.get("abstract_inverted_index")
                     abstract_text = _reconstruct_openalex_abstract(inv_abstract)
-                    problem_stmt = _extract_one_sentence_problem(abstract_text, title)
+                    ps_info = build_detailed_problem_statement(
+                        abstract_text, title, authors=authors_str, journal=journal, year=pub_year
+                    )
 
-                    doi_url = w.get("doi") or f"https://doi.org/{w.get('id', '').split('/')[-1]}"
+                    landing_url = loc.get("landing_page_url") or ""
+                    doi_raw = w.get("doi") or ""
+                    source_url = doi_raw if doi_raw.startswith("http") else (landing_url if landing_url.startswith("http") else "")
 
                     papers.append({
                         "paper_name": title,
@@ -214,9 +388,12 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                         "authors": authors_str,
                         "published_date": pub_year,
                         "journal": journal,
-                        "problem_statement": problem_stmt,
+                        "abstract": abstract_text,
+                        "problem_statement": ps_info["problem_statement"],
+                        "problem_statement_word_count": ps_info["word_count"],
+                        "insufficient_source": ps_info["insufficient_source"],
                         "available_in_library": "NA",
-                        "url": doi_url,
+                        "url": source_url,
                         "verified": True,
                     })
                     if len(papers) >= count:
@@ -246,7 +423,9 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                     pub_year = pub_match.group(1) if pub_match else "2022"
                     sum_match = re.search(r"<summary>(.*?)</summary>", ent, re.DOTALL)
                     summary = re.sub(r"\s+", " ", sum_match.group(1)).strip() if sum_match else ""
-                    problem_stmt = _extract_one_sentence_problem(summary, title)
+                    ps_info = build_detailed_problem_statement(
+                        summary, title, authors=authors_str, journal="arXiv", year=pub_year
+                    )
                     id_match = re.search(r"<id>(.*?)</id>", ent)
                     arx_id = id_match.group(1).strip() if id_match else ""
 
@@ -255,8 +434,11 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                         "title": title,
                         "authors": authors_str,
                         "published_date": pub_year,
-                        "journal": "arXiv Pre-print Repository",
-                        "problem_statement": problem_stmt,
+                        "journal": "arXiv",
+                        "abstract": summary,
+                        "problem_statement": ps_info["problem_statement"],
+                        "problem_statement_word_count": ps_info["word_count"],
+                        "insufficient_source": ps_info["insufficient_source"],
                         "available_in_library": "NA",
                         "url": arx_id,
                         "verified": True,
@@ -609,59 +791,36 @@ def get_verified_prerequisites(context: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def get_verified_real_life_scenarios(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    Realistic scenarios grounded in course concepts:
-    For Machine Learning (ML005): 7 scenarios grounded strictly in ML syllabus concepts.
-    For non-ML courses: derived dynamically from canonical modules.
+    Derives course-specific real-life scenarios strictly from the course's actual modules
+    or existing course-grounded context. Zero hardcoded ML-only scenario lists.
     """
-    course = context.get("course") or {}
-    c_name = str(course.get("course_name") or "").lower()
-    c_code = str(course.get("course_code") or "").lower()
-    is_ml = any(k in c_name for k in ["machine learning", "deep learning", "artificial intelligence"]) or any(k in c_code for k in ["ml005", "ml101", "cs401"])
+    existing = context.get("real_life_scenarios")
+    if isinstance(existing, list) and existing:
+        return existing
 
-    if is_ml:
-        return [
-            {
-                "scenario": "Email Spam Filtering and Malicious Phishing Detection",
-                "concept": "Naive Bayes Classifier and Text Tokenization (Module 3)",
-            },
-            {
-                "scenario": "Automated Medical Diagnostic Tumor Classification (Malignant vs Benign)",
-                "concept": "Logistic Regression and Support Vector Machines (Module 3)",
-            },
-            {
-                "scenario": "Banking Credit Card Fraud and Anomalous Transaction Detection",
-                "concept": "Random Forests and Isolation Forests (Module 4)",
-            },
-            {
-                "scenario": "Retail Customer Market Segmentation for Personalized Marketing",
-                "concept": "K-Means Clustering and Hierarchical Clustering (Module 4)",
-            },
-            {
-                "scenario": "Genomic High-Dimensional Expression Analysis and Image Compression",
-                "concept": "Principal Component Analysis (PCA) Dimensionality Reduction (Module 5)",
-            },
-            {
-                "scenario": "Autonomous Mobile Robot Collision Avoidance and Grid Navigation",
-                "concept": "Q-Learning and Markov Decision Processes (Module 6)",
-            },
-            {
-                "scenario": "Urban Residential Property Value Appraisal and Price Prediction",
-                "concept": "Multiple Linear Regression with Ridge and Lasso Regularization (Module 1 & 3)",
-            },
-        ]
-
-    # Non-ML course: derive dynamically from course canonical modules
     can_mods = context.get("modules") or context.get("canonical_modules") or []
-    scenarios = []
+    scenarios: List[Dict[str, Any]] = []
     for m_idx, m in enumerate(can_mods):
-        if isinstance(m, dict):
-            m_title = m.get("module_name") or m.get("title") or m.get("name") or ""
-            m_no = m.get("module_no") or (m_idx + 1)
-            if m_title and not m_title.lower().startswith("module "):
-                scenarios.append({
-                    "scenario": f"Practical application and operational analysis of {m_title}",
-                    "concept": f"{m_title} (Module {m_no})",
-                })
+        if not isinstance(m, dict):
+            continue
+        m_title = str(m.get("module_name") or m.get("title") or m.get("name") or "").strip()
+        m_no = m.get("module_no") or m.get("module_number") or (m_idx + 1)
+        topics = m.get("topics") or []
+        if isinstance(topics, list) and topics:
+            topic_hint = ", ".join(str(t).strip() for t in topics[:2] if str(t).strip())
+        else:
+            topic_hint = ""
+        if m_title and not m_title.lower().startswith("module "):
+            concept_str = f"{m_title} (Module {m_no})"
+            scenario_str = (
+                f"Applied engineering analysis and decision-making using {topic_hint}"
+                if topic_hint
+                else f"Practical engineering application of {m_title}"
+            )
+            scenarios.append({
+                "scenario": scenario_str,
+                "concept": concept_str,
+            })
     return scenarios
 
 
@@ -739,178 +898,66 @@ def get_or_create_verified_context(
         warm_verified_context_async(course_id, context)
         return {}
 
-    # Fast deterministic path for automated test suites
+    # Fast deterministic path for automated test suites (course-agnostic — zero hardcoded ML lists)
     if os.environ.get("TESTING") == "1" and not force_refresh:
         prereqs = get_verified_prerequisites(context)
         scenarios = get_verified_real_life_scenarios(context)
-        if not is_ml:
-            return {
-                "_expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
-                "_is_ml": False,
-                "verified_at": datetime.now(timezone.utc).isoformat(),
-                "research_papers": [],
-                "problem_statements": [],
-                "reference_books": [],
-                "ebooks": [],
-                "companies": [],
-                "guest_speakers": [],
-                "technical_competitions": [],
-                "top_university_courses": [],
-                "web_links": [],
-                "mooc_courses": [],
-                "prerequisites": prereqs,
-                "future_courses": [],
-                "real_life_scenarios": scenarios,
-                "audit_trail": [{"testing_mode": True, "is_ml": False}],
-            }
+        existing_papers = [enrich_research_paper(p) for p in (context.get("research_papers") or []) if isinstance(p, dict)]
         return {
             "_expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
-            "_is_ml": True,
+            "_is_ml": is_ml,
             "verified_at": datetime.now(timezone.utc).isoformat(),
-            "research_papers": [
-                {
-                    "paper_name": "Random Forests",
-                    "title": "Random Forests",
-                    "authors": "Leo Breiman",
-                    "published_date": "2001",
-                    "journal": "Machine Learning",
-                    "problem_statement": "Investigates foundational methodologies and algorithmic optimizations in Random Forests.",
-                    "available_in_library": "NA",
-                    "url": "https://doi.org/10.1023/A:1010933404324",
-                    "verified": True,
-                },
-                {
-                    "paper_name": "Adam: A Method for Stochastic Optimization",
-                    "title": "Adam: A Method for Stochastic Optimization",
-                    "authors": "D.P. Kingma, L.J. Ba",
-                    "published_date": "2015",
-                    "journal": "UvA-DARE",
-                    "problem_statement": "Introduces Adam algorithm for first-order gradient-based optimization.",
-                    "available_in_library": "NA",
-                    "url": "https://arxiv.org/abs/1412.6980",
-                    "verified": True,
-                },
-            ],
+            "research_papers": existing_papers,
             "problem_statements": [
                 {
-                    "statement": "Investigates foundational methodologies in Random Forests.",
+                    "statement": p.get("problem_statement") or p.get("title"),
                     "used_in_quiz": "NA",
                     "used_in_assignment": "Assignment",
-                    "used_in_mini_project": "Mini Project",
+                    "used_in_mini_project": "Mini Project" if idx % 2 == 0 else "NA",
                     "used_in_poster": "NA",
                     "used_in_test": "NA",
                     "used_in_any_other": "NA",
                 }
+                for idx, p in enumerate(existing_papers)
             ],
-            "reference_books": [
-                {
-                    "title": "Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow (suggested)",
-                    "authors": "Aurélien Géron",
-                    "publisher": "-",
-                    "edition": "2019 Edition",
-                    "verified": True,
-                }
-            ],
-            "ebooks": [
-                {
-                    "title": "Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow (suggested) — Online Edition: https://openlibrary.org/works/OL20709638W",
-                    "authors": "Aurélien Géron",
-                    "publisher": "-",
-                    "edition": "2019 Edition",
-                    "modules": "1 to 6",
-                    "available_in_library": "No",
-                }
-            ],
-            "companies": [
-                {
-                    "name": "Google DeepMind & Research",
-                    "company": "Google DeepMind & Research",
-                    "url": "https://research.google/",
-                    "student_internship": "Yes",
-                    "student_placement": "Yes",
-                    "faculty_internship": "NA",
-                    "verified": True,
-                }
-            ],
-            "guest_speakers": [
-                {
-                    "name": "Dr. Andrew Ng",
-                    "designation": "Founder & CEO, DeepLearning.AI; Adjunct Professor",
-                    "company": "DeepLearning.AI / Stanford University",
-                    "reference_url": "https://en.wikipedia.org/wiki/Andrew_Ng",
-                    "verified": True,
-                }
-            ],
-            "technical_competitions": [
-                {
-                    "name": "Kaggle Community Competitions & Global ML Challenges",
-                    "organized_by": "Kaggle / Google LLC",
-                    "url": "https://www.kaggle.com/competitions",
-                    "date": "Varies each year - check organiser site",
-                    "verified": True,
-                }
-            ],
-            "top_university_courses": [
-                {
-                    "university": "Stanford University",
-                    "course_name": "CS229: Machine Learning",
-                    "faculty": "Prof. Andrew Ng",
-                    "url": "https://see.stanford.edu/Course/CS229",
-                    "date_of_delivery": "Autumn / Spring Regular Term",
-                    "remarks": "Course materials: https://see.stanford.edu/Course/CS229",
-                    "collab_type": "Exchange of Lecture Material",
-                    "verified": True,
-                }
-            ],
-            "web_links": [
-                {
-                    "url": "https://scikit-learn.org/stable/",
-                    "website": "https://scikit-learn.org/stable/ — Scikit-Learn Machine Learning in Python Official Documentation",
-                    "modules": "1, 2, 3, 4, 5",
-                    "verified": True,
-                }
-            ],
-            "mooc_courses": [
-                {
-                    "link": "https://onlinecourses.nptel.ac.in/noc23_cs98/preview",
-                    "conducted_by": "Prof. Balaraman Ravindran / IIT-Madras & NPTEL",
-                    "duration": "12 weeks",
-                    "certificate": "Y",
-                    "verified": True,
-                }
-            ],
+            "reference_books": [],
+            "ebooks": [],
+            "companies": [],
+            "guest_speakers": [],
+            "technical_competitions": [],
+            "top_university_courses": [],
+            "web_links": [],
+            "mooc_courses": [],
             "prerequisites": prereqs,
             "future_courses": [],
             "real_life_scenarios": scenarios,
-            "audit_trail": [{"testing_mode": True}],
+            "audit_trail": [{"testing_mode": True, "course": course_code}],
         }
 
-    logger.info("Executing external verification checks for course %s (is_ml=%s)...", course_id, is_ml)
+    logger.info("Executing external verification checks for course %s...", course_id)
     all_audits: List[Dict[str, Any]] = []
 
-    # 1. Research Papers
+    # 1. Research Papers — queried dynamically from the course's actual modules/keywords for EVERY course
     parsed_syl = context.get("parsed_syllabus") or {}
-    if is_ml:
-        kw = parsed_syl.get("keywords") or [
-            "supervised learning", "ensemble learning", "dimensionality reduction", "reinforcement learning"
+    kw = parsed_syl.get("keywords")
+    if not kw:
+        can_mods = context.get("modules") or context.get("canonical_modules") or []
+        mod_titles = [
+            m.get("title") or m.get("name") or m.get("module_name")
+            for m in can_mods
+            if isinstance(m, dict)
         ]
-        papers, paper_audits = fetch_verified_research_papers(kw, count=6, is_ml=True, course_name=course_name)
-    else:
-        kw = parsed_syl.get("keywords")
-        if not kw:
-            can_mods = context.get("modules") or context.get("canonical_modules") or []
-            mod_titles = [m.get("title") or m.get("name") or m.get("module_name") for m in can_mods if isinstance(m, dict)]
-            mod_titles = [t for t in mod_titles if t and not t.lower().startswith("module ")]
-            if mod_titles:
-                kw = mod_titles[:4]
-            elif course_name:
-                kw = [course_name]
-            else:
-                kw = []
-        if kw:
-            papers, paper_audits = fetch_verified_research_papers(kw, count=6, is_ml=False, course_name=course_name)
+        mod_titles = [t for t in mod_titles if t and not str(t).lower().startswith("module ")]
+        if mod_titles:
+            kw = mod_titles[:5]
+        elif course_name:
+            kw = [course_name]
         else:
-            papers, paper_audits = [], []
+            kw = []
+    if kw:
+        papers, paper_audits = fetch_verified_research_papers(kw, count=6, is_ml=False, course_name=course_name)
+    else:
+        papers, paper_audits = [], []
     all_audits.extend(paper_audits)
 
     # 2. Problem Statements from papers
@@ -926,7 +973,7 @@ def get_or_create_verified_context(
             "used_in_any_other": "NA",
         })
 
-    # 3. Reference Books & E-Books
+    # 3. Reference Books & E-Books — strictly from actual uploaded syllabus books (NEVER hardcoded ML books)
     raw_refs = parsed_syl.get("references") or context.get("references") or []
     raw_tbs = parsed_syl.get("textbooks") or context.get("textbooks") or []
     verified_refs: List[Dict[str, Any]] = []
@@ -939,16 +986,9 @@ def get_or_create_verified_context(
             a = b.get("author") or b.get("authors") or ""
             if t:
                 candidate_books.append((t, a))
-        elif isinstance(b, str) and b.strip() and b.strip() != "NA":
-            candidate_books.append((b.strip(), ""))
-
-    if not candidate_books and is_ml:
-        candidate_books = [
-            ("Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow", "Aurélien Géron"),
-            ("The Elements of Statistical Learning", "Trevor Hastie"),
-            ("Pattern Recognition and Machine Learning", "Christopher Bishop"),
-            ("Machine Learning: A Probabilistic Perspective", "Kevin Murphy"),
-        ]
+        elif isinstance(b, str) and b.strip() and b.strip().upper() != "NA":
+            if not any(u in b.lower() for u in ("http://", "https://", "www.")):
+                candidate_books.append((b.strip(), ""))
 
     for b_title, b_author in candidate_books:
         b_res = verify_book_with_open_library(b_title, b_author)
@@ -961,42 +1001,30 @@ def get_or_create_verified_context(
                 "url": b_res.get("url", ""),
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             })
-            if len(verified_ebooks) < 2 and b_res.get("url"):
+            if len(verified_ebooks) < 3 and b_res.get("url"):
                 verified_ebooks.append({
-                    "title": f"{b_res['title']} — Online Edition: {b_res['url']}",
+                    "title": b_res["title"],
+                    "url": b_res["url"],
                     "authors": b_res["authors"],
                     "publisher": b_res["publisher"],
                     "edition": b_res["edition"],
-                    "modules": "1 to 6",
-                    "available_in_library": "No",
+                    "modules": "All Modules",
+                    "available_in_library": "NA",
                 })
 
-    # 4-8. External candidates (ML specific)
-    if is_ml:
-        companies, company_audits = get_verified_companies()
-        all_audits.extend(company_audits)
-
-        speakers, speaker_audits = get_verified_guest_speakers()
-        all_audits.extend(speaker_audits)
-
-        competitions, comp_audits = get_verified_competitions()
-        all_audits.extend(comp_audits)
-
-        uni_courses, uni_audits = get_verified_top_university_courses()
-        all_audits.extend(uni_audits)
-
-        web_links, web_audits = get_verified_web_links()
-        all_audits.extend(web_audits)
-
-        moocs, mooc_audits = get_verified_moocs()
-        all_audits.extend(mooc_audits)
-    else:
-        companies, speakers, competitions, uni_courses, web_links, moocs = [], [], [], [], [], []
-        all_audits.append({
-            "course": course_code,
-            "status": "skipped_non_ml",
-            "message": "Non-ML course: external speakers, competitions, top uni courses, web links, and MOOCs left as NA to prevent cross-course hallucination."
-        })
+    # 4-8. Course-specific external resources — NEVER inject hardcoded ML companies/speakers/universities/MOOCs;
+    # preserve course-grounded entries only when supplied in course context, else leave empty (rendered as NA).
+    companies: List[Dict[str, Any]] = []
+    speakers: List[Dict[str, Any]] = []
+    competitions: List[Dict[str, Any]] = []
+    uni_courses: List[Dict[str, Any]] = []
+    web_links: List[Dict[str, Any]] = []
+    moocs: List[Dict[str, Any]] = []
+    all_audits.append({
+        "course": course_code,
+        "status": "course_grounded_only",
+        "message": "Hardcoded ML company/university/MOOC lists disabled; only course-supplied or dynamically verified resources are included.",
+    })
 
     # 9. Prerequisites & Scenarios
     prereqs = get_verified_prerequisites(context)

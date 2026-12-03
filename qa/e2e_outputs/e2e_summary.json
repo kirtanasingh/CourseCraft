@@ -1,0 +1,185 @@
+{
+  "PCIT15T": {
+    "timings": {
+      "scan": 0.006456600000092294,
+      "ds_agents": 0.20344509999995353,
+      "ds_docx": 1.0727917999993224,
+      "aap": 2.019227700000556,
+      "hb": 0.8622092000005068,
+      "audit": 0.27435760000116716
+    },
+    "po_match": true,
+    "pso_match": true,
+    "leaks": {
+      "AAP": [],
+      "DetailedSyllabus": [],
+      "Handbook": [],
+      "Audit": []
+    },
+    "sec_audit": {
+      "Header / Title (T0)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "1.a-1.e Objectives, COs, CO-LO, CO-PO, CO-PSO (T3,5,7,9,11)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "1.f-1.h Scheme, Exam, Faculty, Office Hours (T14-22)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "2.a-2.d Syllabus, Prereqs, Future, Scenarios (T24,26,28,30)": {
+        "NA": 0,
+        "Faculty_to_enter": 1,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": [
+          "Faculty to enter: Prerequisite topics"
+        ]
+      },
+      "3 Past Results (T32-34)": {
+        "NA": 3,
+        "Faculty_to_enter": 2,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": [
+          "Faculty to enter: past pass %",
+          "Faculty to enter: topper marks"
+        ]
+      },
+      "4.a-4.i Resources, Books, Papers, MOOCs (T36-52)": {
+        "NA": 0,
+        "Faculty_to_enter": 2,
+        "Faculty_to_confirm": 2,
+        "Faculty_to_add": 0,
+        "fte_fields": [
+          "Faculty to enter: Organization / Company",
+          "Faculty to enter: Verified event date"
+        ]
+      },
+      "5 Lesson Plan (T68,69)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "6-10 Rubrics, ISE, Activities (T71-82)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "Annexure (T88)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      }
+    }
+  },
+  "PCIT03T": {
+    "timings": {
+      "scan": 0.16401849999965634,
+      "ds_agents": 0.21269000000029337,
+      "ds_docx": 1.0360746000005747,
+      "aap": 2.2876369999994495,
+      "hb": 0.9954268999990745,
+      "audit": 0.3187889999990148
+    },
+    "po_match": true,
+    "pso_match": true,
+    "leaks": {
+      "AAP": [],
+      "DetailedSyllabus": [],
+      "Handbook": [],
+      "Audit": []
+    },
+    "sec_audit": {
+      "Header / Title (T0)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "1.a-1.e Objectives, COs, CO-LO, CO-PO, CO-PSO (T3,5,7,9,11)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "1.f-1.h Scheme, Exam, Faculty, Office Hours (T14-22)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "2.a-2.d Syllabus, Prereqs, Future, Scenarios (T24,26,28,30)": {
+        "NA": 0,
+        "Faculty_to_enter": 1,
+        "Faculty_to_confirm": 1,
+        "Faculty_to_add": 0,
+        "fte_fields": [
+          "Faculty to enter: Prerequisite topics"
+        ]
+      },
+      "3 Past Results (T32-34)": {
+        "NA": 3,
+        "Faculty_to_enter": 2,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": [
+          "Faculty to enter: past pass %",
+          "Faculty to enter: topper marks"
+        ]
+      },
+      "4.a-4.i Resources, Books, Papers, MOOCs (T36-52)": {
+        "NA": 0,
+        "Faculty_to_enter": 3,
+        "Faculty_to_confirm": 3,
+        "Faculty_to_add": 2,
+        "fte_fields": [
+          "Faculty to enter",
+          "Faculty to enter: Organization / Company",
+          "Faculty to enter: Verified event date"
+        ]
+      },
+      "5 Lesson Plan (T68,69)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "6-10 Rubrics, ISE, Activities (T71-82)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      },
+      "Annexure (T88)": {
+        "NA": 0,
+        "Faculty_to_enter": 0,
+        "Faculty_to_confirm": 0,
+        "Faculty_to_add": 0,
+        "fte_fields": []
+      }
+    }
+  }
+}
