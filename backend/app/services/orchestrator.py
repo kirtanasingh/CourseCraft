@@ -153,7 +153,12 @@ def run_pipeline(
             hydrate_aap_context_deterministically,
             map_item_to_module_and_co,
         )
-        from app.schemas.aap_context import CourseOutcome, POPSOMapping
+        from app.schemas.aap_context import (
+            CourseOutcome,
+            POPSOMapping,
+            ParsedMarkingScheme,
+            ParsedSyllabus,
+        )
 
         hydrated_fixed = hydrate_aap_context_deterministically(
             confirmed_structure_facts=confirmed_sf_pre,
@@ -163,27 +168,128 @@ def run_pipeline(
             academic_year=course_pre.academic_year if course_pre else None,
             existing_context=pre_snap,
         )
-        # Seed FIXED context fields so remaining LLM agents receive approved facts & DS unchanged
-        context.parsed_syllabus = hydrated_fixed["parsed_syllabus"]
-        context.parsed_marking_scheme = hydrated_fixed["parsed_marking_scheme"]
+
+        def _book_list_to_strs(items: Any) -> list[str]:
+            out: list[str] = []
+            for it in (items or []):
+                if isinstance(it, str) and it.strip():
+                    out.append(it.strip())
+                elif isinstance(it, dict):
+                    parts = [
+                        str(it.get("title") or "").strip(),
+                        str(it.get("authors") or it.get("author") or "").strip(),
+                        str(it.get("publisher") or "").strip(),
+                    ]
+                    joined = ", ".join(p for p in parts if p)
+                    if joined:
+                        out.append(joined)
+            return out
+
+        def _cell_to_corr_int(val: Any) -> int | None:
+            if isinstance(val, int) and val > 0:
+                return min(3, val)
+            s = str(val or "").strip()
+            if not s or s in ("-", "NA", "0"):
+                return None
+            if "/" in s:
+                try:
+                    num, den = s.split("/", 1)
+                    n, d = float(num.strip()), float(den.strip())
+                    if n <= 0 or d <= 0:
+                        return None
+                    ratio = n / d
+                    if ratio >= 0.15:
+                        return 3
+                    if ratio >= 0.08:
+                        return 2
+                    return 1
+                except Exception:
+                    return 1
+            try:
+                iv = int(float(s))
+                return min(3, max(1, iv)) if iv > 0 else None
+            except Exception:
+                return None
+
+        # Seed FIXED context fields with exact AAPContext Pydantic models so every
+        # downstream LLM agent receives approved facts & Detailed Syllabus cleanly.
+        ps_dict = hydrated_fixed.get("parsed_syllabus") or {}
+        raw_units = []
+        keywords: list[str] = []
+        for m in (hydrated_fixed.get("modules") or []):
+            if not isinstance(m, dict):
+                continue
+            m_topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
+            raw_units.append({
+                "module_number": m.get("module_no") or m.get("module_number"),
+                "title": str(m.get("title") or "").strip(),
+                "hours": int(m.get("hours") or 0),
+                "topics": m_topics,
+                "content": str(m.get("content") or "").strip(),
+            })
+            if m.get("title"):
+                keywords.append(str(m["title"]).strip())
+            keywords.extend(m_topics[:4])
+
+        context.parsed_syllabus = ParsedSyllabus(
+            raw_units=raw_units,
+            textbooks=_book_list_to_strs(ps_dict.get("textbooks")),
+            references=_book_list_to_strs(ps_dict.get("references")),
+            prerequisites=[str(p).strip() for p in (ps_dict.get("prerequisites") or []) if str(p).strip()],
+            keywords=list(dict.fromkeys(keywords))[:30],
+        )
+
+        pms_dict = hydrated_fixed.get("parsed_marking_scheme") or {}
+        context.parsed_marking_scheme = ParsedMarkingScheme(
+            components=list(pms_dict.get("components") or []),
+            total_marks=pms_dict.get("total_marks"),
+            passing_criteria=str(pms_dict.get("passing_criteria") or "") or None,
+        )
+
         context.course_outcomes = [
             CourseOutcome(
                 co_id=str(c.get("co_id") or f"CO{i+1}").upper(),
                 statement=str(c.get("statement") or ""),
-                bloom_level=str(c.get("blooms_level") or "apply").lower()[:12],
+                blooms_level=str(c.get("blooms_level") or c.get("bloom_level") or "apply").lower()[:16],
             )
             for i, c in enumerate(hydrated_fixed["course_outcomes"])
             if isinstance(c, dict)
         ]
-        context.learning_outcomes = hydrated_fixed["learning_outcomes"]
+
+        context.learning_outcomes = [
+            (
+                str(lo.get("formatted") or f"{lo.get('id', '')} {lo.get('text', '')}".strip())
+                if isinstance(lo, dict)
+                else str(lo).strip()
+            )
+            for lo in (hydrated_fixed.get("learning_outcomes") or [])
+            if lo
+        ]
+
         derived_m = hydrated_fixed["derived_mappings"]
+        co_po_src = derived_m.get("co_po_matrix") or derived_m.get("co_po") or {}
+        co_pso_src = derived_m.get("co_pso_matrix") or derived_m.get("co_pso") or {}
         context.co_po_mapping = [
-            POPSOMapping(co_id=co, mappings={k: v for k, v in row.items() if v})
-            for co, row in (derived_m.get("co_po") or {}).items()
+            POPSOMapping(
+                co_id=str(co),
+                mappings={
+                    str(k): lvl
+                    for k, v in (row.items() if isinstance(row, dict) else [])
+                    if (lvl := _cell_to_corr_int(v)) is not None
+                },
+            )
+            for co, row in co_po_src.items()
         ]
         context.co_pso_mapping = [
-            POPSOMapping(co_id=co, mappings={k: v for k, v in row.items() if v})
-            for co, row in (derived_m.get("co_pso") or {}).items()
+            POPSOMapping(
+                co_id=str(co),
+                mappings={
+                    str(k): lvl
+                    for k, v in (row.items() if isinstance(row, dict) else [])
+                    if (lvl := _cell_to_corr_int(v)) is not None
+                },
+            )
+            for co, row in co_pso_src.items()
         ]
 
     # True dependency DAG matching each agent's exact reads from AAPContext
