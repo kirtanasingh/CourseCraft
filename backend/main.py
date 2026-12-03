@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -142,9 +143,13 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
 	error_id = uuid.uuid4().hex[:10]
+	safe_errors = jsonable_encoder(
+		exc.errors(),
+		custom_encoder={Exception: lambda e: str(e)},
+	)
 	resp = JSONResponse(
 		status_code=422,
-		content={"detail": exc.errors(), "error_id": error_id},
+		content={"detail": safe_errors, "error_id": error_id},
 		headers={"X-Error-Id": error_id},
 	)
 	return _apply_cors_headers(request, resp)

@@ -376,27 +376,71 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
         f"To enable students to evaluate complex trade-offs, architecture patterns, and real-world system deployments in {c_name}.",
     ]
 
-    # 1. Course Info
+    # 1. Course Info (prefer confirmed structure facts when present)
+    sf = context.get("confirmed_structure_facts") if isinstance(context.get("confirmed_structure_facts"), dict) else {}
+    sf_course = sf.get("course") if isinstance(sf.get("course"), dict) else {}
+    sf_lab = sf.get("paired_lab_course") if isinstance(sf.get("paired_lab_course"), dict) else {}
+    sf_assess = sf.get("assessment") if isinstance(sf.get("assessment"), dict) else {}
+    sf_theory_a = sf_assess.get("theory") if isinstance(sf_assess.get("theory"), dict) else {}
+    sf_lab_a = sf_assess.get("practical") if isinstance(sf_assess.get("practical"), dict) else {}
+
+    t_hrs = sf_course.get("theory_hrs")
+    tut_hrs = sf_course.get("tutorial_hrs") or 0
+    t_cred = sf_course.get("credits")
+    p_code = sf_lab.get("code") or (f"{c_code[:-1]}P" if c_code.upper().endswith("T") else f"{c_code}P")
+    p_hrs = sf_lab.get("practical_hrs")
+    p_cred = sf_lab.get("credits")
+
     course_info = {
-        "course_name": c_name,
-        "course_code": c_code,
-        "vertical": str(course.program or "Program Core"),
+        "course_name": sf_course.get("title") or c_name,
+        "course_code": sf_course.get("code") or c_code,
+        "vertical": str(sf_course.get("vertical") or course.program or "Program Core"),
         "ksa_mapping": "Knowledge & Skill",
-        "prerequisites": course.prerequisites or "Data Structures and Algorithms (CE2021), Probability and Statistics (SC2041)",
-        "prerequisites_for": "NA",
-        "recommended_semester": str(sem),
+        "prerequisites": course.prerequisites or "Faculty to enter: Prerequisite",
+        "prerequisites_for": "Faculty to enter: Prerequisite for",
+        "recommended_semester": str(sf_course.get("preferred_semester") or sem),
     }
 
     # 2. Scheme Tables
+    contact_rows = [
+        {
+            "course_code": course_info["course_code"],
+            "lecture_hrs": t_hrs if t_hrs is not None else 3,
+            "tutorial_hrs": tut_hrs,
+            "practical_hrs": 0,
+            "total_hrs": (t_hrs if t_hrs is not None else 3) + tut_hrs,
+            "credits": t_cred if t_cred is not None else 3,
+        },
+    ]
+    exam_rows = [
+        {
+            "head_of_learning": f"Theory ({course_info['course_code']})",
+            "isa": sf_theory_a.get("isa", 20),
+            "mse": sf_theory_a.get("mse", 30),
+            "ese": sf_theory_a.get("ese", 50),
+            "total": sf_theory_a.get("total", 100),
+        },
+    ]
+    if sf_lab or not sf:
+        contact_rows.append({
+            "course_code": p_code,
+            "lecture_hrs": 0,
+            "tutorial_hrs": 0,
+            "practical_hrs": p_hrs if p_hrs is not None else 2,
+            "total_hrs": p_hrs if p_hrs is not None else 2,
+            "credits": p_cred if p_cred is not None else 1,
+        })
+        exam_rows.append({
+            "head_of_learning": f"Practical ({p_code})",
+            "isa": sf_lab_a.get("isa", 25),
+            "mse": sf_lab_a.get("mse", 0),
+            "ese": sf_lab_a.get("ese", 25),
+            "total": sf_lab_a.get("total", 50),
+        })
+
     scheme_tables = {
-        "contact_hours": [
-            {"course_code": c_code, "lecture_hrs": 3, "tutorial_hrs": 0, "practical_hrs": 0, "total_hrs": 3, "credits": 3},
-            {"course_code": f"{c_code}P", "lecture_hrs": 0, "tutorial_hrs": 0, "practical_hrs": 2, "total_hrs": 2, "credits": 1},
-        ],
-        "examination_scheme": [
-            {"head_of_learning": f"Theory ({c_code})", "isa": 20, "mse": 30, "ese": 50, "total": 100},
-            {"head_of_learning": f"Practical ({c_code}P)", "isa": 25, "mse": 0, "ese": 25, "total": 50},
-        ],
+        "contact_hours": contact_rows,
+        "examination_scheme": exam_rows,
     }
 
     # 3. Assessment Guidelines

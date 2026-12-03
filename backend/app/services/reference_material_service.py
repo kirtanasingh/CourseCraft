@@ -60,16 +60,15 @@ def classify_content_types(text: str) -> List[str]:
 
 
 def get_ocr_cache_dir() -> Path:
-    """Returns directory path for caching OCR results by file SHA-256 hash."""
-    for cand in [Path("storage/ocr_cache"), Path("backend/storage/ocr_cache"), Path(__file__).resolve().parent.parent.parent / "storage" / "ocr_cache"]:
-        try:
-            cand.mkdir(parents=True, exist_ok=True)
-            return cand
-        except Exception:
-            pass
-    fallback = Path("storage/ocr_cache")
-    fallback.mkdir(parents=True, exist_ok=True)
-    return fallback
+    """Returns directory path for caching OCR results by file SHA-256 hash.
+
+    Stored under runtime_data/ocr_cache (outside backend/) so uvicorn --reload
+    never restarts when OCR caches are written.
+    """
+    from app.core.paths import DATA_ROOT
+    cache_dir = DATA_ROOT / "ocr_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
 
 
 def clean_extracted_text(text: str) -> str:

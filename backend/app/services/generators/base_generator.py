@@ -1008,6 +1008,43 @@ def parse_textbook_citation(item: Any) -> Dict[str, str]:
         return {"title": "NA", "authors": "NA", "publisher": "NA", "edition": "NA", "year": "NA"}
 
     authors, title, publisher, edition, year = "NA", "NA", "NA", "NA", "NA"
+
+    # Handle VIT standard quoted-title citations first:
+    # e.g. 'Hearn & Baker, “Computer Graphics C version”, 2nd Edition, Pearson Publication'
+    # e.g. 'F. S. Hill, “Computer Graphics using OpenGL”, Third edition, Pearson Publications.'
+    qm = re.search(r'[“"]([^”"]{3,})[”"]', s)
+    if qm:
+        before_q = s[:qm.start()].strip().rstrip(",;:-")
+        quoted_title = qm.group(1).strip().rstrip(",.")
+        after_q = s[qm.end():].strip().lstrip(",;:-").rstrip(".")
+        if before_q:
+            authors = before_q
+        if quoted_title:
+            title = quoted_title
+        rem_after = after_q
+        ym = re.search(r"[\s,]+(19\d\d|20\d\d)$", rem_after)
+        if ym:
+            year = ym.group(1)
+            rem_after = rem_after[:ym.start()].strip().rstrip(",")
+        em = re.search(
+            r"(?:^|[\s,]+)((?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth)\s+ed(?:\.|ition)?)",
+            rem_after,
+            re.I,
+        )
+        if em:
+            edition = em.group(1).strip()
+            rem_after = (rem_after[:em.start()] + " " + rem_after[em.end():]).strip()
+            rem_after = re.sub(r"^[\s,]+|[\s,]+$", "", re.sub(r",\s*,", ",", rem_after))
+        if rem_after:
+            publisher = rem_after.strip().rstrip(".")
+        return {
+            "title": title if title else "NA",
+            "authors": authors if authors else "NA",
+            "publisher": publisher if publisher else "NA",
+            "edition": edition if edition else "NA",
+            "year": year if year else "NA",
+        }
+
     if " — " in s or " -- " in s or " - " in s:
         parts = re.split(r"\s+[\u2014\u2013\-]{1,2}\s+", s, maxsplit=1)
         authors = parts[0].strip()
@@ -1021,16 +1058,25 @@ def parse_textbook_citation(item: Any) -> Dict[str, str]:
         year = ym.group(1)
         rem = rem[:ym.start()].strip().rstrip(",")
 
-    # Edition (e.g. 2nd Ed., 3rd Edition)
-    em = re.search(r"[\s,]+(\d+(?:st|nd|rd|th)?\s+Ed(?:\.|ition)?)", rem, re.I)
+    # Edition (e.g. 2nd Ed., 3rd Edition, Third edition)
+    em = re.search(
+        r"[\s,]+((?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth)\s+ed(?:\.|ition)?)",
+        rem,
+        re.I,
+    )
     if em:
-        edition = em.group(1)
+        edition = em.group(1).strip()
         rem = rem[:em.start()] + rem[em.end():]
         rem = re.sub(r",\s*,", ",", rem).strip().rstrip(",")
 
     if "," in rem:
         sub_parts = [p.strip() for p in rem.split(",") if p.strip()]
-        if len(sub_parts) >= 2:
+        if authors == "NA" and len(sub_parts) == 3:
+            # Standard comma bibliography: "Author, Book Title, Publisher"
+            authors = sub_parts[0]
+            title = sub_parts[1]
+            publisher = sub_parts[2]
+        elif len(sub_parts) >= 2:
             title = sub_parts[0]
             publisher = sub_parts[-1]
         else:

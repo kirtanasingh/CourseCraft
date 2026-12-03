@@ -808,6 +808,36 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     t32 = doc.tables[32]
     t33 = doc.tables[33]
     past_results = context.get("past_results") or course.get("past_results")
+    # Normalize Phase 3 UploadScreen faculty_details.past_results shape:
+    # {previous_year, pass_percentage, remarks} -> unified structure
+    if isinstance(past_results, dict) and not (
+        past_results.get("target_pass_pct") or past_results.get("history")
+    ) and (
+        past_results.get("previous_year") or past_results.get("pass_percentage") or past_results.get("remarks")
+    ):
+        prev_yr = str(past_results.get("previous_year") or "").strip()
+        pass_pct = str(past_results.get("pass_percentage") or "").strip()
+        remarks_pr = str(past_results.get("remarks") or "").strip()
+        fac_init = str(course.get("faculty_name") or "").strip()
+        if fac_init and not fac_init.lower().startswith("faculty to enter"):
+            fac_init = "".join(w[0].upper() for w in re.findall(r"[A-Za-z]+", fac_init.split(",")[0]) if w.lower() not in ("dr", "prof", "mr", "ms", "mrs")) or fac_init[:6]
+        else:
+            fac_init = "Faculty to enter: initials"
+        past_results = {
+            "target_pass_pct": pass_pct or "Faculty to enter: target %",
+            "target_topper": remarks_pr or "Faculty to enter: target topper marks",
+            "history": [{"year": prev_yr, "pass_pct": pass_pct, "topper_marks": remarks_pr}] if (prev_yr or pass_pct) else [],
+            "division_history": [
+                {
+                    "year": prev_yr or "Faculty to enter: past academic year",
+                    "col_1": fac_init,
+                    "col_2": pass_pct or "Faculty to enter: past pass %",
+                    "col_3": fac_init,
+                    "col_4": pass_pct or "Faculty to enter: past pass %",
+                }
+            ] if (prev_yr or pass_pct) else [],
+        }
+
     if isinstance(past_results, dict) and (past_results.get("target_pass_pct") or past_results.get("history")):
         target_pass = str(past_results.get("target_pass_pct") or "Faculty to enter: target %")
         target_topper = str(past_results.get("target_topper") or "Faculty to enter: target topper marks")
@@ -823,6 +853,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 h_item = hist[idx_h] if idx_h < len(hist) and isinstance(hist[idx_h], dict) else {}
                 set_cell_text(cell, str(h_item.get("topper_marks") or "Faculty to enter: topper marks"))
         div_hist = past_results.get("division_history") or []
+        while len(t33.rows) > max(3, 2 + len(div_hist)):
+            remove_row(t33, len(t33.rows) - 1)
         for r_i, r in enumerate(t33.rows[2:]):
             if r_i < len(div_hist) and isinstance(div_hist[r_i], dict):
                 dh = div_hist[r_i]

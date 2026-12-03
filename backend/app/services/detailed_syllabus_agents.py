@@ -484,7 +484,14 @@ def generate_learning_outcomes(
             if clean_stmt and clean_stmt[-1] not in ".!?":
                 clean_stmt += "."
 
-            pi_ids = _pick_official_pis_for_lo(clean_stmt, bloom_key, pi_index, max_pis=1)
+            # Every LO belongs to exactly ONE CO derived from this module's mapped_cos.
+            # When a module maps to multiple COs (e.g. CG Modules 3 & 4 -> [CO3, CO5]),
+            # distribute LOs evenly across them so no mapped CO is left with 0 LOs.
+            lo_co = mapped_cos[(lo_idx - 1) % len(mapped_cos)]
+            lo_raw_bloom = co_bloom_by_id.get(lo_co, raw_bloom)
+            lo_bloom_key = next((k for k in BLOOM_VERBS if lo_raw_bloom.startswith(k[:4])), bloom_key)
+
+            pi_ids = _pick_official_pis_for_lo(clean_stmt, lo_bloom_key, pi_index, max_pis=1)
             pso_ids = select_pso_for_lo(clean_stmt, catalogue_psos) or ["PSO1"]
 
             lo_code = f"LO{m_no}.{lo_idx}"
@@ -495,8 +502,8 @@ def generate_learning_outcomes(
                 "module_num": m_no,
                 "text": clean_stmt,
                 "formatted": f"{lo_code}\t{clean_stmt}\t{pi_str}".rstrip(),
-                "co_ids": [owner_co],
-                "co_tags": [owner_co],
+                "co_ids": [lo_co],
+                "co_tags": [lo_co],
                 "pi_ids": pi_ids,
                 "pi_tags": pi_ids,
                 "primary_pi_id": pi_ids[0] if pi_ids else None,
