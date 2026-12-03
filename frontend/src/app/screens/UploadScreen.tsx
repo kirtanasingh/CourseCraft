@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { PipelineStepper } from "../components/PipelineStepper";
-import { Upload, FileText, CheckCircle2, X, Copy, AlertCircle, Loader2, Lock } from "lucide-react";
+import { Upload, FileText, CheckCircle2, X, Copy, AlertCircle, Loader2, Lock, Plus, Trash2, Clock } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { courseApi, uploadApi, type CourseDetailResponse } from "../lib/api";
+import { courseApi, structureApi, uploadApi, type ConfirmedStructureFacts, type CourseDetailResponse, type OfficeHourEntry } from "../lib/api";
+import { ExtractedFactsCard } from "../components/ExtractedFactsCard";
 import { useAuth } from "../context/AuthContext";
 
 import { StatusBadge } from "../components/ThemeComponents";
@@ -59,14 +60,18 @@ export function UploadScreen() {
   };
   const [syllabusFile, setSyllabusFile] = useState<File | null>(null);
   const [markingFile, setMarkingFile] = useState<File | null>(null);
+  const [facultyName, setFacultyName] = useState(user?.full_name ?? "");
   const [courseName, setCourseName] = useState("");
   const [courseCode, setCourseCode] = useState("");
   const [semester, setSemester] = useState("");
-  const [academicYear, setAcademicYear] = useState("2025-26");
+  const [academicYear, setAcademicYear] = useState("2026-27");
   const [teachingHours, setTeachingHours] = useState("");
   const [credits, setCredits] = useState("");
   const [prerequisites, setPrerequisites] = useState("");
   const [program, setProgram] = useState("");
+  const [officeHours, setOfficeHours] = useState<OfficeHourEntry[]>([
+    { division: "", day: "", time: "", venue: "" },
+  ]);
   const [courseId, setCourseId] = useState<string | null>(null);
   const [syllabusStatus, setSyllabusStatus] = useState<"idle" | "uploading" | "valid" | "invalid">("idle");
   const [markingStatus, setMarkingStatus] = useState<"idle" | "uploading" | "valid" | "invalid">("idle");
@@ -75,6 +80,7 @@ export function UploadScreen() {
   const [syllabusStats, setSyllabusStats] = useState<{ pages: number; chunks: number } | null>(null);
   const [markingStats, setMarkingStats] = useState<{ pages: number; chunks: number } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmedStructureFacts, setConfirmedStructureFacts] = useState<ConfirmedStructureFacts | null>(null);
   const courseCreationRef = useRef<Promise<string> | null>(null);
 
   // Loading/lock state for when this screen is revisited for a course that
@@ -82,6 +88,13 @@ export function UploadScreen() {
   // rendering a blank "new course" form.
   const [loadingExisting, setLoadingExisting] = useState<boolean>(Boolean(urlCourseId));
   const [lockedCourse, setLockedCourse] = useState<UploadCourseDetail | null>(null);
+
+  useEffect(() => {
+    if (user?.full_name && !facultyName) {
+      setFacultyName(user.full_name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.full_name]);
 
   useEffect(() => {
     if (!urlCourseId) {
@@ -107,8 +120,19 @@ export function UploadScreen() {
           setCourseCode(fetched.course_code ?? "");
           if (fetched.semester) setSemester(fetched.semester);
           if (fetched.program) setProgram(fetched.program);
+          if (fetched.academic_year) setAcademicYear(fetched.academic_year);
+          if (fetched.teaching_hours != null) setTeachingHours(String(fetched.teaching_hours));
+          if (fetched.credits != null) setCredits(String(fetched.credits));
+          if (fetched.prerequisites) setPrerequisites(fetched.prerequisites);
+          if (fetched.faculty_name) setFacultyName(fetched.faculty_name);
+          if (Array.isArray(fetched.office_hours) && fetched.office_hours.length > 0) {
+            setOfficeHours(fetched.office_hours);
+          }
           if (fetched.syllabus_path) setSyllabusStatus("valid");
           if (fetched.marking_scheme_path) setMarkingStatus("valid");
+          if (fetched.confirmed_structure_facts?.confirmed) {
+            setConfirmedStructureFacts(fetched.confirmed_structure_facts);
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -130,6 +154,33 @@ export function UploadScreen() {
     }
   };
 
+  const buildCoursePayload = () => {
+    const cleanedOfficeHours = officeHours
+      .map((oh) => ({
+        division: oh.division.trim(),
+        day: oh.day.trim(),
+        time: oh.time.trim(),
+        venue: oh.venue.trim(),
+      }))
+      .filter((oh) => oh.division || oh.day || oh.time || oh.venue);
+    const parsedHours = teachingHours.trim() ? Number(teachingHours) : undefined;
+    const parsedCredits = credits.trim() ? Number(credits) : undefined;
+    return {
+      course_name: courseName.trim(),
+      code: courseCode.trim(),
+      semester: semester.trim(),
+      program: program.trim(),
+      academic_year: academicYear.trim() || undefined,
+      department: user?.department?.trim() || undefined,
+      teaching_hours: Number.isFinite(parsedHours) ? parsedHours : undefined,
+      credits: Number.isFinite(parsedCredits) ? parsedCredits : undefined,
+      prerequisites: prerequisites.trim() || undefined,
+      faculty_name: facultyName.trim() || undefined,
+      office_hours: cleanedOfficeHours,
+      confirmed_structure_facts: confirmedStructureFacts?.confirmed ? confirmedStructureFacts : undefined,
+    };
+  };
+
   const ensureCourseId = async () => {
     if (courseId) return courseId;
 
@@ -140,12 +191,7 @@ export function UploadScreen() {
     requireCourseFields();
 
     courseCreationRef.current = (async () => {
-      const created = await courseApi.create({
-        course_name: courseName,
-        code: courseCode,
-        semester,
-        program,
-      });
+      const created = await courseApi.create(buildCoursePayload());
       setCourseId(created.id);
       return created.id;
     })();
@@ -243,23 +289,73 @@ export function UploadScreen() {
     toast.success("Cloned from DWM301 - Data Warehousing and Mining", { description: "Update course details as needed." });
   };
 
-  const canGenerate = Boolean(courseId && syllabusStatus === "valid" && markingStatus === "valid");
+  const canGenerate = Boolean(
+    courseId &&
+      syllabusStatus === "valid" &&
+      markingStatus === "valid" &&
+      confirmedStructureFacts?.confirmed
+  );
+
+  const handleApplyStructureFacts = (facts: ConfirmedStructureFacts) => {
+    if (facts.course?.code) setCourseCode(facts.course.code);
+    if (facts.course?.title) setCourseName(facts.course.title);
+    if (facts.course?.preferred_semester != null) {
+      setSemester(String(facts.course.preferred_semester));
+    }
+    if (facts.course?.credits != null) {
+      setCredits(String(facts.course.credits));
+    }
+    const resolvedPrereqs = facts.prerequisites_resolved?.prerequisites || [];
+    if (resolvedPrereqs.length > 0 && !prerequisites.trim()) {
+      setPrerequisites(
+        resolvedPrereqs
+          .map((p) => (p.title ? `${p.code} - ${p.title}` : p.code))
+          .join(", ")
+      );
+    }
+  };
 
   const handleGenerate = async () => {
     if (!courseName || !courseCode || !semester || !program) {
       toast.error("Fill course name, course code, semester, and program first.");
       return;
     }
+    if (!confirmedStructureFacts?.confirmed) {
+      toast.error("Upload the Programme Structure PDF and confirm the Extracted Facts card first.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       const id = await ensureCourseId();
+      // Persist latest faculty name, office hours, and course metadata edits before generation
+      await courseApi.update(id, buildCoursePayload());
+      // Persist confirmed structure facts with the course/job/Detailed Syllabus so later steps never re-scan
+      await structureApi.confirmForCourse(id, confirmedStructureFacts);
       navigate(`/processing?course=${id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to process the course files.");
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const updateOfficeHour = (index: number, field: keyof OfficeHourEntry, value: string) => {
+    setOfficeHours((prev) =>
+      prev.map((entry, idx) => (idx === index ? { ...entry, [field]: value } : entry))
+    );
+  };
+
+  const addOfficeHourRow = () => {
+    setOfficeHours((prev) => [...prev, { division: "", day: "", time: "", venue: "" }]);
+  };
+
+  const removeOfficeHourRow = (index: number) => {
+    setOfficeHours((prev) =>
+      prev.length <= 1
+        ? [{ division: "", day: "", time: "", venue: "" }]
+        : prev.filter((_, idx) => idx !== index)
+    );
   };
 
   return (
@@ -348,18 +444,26 @@ export function UploadScreen() {
                 <div className="mb-8">
                   <h3 className="text-lg font-semibold mb-4" style={{ color: T.textPrimary }}>Course Information</h3>
                   <div className="grid grid-cols-2 gap-4">
-                    {/* Auto-filled read-only fields */}
+                    {/* Faculty Name (pre-filled from account, editable) & Department */}
                     <div>
-                      <Label className="mb-2 block text-sm" style={LABEL_STYLE}>
+                      <Label htmlFor="facultyName" className="mb-2 block text-sm" style={LABEL_STYLE}>
                         Faculty Name
-                        <span
-                          className="ml-2 text-xs px-1.5 py-0.5 rounded"
-                          style={{ background: T.status.info.bg, color: T.textAccent }}
-                        >
-                          auto-filled
-                        </span>
+                        {user?.full_name && facultyName === user.full_name && (
+                          <span
+                            className="ml-2 text-xs px-1.5 py-0.5 rounded"
+                            style={{ background: T.status.info.bg, color: T.textAccent }}
+                          >
+                            auto-filled
+                          </span>
+                        )}
                       </Label>
-                      <Input value={user?.full_name ?? "Faculty Member"} readOnly style={READONLY_STYLE} />
+                      <Input
+                        id="facultyName"
+                        placeholder="Enter faculty name"
+                        value={facultyName}
+                        onChange={(e) => setFacultyName(e.target.value)}
+                        style={INPUT_STYLE}
+                      />
                     </div>
                     <div>
                       <Label className="mb-2 block text-sm" style={LABEL_STYLE}>
@@ -371,7 +475,7 @@ export function UploadScreen() {
                           auto-filled
                         </span>
                       </Label>
-                      <Input value={user?.department ?? "Information Technology"} readOnly style={READONLY_STYLE} />
+                      <Input value={user?.department ?? ""} placeholder="Not specified" readOnly style={READONLY_STYLE} />
                     </div>
 
                     <div>
@@ -468,7 +572,96 @@ export function UploadScreen() {
                         style={INPUT_STYLE}
                       />
                     </div>
+
+                    {/* Section 1.h — Office Hours (supports multiple division entries) */}
+                    <div className="col-span-2 pt-2">
+                      <div className="flex items-center justify-between mb-2">
+                        <Label className="flex items-center gap-1.5 text-sm" style={LABEL_STYLE}>
+                          <Clock className="w-3.5 h-3.5" />
+                          Office Hours (AAP Section 1.h)
+                        </Label>
+                        <button
+                          type="button"
+                          onClick={addOfficeHourRow}
+                          className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border transition-opacity hover:opacity-85"
+                          style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add Office Hour
+                        </button>
+                      </div>
+                      <p className="text-xs mb-3" style={{ color: T.textSecondary }}>
+                        Add one or more office-hour slots (e.g., per division). Leave blank if not yet finalized.
+                      </p>
+                      <div className="space-y-2.5">
+                        {officeHours.map((entry, idx) => (
+                          <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                            <div className="col-span-2">
+                              <Input
+                                aria-label={`Office hour ${idx + 1} division`}
+                                placeholder="Div (e.g. A)"
+                                value={entry.division}
+                                onChange={(e) => updateOfficeHour(idx, "division", e.target.value)}
+                                style={INPUT_STYLE}
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <Input
+                                aria-label={`Office hour ${idx + 1} day`}
+                                placeholder="Day (e.g. Friday)"
+                                value={entry.day}
+                                onChange={(e) => updateOfficeHour(idx, "day", e.target.value)}
+                                style={INPUT_STYLE}
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <Input
+                                aria-label={`Office hour ${idx + 1} time`}
+                                placeholder="Time (e.g. 4:00-5:00 PM)"
+                                value={entry.time}
+                                onChange={(e) => updateOfficeHour(idx, "time", e.target.value)}
+                                style={INPUT_STYLE}
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <Input
+                                aria-label={`Office hour ${idx + 1} venue`}
+                                placeholder="Venue (e.g. Room CC2)"
+                                value={entry.venue}
+                                onChange={(e) => updateOfficeHour(idx, "venue", e.target.value)}
+                                style={INPUT_STYLE}
+                              />
+                            </div>
+                            <div className="col-span-1 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => removeOfficeHourRow(idx)}
+                                title="Remove office hour entry"
+                                className="p-2 rounded-lg hover:opacity-80 transition-opacity"
+                                style={{ color: T.textMuted, background: "transparent" }}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
+                </div>
+
+                {/* Per-run Programme Structure Scanner & Extracted Facts Card */}
+                <div className="mb-8">
+                  <ExtractedFactsCard
+                    contextLabel="AAP Generation Form"
+                    courseCode={courseCode}
+                    courseTitle={courseName}
+                    prerequisiteCodes={prerequisites}
+                    initialConfirmedFacts={confirmedStructureFacts}
+                    courseId={courseId}
+                    onConfirmedChange={setConfirmedStructureFacts}
+                    onApplyToForm={handleApplyStructureFacts}
+                  />
                 </div>
 
                 {/* File uploads */}
@@ -621,7 +814,9 @@ export function UploadScreen() {
                     {isSubmitting ? "Extracting & generating..." : "Generate AAP"}
                   </Button>
                   <p className="text-xs mt-3" style={{ color: T.textSecondary }}>
-                    Your input will be processed through a 17-agent AI system.
+                    {!confirmedStructureFacts?.confirmed
+                      ? "Upload the Programme Structure PDF and confirm the Extracted Facts card to unlock generation."
+                      : "Your input will be processed through a 17-agent AI system."}
                   </p>
                 </div>
               </div>

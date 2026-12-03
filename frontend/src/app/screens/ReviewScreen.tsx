@@ -3,14 +3,17 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "../context/ThemeContext";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { SectionEditor } from "../components/SectionEditor";
+import { ExtractedFactsCard } from "../components/ExtractedFactsCard";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
-import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck, AlertTriangle, RefreshCw } from "lucide-react";
+import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck, AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import {
   sectionsApi,
+  structureApi,
   type ApiRequestError,
+  type ConfirmedStructureFacts,
   type DocumentSectionItem,
   type DocumentSectionsResponse,
   type AllDocumentsApprovalStatusResponse,
@@ -63,6 +66,8 @@ export function ReviewScreen() {
   const [approving, setApproving] = useState(false);
   const [approvingAll, setApprovingAll] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmedStructureFacts, setConfirmedStructureFacts] = useState<ConfirmedStructureFacts | null>(null);
+  const [showStudioFacts, setShowStudioFacts] = useState(true);
 
   // Per-tab response cache keyed by `${courseId}:${docType}` so switching tabs
   // never re-fetches already-loaded tabs unless mutated or explicitly refreshed.
@@ -147,6 +152,18 @@ export function ReviewScreen() {
   useEffect(() => {
     tabCacheRef.current = {};
     void loadSummary();
+    if (courseId) {
+      structureApi
+        .getForCourse(courseId)
+        .then((res) => {
+          setConfirmedStructureFacts(res.confirmed ? res.confirmed_structure_facts : null);
+        })
+        .catch(() => {
+          setConfirmedStructureFacts(null);
+        });
+    } else {
+      setConfirmedStructureFacts(null);
+    }
   }, [courseId, loadSummary]);
 
   // Lazy-load the active tab's sections only when opened
@@ -435,7 +452,53 @@ export function ReviewScreen() {
               </div>
 
               {/* Main Content: Generic Schema-Driven SectionEditor */}
-              <div className="flex-1 flex flex-col overflow-hidden p-5 gap-4" style={{ background: T.pageBg }}>
+              <div className="flex-1 flex flex-col overflow-y-auto p-5 gap-4" style={{ background: T.pageBg }}>
+                {activeDoc === "detailed_syllabus" && (
+                  <div className="space-y-2 flex-shrink-0">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textAccent }}>
+                        Detailed Syllabus Studio — Programme Structure Facts
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowStudioFacts((v) => !v)}
+                        className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border"
+                        style={{
+                          borderColor: T.border,
+                          color: T.textSecondary,
+                          background: T.inputBg,
+                        }}
+                      >
+                        {showStudioFacts ? (
+                          <>
+                            <ChevronUp className="w-3.5 h-3.5" /> Collapse
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="w-3.5 h-3.5" />{" "}
+                            {confirmedStructureFacts?.confirmed ? "View Confirmed Facts" : "Upload / Confirm Structure PDF"}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {showStudioFacts && (
+                      <ExtractedFactsCard
+                        contextLabel="Detailed Syllabus Studio"
+                        courseCode={course?.course_code}
+                        courseTitle={course?.course_name}
+                        initialConfirmedFacts={confirmedStructureFacts}
+                        courseId={courseId}
+                        onConfirmedChange={(facts) => {
+                          setConfirmedStructureFacts(facts);
+                          if (facts?.confirmed) {
+                            void refreshActiveAndSummary("detailed_syllabus");
+                          }
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+
                 {current && (
                   <>
                     <div className="rounded-xl p-3.5 flex items-center justify-between" style={cardStyle}>

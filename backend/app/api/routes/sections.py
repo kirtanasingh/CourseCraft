@@ -208,6 +208,17 @@ def approve_document_section_route(
     except (ValueError, Exception) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    if doc_type == "detailed_syllabus":
+        from app.api.routes.structure import (
+            load_saved_structure_facts_for_course,
+            sync_structure_facts_to_detailed_syllabus_sections,
+        )
+        saved_facts = load_saved_structure_facts_for_course(db, course)
+        if saved_facts:
+            sync_structure_facts_to_detailed_syllabus_sections(db, course_id, saved_facts)
+            db.commit()
+            db.refresh(approved)
+
     meta = next((d for d in DOCUMENT_SECTIONS_MAP.get(doc_type, []) if d["key"] == section_key), None)
     return _to_doc_item(course_id, doc_type, approved, meta)
 
@@ -227,6 +238,16 @@ def approve_all_document_sections_route(
         approved_list = section_service.approve_all_document_sections(db, course_id, doc_type)
     except (ValueError, Exception) as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+    if doc_type == "detailed_syllabus":
+        from app.api.routes.structure import (
+            load_saved_structure_facts_for_course,
+            sync_structure_facts_to_detailed_syllabus_sections,
+        )
+        saved_facts = load_saved_structure_facts_for_course(db, course)
+        if saved_facts:
+            sync_structure_facts_to_detailed_syllabus_sections(db, course_id, saved_facts)
+            db.commit()
 
     canonical_defs = DOCUMENT_SECTIONS_MAP.get(doc_type, [])
     meta_by_key = {d["key"]: d for d in canonical_defs}

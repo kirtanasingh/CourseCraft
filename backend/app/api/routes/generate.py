@@ -6,11 +6,61 @@ GET  /generate/progress/{job_id}    SSE stream of progress until status is compl
 import asyncio
 import json
 import logging
+import os
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+_LOCAL_ACTIVE_JOBS: set[str] = set()
+_LOCAL_JOBS_LOCK = threading.Lock()
+
+
+def _has_live_celery_worker() -> bool:
+    """Only delegates to external Celery when explicitly enabled via USE_CELERY_WORKER=1
+    AND at least one worker replies to a fast ping."""
+    if os.getenv("USE_CELERY_WORKER", "").strip().lower() not in ("1", "true", "yes"):
+        return False
+    try:
+        from app.core.celery_app import celery_app
+        replies = celery_app.control.ping(timeout=0.8)
+        return bool(replies)
+    except Exception as exc:
+        logger.warning("Celery worker ping failed (%s); falling back to in-process thread", exc)
+        return False
+
+
+def _dispatch_generation_job(job_id: str, course_id: str) -> str:
+    """Starts the 17-agent pipeline immediately.
+
+    Delegates to Celery only when USE_CELERY_WORKER=1 and a live worker responds;
+    otherwise runs `generate_aap_task` in a dedicated background daemon thread so
+    jobs never sit stuck in 'queued' waiting for an unstarted Celery worker.
+    """
+    if _has_live_celery_worker():
+        generate_aap_task.delay(job_id=job_id, course_id=course_id)
+        return "celery"
+
+    with _LOCAL_JOBS_LOCK:
+        if job_id in _LOCAL_ACTIVE_JOBS:
+            return "already_running"
+        _LOCAL_ACTIVE_JOBS.add(job_id)
+
+    def _runner() -> None:
+        try:
+            logger.info("Starting AAP generation job %s for course %s in background thread", job_id, course_id)
+            generate_aap_task(job_id=job_id, course_id=course_id)
+        except Exception as exc:
+            logger.exception("Background AAP generation job %s failed: %s", job_id, exc)
+        finally:
+            with _LOCAL_JOBS_LOCK:
+                _LOCAL_ACTIVE_JOBS.discard(job_id)
+
+    t = threading.Thread(target=_runner, daemon=True, name=f"aap-gen-{job_id[:8]}")
+    t.start()
+    return "thread"
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
@@ -66,7 +116,7 @@ def start_generation(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _assert_owns_course(db, course_id, user)
+    course = _assert_owns_course(db, course_id, user)
 
     # A generation is a background job, not a page-bound request. Reuse an
     # already queued/running job so refreshes, back navigation, or double
@@ -81,6 +131,9 @@ def start_generation(
         .first()
     )
     if active_job:
+        # Rescue orphaned 'queued' jobs (e.g. left over when no Celery worker was running)
+        if active_job.status == "queued":
+            _dispatch_generation_job(str(active_job.id), str(course_id))
         return {"job_id": active_job.id, "status": active_job.status}
 
     job = GenerationJob(course_id=course_id, status="queued", progress={})
@@ -88,7 +141,16 @@ def start_generation(
     db.commit()
     db.refresh(job)
 
-    generate_aap_task.delay(job_id=str(job.id), course_id=str(course_id))
+    # Freeze confirmed Programme Structure facts with this job so later steps never re-scan
+    from app.api.routes.structure import (
+        load_saved_structure_facts_for_course,
+        persist_structure_facts_for_job,
+    )
+    saved_facts = load_saved_structure_facts_for_course(db, course)
+    if saved_facts:
+        persist_structure_facts_for_job(str(job.id), saved_facts)
+
+    _dispatch_generation_job(str(job.id), str(course_id))
 
     return {"job_id": job.id, "status": job.status}
 
@@ -182,6 +244,10 @@ def generation_status(
     if started:
         end_ref = completed if (job.status in ("complete", "failed") and completed) else now
         elapsed_seconds = max(0.0, round((end_ref - started).total_seconds(), 1))
+
+    # Auto-rescue any orphaned queued job that has waited >3s without a running worker
+    if job.status == "queued" and elapsed_seconds >= 3.0:
+        _dispatch_generation_job(str(job.id), str(job.course_id))
 
     completed_agents = sum(1 for v in progress.values() if v == "complete")
     total_agents = job.total_agents or 17

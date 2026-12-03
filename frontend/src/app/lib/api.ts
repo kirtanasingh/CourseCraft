@@ -35,11 +35,29 @@ export type SectionSummary = {
   needs_review: boolean;
 };
 
+export type OfficeHourEntry = {
+  division: string;
+  day: string;
+  time: string;
+  venue: string;
+};
+
 export type CourseDetailResponse = {
   id: string;
   course_name: string;
   course_code: string;
+  semester?: string;
   status: string;
+  program?: string | null;
+  academic_year?: string | null;
+  department?: string | null;
+  teaching_hours?: number | null;
+  credits?: number | null;
+  prerequisites?: string | null;
+  faculty_name?: string | null;
+  office_hours?: OfficeHourEntry[];
+  syllabus_path?: string | null;
+  confirmed_structure_facts?: ConfirmedStructureFacts | null;
   sections: Record<string, SectionSummary>;
 };
 
@@ -64,6 +82,18 @@ export type CourseCreateRequest = {
   code: string;
   semester: string;
   program: string;
+  academic_year?: string;
+  department?: string;
+  teaching_hours?: number;
+  credits?: number;
+  prerequisites?: string;
+  faculty_name?: string;
+  office_hours?: OfficeHourEntry[];
+  confirmed_structure_facts?: ConfirmedStructureFacts;
+};
+
+export type CourseUpdateRequest = Partial<CourseCreateRequest> & {
+  status?: string;
 };
 
 export type CourseCreateResponse = {
@@ -464,6 +494,12 @@ export const courseApi = {
   create: (data: CourseCreateRequest) =>
     authorizedRequest<CourseCreateResponse>("/api/courses", {
       method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  update: (courseId: string, data: CourseUpdateRequest) =>
+    authorizedRequest<CourseDetailResponse>(`/api/courses/${courseId}`, {
+      method: "PUT",
       body: JSON.stringify(data),
     }),
 
@@ -1210,4 +1246,205 @@ export const analyticsApi = {
       `/api/analytics/dashboard?range=${encodeURIComponent(range)}`,
       { method: "GET" }
     ),
+};
+
+// ---------------------------------------------------------------------------
+// Phase 1: Per-run Programme Structure Scanner & Extracted Facts API
+// ---------------------------------------------------------------------------
+
+export type ExtractedCourseFact = {
+  code: string;
+  title: string;
+  vertical: string | null;
+  theory_hours: number | null;
+  practical_hours: number | null;
+  tutorial_hours: number | null;
+  practical_hours_note?: string | null;
+  credits: number | null;
+  preferred_semester: number | null;
+  preferred_semester_raw?: string | null;
+  head_of_learning?: string | null;
+  source_pages?: number[];
+  needs_review?: boolean;
+};
+
+export type AssessmentBreakdown = {
+  isa: number | null;
+  mse: number | null;
+  ese: number | null;
+  total: number | null;
+};
+
+export type ExtractedAssessment = {
+  theory: AssessmentBreakdown | null;
+  practical: AssessmentBreakdown | null;
+};
+
+export type ResolvedPrerequisiteItem = {
+  input: string;
+  code: string;
+  title: string | null;
+  semester: number | null;
+  credits?: number | null;
+  vertical?: string | null;
+  source_pages?: number[];
+  found: boolean;
+};
+
+export type StructureCandidate = {
+  code: string;
+  title: string;
+  vertical: string | null;
+  credits: number | null;
+  preferred_semester: number | null;
+  source_pages: number[];
+  score: number;
+};
+
+export type StructureValidationResult = {
+  credit_formula_ok: boolean | null;
+  assessment_sum_ok: boolean | null;
+  catalogue_semester_credits_ok: boolean | null;
+  checks?: Array<Record<string, unknown>>;
+};
+
+export type StructureScanResponse = {
+  file_hash: string;
+  cached: boolean;
+  source_filename?: string;
+  course: ExtractedCourseFact | null;
+  paired_lab_course: ExtractedCourseFact | null;
+  assessment: ExtractedAssessment;
+  prerequisites_resolved: {
+    prerequisites: ResolvedPrerequisiteItem[];
+    prerequisite_for: ResolvedPrerequisiteItem[];
+  };
+  source_pages: number[];
+  confidence: "exact_code" | "base_code" | "exact_title" | "fuzzy_title" | "not_found" | string;
+  match_score: number;
+  candidates: StructureCandidate[];
+  warnings: string[];
+  validation: StructureValidationResult;
+  semester_totals?: Array<{
+    semester: number | null;
+    semester_label: string;
+    page: number;
+    computed_credits: number;
+    declared_credits: number | null;
+    matches: boolean | null;
+    course_count: number;
+  }>;
+  parse_failures?: Array<{
+    page: number;
+    reason: string;
+    llm_fallback_attempted?: boolean;
+    llm_fallback_used?: boolean;
+  }>;
+  catalogue_count: number;
+  needs_review: boolean;
+};
+
+export type ConfirmedStructureFacts = {
+  confirmed: boolean;
+  confirmed_at?: string;
+  confirmed_by?: string | null;
+  file_hash?: string | null;
+  source_filename?: string | null;
+  course: ExtractedCourseFact;
+  paired_lab_course: ExtractedCourseFact | null;
+  assessment: ExtractedAssessment;
+  prerequisites_resolved: {
+    prerequisites: ResolvedPrerequisiteItem[];
+    prerequisite_for: ResolvedPrerequisiteItem[];
+  };
+  source_pages: number[];
+  confidence?: string;
+  warnings: string[];
+  validation: StructureValidationResult;
+};
+
+export const structureApi = {
+  scan: async (
+    file: File,
+    options?: {
+      course_code?: string;
+      course_title?: string;
+      prerequisite_codes?: string;
+      prerequisite_for_codes?: string;
+    }
+  ): Promise<StructureScanResponse> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (options?.course_code?.trim()) {
+      formData.append("course_code", options.course_code.trim());
+    }
+    if (options?.course_title?.trim()) {
+      formData.append("course_title", options.course_title.trim());
+    }
+    if (options?.prerequisite_codes?.trim()) {
+      formData.append("prerequisite_codes", options.prerequisite_codes.trim());
+    }
+    if (options?.prerequisite_for_codes?.trim()) {
+      formData.append("prerequisite_for_codes", options.prerequisite_for_codes.trim());
+    }
+    return authorizedRequest<StructureScanResponse>("/api/structure/scan", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  search: (fileHash: string, query: string, limit = 15) =>
+    authorizedRequest<{ file_hash: string; query: string; results: StructureCandidate[] }>(
+      `/api/structure/${encodeURIComponent(fileHash)}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+      { method: "GET" }
+    ),
+
+  selectCourse: (
+    fileHash: string,
+    payload: {
+      course_code: string;
+      prerequisite_codes?: string | string[];
+      prerequisite_for_codes?: string | string[];
+    }
+  ) =>
+    authorizedRequest<StructureScanResponse>(
+      `/api/structure/${encodeURIComponent(fileHash)}/select`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  validate: (payload: {
+    course: ExtractedCourseFact | null;
+    paired_lab_course: ExtractedCourseFact | null;
+    assessment: ExtractedAssessment;
+  }) =>
+    authorizedRequest<{ warnings: string[]; validation: StructureValidationResult }>(
+      "/api/structure/validate",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  getForCourse: (courseId: string) =>
+    authorizedRequest<{
+      course_id: string;
+      confirmed: boolean;
+      confirmed_structure_facts: ConfirmedStructureFacts | null;
+    }>(`/api/structure/course/${encodeURIComponent(courseId)}`, { method: "GET" }),
+
+  confirmForCourse: (courseId: string, payload: ConfirmedStructureFacts) =>
+    authorizedRequest<{
+      status: string;
+      course_id: string;
+      confirmed_structure_facts: ConfirmedStructureFacts;
+    }>(`/api/structure/confirm/${encodeURIComponent(courseId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
 };

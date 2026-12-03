@@ -246,7 +246,29 @@ def run_pipeline(
 
     course_uuid = uuid.UUID(context.course.course_id)
     course = db.get(Course, course_uuid)
+    prev_snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    prev_course_sub = prev_snap.get("course") if isinstance(prev_snap.get("course"), dict) else {}
     snapshot = context.model_dump(mode="json")
+    # Preserve faculty_name and office_hours entered during upload across pipeline runs
+    preserved_faculty = prev_course_sub.get("faculty_name") or prev_snap.get("faculty_name")
+    preserved_oh = prev_snap.get("office_hours") if prev_snap.get("office_hours") is not None else prev_course_sub.get("office_hours")
+    if preserved_faculty:
+        snapshot["faculty_name"] = preserved_faculty
+        snapshot.setdefault("course", {})["faculty_name"] = preserved_faculty
+    if preserved_oh is not None:
+        snapshot["office_hours"] = preserved_oh
+        snapshot.setdefault("course", {})["office_hours"] = preserved_oh
+    # Preserve faculty-confirmed Programme Structure facts across pipeline runs
+    preserved_structure = prev_snap.get("confirmed_structure_facts")
+    if isinstance(preserved_structure, dict) and preserved_structure.get("confirmed"):
+        snapshot["confirmed_structure_facts"] = preserved_structure
+        cf_course = preserved_structure.get("course") or {}
+        if cf_course.get("vertical"):
+            snapshot.setdefault("course", {})["vertical"] = cf_course.get("vertical")
+        if preserved_structure.get("paired_lab_course"):
+            snapshot.setdefault("course", {})["paired_lab_course"] = preserved_structure.get("paired_lab_course")
+        if preserved_structure.get("assessment"):
+            snapshot.setdefault("course", {})["structure_assessment"] = preserved_structure.get("assessment")
     course.context_snapshot = snapshot
 
     # Pre-warm external verification asynchronously so Review Hub opens immediately
@@ -361,7 +383,15 @@ def run_single_agent(
 
     # Save the updated snapshot so the next regenerate (of this or any other
     # section) builds on the latest state rather than the last full run.
-    course.context_snapshot = context.model_dump(mode="json")
+    prev_regen_snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    new_snap = context.model_dump(mode="json")
+    if isinstance(prev_regen_snap.get("confirmed_structure_facts"), dict):
+        new_snap["confirmed_structure_facts"] = prev_regen_snap["confirmed_structure_facts"]
+    if prev_regen_snap.get("faculty_name"):
+        new_snap["faculty_name"] = prev_regen_snap["faculty_name"]
+    if prev_regen_snap.get("office_hours") is not None:
+        new_snap["office_hours"] = prev_regen_snap["office_hours"]
+    course.context_snapshot = new_snap
     db.commit()
 
     return {key: context.section_content(key) for key in affected_keys}

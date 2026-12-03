@@ -93,6 +93,35 @@ def build_context_from_db(
             ctx[ctx_key] = per_doc[doc_type]
     ctx["_document_sections"] = per_doc
 
+    # Reuse confirmed Programme Structure facts from course snapshot or approved Detailed Syllabus
+    # so downstream document generators never re-scan the Programme Structure PDF.
+    confirmed_sf = ctx.get("confirmed_structure_facts")
+    if not (isinstance(confirmed_sf, dict) and confirmed_sf.get("confirmed")):
+        ds_info = per_doc.get("detailed_syllabus", {}).get("course_info")
+        if isinstance(ds_info, dict) and isinstance(ds_info.get("confirmed_structure_facts"), dict):
+            confirmed_sf = ds_info["confirmed_structure_facts"]
+            ctx["confirmed_structure_facts"] = confirmed_sf
+    if isinstance(confirmed_sf, dict) and confirmed_sf.get("confirmed"):
+        sf_course = confirmed_sf.get("course") or {}
+        if sf_course.get("vertical"):
+            ctx["course"]["vertical"] = sf_course["vertical"]
+        if sf_course.get("theory_hours") is not None:
+            ctx["course"]["theory_hours"] = sf_course["theory_hours"]
+        if sf_course.get("practical_hours") is not None:
+            ctx["course"]["practical_hours"] = sf_course["practical_hours"]
+        if sf_course.get("tutorial_hours") is not None:
+            ctx["course"]["tutorial_hours"] = sf_course["tutorial_hours"]
+        if sf_course.get("credits") is not None:
+            ctx["course"]["credits"] = sf_course["credits"]
+        if sf_course.get("preferred_semester") is not None:
+            ctx["course"]["preferred_semester"] = sf_course["preferred_semester"]
+        if confirmed_sf.get("paired_lab_course"):
+            ctx["course"]["paired_lab_course"] = confirmed_sf["paired_lab_course"]
+        if confirmed_sf.get("assessment"):
+            ctx["course"]["structure_assessment"] = confirmed_sf["assessment"]
+        if confirmed_sf.get("prerequisites_resolved"):
+            ctx["course"]["prerequisites_resolved"] = confirmed_sf["prerequisites_resolved"]
+
     # Merge faculty_name / office_hours edited in aap.course_details section if present
     c_details = ctx.get("course_details")
     if isinstance(c_details, dict):

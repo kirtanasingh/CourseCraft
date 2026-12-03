@@ -29,6 +29,7 @@ EXTRACTION_CACHE_DIR = Path(
 VERIFICATION_CACHE_DIR = DATA_ROOT / "verification_cache"
 REFERENCE_MATERIALS_DIR = DATA_ROOT / "reference_materials"
 PROGRAM_CATALOGUES_DIR = DATA_ROOT / "program_catalogues"
+STRUCTURE_CACHE_DIR = DATA_ROOT / "structure_cache"
 JOB_STATE_DIR = DATA_ROOT / "job_state"
 LOGS_DIR = DATA_ROOT / "logs"
 
@@ -46,6 +47,7 @@ def ensure_runtime_dirs() -> None:
         VERIFICATION_CACHE_DIR,
         REFERENCE_MATERIALS_DIR,
         PROGRAM_CATALOGUES_DIR,
+        STRUCTURE_CACHE_DIR,
         JOB_STATE_DIR,
         LOGS_DIR,
     ):

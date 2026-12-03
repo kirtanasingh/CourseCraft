@@ -21,11 +21,26 @@ from app.services.analytics_service import log_activity_event
 router = APIRouter(prefix="/courses", tags=["courses"])
 
 
+class OfficeHourEntry(BaseModel):
+    division: str = ""
+    day: str = ""
+    time: str = ""
+    venue: str = ""
+
+
 class CourseCreateRequest(BaseModel):
     course_name: str
     code: str
     semester: str
     program: Optional[str] = None
+    academic_year: Optional[str] = None
+    department: Optional[str] = None
+    teaching_hours: Optional[int] = None
+    credits: Optional[int] = None
+    prerequisites: Optional[str] = None
+    faculty_name: Optional[str] = None
+    office_hours: Optional[list[OfficeHourEntry]] = None
+    confirmed_structure_facts: Optional[dict[str, Any]] = None
 
 
 class CourseUpdateRequest(BaseModel):
@@ -34,6 +49,14 @@ class CourseUpdateRequest(BaseModel):
     semester: Optional[str] = None
     status: Optional[str] = None
     program: Optional[str] = None
+    academic_year: Optional[str] = None
+    department: Optional[str] = None
+    teaching_hours: Optional[int] = None
+    credits: Optional[int] = None
+    prerequisites: Optional[str] = None
+    faculty_name: Optional[str] = None
+    office_hours: Optional[list[OfficeHourEntry]] = None
+    confirmed_structure_facts: Optional[dict[str, Any]] = None
 
 
 class CourseResponse(BaseModel):
@@ -43,10 +66,83 @@ class CourseResponse(BaseModel):
     semester: str
     status: str
     program: Optional[str] = None
+    academic_year: Optional[str] = None
+    department: Optional[str] = None
+    teaching_hours: Optional[int] = None
+    credits: Optional[int] = None
+    prerequisites: Optional[str] = None
+    faculty_name: Optional[str] = None
+    office_hours: list[dict[str, Any]] = []
     syllabus_path: Optional[str] = None
+    confirmed_structure_facts: Optional[dict[str, Any]] = None
 
     class Config:
         from_attributes = True
+
+
+def _normalize_office_hours(entries: Optional[list[Any]]) -> list[dict[str, str]]:
+    """Normalizes office hour entries into clean dicts, dropping completely empty rows."""
+    cleaned: list[dict[str, str]] = []
+    if not entries:
+        return cleaned
+    for item in entries:
+        if isinstance(item, OfficeHourEntry):
+            d = item.model_dump()
+        elif isinstance(item, dict):
+            d = item
+        else:
+            continue
+        div = str(d.get("division") or "").strip()
+        day = str(d.get("day") or "").strip()
+        tm = str(d.get("time") or "").strip()
+        ven = str(d.get("venue") or "").strip()
+        if any((div, day, tm, ven)):
+            cleaned.append({
+                "division": div,
+                "day": day,
+                "time": tm,
+                "venue": ven,
+            })
+    return cleaned
+
+
+def _extract_course_faculty_and_office_hours(course: Course, user: Optional[User] = None) -> tuple[Optional[str], list[dict[str, str]]]:
+    snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    c_sub = snap.get("course") if isinstance(snap.get("course"), dict) else {}
+    fac = (
+        c_sub.get("faculty_name")
+        or snap.get("faculty_name")
+        or c_sub.get("faculty_list")
+        or (user.full_name if user and user.full_name else None)
+    )
+    fac_clean = str(fac).strip() if fac and str(fac).strip() else None
+    raw_oh = snap.get("office_hours") if snap.get("office_hours") is not None else c_sub.get("office_hours")
+    if isinstance(raw_oh, dict):
+        raw_oh = [raw_oh]
+    return fac_clean, _normalize_office_hours(raw_oh if isinstance(raw_oh, list) else [])
+
+
+def _serialize_course(course: Course, user: Optional[User] = None) -> CourseResponse:
+    fac_name, oh_list = _extract_course_faculty_and_office_hours(course, user)
+    snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    confirmed_facts = snap.get("confirmed_structure_facts") if isinstance(snap.get("confirmed_structure_facts"), dict) else None
+    return CourseResponse(
+        id=course.id,
+        course_name=course.course_name,
+        course_code=course.course_code or "",
+        semester=course.semester or "",
+        status=course.status or "draft",
+        program=course.program,
+        academic_year=course.academic_year,
+        department=course.department,
+        teaching_hours=course.teaching_hours,
+        credits=course.credits,
+        prerequisites=course.prerequisites,
+        faculty_name=fac_name,
+        office_hours=oh_list,
+        syllabus_path=course.syllabus_path,
+        confirmed_structure_facts=confirmed_facts,
+    )
 
 
 class SectionSummary(BaseModel):
@@ -73,12 +169,55 @@ def create_course(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    resolved_faculty = (
+        body.faculty_name.strip()
+        if body.faculty_name and body.faculty_name.strip()
+        else (user.full_name.strip() if user and user.full_name and user.full_name.strip() else None)
+    )
+    resolved_dept = (
+        body.department.strip()
+        if body.department and body.department.strip()
+        else (user.department.strip() if user and user.department and user.department.strip() else None)
+    )
+    cleaned_oh = _normalize_office_hours(body.office_hours)
+    initial_snapshot: dict[str, Any] = {
+        "course": {
+            "course_name": body.course_name,
+            "course_code": body.code,
+            "semester": body.semester,
+            "program": body.program,
+            "academic_year": body.academic_year,
+            "department": resolved_dept,
+            "teaching_hours": body.teaching_hours,
+            "credits": body.credits,
+            "prerequisites": body.prerequisites,
+            "faculty_name": resolved_faculty,
+            "office_hours": cleaned_oh,
+        },
+        "faculty_name": resolved_faculty,
+        "office_hours": cleaned_oh,
+    }
+    if isinstance(body.confirmed_structure_facts, dict) and body.confirmed_structure_facts.get("confirmed"):
+        initial_snapshot["confirmed_structure_facts"] = body.confirmed_structure_facts
+        cf_course = body.confirmed_structure_facts.get("course") or {}
+        if cf_course.get("vertical"):
+            initial_snapshot["course"]["vertical"] = cf_course.get("vertical")
+        if body.confirmed_structure_facts.get("paired_lab_course"):
+            initial_snapshot["course"]["paired_lab_course"] = body.confirmed_structure_facts.get("paired_lab_course")
+        if body.confirmed_structure_facts.get("assessment"):
+            initial_snapshot["course"]["structure_assessment"] = body.confirmed_structure_facts.get("assessment")
     course = Course(
         user_id=user.id,
         course_name=body.course_name,
         course_code=body.code,
         semester=body.semester,
         program=body.program,
+        academic_year=body.academic_year,
+        department=resolved_dept,
+        teaching_hours=body.teaching_hours,
+        credits=body.credits,
+        prerequisites=body.prerequisites,
+        context_snapshot=initial_snapshot,
         status="draft",
     )
     db.add(course)
@@ -93,7 +232,7 @@ def create_course(
         metadata={"description": f"Created course {course.course_code}: {course.course_name}"},
     )
 
-    return course
+    return _serialize_course(course, user)
 
 
 @router.get("", response_model=list[CourseResponse])
@@ -102,7 +241,7 @@ def list_courses(
     user: User = Depends(get_current_user),
 ):
     stmt = select(Course).where(Course.user_id == user.id).order_by(Course.id.desc())
-    return list(db.execute(stmt).scalars().all())
+    return [_serialize_course(c, user) for c in db.execute(stmt).scalars().all()]
 
 
 @router.get("/{course_id}", response_model=CourseDetailResponse)
@@ -133,14 +272,25 @@ def get_course(
             if row.section_key != "verification_audit"
         }
 
+    fac_name, oh_list = _extract_course_faculty_and_office_hours(course, user)
+    snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    confirmed_facts = snap.get("confirmed_structure_facts") if isinstance(snap.get("confirmed_structure_facts"), dict) else None
     return CourseDetailResponse(
         id=course.id,
         course_name=course.course_name,
-        course_code=course.course_code,
-        semester=course.semester,
-        status=course.status,
+        course_code=course.course_code or "",
+        semester=course.semester or "",
+        status=course.status or "draft",
         program=course.program,
+        academic_year=course.academic_year,
+        department=course.department,
+        teaching_hours=course.teaching_hours,
+        credits=course.credits,
+        prerequisites=course.prerequisites,
+        faculty_name=fac_name,
+        office_hours=oh_list,
         syllabus_path=course.syllabus_path,
+        confirmed_structure_facts=confirmed_facts,
         sections=sections,
     )
 
@@ -156,11 +306,55 @@ def update_course(
     update_data = body.model_dump(exclude_unset=True)
     if "code" in update_data:
         course.course_code = update_data.pop("code")
+
+    faculty_update = update_data.pop("faculty_name", None) if "faculty_name" in update_data else None
+    has_faculty_update = "faculty_name" in body.model_fields_set
+    office_hours_update = update_data.pop("office_hours", None) if "office_hours" in update_data else None
+    has_oh_update = "office_hours" in body.model_fields_set
+    structure_facts_update = update_data.pop("confirmed_structure_facts", None) if "confirmed_structure_facts" in update_data else None
+    has_structure_update = "confirmed_structure_facts" in body.model_fields_set
+
     for field, value in update_data.items():
         setattr(course, field, value)
+
+    if has_faculty_update or has_oh_update or has_structure_update or update_data:
+        snap = dict(course.context_snapshot or {})
+        c_sub = dict(snap.get("course") or {})
+        c_sub.update({
+            "course_name": course.course_name,
+            "course_code": course.course_code,
+            "semester": course.semester,
+            "program": course.program,
+            "academic_year": course.academic_year,
+            "department": course.department,
+            "teaching_hours": course.teaching_hours,
+            "credits": course.credits,
+            "prerequisites": course.prerequisites,
+        })
+        if has_faculty_update:
+            fac_clean = faculty_update.strip() if isinstance(faculty_update, str) and faculty_update.strip() else None
+            snap["faculty_name"] = fac_clean
+            c_sub["faculty_name"] = fac_clean
+            c_sub["faculty_list"] = fac_clean
+        if has_oh_update:
+            cleaned_oh = _normalize_office_hours(office_hours_update)
+            snap["office_hours"] = cleaned_oh
+            c_sub["office_hours"] = cleaned_oh
+        if has_structure_update and isinstance(structure_facts_update, dict) and structure_facts_update.get("confirmed"):
+            snap["confirmed_structure_facts"] = structure_facts_update
+            cf_course = structure_facts_update.get("course") or {}
+            if cf_course.get("vertical"):
+                c_sub["vertical"] = cf_course.get("vertical")
+            if structure_facts_update.get("paired_lab_course"):
+                c_sub["paired_lab_course"] = structure_facts_update.get("paired_lab_course")
+            if structure_facts_update.get("assessment"):
+                c_sub["structure_assessment"] = structure_facts_update.get("assessment")
+        snap["course"] = c_sub
+        course.context_snapshot = snap
+
     db.commit()
     db.refresh(course)
-    return course
+    return _serialize_course(course, user)
 
 
 @router.delete("/{course_id}", status_code=204)
