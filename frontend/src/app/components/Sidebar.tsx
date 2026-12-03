@@ -1,13 +1,14 @@
 import { Link, useLocation, useNavigate } from "react-router";
-import { LayoutDashboard, Plus, BarChart3, FileQuestion, Settings, LogOut, Sun, Moon } from "lucide-react";
+import { LayoutDashboard, Plus, BarChart3, FileQuestion, BookOpenCheck, Settings, LogOut, Sun, Moon } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
 const NAV_MAIN = [
-  { path: "/dashboard",      label: "Dashboard",       icon: LayoutDashboard },
-  { path: "/upload",         label: "New Course",      icon: Plus            },
-  { path: "/analytics",      label: "Analytics",       icon: BarChart3       },
-  { path: "/question-paper", label: "Question Paper",  icon: FileQuestion    },
+  { path: "/dashboard",         label: "Dashboard",         icon: LayoutDashboard },
+  { path: "/upload",            label: "New Course",        icon: Plus            },
+  { path: "/detailed-syllabus", label: "Detailed Syllabus", icon: BookOpenCheck   },
+  { path: "/question-paper",    label: "Question Paper",    icon: FileQuestion    },
+  { path: "/analytics",         label: "Analytics",         icon: BarChart3       },
 ];
 
 const NAV_ACCOUNT = [

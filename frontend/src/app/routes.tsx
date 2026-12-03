@@ -14,6 +14,7 @@ import { AssemblyScreen } from "./screens/AssemblyScreen";
 import { OutputScreen } from "./screens/OutputScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { QuestionPaperScreen } from "./screens/QuestionPaperScreen";
+import { DetailedSyllabusStudioScreen } from "./screens/DetailedSyllabusStudioScreen";
 import { SignupScreen } from "./screens/SignupScreen";
 import { QuickEditScreen } from "./screens/QuickEditScreen";
 import { LiveClassScreen } from "./screens/LiveClassScreen";
@@ -23,6 +24,14 @@ function QuestionPaperRoute() {
   return (
     <ErrorBoundary title="Question Paper failed to load">
       <QuestionPaperScreen />
+    </ErrorBoundary>
+  );
+}
+
+function DetailedSyllabusRoute() {
+  return (
+    <ErrorBoundary title="Detailed Syllabus Studio failed to load">
+      <DetailedSyllabusStudioScreen />
     </ErrorBoundary>
   );
 }
@@ -57,8 +66,9 @@ export const router = createBrowserRouter([
       { path: "review",          Component: ReviewScreen           },
       { path: "assembly",        Component: AssemblyScreen         },
       { path: "output",          Component: OutputScreen           },
-      { path: "analytics",       Component: AnalyticsScreen        },
-      { path: "question-paper",  Component: QuestionPaperRoute     },
+      { path: "analytics",          Component: AnalyticsScreen         },
+      { path: "detailed-syllabus",  Component: DetailedSyllabusRoute   },
+      { path: "question-paper",     Component: QuestionPaperRoute      },
       { path: "settings",        Component: SettingsScreen         },
       { path: "quick-edit",      Component: QuickEditScreen         },
       { path: "live-class",      Component: LiveClassScreen          },

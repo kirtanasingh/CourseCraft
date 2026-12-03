@@ -1448,3 +1448,241 @@ export const structureApi = {
       body: JSON.stringify(payload),
     }),
 };
+
+// ---------------------------------------------------------------------------
+// Detailed Syllabus Studio API (separate tab, mirrors Question Paper Studio)
+// ---------------------------------------------------------------------------
+
+export type StudioModuleItem = {
+  module_no: number;
+  title: string;
+  content: string;
+  topics: string[];
+  hours: number | null;
+  self_learning_topics?: string;
+  mapped_cos?: string[];
+  hours_status?: string;
+};
+
+export type HoursValidationResult = {
+  status: "valid" | "mismatch" | "proposed" | "error";
+  valid: boolean;
+  requires_confirmation: boolean;
+  target_hours: number;
+  current_hours: number;
+  error?: string | null;
+  message?: string | null;
+  proposed_modules: StudioModuleItem[];
+};
+
+export type StudioOnlineRef = {
+  title: string;
+  url: string;
+};
+
+export type StudioPracticalItem = {
+  sr_no: number;
+  title: string;
+};
+
+export type DetailedSyllabusJobStatus = {
+  job_id: string;
+  user_id: string;
+  course_id?: string | null;
+  course_code: string;
+  course_title: string;
+  status: "queued" | "generating" | "complete" | "failed";
+  progress: number;
+  current_message: string;
+  syllabus_id?: string | null;
+  version?: number | null;
+  error?: string | null;
+};
+
+export type DetailedSyllabusVersionSummary = {
+  id: string;
+  version: number;
+  status: string;
+  source_type: string;
+  approved_at?: string | null;
+  created_at?: string | null;
+};
+
+export type DetailedSyllabusListItem = {
+  id: string;
+  course_id?: string | null;
+  title: string;
+  course_code?: string | null;
+  version: number;
+  status: string;
+  source_type: string;
+  approved_at?: string | null;
+  created_at?: string | null;
+  lo_count: number;
+  module_count: number;
+};
+
+export type DetailedSyllabusRecord = {
+  id: string;
+  course_id?: string | null;
+  parent_version_id?: string | null;
+  title: string;
+  course_code?: string | null;
+  version: number;
+  status: "Draft" | "Approved" | string;
+  source_type: "generated" | "imported" | string;
+  content: Record<string, any>;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  versions?: DetailedSyllabusVersionSummary[];
+  forked_new_version?: boolean;
+};
+
+export const detailedSyllabusApi = {
+  parseInput: async (params: {
+    file?: File | null;
+    raw_text?: string;
+    theory_hours_per_week?: number | null;
+  }) => {
+    const fd = new FormData();
+    if (params.file) fd.append("file", params.file);
+    if (params.raw_text?.trim()) fd.append("raw_text", params.raw_text.trim());
+    if (params.theory_hours_per_week && params.theory_hours_per_week > 0) {
+      fd.append("theory_hours_per_week", String(params.theory_hours_per_week));
+    }
+    return authorizedRequest<{
+      modules: StudioModuleItem[];
+      textbooks: string[];
+      reference_books: string[];
+      online_references: StudioOnlineRef[];
+      practicals: StudioPracticalItem[];
+      hours_validation: HoursValidationResult | null;
+    }>("/api/detailed-syllabus/parse-input", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  validateHours: (modules: StudioModuleItem[], theoryHoursPerWeek: number) =>
+    authorizedRequest<HoursValidationResult>("/api/detailed-syllabus/validate-hours", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modules,
+        theory_hours_per_week: theoryHoursPerWeek,
+      }),
+    }),
+
+  importDocx: async (file: File, options?: { course_id?: string; program?: string }) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (options?.course_id) fd.append("course_id", options.course_id);
+    if (options?.program) fd.append("program", options.program);
+    return authorizedRequest<DetailedSyllabusRecord>("/api/detailed-syllabus/import-docx", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  startGenerateJob: (payload: {
+    course_id?: string | null;
+    program?: string | null;
+    confirmed_structure_facts: ConfirmedStructureFacts;
+    modules: StudioModuleItem[];
+    prerequisites_input?: string;
+    prerequisite_for_input?: string;
+    ksa_mapping?: string;
+    textbooks?: string[];
+    reference_books?: string[];
+    online_references?: StudioOnlineRef[];
+    practicals?: StudioPracticalItem[];
+  }) =>
+    authorizedRequest<DetailedSyllabusJobStatus>("/api/detailed-syllabus/generate-job", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  pollJob: (jobId: string) =>
+    authorizedRequest<DetailedSyllabusJobStatus>(
+      `/api/detailed-syllabus/jobs/${encodeURIComponent(jobId)}`,
+      { method: "GET" }
+    ),
+
+  list: (courseId?: string) =>
+    authorizedRequest<DetailedSyllabusListItem[]>(
+      courseId
+        ? `/api/detailed-syllabus?course_id=${encodeURIComponent(courseId)}`
+        : "/api/detailed-syllabus",
+      { method: "GET" }
+    ),
+
+  get: (syllabusId: string) =>
+    authorizedRequest<DetailedSyllabusRecord>(
+      `/api/detailed-syllabus/${encodeURIComponent(syllabusId)}`,
+      { method: "GET" }
+    ),
+
+  editSection: (syllabusId: string, sectionKey: string, value: unknown) =>
+    authorizedRequest<DetailedSyllabusRecord>(
+      `/api/detailed-syllabus/${encodeURIComponent(syllabusId)}/sections/${encodeURIComponent(sectionKey)}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value }),
+      }
+    ),
+
+  regenerateSection: (syllabusId: string, sectionKey: string, instruction?: string) =>
+    authorizedRequest<DetailedSyllabusRecord>(
+      `/api/detailed-syllabus/${encodeURIComponent(syllabusId)}/sections/${encodeURIComponent(sectionKey)}/regenerate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instruction: instruction || undefined }),
+      }
+    ),
+
+  approveSection: (syllabusId: string, sectionKey: string) =>
+    authorizedRequest<DetailedSyllabusRecord>(
+      `/api/detailed-syllabus/${encodeURIComponent(syllabusId)}/sections/${encodeURIComponent(sectionKey)}/approve`,
+      { method: "POST" }
+    ),
+
+  approveAndFreeze: (syllabusId: string) =>
+    authorizedRequest<DetailedSyllabusRecord>(
+      `/api/detailed-syllabus/${encodeURIComponent(syllabusId)}/approve`,
+      { method: "POST" }
+    ),
+
+  deleteVersion: (syllabusId: string) =>
+    authorizedRequest<void>(`/api/detailed-syllabus/${encodeURIComponent(syllabusId)}`, {
+      method: "DELETE",
+    }),
+
+  async downloadDocx(syllabusId: string, fallbackName = "Detailed_Syllabus.docx"): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/detailed-syllabus/${encodeURIComponent(syllabusId)}/download-docx`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) {
+      const errJson = await response.json().catch(() => null);
+      throw new Error(errJson?.detail || `Download failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : fallbackName;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};

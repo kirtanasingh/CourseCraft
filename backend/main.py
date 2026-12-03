@@ -10,11 +10,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from app.api.routes import auth, courses, upload, generate, sections, question_paper, analytics, structure
+from app.api.routes import auth, courses, upload, generate, sections, question_paper, analytics, structure, detailed_syllabus
 from app.core.database import Base, engine
 from app.core.config import settings
 # Import models so SQLAlchemy registers them before create_all runs.
-from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models, activity_event  # noqa: F401
+from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models, detailed_syllabus as ds_models, activity_event  # noqa: F401
 
 from sqlalchemy import event, text
 
@@ -241,6 +241,7 @@ app.include_router(question_paper.router, prefix="/api")
 app.include_router(question_paper.papers_router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
 app.include_router(structure.router, prefix="/api")
+app.include_router(detailed_syllabus.router, prefix="/api")
 
 @app.get("/")
 def root():
