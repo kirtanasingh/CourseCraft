@@ -10,6 +10,7 @@ export type UserProfile = {
   program?: string | null;
   division?: string | null;
   university_name?: string | null;
+  roles?: string[];
 };
 
 type AuthResponse = {
@@ -1710,4 +1711,231 @@ export const detailedSyllabusApi = {
     a.remove();
     URL.revokeObjectURL(url);
   },
+};
+
+
+// =========================================================================
+// Cluster Mentor Review Workflow & Notifications API
+// =========================================================================
+
+export type ClusterMemberMini = { id: string; full_name: string; email: string };
+export type ClusterItem = {
+  id: string;
+  name: string;
+  department?: string | null;
+  description?: string | null;
+  mentors: ClusterMemberMini[];
+  faculty: ClusterMemberMini[];
+};
+
+export type CourseDocLifecycleItem = {
+  document_type: string;
+  internal_document_type: string | null;
+  label: string;
+  has_equivalent: boolean;
+  lifecycle_state: "ai_generated" | "faculty_approved" | "mentor_approved";
+  badge_label: string;
+  faculty_approved: boolean;
+  mentor_approved: boolean;
+  reason: string;
+  latest_submission_id: string | null;
+  latest_review_status: string | null;
+  latest_version_no: number | null;
+  latest_rating: number | null;
+};
+
+export type CourseLifecycleResponse = {
+  course_id: string;
+  course_name: string;
+  course_code?: string | null;
+  cluster_id?: string | null;
+  documents: Record<string, CourseDocLifecycleItem>;
+};
+
+export type ReviewSubmissionItem = {
+  id: string;
+  course_id: string;
+  course_name: string;
+  course_code?: string | null;
+  document_type: string;
+  document_label: string;
+  version_no: number;
+  cluster_id: string;
+  cluster_name: string;
+  faculty_id: string;
+  faculty_name: string;
+  mentor_id: string;
+  mentor_name: string;
+  status: "submitted" | "under_review" | "changes_requested" | "resubmitted" | "approved";
+  rating?: number | null;
+  overall_feedback?: string | null;
+  submitted_at: string;
+  decided_at?: string | null;
+  updated_at?: string | null;
+  previous_submission_id?: string | null;
+  unresolved_comment_count: number;
+};
+
+export type ReviewCommentItem = {
+  id: string;
+  submission_id: string;
+  section_key: string;
+  author_id: string;
+  author_name: string;
+  kind: "suggestion" | "improvement" | "required_change";
+  text: string;
+  resolved: boolean;
+  faculty_reply?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
+};
+
+export type ReviewEventItem = {
+  id: string;
+  submission_id: string;
+  actor_id: string;
+  actor_name: string;
+  event: string;
+  payload: Record<string, unknown>;
+  at: string;
+};
+
+export type ReviewSubmissionDetail = {
+  viewer_role: "faculty" | "mentor";
+  submission: ReviewSubmissionItem;
+  comments: ReviewCommentItem[];
+  history: ReviewEventItem[];
+  versions: Array<{
+    id: string;
+    version_no: number;
+    status: string;
+    rating?: number | null;
+    submitted_at: string;
+    decided_at?: string | null;
+  }>;
+  diff: {
+    changed_section_keys: string[];
+    diffs: Record<string, { previous: unknown; current: unknown }>;
+    previous_unresolved_comments: ReviewCommentItem[];
+  };
+};
+
+export type ReviewSnapshotSection = {
+  section_key: string;
+  title: string;
+  description?: string;
+  content: unknown;
+  version: number;
+  approved: boolean;
+};
+
+export type ReviewDocumentPayload = {
+  submission: ReviewSubmissionItem;
+  viewer_role: "faculty" | "mentor";
+  sections: ReviewSnapshotSection[];
+  comments_by_section: Record<string, ReviewCommentItem[]>;
+  changed_section_keys: string[];
+  section_diffs: Record<string, { previous: unknown; current: unknown }>;
+  previous_unresolved_comments: ReviewCommentItem[];
+};
+
+export type NotificationRecord = {
+  id: string;
+  submission_id?: string | null;
+  title: string;
+  description: string;
+  variant: "info" | "warning" | "success" | "failed";
+  link?: string | null;
+  read: boolean;
+  created_at: string;
+};
+
+export const reviewsApi = {
+  listClusters: () => authorizedRequest<ClusterItem[]>("/api/clusters", { method: "GET" }),
+  seedClusters: () => authorizedRequest<ClusterItem[]>("/api/clusters/seed", { method: "POST" }),
+  createCluster: (payload: { name: string; department?: string; description?: string }) =>
+    authorizedRequest<ClusterItem>("/api/clusters", { method: "POST", body: JSON.stringify(payload) }),
+  assignMember: (clusterId: string, payload: { email?: string; user_id?: string; role: "faculty" | "mentor" }) =>
+    authorizedRequest<ClusterItem>(`/api/clusters/${encodeURIComponent(clusterId)}/members`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getCourseLifecycle: (courseId: string) =>
+    authorizedRequest<CourseLifecycleResponse>(`/api/reviews/course-status/${encodeURIComponent(courseId)}`, {
+      method: "GET",
+    }),
+
+  submit: (payload: { course_id: string; document_type: string; cluster_id: string; mentor_id: string }) =>
+    authorizedRequest<ReviewSubmissionItem>("/api/reviews/submit", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  mine: () => authorizedRequest<ReviewSubmissionItem[]>("/api/reviews/mine", { method: "GET" }),
+
+  assigned: (params?: { status?: string; course_id?: string; document_type?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.course_id) q.set("course_id", params.course_id);
+    if (params?.document_type) q.set("document_type", params.document_type);
+    const qs = q.toString();
+    return authorizedRequest<ReviewSubmissionItem[]>(`/api/reviews/assigned${qs ? `?${qs}` : ""}`, { method: "GET" });
+  },
+
+  getDetail: (submissionId: string) =>
+    authorizedRequest<ReviewSubmissionDetail>(`/api/reviews/${encodeURIComponent(submissionId)}`, { method: "GET" }),
+
+  getDocument: (submissionId: string) =>
+    authorizedRequest<ReviewDocumentPayload>(`/api/reviews/${encodeURIComponent(submissionId)}/document`, {
+      method: "GET",
+    }),
+
+  reply: (submissionId: string, payload: { comment_id: string; faculty_reply: string; resolve?: boolean }) =>
+    authorizedRequest<ReviewCommentItem>(`/api/reviews/${encodeURIComponent(submissionId)}/reply`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  resubmit: (submissionId: string) =>
+    authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/resubmit`, {
+      method: "POST",
+    }),
+
+  addComment: (
+    submissionId: string,
+    payload: { section_key: string; kind: "suggestion" | "improvement" | "required_change"; text: string }
+  ) =>
+    authorizedRequest<ReviewCommentItem>(`/api/reviews/${encodeURIComponent(submissionId)}/comments`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  rate: (submissionId: string, payload: { rating: number; comment?: string }) =>
+    authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/rate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  requestChanges: (submissionId: string, payload: { overall_feedback: string; rating?: number }) =>
+    authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/request-changes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  approve: (submissionId: string, payload?: { overall_feedback?: string; rating?: number }) =>
+    authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+};
+
+export const notificationsApi = {
+  list: () => authorizedRequest<NotificationRecord[]>("/api/notifications", { method: "GET" }),
+  toggleRead: (id: string) =>
+    authorizedRequest<{ id: string; read: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: "POST",
+    }),
+  markAllRead: () =>
+    authorizedRequest<{ status: string }>("/api/notifications/read-all", { method: "POST" }),
 };

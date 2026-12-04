@@ -15,71 +15,43 @@ import {
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { getStoredToken, notificationsApi } from "../lib/api";
 
 const PAGE_TITLES: Record<string, string> = {
-  "/dashboard":       "Dashboard",
-  "/upload":          "Generate AAP",
-  "/processing":      "Processing",
-  "/agents":          "Agent Pipeline",
-  "/evaluator":       "NBA Evaluator",
-  "/review":          "Review AAP",
-  "/assembly":        "Assembly",
-  "/output":          "Output",
-  "/analytics":       "Analytics",
-  "/question-paper":  "Question Paper Studio",
-  "/settings":        "Settings",
+  "/dashboard":        "Dashboard",
+  "/upload":           "Generate AAP",
+  "/processing":       "Processing",
+  "/agents":           "Agent Pipeline",
+  "/evaluator":        "NBA Evaluator",
+  "/review":           "Review AAP",
+  "/assembly":         "Assembly",
+  "/output":           "Output",
+  "/analytics":        "Analytics",
+  "/question-paper":   "Question Paper Studio",
+  "/send-for-review":  "Send for Review",
+  "/mentor-dashboard": "Cluster Mentor Dashboard",
+  "/settings":         "Settings",
 };
 
 type NotificationVariant = "info" | "warning" | "failed" | "success";
 
 type NotificationItem = {
-  id: number;
+  id: string;
   title: string;
   description: string;
   timestamp: string;
   unread: boolean;
   icon: typeof CheckCircle2;
   variant: NotificationVariant;
+  link?: string | null;
 };
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 1,
-    title: "AAP Generation Complete",
-    description: "Soft Computing AAP has been generated successfully. Review your sections.",
-    timestamp: "2m ago",
-    unread: true,
-    icon: CheckCircle2,
-    variant: "info",
-  },
-  {
-    id: 2,
-    title: "NBA Compliance Warning",
-    description: "Issues found in CO3 and CO6 Bloom's taxonomy verb usage.",
-    timestamp: "18m ago",
-    unread: false,
-    icon: AlertTriangle,
-    variant: "warning",
-  },
-  {
-    id: 3,
-    title: "Agent Failed",
-    description: "Assignment Generator agent failed. Click to retry from agents screen.",
-    timestamp: "1h ago",
-    unread: true,
-    icon: XCircle,
-    variant: "failed",
-  },
-  {
-    id: 4,
-    title: "AAP Ready to Download",
-    description: "All 14 sections approved. Your AAP is ready to export.",
-    timestamp: "3h ago",
-    unread: false,
-    icon: ShieldCheck,
-    variant: "success",
-  },
-];
+const ICON_BY_VARIANT: Record<NotificationVariant, typeof CheckCircle2> = {
+  info: CheckCircle2,
+  warning: AlertTriangle,
+  failed: XCircle,
+  success: ShieldCheck,
+};
 
 export function Header() {
   const navigate  = useNavigate();
@@ -92,7 +64,44 @@ export function Header() {
   const bellButtonRef = useRef<HTMLButtonElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  useEffect(() => {
+    if (!user || !getStoredToken()) {
+      setNotifications([]);
+      return;
+    }
+    let cancelled = false;
+    const loadNotifs = async () => {
+      try {
+        const list = await notificationsApi.list();
+        if (cancelled) return;
+        setNotifications(
+          list.map((n) => {
+            const variant = (n.variant in ICON_BY_VARIANT ? n.variant : "info") as NotificationVariant;
+            return {
+              id: n.id,
+              title: n.title,
+              description: n.description,
+              timestamp: new Date(n.created_at).toLocaleString(),
+              unread: !n.read,
+              icon: ICON_BY_VARIANT[variant],
+              variant,
+              link: n.link,
+            };
+          })
+        );
+      } catch {
+        // Silent background polling failure avoids toast spam
+      }
+    };
+    void loadNotifs();
+    const timer = window.setInterval(() => void loadNotifs(), 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user]);
 
   const unreadCount = useMemo(
     () => notifications.filter((notification) => notification.unread).length,
@@ -131,14 +140,20 @@ export function Header() {
 
   const markAllRead = () => {
     setNotifications((items) => items.map((notification) => ({ ...notification, unread: false })));
+    void notificationsApi.markAllRead().catch(() => undefined);
   };
 
-  const toggleNotification = (id: number) => {
+  const toggleNotification = (id: string, link?: string | null) => {
     setNotifications((items) =>
       items.map((notification) =>
-        notification.id === id ? { ...notification, unread: !notification.unread } : notification,
+        notification.id === id ? { ...notification, unread: false } : notification,
       ),
     );
+    void notificationsApi.toggleRead(id).catch(() => undefined);
+    if (link) {
+      setShowNotifications(false);
+      navigate(link);
+    }
   };
 
   const title = PAGE_TITLES[location.pathname] ?? "Course Craft";
@@ -281,7 +296,7 @@ export function Header() {
                     <button
                       key={notification.id}
                       type="button"
-                      onClick={() => toggleNotification(notification.id)}
+                      onClick={() => toggleNotification(notification.id, notification.link)}
                       className="w-full flex items-center gap-3 px-5 py-[14px] text-left transition-colors"
                       style={{
                         minHeight: 76,

@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router";
-import { LayoutDashboard, Plus, BarChart3, FileQuestion, BookOpenCheck, Settings, LogOut, Sun, Moon } from "lucide-react";
+import { LayoutDashboard, Plus, BarChart3, FileQuestion, BookOpenCheck, Settings, LogOut, Sun, Moon, Send, ShieldCheck } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -8,7 +8,12 @@ const NAV_MAIN = [
   { path: "/upload",            label: "New Course",        icon: Plus            },
   { path: "/detailed-syllabus", label: "Detailed Syllabus", icon: BookOpenCheck   },
   { path: "/question-paper",    label: "Question Paper",    icon: FileQuestion    },
+  { path: "/send-for-review",   label: "Send for Review",   icon: Send            },
   { path: "/analytics",         label: "Analytics",         icon: BarChart3       },
+];
+
+const NAV_MENTOR = [
+  { path: "/mentor-dashboard",  label: "Cluster Mentor",    icon: ShieldCheck     },
 ];
 
 const NAV_ACCOUNT = [
@@ -96,6 +101,8 @@ export function Sidebar() {
         </p>
         <div className="space-y-0.5">
           {NAV_MAIN.map((item) => <NavLink key={item.path} {...item} />)}
+          {user?.roles?.includes("cluster_mentor") &&
+            NAV_MENTOR.map((item) => <NavLink key={item.path} {...item} />)}
         </div>
       </nav>
 

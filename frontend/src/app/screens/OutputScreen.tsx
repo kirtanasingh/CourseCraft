@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { exportApi, courseDocumentsApi, MissingDataReport, DocumentSummaryItem } from "../lib/api";
+import { exportApi, courseDocumentsApi, reviewsApi, MissingDataReport, DocumentSummaryItem, CourseLifecycleResponse } from "../lib/api";
+import { DocumentLifecycleBadge } from "../components/DocumentLifecycleBadge";
 
 export function OutputScreen() {
   const T = useTheme();
@@ -40,6 +41,7 @@ export function OutputScreen() {
   const [bundleReady, setBundleReady] = useState(false);
   const [summary, setSummary] = useState<DocumentSummaryItem[] | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [lifecycle, setLifecycle] = useState<CourseLifecycleResponse | null>(null);
 
   useEffect(() => {
     if (courseId) {
@@ -47,6 +49,10 @@ export function OutputScreen() {
         .getMissingDataReport(courseId)
         .then(setMissingReport)
         .catch(console.error);
+      reviewsApi
+        .getCourseLifecycle(courseId)
+        .then(setLifecycle)
+        .catch(() => setLifecycle(null));
     }
   }, [courseId]);
 
@@ -427,9 +433,21 @@ export function OutputScreen() {
                             <Icon className="w-5 h-5" style={{ color: T.accent }} />
                           </div>
                           <div className="flex-1 space-y-1">
-                            <p className="font-semibold text-sm" style={{ color: T.textPrimary }}>
-                              {doc.title}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold text-sm" style={{ color: T.textPrimary }}>
+                                {doc.title}
+                              </p>
+                              {(() => {
+                                const lcKey =
+                                  doc.type === "handbook"
+                                    ? "lecturer_guide"
+                                    : doc.type === "audit"
+                                    ? "question_paper_audit"
+                                    : doc.type;
+                                const lc = lifecycle?.documents?.[lcKey];
+                                return lc ? <DocumentLifecycleBadge state={lc.lifecycle_state} compact /> : null;
+                              })()}
+                            </div>
                             <p className="text-xs" style={{ color: T.textSecondary }}>
                               {doc.desc}
                             </p>

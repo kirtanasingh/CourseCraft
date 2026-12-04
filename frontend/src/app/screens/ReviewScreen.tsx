@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "../context/ThemeContext";
+import { DocumentLifecycleBadge } from "../components/DocumentLifecycleBadge";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { SectionEditor } from "../components/SectionEditor";
 import { ExtractedFactsCard } from "../components/ExtractedFactsCard";
@@ -10,10 +11,12 @@ import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import {
+  reviewsApi,
   sectionsApi,
   structureApi,
   type ApiRequestError,
   type ConfirmedStructureFacts,
+  type CourseLifecycleResponse,
   type DocumentSectionItem,
   type DocumentSectionsResponse,
   type AllDocumentsApprovalStatusResponse,
@@ -68,6 +71,7 @@ export function ReviewScreen() {
   const [saving, setSaving] = useState(false);
   const [confirmedStructureFacts, setConfirmedStructureFacts] = useState<ConfirmedStructureFacts | null>(null);
   const [showStudioFacts, setShowStudioFacts] = useState(true);
+  const [lifecycle, setLifecycle] = useState<CourseLifecycleResponse | null>(null);
 
   // Per-tab response cache keyed by `${courseId}:${docType}` so switching tabs
   // never re-fetches already-loaded tabs unless mutated or explicitly refreshed.
@@ -87,6 +91,7 @@ export function ReviewScreen() {
     try {
       const summary = await sectionsApi.getDocumentsSummary(courseId);
       setGateStatus(summary);
+      reviewsApi.getCourseLifecycle(courseId).then(setLifecycle).catch(() => setLifecycle(null));
       setCourse({
         id: summary.course_id,
         course_name: summary.course_name || "Course",
@@ -293,6 +298,16 @@ export function ReviewScreen() {
             <span className="text-xs" style={{ color: T.textSecondary }}>
               <strong>{docApprovedCount}/{sections.length}</strong> approved in {DOC_TABS.find((t) => t.key === activeDoc)?.label}
             </span>
+            {(() => {
+              const lcKey = activeDoc === "handbook" ? "lecturer_guide" : activeDoc === "audit" ? "question_paper_audit" : activeDoc;
+              const lcItem = lifecycle?.documents?.[lcKey];
+              if (lcItem) {
+                return <DocumentLifecycleBadge state={lcItem.lifecycle_state} />;
+              }
+              return (
+                <DocumentLifecycleBadge state={allDocApproved ? "faculty_approved" : "ai_generated"} />
+              );
+            })()}
           </div>
         </div>
 

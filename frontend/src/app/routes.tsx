@@ -18,6 +18,8 @@ import { DetailedSyllabusStudioScreen } from "./screens/DetailedSyllabusStudioSc
 import { SignupScreen } from "./screens/SignupScreen";
 import { QuickEditScreen } from "./screens/QuickEditScreen";
 import { LiveClassScreen } from "./screens/LiveClassScreen";
+import { SendForReviewScreen } from "./screens/SendForReviewScreen";
+import { MentorDashboardScreen } from "./screens/MentorDashboardScreen";
 import { ErrorBoundary, RouteErrorBoundary } from "./components/ErrorBoundary";
 
 function QuestionPaperRoute() {
@@ -70,6 +72,8 @@ export const router = createBrowserRouter([
       { path: "detailed-syllabus",  Component: DetailedSyllabusRoute   },
       { path: "question-paper",     Component: QuestionPaperRoute      },
       { path: "settings",        Component: SettingsScreen         },
+      { path: "send-for-review",  Component: SendForReviewScreen   },
+      { path: "mentor-dashboard", Component: MentorDashboardScreen },
       { path: "quick-edit",      Component: QuickEditScreen         },
       { path: "live-class",      Component: LiveClassScreen          },
     ],
