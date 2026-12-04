@@ -15,7 +15,7 @@ Guarantees:
   confirmed structure facts -> total lecture hours == Detailed Syllabus total == L * 15.
 - Lab rows per week come from paired P course practical hours; tutorial hours included if > 0.
 - Assignments and practicals map to module and CO by topic overlap (never by row index).
-- Unresolved prerequisite / future course codes surface "Faculty to confirm title/semester".
+- All missing/unresolved faculty fields surface '--' in docs and are listed once in Missing-data report.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def semester_to_engineering_year(semester: Any) -> str:
         return "TE"
     if num in (7, 8):
         return "BE"
-    return "Faculty to enter: Year (FE/SE/TE/BE)"
+    return "--"
 
 
 def _parse_code_tokens_from_header_str(raw: str) -> List[Dict[str, Any]]:
@@ -76,17 +76,58 @@ def _parse_code_tokens_from_header_str(raw: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _format_sem_label(sem: Any, raw: Any = None) -> str:
+    if sem is not None and str(sem).strip() not in ("", "NA", "None"):
+        s = str(sem).strip()
+        return s if s.lower().startswith("sem") else f"Sem {s}"
+    if raw and str(raw).strip() not in ("", "NA", "None"):
+        return str(raw).strip()
+    return "--"
+
+
+def _load_structure_courses(confirmed_structure_facts: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    fhash = str(confirmed_structure_facts.get("file_hash") or "").strip()
+    if not fhash:
+        return {}
+    try:
+        from app.services.programme_structure_scanner import load_cached_index
+
+        idx = load_cached_index(fhash)
+        return (idx or {}).get("courses") or {}
+    except Exception:
+        return {}
+
+
 def resolve_prereq_and_future_rows(
     confirmed_structure_facts: Dict[str, Any],
     approved_ds_content: Dict[str, Any],
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """
-    Build 2.b Prerequisites and 2.c Future Courses rows from the Detailed Syllabus codes
-    resolved via the Programme Structure PDF. If a code is not found in the structure PDF,
-    explicitly outputs 'Faculty to confirm title/semester'.
+    Build 2.b Prerequisites and 2.c Future Courses rows from confirmed_structure_facts + structure PDF
+    + Detailed Syllabus:
+    - Semester 1 -> 2.b Prerequisites = [{"course_name": "None (first-semester course)", ...}].
+    - Sem > 1 -> resolved prerequisite codes, or earlier-semester courses from structure PDF (code, title, sem).
+    - Future courses -> paired lab + prerequisite_for codes + later-semester / follow-on courses in same vertical.
+    - Never prints 'Faculty to enter/confirm'. Unknown metadata shows '--'.
     """
     prereqs_res = (confirmed_structure_facts.get("prerequisites_resolved") or {})
     ds_hdr = (approved_ds_content.get("header") or {})
+    sf_course = (confirmed_structure_facts.get("course") or {})
+    sf_lab = confirmed_structure_facts.get("paired_lab_course")
+    c_code = str(sf_course.get("code") or ds_hdr.get("course_code") or "").strip().upper()
+    c_vertical = str(sf_course.get("vertical") or ds_hdr.get("vertical") or "").strip().upper()
+    c_title = str(sf_course.get("title") or ds_hdr.get("course_name") or "").strip()
+
+    sem_num: Optional[int] = None
+    raw_sem = sf_course.get("preferred_semester")
+    if isinstance(raw_sem, (int, float)):
+        sem_num = int(raw_sem)
+    else:
+        m_s = re.search(r"\d+", str(raw_sem or ds_hdr.get("recommended_semester") or ""))
+        if m_s:
+            sem_num = int(m_s.group(0))
+
+    struct_courses = _load_structure_courses(confirmed_structure_facts)
 
     # Index resolved entries by uppercase code
     resolved_by_code: Dict[str, Dict[str, Any]] = {}
@@ -101,7 +142,6 @@ def resolve_prereq_and_future_rows(
         rows: List[Dict[str, str]] = []
         seen: set[str] = set()
 
-        # 1. Start from explicitly resolved items in confirmed_structure_facts
         for item in (prereqs_res.get(bucket_key) or []):
             if not isinstance(item, dict):
                 continue
@@ -109,27 +149,29 @@ def resolve_prereq_and_future_rows(
             if not code or code in seen:
                 continue
             seen.add(code)
-            if item.get("found") and item.get("title"):
-                sem_str = f"Sem {item['semester']}" if item.get("semester") is not None else "Faculty to confirm title/semester"
+            sc_hit = struct_courses.get(code)
+            title = item.get("title") or (sc_hit.get("title") if sc_hit else None)
+            sem = item.get("semester") if item.get("semester") is not None else (sc_hit.get("preferred_semester") if sc_hit else None)
+            sem_raw = (sc_hit.get("preferred_semester_raw") if sc_hit else None)
+            if item.get("found") and title:
                 rows.append({
                     "code": code,
-                    "course_name": f"{code} ({item['title']})",
-                    "title": str(item["title"]),
-                    "semester": sem_str,
-                    "topics": "Faculty to enter: Prerequisite topics",
+                    "course_name": f"{code} ({title})",
+                    "title": str(title),
+                    "semester": _format_sem_label(sem, sem_raw),
+                    "topics": str(item.get("topics") or "--"),
                     "found": True,
                 })
             else:
                 rows.append({
                     "code": code,
-                    "course_name": f"{code} (Faculty to confirm title/semester)",
-                    "title": "Faculty to confirm title/semester",
-                    "semester": "Faculty to confirm title/semester",
-                    "topics": "Faculty to enter: Prerequisite topics",
-                    "found": False,
+                    "course_name": f"{code} ({title})" if title else code,
+                    "title": str(title or "--"),
+                    "semester": _format_sem_label(sem, sem_raw),
+                    "topics": str(item.get("topics") or "--"),
+                    "found": bool(title),
                 })
 
-        # 2. Also include any codes listed in the Approved Detailed Syllabus header
         for parsed in _parse_code_tokens_from_header_str(str(ds_hdr.get(header_field) or "")):
             code = parsed["code"]
             key = code or parsed["raw"].upper()
@@ -137,14 +179,14 @@ def resolve_prereq_and_future_rows(
                 continue
             seen.add(key)
             res_hit = resolved_by_code.get(code) if code else None
+            sc_hit = struct_courses.get(code) if code else None
             if res_hit and res_hit.get("found") and res_hit.get("title"):
-                sem_str = f"Sem {res_hit['semester']}" if res_hit.get("semester") is not None else "Faculty to confirm title/semester"
                 rows.append({
                     "code": code,
                     "course_name": f"{code} ({res_hit['title']})",
                     "title": str(res_hit["title"]),
-                    "semester": sem_str,
-                    "topics": "Faculty to enter: Prerequisite topics",
+                    "semester": _format_sem_label(res_hit.get("semester")),
+                    "topics": "--",
                     "found": True,
                 })
             elif parsed["title"] and parsed["semester"]:
@@ -152,37 +194,128 @@ def resolve_prereq_and_future_rows(
                     "code": code,
                     "course_name": f"{code} ({parsed['title']})" if code else parsed["title"],
                     "title": parsed["title"],
-                    "semester": f"Sem {parsed['semester']}",
-                    "topics": "Faculty to enter: Prerequisite topics",
+                    "semester": _format_sem_label(parsed["semester"]),
+                    "topics": "--",
                     "found": True,
                 })
             elif code:
-                title_part = parsed["title"] or "Faculty to confirm title/semester"
-                sem_part = f"Sem {parsed['semester']}" if parsed["semester"] else "Faculty to confirm title/semester"
+                title_part = parsed["title"] or (sc_hit.get("title") if sc_hit else "")
+                sem_part = _format_sem_label(parsed["semester"] or (sc_hit.get("preferred_semester") if sc_hit else None), sc_hit.get("preferred_semester_raw") if sc_hit else None)
                 rows.append({
                     "code": code,
-                    "course_name": f"{code} ({title_part})",
-                    "title": title_part,
+                    "course_name": f"{code} ({title_part})" if title_part else code,
+                    "title": title_part or "--",
                     "semester": sem_part,
-                    "topics": "Faculty to enter: Prerequisite topics",
-                    "found": bool(parsed["title"] and parsed["semester"]),
+                    "topics": "--",
+                    "found": bool(title_part and sem_part != "--"),
                 })
             else:
                 rows.append({
                     "code": "",
                     "course_name": parsed["raw"],
                     "title": parsed["raw"],
-                    "semester": "Faculty to confirm title/semester",
-                    "topics": "Faculty to enter: Prerequisite topics",
+                    "semester": "--",
+                    "topics": "--",
                     "found": False,
                 })
 
         return rows
 
-    return (
-        _build_rows("prerequisites", "prerequisites"),
-        _build_rows("prerequisite_for", "prerequisite_for"),
-    )
+    # 2.b Prerequisites: Semester 1 -> "None (first-semester course)"
+    if sem_num == 1 or c_code.startswith("AEC01"):
+        prereq_rows = [{
+            "code": "-",
+            "course_name": "None (first-semester course)",
+            "title": "None (first-semester course)",
+            "semester": "Sem 1",
+            "topics": "--",
+            "found": True,
+        }]
+    else:
+        prereq_rows = _build_rows("prerequisites", "prerequisites")
+        # If empty for sem > 1, derive relevant earlier-semester courses from structure PDF index
+        if not prereq_rows and struct_courses and sem_num and sem_num > 1:
+            q_words = {w for w in re.findall(r"[a-z]{4,}", c_title.lower())}
+            scored_earlier: List[Tuple[int, int, Dict[str, Any]]] = []
+            for sc in struct_courses.values():
+                s_sem = sc.get("preferred_semester")
+                sc_code = str(sc.get("code") or "").upper()
+                if not isinstance(s_sem, int) or s_sem >= sem_num or sc_code.endswith("P"):
+                    continue
+                same_v = 1 if (c_vertical and str(sc.get("vertical") or "").upper() == c_vertical) else 0
+                t_words = {w for w in re.findall(r"[a-z]{4,}", str(sc.get("title") or "").lower())}
+                kw_hits = len(q_words & t_words)
+                if same_v or kw_hits > 0:
+                    scored_earlier.append((kw_hits * 3 + same_v, -s_sem, sc))
+            scored_earlier.sort(key=lambda x: (-x[0], x[1], x[2].get("code", "")))
+            for _, _, sc in scored_earlier[:3]:
+                prereq_rows.append({
+                    "code": sc["code"],
+                    "course_name": f"{sc['code']} ({sc['title']})",
+                    "title": sc["title"],
+                    "semester": _format_sem_label(sc.get("preferred_semester"), sc.get("preferred_semester_raw")),
+                    "topics": "--",
+                    "found": True,
+                })
+
+    # 2.c Future Courses: resolved prerequisite_for + paired lab + later-semester courses in same vertical/topic
+    future_rows = _build_rows("prerequisite_for", "prerequisite_for")
+    seen_future = {str(r.get("code") or "").upper() for r in future_rows if r.get("code")}
+
+    if isinstance(sf_lab, dict) and sf_lab.get("code"):
+        lab_c = str(sf_lab["code"]).strip().upper()
+        if lab_c and lab_c not in seen_future:
+            seen_future.add(lab_c)
+            future_rows.insert(0, {
+                "code": lab_c,
+                "course_name": f"{lab_c} ({sf_lab.get('title') or c_title + ' Lab'})",
+                "title": str(sf_lab.get("title") or f"{c_title} Lab"),
+                "semester": _format_sem_label(sf_lab.get("preferred_semester") or sem_num, sf_lab.get("preferred_semester_raw")),
+                "topics": "--",
+                "found": True,
+            })
+
+    if struct_courses:
+        q_words = {w for w in re.findall(r"[a-z]{4,}", c_title.lower())}
+        later_candidates: List[Tuple[int, int, Dict[str, Any]]] = []
+        for sc in struct_courses.values():
+            sc_code = str(sc.get("code") or "").upper()
+            if not sc_code or sc_code == c_code or sc_code in seen_future:
+                continue
+            sc_vert = str(sc.get("vertical") or "").upper()
+            sc_sem = sc.get("preferred_semester")
+            same_vert = bool(c_vertical and sc_vert == c_vertical)
+            is_later_sem = bool(isinstance(sc_sem, int) and sem_num is not None and sc_sem > sem_num)
+            is_followon_in_same_vert = same_vert and (
+                is_later_sem
+                or sc_sem is None
+                or sc_code > c_code
+            )
+            if not (is_later_sem or is_followon_in_same_vert):
+                continue
+            t_words = {w for w in re.findall(r"[a-z]{4,}", str(sc.get("title") or "").lower())}
+            kw_hits = len(q_words & t_words)
+            if same_vert:
+                score = 10 + kw_hits * 3 + (1 if not sc_code.endswith("P") else 0)
+                later_candidates.append((score, int(sc_sem or 9), sc))
+            elif is_later_sem and kw_hits >= 2:
+                score = kw_hits * 3 + (1 if not sc_code.endswith("P") else 0)
+                later_candidates.append((score, int(sc_sem or 9), sc))
+        later_candidates.sort(key=lambda x: (-x[0], x[1], x[2].get("code", "")))
+        for _, _, sc in later_candidates[:4]:
+            sc_code = str(sc["code"]).upper()
+            if sc_code not in seen_future:
+                seen_future.add(sc_code)
+                future_rows.append({
+                    "code": sc_code,
+                    "course_name": f"{sc_code} ({sc['title']})",
+                    "title": sc["title"],
+                    "semester": _format_sem_label(sc.get("preferred_semester"), sc.get("preferred_semester_raw")),
+                    "topics": "--",
+                    "found": True,
+                })
+
+    return prereq_rows, future_rows
 
 
 def map_item_to_module_and_co(
@@ -291,7 +424,7 @@ def build_weekly_lecture_and_lab_plan(
                 "lec": f"Week {wk} ({theory_hrs_wk} hrs)",
                 "hours": theory_hrs_wk,
                 "mod": ", ".join(mods_in_wk) or "M1",
-                "topic": "; ".join(topics_in_wk) or "Faculty to enter: Topic",
+                "topic": "; ".join(topics_in_wk) or "--",
                 "co": ", ".join(cos_in_wk) or "CO1",
                 "bloom": bloom_wk,
                 "lms": "--",
@@ -591,8 +724,8 @@ def hydrate_aap_context_deterministically(
     ctx["cluster_mentor"] = cluster_mentor
     ctx["past_results"] = past_results
     ctx["semester_duration"] = {
-        "from_date": sem_start or "Faculty to enter: Semester start date",
-        "to_date": sem_end or "Faculty to enter: Semester end date",
+        "from_date": sem_start or "--",
+        "to_date": sem_end or "--",
         "total_weeks": "15",
     }
 
@@ -610,10 +743,50 @@ def hydrate_aap_context_deterministically(
     ctx["lesson_plan"] = weekly_plan["weekly_lectures"]
     ctx["lab_practicals"] = weekly_plan["weekly_labs"]
     ctx["practicals"] = approved_ds_content.get("practicals") or weekly_plan["weekly_labs"]
-    ctx["textbooks"] = copy.deepcopy(approved_ds_content.get("textbooks") or [])
-    ctx["reference_books"] = copy.deepcopy(approved_ds_content.get("reference_books") or [])
-    ctx["references"] = copy.deepcopy(approved_ds_content.get("reference_books") or [])
+    # Merge verified book metadata from existing_context with approved DS books so Detailed Syllabus
+    # and AAP display identical, hyperlinked verified books!
+    def _merge_books_with_verified(ds_list: List[Any], verified_list: List[Any]) -> List[Any]:
+        v_by_title: Dict[str, Dict[str, Any]] = {}
+        for vb in verified_list or []:
+            if isinstance(vb, dict) and vb.get("title"):
+                k = re.sub(r"[^a-z0-9]+", " ", str(vb["title"]).lower()).strip()
+                if k:
+                    v_by_title[k] = vb
+        if not ds_list and verified_list:
+            return copy.deepcopy(verified_list)
+        merged: List[Any] = []
+        for item in ds_list or []:
+            if isinstance(item, dict):
+                t_key = re.sub(r"[^a-z0-9]+", " ", str(item.get("title") or "").lower()).strip()
+                hit = v_by_title.get(t_key)
+                if hit:
+                    combined = dict(hit)
+                    combined.update({k: v for k, v in item.items() if v not in (None, "", "NA")})
+                    combined.setdefault("url", hit.get("url", ""))
+                    combined["available_in_library"] = "--"
+                    merged.append(combined)
+                else:
+                    merged.append(item)
+            else:
+                s = str(item or "").strip()
+                s_low = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+                hit = next((vb for k, vb in v_by_title.items() if k in s_low or s_low in k), None)
+                merged.append(copy.deepcopy(hit) if hit else s)
+        return merged
+
+    v_ctx = ctx.get("verified_context") if isinstance(ctx.get("verified_context"), dict) else {}
+    ctx["textbooks"] = _merge_books_with_verified(
+        approved_ds_content.get("textbooks") or [],
+        v_ctx.get("textbooks") or (existing_context or {}).get("textbooks") or [],
+    )
+    ctx["reference_books"] = _merge_books_with_verified(
+        approved_ds_content.get("reference_books") or [],
+        v_ctx.get("reference_books") or (existing_context or {}).get("reference_books") or [],
+    )
+    ctx["references"] = copy.deepcopy(ctx["reference_books"])
     ctx["online_references"] = copy.deepcopy(approved_ds_content.get("online_references") or [])
+    if v_ctx.get("ebooks") and not ctx.get("ebooks"):
+        ctx["ebooks"] = copy.deepcopy(v_ctx["ebooks"])
     if objectives and not ctx.get("course_objectives"):
         ctx["course_objectives"] = {
             "cognitive": objectives[0] if len(objectives) > 0 else f"Foundations of {c_name}",

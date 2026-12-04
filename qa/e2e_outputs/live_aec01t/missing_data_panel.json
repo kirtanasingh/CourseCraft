@@ -1,0 +1,50 @@
+{
+  "ready": true,
+  "missing_critical": [],
+  "warnings": [
+    "Faculty Name / List missing (shown as '--' in DOCX)"
+  ],
+  "faculty_fields": [
+    {
+      "field": "Theory / Practical Faculty Name",
+      "section": "Header / 1.g / Signatures",
+      "ui_location": "Review Hub -> Course Details & Faculty Profile"
+    },
+    {
+      "field": "Cluster Mentor",
+      "section": "Title Block",
+      "ui_location": "Upload Form -> Faculty Details -> Cluster Mentor"
+    },
+    {
+      "field": "v-Refer Portal Link",
+      "section": "Header / 4.j / Sections 11\u201312",
+      "ui_location": "Review Hub -> Course Details -> vrefer_link"
+    },
+    {
+      "field": "Microsite / Microsoft Teams Division Link",
+      "section": "Header",
+      "ui_location": "Review Hub -> Course Details -> teams_link"
+    },
+    {
+      "field": "Division Office Hours (Day, Time, Venue)",
+      "section": "1.h Office Hours",
+      "ui_location": "Upload Form -> Faculty Details -> Office Hours"
+    },
+    {
+      "field": "Past Academic Results & Target Pass %",
+      "section": "3. Past Results",
+      "ui_location": "Upload Form -> Faculty Details -> Past Results"
+    },
+    {
+      "field": "Semester Start & End Dates",
+      "section": "5. Consolidated Lesson Plan",
+      "ui_location": "Upload Form -> Faculty Details -> Semester Dates"
+    },
+    {
+      "field": "Institutional Library Availability Status",
+      "section": "4.a / 4.b / 4.c Books",
+      "ui_location": "Review Hub -> Textbooks & References"
+    }
+  ],
+  "summary": "Ready to generate"
+}

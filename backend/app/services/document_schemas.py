@@ -71,9 +71,11 @@ AUDIT_SECTIONS = [
 AAP_SECTIONS = [
     {"key": "course_details", "title": "Course Details", "description": "Course metadata, faculty, and basic information"},
     {"key": "course_outcomes", "title": "Course Outcomes", "description": "CO statements and Bloom's taxonomy levels"},
+    {"key": "course_foundations", "title": "Prerequisites, Future Courses & Real-Life Scenarios (2.b–2.d)", "description": "Editable rows for 2.b Prerequisites, 2.c Future Courses, and 2.d Real-Life Scenarios"},
     {"key": "lesson_plan", "title": "Lesson Plan", "description": "Detailed lecture and lab delivery schedule"},
     {"key": "evaluation_scheme", "title": "Evaluation Scheme", "description": "Assessment breakdown across ISA, MSE, and ESE"},
     {"key": "mapping_matrix", "title": "CO-PO-PSO Mapping", "description": "Curriculum mapping matrix"},
+    {"key": "section_4_resources", "title": "Section 4 Resources (4.a–4.p)", "description": "Editable rows for books, papers, problem statements, companies, speakers, competitions, top univ courses, certifications, training, best practices, web links, and MOOCs"},
     {"key": "nba_annexure", "title": "NBA Annexure", "description": "Accreditation alignment check"},
     {"key": "verification_audit", "title": "Sources and Verification", "description": "Audit log of verified external resources: research papers, MOOCs, web links, books, and companies with verification timestamps and status"},
 ]

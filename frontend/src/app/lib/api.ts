@@ -740,10 +740,17 @@ export const exportApi = {
   },
 };
 
+export interface FacultyMissingFieldItem {
+  field: string;
+  section: string;
+  ui_location: string;
+}
+
 export interface MissingDataReport {
   ready: boolean;
   missing_critical: string[];
   warnings: string[];
+  faculty_fields?: FacultyMissingFieldItem[];
   summary: string;
 }
 

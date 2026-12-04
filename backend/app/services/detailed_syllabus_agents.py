@@ -676,40 +676,65 @@ def verify_resources(
     for HTTP 200. Unverifiable entries are dropped and recorded in `dropped`; empty
     buckets surface `"Faculty to add"` cleanly in the UI and DOCX.
     """
-    verified_textbooks: List[str] = []
-    verified_refs: List[str] = []
+    verified_textbooks: List[Any] = []
+    verified_refs: List[Any] = []
     verified_online: List[Dict[str, str]] = []
     dropped: List[Dict[str, str]] = []
 
-    def _check_book(raw_citation: str, bucket: str) -> bool:
-        clean = str(raw_citation or "").strip()
+    def _check_book(raw_citation: Any, bucket: str) -> Optional[Any]:
+        if isinstance(raw_citation, dict):
+            title = str(raw_citation.get("title") or "").strip()
+            author = str(raw_citation.get("authors") or raw_citation.get("author") or "").strip()
+            clean = title
+        else:
+            clean = str(raw_citation or "").strip()
+            parsed = parse_textbook_citation(clean)
+            title = parsed.get("title") or clean
+            author = parsed.get("authors") or ""
         if not clean:
-            return False
+            return None
         if not allow_network:
-            return True
-        parsed = parse_textbook_citation(clean)
-        title = parsed.get("title") or clean
-        author = parsed.get("authors") or ""
-        ol = verify_book_with_open_library(title, author)
-        if ol:
-            return True
-        cr = _verify_book_with_crossref(title, author)
-        if cr:
-            return True
+            return raw_citation if isinstance(raw_citation, dict) else clean
+        from app.services.aap_section4_verifier import _verify_book_google_books, _verify_book_open_library_full
+
+        hit = (
+            _verify_book_open_library_full(title, author)
+            or _verify_book_google_books(title, author)
+            or _verify_book_with_crossref(title, author)
+        )
+        if hit:
+            if isinstance(raw_citation, dict):
+                out_d = dict(raw_citation)
+                out_d.setdefault("url", hit.get("url") or "")
+                out_d["available_in_library"] = "--"
+                return out_d
+            doi_url = f"https://doi.org/{hit['doi']}" if hit.get("doi") and not hit.get("url") else (hit.get("url") or "")
+            return {
+                "title": hit.get("matched_title") or hit.get("title") or title,
+                "authors": hit.get("authors") or author or "--",
+                "publisher": hit.get("publisher") or "--",
+                "edition": hit.get("edition") or hit.get("year") or "--",
+                "year": hit.get("year") or "--",
+                "url": doi_url,
+                "available_in_library": "--",
+                "verified": True,
+            }
         dropped.append({
             "bucket": bucket,
             "entry": clean,
-            "reason": "Could not verify via Open Library or Crossref — dropped (Faculty to add).",
+            "reason": "Could not verify via Open Library, Google Books, or Crossref — excluded (--).",
         })
-        return False
+        return None
 
     for tb in textbooks or []:
-        if _check_book(tb, "textbooks"):
-            verified_textbooks.append(str(tb).strip())
+        checked = _check_book(tb, "textbooks")
+        if checked is not None:
+            verified_textbooks.append(checked)
 
     for rb in reference_books or []:
-        if _check_book(rb, "reference_books"):
-            verified_refs.append(str(rb).strip())
+        checked = _check_book(rb, "reference_books")
+        if checked is not None:
+            verified_refs.append(checked)
 
     for item in online_references or []:
         if not isinstance(item, dict):
@@ -720,20 +745,20 @@ def verify_resources(
             dropped.append({
                 "bucket": "online_references",
                 "entry": title or url,
-                "reason": "Missing or invalid HTTP(S) URL — dropped (Faculty to add).",
+                "reason": "Missing or invalid HTTP(S) URL — excluded (--).",
             })
             continue
         if not allow_network:
             verified_online.append({"title": title, "url": url})
             continue
-        ok, reason, _meta = verify_web_resource(url)
+        ok, reason, meta = verify_web_resource(url)
         if ok:
-            verified_online.append({"title": title, "url": url})
+            verified_online.append({"title": title, "url": meta.get("url") or url})
         else:
             dropped.append({
                 "bucket": "online_references",
                 "entry": f"{title} ({url})",
-                "reason": f"Link verification failed ({reason}) — dropped (Faculty to add).",
+                "reason": f"Link verification failed ({reason}) — excluded (--).",
             })
 
     return {

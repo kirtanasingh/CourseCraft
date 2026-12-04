@@ -899,19 +899,50 @@ def _compute_prefill_data_for_doc(
                 "pso_mappings": pso_dict.get(co_k, {}),
             })
 
+        from app.services.generators.base_generator import get_canonical_course_books, generate_module_real_life_scenarios
+        can_books = get_canonical_course_books(context)
+        can_mods = context.get("modules") or context.get("canonical_modules") or []
+        scenarios = generate_module_real_life_scenarios(can_mods, c_name, context.get("real_life_scenarios"))
+
         data_by_key = {
             "course_details": {
                 "course_name": c_name,
                 "course_code": c_code,
-                "semester": course.semester or "VI",
-                "faculty_name": (context.get("course") or {}).get("faculty_name") or context.get("faculty_name") or "",
+                "semester": course.semester or "I",
+                "faculty_name": (context.get("course") or {}).get("faculty_name") or context.get("faculty_name") or "--",
+                "cluster_mentor": (context.get("course") or {}).get("cluster_mentor") or context.get("cluster_mentor") or "--",
+                "vrefer_link": (context.get("course") or {}).get("vrefer_link") or "--",
+                "teams_link": (context.get("course") or {}).get("teams_link") or "--",
                 "office_hours": context.get("office_hours") or (context.get("course") or {}).get("office_hours") or [],
             },
             "course_outcomes": context.get("course_outcomes", []),
+            "course_foundations": {
+                "prerequisites": context.get("prerequisites") or [],
+                "future_courses": context.get("future_courses") or [],
+                "real_life_scenarios": scenarios,
+            },
             "lesson_plan": context.get("lesson_plan", []),
             "evaluation_scheme": eval_scheme,
             "mapping_matrix": matrix,
+            "section_4_resources": {
+                "textbooks": can_books.get("textbooks") or [],
+                "reference_books": can_books.get("reference_books") or [],
+                "ebooks": context.get("ebooks") or context.get("e_books") or [],
+                "research_papers": context.get("research_papers") or [],
+                "problem_statements": context.get("problem_statements") or [],
+                "companies": context.get("companies") or [],
+                "guest_speakers": context.get("guest_speakers") or [],
+                "technical_competitions": context.get("technical_competitions") or [],
+                "faculty_top_schools": context.get("faculty_top_schools") or [],
+                "top_university_courses": context.get("top_university_courses") or [],
+                "certifications": context.get("certifications") or [],
+                "refresher_training": context.get("refresher_training") or [],
+                "best_practices": context.get("best_practices") or [],
+                "web_links": context.get("web_links") or [],
+                "mooc_courses": context.get("mooc_courses") or [],
+            },
             "nba_annexure": context.get("nba_annexure", {}),
+            "verification_audit": context.get("verification_audit") or [],
         }
 
     return clean_leak_text(data_by_key, c_name, c_code)

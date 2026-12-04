@@ -408,15 +408,17 @@ def test_end_to_end_aap_ds_handbook_audit_parity_and_leaks(course_tag: str, tmp_
     assert aap_doc.tables[15].rows[4].cells[8].text.strip() == "25"
     assert aap_doc.tables[15].rows[4].cells[9].text.strip() == "50"
 
-    # 4. Verify 2.b Prerequisites / 2.c Future Courses ("Faculty to confirm title/semester" for unresolved code!)
+    # 4. Verify 2.b Prerequisites / 2.c Future Courses ("--" for unresolved fields, never "Faculty to")
     t26_txt = "\n".join(c.text for r in aap_doc.tables[26].rows for c in r.cells)
     t28_txt = "\n".join(c.text for r in aap_doc.tables[28].rows for c in r.cells)
     assert "VSEC01T" in t26_txt and "Structured Programming" in t26_txt
+    assert "faculty to" not in t26_txt.lower()
+    assert "faculty to" not in t28_txt.lower()
     if course_tag == "PCIT15T":
-        assert "Faculty to confirm title/semester" in t26_txt  # ZZZ99T unresolved
+        assert "ZZZ99T" in t26_txt and "--" in t26_txt  # unresolved code shows '--'
         assert "PEIT21T" in t28_txt and "Artificial Intelligence" in t28_txt
     else:
-        assert "Faculty to confirm title/semester" in t28_txt  # IT68T unresolved
+        assert "IT68T" in t28_txt and "--" in t28_txt  # unresolved code shows '--'
 
     # 5. Leak scanner across ALL 4 generated documents
     leaks_found: list[str] = []

@@ -1,0 +1,86 @@
+[
+  {
+    "university": "edX",
+    "course_name": "Effective Communication: Writing, Speaking, and Listening",
+    "url": "https://www.edx.org/resources/effective-communication-skills",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "HTTP status 410"
+  },
+  {
+    "university": "Coursera",
+    "course_name": "Business Communication Skills",
+    "url": "https://www.coursera.org/courses?query=business+communication",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "Rejected search/listing URL or roundup title"
+  },
+  {
+    "university": "Stanford Online",
+    "course_name": "Communication for the 21st Century",
+    "url": "https://searchworks.stanford.edu/view/8446026",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "Entity name/keywords not found on page (searchworks.stanford.edu)"
+  },
+  {
+    "university": "OCW",
+    "course_name": "Communication and Media Studies",
+    "url": "https://ocw.tau.edu.ng/courses/comparative-media-studies-writing/cms-360-introduction-to-civic-media-fall-2012/syllabus",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "Connection failed or timed out"
+  },
+  {
+    "university": "NPTEL",
+    "course_name": "Communication Skills for Engineers",
+    "url": "http://digimat.in/nptel/courses/video/109104031/L33.html",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "Entity name/keywords not found on page (digimat.in)"
+  },
+  {
+    "university": "CMU Open Learning",
+    "course_name": "Effective Communication in the Workplace",
+    "url": "https://www.cmu.edu/dietrich/english/academic-programs/writing-and-communication/270-course-descriptions.pdf",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "Entity name/keywords not found on page (cmu.edu)"
+  },
+  {
+    "university": "Saylor Academy",
+    "course_name": "Communication Skills for Professionals",
+    "url": "https://www.mooc-list.com/course/corporate-communication-saylororg",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "HTTP status 403"
+  }
+]

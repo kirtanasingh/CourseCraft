@@ -112,13 +112,13 @@ def test_phase_e_lesson_plan_2credit_mse_lab_rubrics_and_topic_matched_practical
     assert t80_rows[5][3] == "Yes"  # "...simulator project" flagged PBL=Yes
     assert all(r[4] in ("Yes", "No") for r in t80_rows)
 
-    # 5. Sections 10-12: T82 ticked activities from plan (distinct rows, no vMerge overwrite); V-refer = "Faculty to enter"
+    # 5. Sections 10-12: T82 ticked activities from plan (distinct rows, no vMerge overwrite); V-refer = "--"
     assert len(aap.tables[82].rows) >= 4
     t82_types = [r.cells[1].text.strip() for r in aap.tables[82].rows[1:]]
     assert all("✔" in t for t in t82_types)
     assert len(set(t82_types)) == len(t82_types), f"Duplicate vMerge cells in T82: {t82_types}"
-    assert aap.tables[83].rows[1].cells[4].text.strip() == "Faculty to enter"
-    assert aap.tables[85].rows[1].cells[4].text.strip() == "Faculty to enter"
+    assert aap.tables[83].rows[1].cells[4].text.strip() == "--"
+    assert aap.tables[85].rows[1].cells[4].text.strip() == "--"
 
     # 6. Annexure identical to Detailed Syllabus; zero mapping-rule text
     aap_ann = [[c.text.strip() for c in r.cells] for r in aap.tables[88].rows]

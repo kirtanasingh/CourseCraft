@@ -27,10 +27,20 @@ def _safe_code(course_dict: dict) -> str:
 
 
 def get_missing_data_report(context: Dict[str, Any]) -> Dict[str, Any]:
-    """Inspects course data across templates and returns a checklist of missing fields."""
+    """Inspects course data across templates and returns missing fields, warnings,
+    and a deduplicated list of faculty-only '--' fields with (field, section, ui_location).
+    """
     course = context.get("course", {}) or {}
     missing_items = []
     warnings = []
+    faculty_fields: List[Dict[str, str]] = []
+
+    def _add_faculty_field(field: str, section: str, ui_location: str) -> None:
+        faculty_fields.append({"field": field, "section": section, "ui_location": ui_location})
+
+    def _is_unset(v: Any) -> bool:
+        s = str(v or "").strip()
+        return not s or s in ("--", "-", "NA", "na") or s.lower().startswith("faculty to")
 
     # Essential fields
     if not course.get("course_name"):
@@ -39,8 +49,29 @@ def get_missing_data_report(context: Dict[str, Any]) -> Dict[str, Any]:
         missing_items.append("Course Code")
     if not course.get("semester"):
         missing_items.append("Semester")
-    if not course.get("faculty_list") and not course.get("faculty_name"):
-        warnings.append("Faculty Name / List (defaulting to placeholder)")
+
+    # Faculty-only metadata (rendered as '--' in docx, listed once here)
+    if _is_unset(course.get("faculty_list") or course.get("faculty_name") or context.get("faculty_name")):
+        warnings.append("Faculty Name / List missing (shown as '--' in DOCX)")
+        _add_faculty_field("Theory / Practical Faculty Name", "Header / 1.g / Signatures", "Review Hub -> Course Details & Faculty Profile")
+    if _is_unset(course.get("cluster_mentor") or context.get("cluster_mentor")):
+        _add_faculty_field("Cluster Mentor", "Title Block", "Upload Form -> Faculty Details -> Cluster Mentor")
+    if _is_unset(course.get("vrefer_link") or course.get("v_refer_link")):
+        _add_faculty_field("v-Refer Portal Link", "Header / 4.j / Sections 11–12", "Review Hub -> Course Details -> vrefer_link")
+    if _is_unset(course.get("teams_link") or course.get("microsite_link")):
+        _add_faculty_field("Microsite / Microsoft Teams Division Link", "Header", "Review Hub -> Course Details -> teams_link")
+
+    oh = context.get("office_hours") or course.get("office_hours") or []
+    if not oh:
+        _add_faculty_field("Division Office Hours (Day, Time, Venue)", "1.h Office Hours", "Upload Form -> Faculty Details -> Office Hours")
+
+    pr = context.get("past_results") or course.get("past_results") or {}
+    if not isinstance(pr, dict) or not (pr.get("target_pass_pct") or pr.get("history") or pr.get("previous_year") or pr.get("pass_percentage")):
+        _add_faculty_field("Past Academic Results & Target Pass %", "3. Past Results", "Upload Form -> Faculty Details -> Past Results")
+
+    sem_dur = context.get("semester_duration") or {}
+    if _is_unset(sem_dur.get("from_date")) or _is_unset(sem_dur.get("to_date")):
+        _add_faculty_field("Semester Start & End Dates", "5. Consolidated Lesson Plan", "Upload Form -> Faculty Details -> Semester Dates")
 
     # Curriculum items
     cos = context.get("course_outcomes", [])
@@ -55,14 +86,19 @@ def get_missing_data_report(context: Dict[str, Any]) -> Dict[str, Any]:
 
     papers = context.get("research_papers", [])
     if not papers or len(papers) < 5:
-        warnings.append(f"Research papers count is {len(papers)} (minimum recommended is 5)")
+        warnings.append(f"Verified research papers count is {len(papers)} (target up to 5)")
 
     textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
     if not textbooks:
         warnings.append("List of Textbooks is empty")
+    else:
+        _add_faculty_field("Institutional Library Availability Status", "4.a / 4.b / 4.c Books", "Review Hub -> Textbooks & References")
+
+    if not context.get("certifications"):
+        _add_faculty_field("Faculty / Student Certification Completions", "4.l Certifications", "Review Hub -> Certifications & Training")
 
     practicals = context.get("lab_practicals") or context.get("practicals") or []
-    if not practicals:
+    if not practicals and (course.get("paired_lab_course") or course.get("practical_hours_per_week")):
         warnings.append("Suggested List of Practicals is empty")
 
     is_ready = len(missing_items) == 0
@@ -71,6 +107,7 @@ def get_missing_data_report(context: Dict[str, Any]) -> Dict[str, Any]:
         "ready": is_ready,
         "missing_critical": missing_items,
         "warnings": warnings,
+        "faculty_fields": faculty_fields,
         "summary": "Ready to generate" if is_ready else f"Missing {len(missing_items)} critical fields",
     }
 

@@ -32,7 +32,7 @@ def test_phase_b_header_vertical_prereqs_and_bloom_from_verb():
         )
         == "CE2021 (Data Structures and Algorithms)"
     )
-    assert format_course_code_name_list([], "Pre-requisite for").startswith("Faculty to enter:")
+    assert format_course_code_name_list([], "Pre-requisite for") == "--"
 
     # Bloom's level strictly from CO action verb (NOT CO number!)
     assert classify_bloom_from_verb("Define core database terminology and schemas.") == "Remembering"

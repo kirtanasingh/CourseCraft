@@ -383,6 +383,22 @@ export function OutputScreen() {
                             ))}
                           </ul>
                         )}
+                        {missingReport.faculty_fields && missingReport.faculty_fields.length > 0 && (
+                          <div className="mt-2.5 pt-2 border-t text-xs" style={{ borderColor: T.divider }}>
+                            <p className="font-semibold mb-1" style={{ color: T.textPrimary }}>
+                              Faculty-Only Fields Shown as &quot;--&quot; in Documents:
+                            </p>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
+                              {missingReport.faculty_fields.map((ff, idx) => (
+                                <div key={idx} className="p-1.5 rounded border" style={{ borderColor: T.divider, background: T.surfaceSunken }}>
+                                  <div className="font-medium" style={{ color: T.textPrimary }}>{ff.field}</div>
+                                  <div style={{ color: T.textMuted }}>Section: {ff.section}</div>
+                                  <div style={{ color: T.textAccent }}>Edit in: {ff.ui_location}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

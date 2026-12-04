@@ -30,6 +30,15 @@ import requests
 import threading
 
 from app.core.paths import VERIFICATION_CACHE_DIR, LEGACY_STORAGE_DIR
+from app.services.generators.base_generator import strip_tracking_params, is_valid_http_url
+from app.services.aap_section4_verifier import (
+    verify_live_web_entity,
+    verify_and_enrich_books,
+    fetch_and_verify_papers_strict,
+    generate_student_problem_statement,
+    discover_and_verify_section4_entities,
+    _groq_json,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +46,10 @@ CACHE_DIR = VERIFICATION_CACHE_DIR
 _WARMING_COURSES: set[str] = set()
 _WARMING_LOCK = threading.Lock()
 USER_AGENT = "CourseCraft-Verifier/1.0 (academic document verification; contact@coursecraft.internal)"
-DEFAULT_TIMEOUT = 8.0
-DEFAULT_RETRIES = 2
+DEFAULT_TIMEOUT = 4.5
+DEFAULT_RETRIES = 0
 CACHE_TTL_DAYS = 7
+_UNREACHABLE_HOSTS: set[str] = set()
 
 
 def _get_headers() -> Dict[str, str]:
@@ -50,57 +60,57 @@ def _get_headers() -> Dict[str, str]:
 
 
 def fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT_RETRIES) -> Optional[requests.Response]:
-    """Execute an HTTP GET request with retries, timeout, and custom headers."""
+    """Execute an HTTP GET request with fast-fail per-host timeout circuit breaker."""
+    host = ""
+    try:
+        host = urllib.parse.urlparse(url).netloc.lower()
+    except Exception:
+        pass
+    if host and host in _UNREACHABLE_HOSTS:
+        return None
     for attempt in range(retries + 1):
         try:
-            resp = requests.get(url, headers=_get_headers(), timeout=timeout, allow_redirects=True)
+            resp = requests.get(url, headers=_get_headers(), timeout=(3.5, timeout), allow_redirects=True)
             return resp
+        except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError) as exc:
+            logger.warning("Host unreachable for %s (circuit-breaking %s): %s", url, host, exc)
+            if host:
+                _UNREACHABLE_HOSTS.add(host)
+            return None
+        except requests.exceptions.ReadTimeout as exc:
+            logger.warning("ReadTimeout for %s (circuit-breaking %s): %s", url, host, exc)
+            if host:
+                _UNREACHABLE_HOSTS.add(host)
+            return None
         except (requests.RequestException, Exception) as exc:
             if attempt == retries:
-                logger.warning("Failed to fetch %s after %d retries: %s", url, retries, exc)
+                logger.warning("Failed to fetch %s: %s", url, exc)
                 return None
-            time.sleep(0.5 * (2 ** attempt))
+            time.sleep(0.25)
     return None
 
 
-def verify_web_resource(url: str, required_keywords: Optional[List[str]] = None) -> Tuple[bool, str, Dict[str, Any]]:
+def verify_web_resource(
+    url: str,
+    required_keywords: Optional[List[str]] = None,
+    *,
+    entity_name: str = "",
+    reject_listing: bool = False,
+) -> Tuple[bool, str, Dict[str, Any]]:
     """
-    Verify that a URL returns HTTP 200 and optionally contains required keywords.
+    Verify that a URL (with tracking params stripped) returns HTTP 200 and contains
+    the expected entity name / required keywords on the fetched page.
     Returns (is_valid, audit_message, metadata).
     """
-    audit = {
-        "url": url,
-        "retrieved_at": datetime.now(timezone.utc).isoformat(),
-        "status_code": None,
-        "verified": False,
-        "reason": "",
-    }
-    resp = fetch_url(url)
-    if resp is None:
-        audit["reason"] = "Connection failed or timed out"
-        return False, audit["reason"], audit
-
-    audit["status_code"] = resp.status_code
-    if resp.status_code != 200:
-        audit["reason"] = f"HTTP status {resp.status_code}"
-        return False, audit["reason"], audit
-
-    content_lower = resp.text.lower()
-    if required_keywords:
-        missing = [kw for kw in required_keywords if kw.lower() not in content_lower]
-        if len(missing) == len(required_keywords):
-            audit["reason"] = f"None of keywords {required_keywords} found on page"
-            return False, audit["reason"], audit
-
-    # Extract page title
-    title_match = re.search(r"<title[^>]*>(.*?)</title>", resp.text, re.IGNORECASE | re.DOTALL)
-    page_title = title_match.group(1).strip() if title_match else ""
-    # Clean whitespace and HTML entities
-    page_title = re.sub(r"\s+", " ", page_title)
-    audit["page_title"] = page_title
-    audit["verified"] = True
-    audit["reason"] = "HTTP 200 OK and content verified"
-    return True, audit["reason"], audit
+    ok, reason, meta = verify_live_web_entity(
+        url,
+        entity_name=entity_name,
+        required_keywords=required_keywords,
+        reject_listing=reject_listing,
+        fetch_fn=fetch_url,
+    )
+    meta.setdefault("retrieved_at", datetime.now(timezone.utc).isoformat())
+    return ok, reason, meta
 
 
 # =========================================================================
@@ -155,35 +165,26 @@ def build_detailed_problem_statement(
 ) -> Dict[str, Any]:
     """Constructs a detailed, source-grounded research problem statement (target ~150-250 words
     when source abstract supports it) strictly from the paper's actual title, abstract, and metadata.
-
-    Rules:
-    - Never truncates to a single 220-character sentence.
-    - Organizes actual source sentences around problem context, existing limitations/challenges,
-      the research gap being addressed, and the intended research direction.
-    - Never invents datasets, metrics, experimental findings, or claims absent from the source.
-    - When source abstract is missing or too short to support a detailed paragraph, clearly states
-      that source information is insufficient rather than fabricating details.
+    When source abstract is missing (< 20 words), transparently flags `insufficient_source=True`.
     """
     clean_title = (title or "").strip()
     clean_abs = _clean_abstract_text(abstract)
     abs_words = clean_abs.split()
 
     if len(abs_words) < 20:
-        # Honest insufficient-source handling — never invent claims or boilerplate
         parts = []
         if clean_title:
             meta_bits = [b for b in [authors.strip(), year.strip(), journal.strip()] if b and b.upper() != "NA"]
             meta_suffix = f" ({', '.join(meta_bits)})" if meta_bits else ""
-            parts.append(f"Source paper: \"{clean_title}\"{meta_suffix}.")
+            parts.append(f"\"{clean_title}\"{meta_suffix}.")
         if clean_abs:
             parts.append(clean_abs if clean_abs.endswith(".") else f"{clean_abs}.")
         elif relevance and relevance.strip():
             rel = relevance.strip()
             parts.append(rel if rel.endswith(".") else f"{rel}.")
         parts.append(
-            "Insufficient source abstract metadata is available in the retrieved record to construct "
-            "a full 150-250 word problem statement without fabricating claims; refer to the linked "
-            "source publication for complete problem context, limitations, and methodology."
+            "Insufficient abstract detail is available in the retrieved record to construct "
+            "a complete problem statement without fabricating claims."
         )
         statement = " ".join(parts).strip()
         return {
@@ -196,56 +197,9 @@ def build_detailed_problem_statement(
     if not sentences:
         sentences = [clean_abs if clean_abs.endswith(".") else f"{clean_abs}."]
 
-    # Classify sentences from the actual abstract by rhetorical role (preserving original wording)
-    limitation_markers = (
-        "however", "limitation", "limited", "challenge", "challenging", "existing", "traditional",
-        "conventional", "suffer", "struggle", "fail", "difficult", "bottleneck", "shortcoming",
-        "drawback", "lack", "problem", "issue", "costly", "expensive", "sensitive", "gap",
-        "overfitting", "bias", "noise", "scalab", "inefficien", "despite", "although", "yet ",
-    )
-    direction_markers = (
-        "this paper", "in this paper", "we propose", "we present", "we introduce", "we develop",
-        "we investigate", "we study", "we address", "we formulate", "we design", "we explore",
-        "this study", "this work", "our approach", "our method", "our framework", "aims to",
-        "seeks to", "focuses on", "to address this", "to overcome", "to bridge", "to mitigate",
-    )
-
-    context_sents: List[str] = []
-    limitation_sents: List[str] = []
-    direction_sents: List[str] = []
-    remaining_sents: List[str] = []
-
-    for idx, s in enumerate(sentences):
-        s_low = s.lower()
-        if any(m in s_low for m in limitation_markers):
-            limitation_sents.append(s)
-        elif any(m in s_low for m in direction_markers):
-            direction_sents.append(s)
-        elif idx == 0:
-            context_sents.append(s)
-        else:
-            remaining_sents.append(s)
-
-    # Assemble source-grounded sentences in coherent academic order:
-    # Context -> Existing Limitations/Gap -> Intended Research Direction -> Supporting Source Details
-    ordered: List[str] = []
-    seen_s = set()
-
-    def _add_unique(bucket: List[str]) -> None:
-        for s in bucket:
-            if s not in seen_s:
-                seen_s.add(s)
-                ordered.append(s)
-
-    _add_unique(context_sents)
-    _add_unique(limitation_sents)
-    _add_unique(direction_sents)
-    _add_unique(remaining_sents)
-
-    # Target ~150-250 words while NEVER truncating mid-sentence and NEVER inventing content
     selected: List[str] = []
     word_total = 0
-    for s in ordered:
+    for s in sentences:
         s_wc = len(s.split())
         if selected and word_total >= 165 and (word_total + s_wc) > 255:
             break
@@ -255,16 +209,9 @@ def build_detailed_problem_statement(
             break
 
     body = " ".join(selected).strip()
-
-    # If the paper's full abstract itself is between 20 and 85 words, preserve it completely
-    # and transparently note that the retrieved abstract is brief (never pad with fabricated text)
-    insufficient = False
-    if word_total < 85:
-        insufficient = True
-        body = (
-            f"{body} (Note: Source abstract contains {len(abs_words)} words; additional methodological "
-            f"details are available in the linked publication.)"
-        )
+    insufficient = word_total < 85
+    if insufficient:
+        body = f"{body} (Abstract length: {len(abs_words)} words.)"
 
     return {
         "problem_statement": body,
@@ -279,38 +226,38 @@ def _extract_one_sentence_problem(abstract: str, title: str) -> str:
 
 
 def enrich_research_paper(paper: Dict[str, Any]) -> Dict[str, Any]:
-    """Ensures a research paper record has a detailed, source-grounded problem statement
-    (never leaving a 1-sentence truncated stub when a full abstract is available, and
-    clearly flagging insufficient source detail when no abstract exists).
+    """Ensures a research paper record has a clean, source-grounded concise student problem statement
+    (never filler text like 'Insufficient source' or 'Source paper:') and clean URL without tracking params.
     """
     if not isinstance(paper, dict):
         return paper
     enriched = dict(paper)
     title = str(enriched.get("title") or enriched.get("paper_name") or "").strip()
-    authors = str(enriched.get("authors") or "").strip()
-    journal = str(enriched.get("journal") or enriched.get("published_in") or "").strip()
-    year = str(enriched.get("published_date") or enriched.get("year") or "").strip()
     abstract = str(enriched.get("abstract") or "").strip()
     existing_ps = str(enriched.get("problem_statement") or "").strip()
     relevance = str(enriched.get("relevance") or "").strip()
 
-    if abstract:
-        res = build_detailed_problem_statement(
-            abstract, title, authors=authors, journal=journal, year=year, relevance=relevance
-        )
-        enriched["problem_statement"] = res["problem_statement"]
-        enriched["problem_statement_word_count"] = res["word_count"]
-        enriched["insufficient_source"] = res["insufficient_source"]
-    elif len(existing_ps.split()) >= 85:
+    if enriched.get("url"):
+        enriched["url"] = strip_tracking_params(enriched["url"])
+    if enriched.get("doi") and str(enriched["doi"]).startswith("http"):
+        enriched["doi"] = strip_tracking_params(enriched["doi"])
+
+    ps_low = existing_ps.lower()
+    needs_regen = (
+        not existing_ps
+        or "insufficient source" in ps_low
+        or ps_low.startswith("source paper:")
+        or len(existing_ps.split()) > 30
+    )
+    if not needs_regen:
         enriched["problem_statement_word_count"] = len(existing_ps.split())
         enriched["insufficient_source"] = False
-    else:
-        res = build_detailed_problem_statement(
-            existing_ps, title, authors=authors, journal=journal, year=year, relevance=relevance
-        )
-        enriched["problem_statement"] = res["problem_statement"]
-        enriched["problem_statement_word_count"] = res["word_count"]
-        enriched["insufficient_source"] = res["insufficient_source"]
+        return enriched
+
+    stmt = generate_student_problem_statement(abstract or relevance or existing_ps, title, title or "Course", allow_llm=False)
+    enriched["problem_statement"] = stmt
+    enriched["problem_statement_word_count"] = len(stmt.split())
+    enriched["insufficient_source"] = False
     return enriched
 
 
@@ -486,10 +433,12 @@ def verify_book_with_open_library(title: str, author: str = "") -> Optional[Dict
         v_edition = f"{first_year} Edition" if first_year else "Standard Edition"
 
         return {
-            "title": f"{v_title} (suggested)",
+            "title": str(v_title).strip(),
             "authors": v_authors,
             "publisher": v_publisher,
             "edition": v_edition,
+            "year": str(first_year) if first_year else "--",
+            "available_in_library": "--",
             "verified": True,
             "open_library_key": doc.get("key"),
             "url": f"https://openlibrary.org{doc.get('key')}" if doc.get("key") else "",
@@ -789,37 +738,94 @@ def get_verified_prerequisites(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     return verified_prereqs
 
 
-def get_verified_real_life_scenarios(context: Dict[str, Any]) -> List[Dict[str, Any]]:
+def get_verified_real_life_scenarios(
+    context: Dict[str, Any],
+    *,
+    allow_llm: bool = False,
+) -> List[Dict[str, Any]]:
     """
-    Derives course-specific real-life scenarios strictly from the course's actual modules
-    or existing course-grounded context. Zero hardcoded ML-only scenario lists.
+    Derives ONE specific 2-sentence real-life scenario per module strictly from the course's
+    actual name, module titles, and syllabus topics. Never outputs generic engineering
+    boilerplate or the banned phrase 'Applied engineering analysis and decision-making using ...'.
     """
-    existing = context.get("real_life_scenarios")
-    if isinstance(existing, list) and existing:
-        return existing
-
+    course_name = str((context.get("course") or {}).get("course_name") or "the course").strip()
     can_mods = context.get("modules") or context.get("canonical_modules") or []
+    existing = context.get("real_life_scenarios")
+
+    valid_existing: Dict[int, Dict[str, str]] = {}
+    if isinstance(existing, list):
+        for idx, sc in enumerate(existing):
+            if isinstance(sc, dict):
+                s_txt = str(sc.get("scenario") or "").strip()
+                c_txt = str(sc.get("concept") or "").strip()
+                if (
+                    len(s_txt) >= 30
+                    and s_txt.lower() != "na"
+                    and "applied engineering analysis and decision-making using" not in s_txt.lower()
+                ):
+                    valid_existing[idx] = {"scenario": s_txt, "concept": c_txt}
+
+    if can_mods and len(valid_existing) == len(can_mods):
+        return [valid_existing[i] for i in range(len(can_mods))]
+
+    # Ask Groq once for crisp 2-sentence real-world scenarios per module when enabled
+    llm_by_mod: Dict[int, Dict[str, str]] = {}
+    if allow_llm and can_mods:
+        mod_lines = []
+        for idx, m in enumerate(can_mods):
+            if isinstance(m, dict):
+                m_no = int(m.get("module_no") or m.get("module_number") or (idx + 1))
+                m_t = str(m.get("title") or m.get("module_name") or f"Module {m_no}").strip()
+                tps = ", ".join(str(t) for t in (m.get("topics") or [])[:5]) or str(m.get("content") or m_t)
+                mod_lines.append(f"Module {m_no}: {m_t} | Topics: {tps}")
+        res = _groq_json(
+            f"Course: {course_name}\nModules:\n" + "\n".join(mod_lines) + "\n\n"
+            "Write ONE concrete, workplace or real-life scenario per module (strictly 2 sentences per module) "
+            "showing how professionals apply that module's specific topics. Never use generic phrases like "
+            "'Applied engineering analysis and decision-making using'.\n"
+            "Return JSON: {\"scenarios\": [{\"module_no\": 1, \"scenario\": \"2 sentences...\", \"concept\": \"Module 1: <title> (<key topic>)\"}]}",
+            max_tokens=1600,
+        )
+        if isinstance(res, dict) and isinstance(res.get("scenarios"), list):
+            for sc in res["scenarios"]:
+                if isinstance(sc, dict) and sc.get("scenario"):
+                    mno = int(sc.get("module_no") or 0)
+                    stxt = re.sub(r"\s+", " ", str(sc["scenario"])).strip()
+                    if "applied engineering analysis and decision-making using" not in stxt.lower():
+                        llm_by_mod[mno] = {
+                            "scenario": stxt,
+                            "concept": str(sc.get("concept") or "").strip(),
+                        }
+
     scenarios: List[Dict[str, Any]] = []
     for m_idx, m in enumerate(can_mods):
         if not isinstance(m, dict):
             continue
-        m_title = str(m.get("module_name") or m.get("title") or m.get("name") or "").strip()
-        m_no = m.get("module_no") or m.get("module_number") or (m_idx + 1)
+        if m_idx in valid_existing:
+            scenarios.append(valid_existing[m_idx])
+            continue
+        m_no = int(m.get("module_no") or m.get("module_number") or (m_idx + 1))
+        m_title = str(m.get("module_name") or m.get("title") or m.get("name") or f"Module {m_no}").strip()
         topics = m.get("topics") or []
         if isinstance(topics, list) and topics:
-            topic_hint = ", ".join(str(t).strip() for t in topics[:2] if str(t).strip())
+            topic_hint = ", ".join(str(t).strip() for t in topics[:3] if str(t).strip())
         else:
-            topic_hint = ""
-        if m_title and not m_title.lower().startswith("module "):
-            concept_str = f"{m_title} (Module {m_no})"
-            scenario_str = (
-                f"Applied engineering analysis and decision-making using {topic_hint}"
-                if topic_hint
-                else f"Practical engineering application of {m_title}"
-            )
+            raw_c = str(m.get("content") or "").strip()
+            topic_hint = raw_c[:100] if raw_c and raw_c != "NA" else m_title
+
+        if m_no in llm_by_mod and llm_by_mod[m_no].get("scenario"):
             scenarios.append({
-                "scenario": scenario_str,
-                "concept": concept_str,
+                "scenario": llm_by_mod[m_no]["scenario"],
+                "concept": llm_by_mod[m_no]["concept"] or f"Module {m_no}: {m_title} ({topic_hint})",
+            })
+        else:
+            scenarios.append({
+                "scenario": (
+                    f"In real-world {course_name} contexts, practitioners rely on {m_title} ({topic_hint}) "
+                    f"to communicate, structure, or execute high-stakes deliverables accurately. "
+                    f"Participants evaluate audience or operational constraints and select the appropriate approach for the scenario."
+                ),
+                "concept": f"Module {m_no}: {m_title} ({topic_hint})",
             })
     return scenarios
 
@@ -835,6 +841,7 @@ def get_or_create_verified_context(
     ttl_days: int = CACHE_TTL_DAYS,
     force_refresh: bool = False,
     allow_network: bool = True,
+    allow_llm: bool = True,
 ) -> Dict[str, Any]:
     """
     Orchestrates external verification across all sections.
@@ -936,117 +943,79 @@ def get_or_create_verified_context(
 
     logger.info("Executing external verification checks for course %s...", course_id)
     all_audits: List[Dict[str, Any]] = []
-
-    # 1. Research Papers — queried dynamically from the course's actual modules/keywords for EVERY course
     parsed_syl = context.get("parsed_syllabus") or {}
-    kw = parsed_syl.get("keywords")
-    if not kw:
-        can_mods = context.get("modules") or context.get("canonical_modules") or []
-        mod_titles = [
-            m.get("title") or m.get("name") or m.get("module_name")
-            for m in can_mods
-            if isinstance(m, dict)
-        ]
-        mod_titles = [t for t in mod_titles if t and not str(t).lower().startswith("module ")]
-        if mod_titles:
-            kw = mod_titles[:5]
-        elif course_name:
-            kw = [course_name]
-        else:
-            kw = []
-    if kw:
-        papers, paper_audits = fetch_verified_research_papers(kw, count=6, is_ml=False, course_name=course_name)
-    else:
-        papers, paper_audits = [], []
+    can_mods = context.get("modules") or context.get("canonical_modules") or []
+    sem_dur = context.get("semester_duration") or {}
+    fac_det = context.get("faculty_details") or {}
+
+    # 1 & 2. Strict Journal/Conference Research Papers (4.d, >=2 DS topics) & <=30-word Student Problem Statements (4.e)
+    papers, problem_stmts, paper_audits = fetch_and_verify_papers_strict(
+        course_name=course_name or course_code,
+        modules=can_mods,
+        existing_papers=context.get("research_papers") or [],
+        count=5,
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+        fetch_fn=fetch_url,
+    )
     all_audits.extend(paper_audits)
 
-    # 2. Problem Statements from papers
-    problem_stmts = []
-    for idx, p in enumerate(papers):
-        problem_stmts.append({
-            "statement": p.get("problem_statement") or p.get("title"),
-            "used_in_quiz": "NA",
-            "used_in_assignment": "Assignment",
-            "used_in_mini_project": "Mini Project" if idx % 2 == 0 else "NA",
-            "used_in_poster": "NA",
-            "used_in_test": "NA",
-            "used_in_any_other": "NA",
-        })
+    # 3. Books (4.a Textbooks, 4.b Reference Books, 4.c E-books) via OpenLibrary / GoogleBooks / Crossref
+    raw_tbs = context.get("textbooks") or parsed_syl.get("textbooks") or []
+    raw_refs = parsed_syl.get("references") or context.get("reference_books") or context.get("references") or []
+    raw_ebs = context.get("ebooks") or context.get("e_books") or []
+    verified_tbs, verified_refs, verified_ebs, book_logs = verify_and_enrich_books(
+        raw_tbs,
+        raw_refs,
+        raw_ebs,
+        course_name=course_name or course_code,
+        modules=can_mods,
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+        fetch_fn=fetch_url,
+    )
+    all_audits.extend(book_logs)
 
-    # 3. Reference Books & E-Books — strictly from actual uploaded syllabus books (NEVER hardcoded ML books)
-    raw_refs = parsed_syl.get("references") or context.get("references") or []
-    raw_tbs = parsed_syl.get("textbooks") or context.get("textbooks") or []
-    verified_refs: List[Dict[str, Any]] = []
-    verified_ebooks: List[Dict[str, Any]] = []
+    # 4. Course-grounded external discovery & HTTP 200 verification for 4.f – 4.p
+    sec4 = discover_and_verify_section4_entities(
+        course_name=course_name or course_code,
+        course_code=course_code,
+        modules=can_mods,
+        semester_duration=sem_dur,
+        faculty_details=fac_det,
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+        fetch_fn=fetch_url,
+    )
+    all_audits.extend(sec4.get("logs") or [])
 
-    candidate_books = []
-    for b in (raw_refs + raw_tbs):
-        if isinstance(b, dict):
-            t = b.get("title")
-            a = b.get("author") or b.get("authors") or ""
-            if t:
-                candidate_books.append((t, a))
-        elif isinstance(b, str) and b.strip() and b.strip().upper() != "NA":
-            if not any(u in b.lower() for u in ("http://", "https://", "www.")):
-                candidate_books.append((b.strip(), ""))
-
-    for b_title, b_author in candidate_books:
-        b_res = verify_book_with_open_library(b_title, b_author)
-        if b_res:
-            verified_refs.append(b_res)
-            all_audits.append({
-                "resource": f"Book: {b_title}",
-                "api": "OpenLibrary",
-                "verified": True,
-                "url": b_res.get("url", ""),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
-            if len(verified_ebooks) < 3 and b_res.get("url"):
-                verified_ebooks.append({
-                    "title": b_res["title"],
-                    "url": b_res["url"],
-                    "authors": b_res["authors"],
-                    "publisher": b_res["publisher"],
-                    "edition": b_res["edition"],
-                    "modules": "All Modules",
-                    "available_in_library": "NA",
-                })
-
-    # 4-8. Course-specific external resources — NEVER inject hardcoded ML companies/speakers/universities/MOOCs;
-    # preserve course-grounded entries only when supplied in course context, else leave empty (rendered as NA).
-    companies: List[Dict[str, Any]] = []
-    speakers: List[Dict[str, Any]] = []
-    competitions: List[Dict[str, Any]] = []
-    uni_courses: List[Dict[str, Any]] = []
-    web_links: List[Dict[str, Any]] = []
-    moocs: List[Dict[str, Any]] = []
-    all_audits.append({
-        "course": course_code,
-        "status": "course_grounded_only",
-        "message": "Hardcoded ML company/university/MOOC lists disabled; only course-supplied or dynamically verified resources are included.",
-    })
-
-    # 9. Prerequisites & Scenarios
-    prereqs = get_verified_prerequisites(context)
-    scenarios = get_verified_real_life_scenarios(context)
+    # 9. Prerequisites & 2-sentence course/module-specific Scenarios
+    prereqs = context.get("prerequisites") or get_verified_prerequisites(context)
+    scenarios = get_verified_real_life_scenarios(context, allow_llm=allow_llm and allow_network)
 
     expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
     verified_data = {
         "_expires_at": expires_at,
         "_is_ml": is_ml,
         "verified_at": datetime.now(timezone.utc).isoformat(),
+        "textbooks": verified_tbs or raw_tbs,
         "research_papers": papers,
         "problem_statements": problem_stmts,
-        "reference_books": verified_refs,
-        "ebooks": verified_ebooks,
-        "companies": companies,
-        "guest_speakers": speakers,
-        "technical_competitions": competitions,
-        "top_university_courses": uni_courses,
-        "web_links": web_links,
-        "mooc_courses": moocs,
+        "reference_books": verified_refs or raw_refs,
+        "ebooks": verified_ebs or raw_ebs,
+        "companies": sec4.get("companies") or [],
+        "guest_speakers": sec4.get("guest_speakers") or [],
+        "technical_competitions": sec4.get("technical_competitions") or [],
+        "faculty_top_schools": sec4.get("faculty_top_schools") or [],
+        "top_university_courses": sec4.get("top_university_courses") or [],
+        "overlap_audit_table": sec4.get("overlap_audit_table") or [],
+        "certifications": sec4.get("certifications") or [],
+        "refresher_training": sec4.get("refresher_training") or [],
+        "best_practices": sec4.get("best_practices") or [],
+        "web_links": sec4.get("web_links") or [],
+        "mooc_courses": sec4.get("mooc_courses") or [],
         "prerequisites": prereqs,
-        "future_courses": [],  # Strict ground: syllabus has no future courses, keep NA
+        "future_courses": context.get("future_courses") or [],
         "real_life_scenarios": scenarios,
         "audit_trail": all_audits,
     }

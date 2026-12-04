@@ -35,7 +35,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Pt, RGBColor
 
-from app.services.generators.base_generator import add_hyperlink, classify_bloom_from_verb
+from app.services.generators.base_generator import add_hyperlink, classify_bloom_from_verb, format_book_citation, strip_tracking_params
 
 VIT_NAVY = RGBColor(0x1B, 0x36, 0x5D)
 HEADER_FILL_HEX = "D9E2F3"
@@ -146,7 +146,7 @@ def _add_label_value_line(doc: docx.Document, label: str, value: str) -> None:
     r_lbl.font.name = "Calibri"
     r_lbl.font.size = Pt(10.5)
     r_lbl.bold = True
-    r_val = p.add_run(str(value or f"Faculty to enter: {label}"))
+    r_val = p.add_run(str(value or "--"))
     r_val.font.name = "Calibri"
     r_val.font.size = Pt(10.5)
 
@@ -159,7 +159,11 @@ def _fmt_num(val: Any) -> str:
     return str(val)
 
 
-def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Path | str) -> Path:
+def build_studio_detailed_syllabus_docx(
+    content: Dict[str, Any],
+    output_path: Path | str,
+    confirmed_structure_facts: Optional[Dict[str, Any]] = None,
+) -> Path:
     """Build a CG-aligned Detailed Syllabus DOCX from the canonical Studio JSON."""
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -175,21 +179,21 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
     normal_style.font.name = "Calibri"
     normal_style.font.size = Pt(10)
 
-    sf = content.get("confirmed_structure_facts") or {}
+    sf = confirmed_structure_facts or content.get("confirmed_structure_facts") or {}
     sf_course = sf.get("course") or {}
     sf_lab = sf.get("paired_lab_course")
     sf_assess = sf.get("assessment") or {}
     header = content.get("header") or {}
 
     # 1. Header fields (strictly from confirmed_structure_facts for code, title, vertical, semester)
-    course_name = sf_course.get("title") or header.get("course_name") or "Faculty to enter: Course Name"
-    course_code = sf_course.get("code") or header.get("course_code") or "Faculty to enter: Course Code"
-    vertical = sf_course.get("vertical") or header.get("vertical") or "Faculty to enter: Vertical/ Sub-Vertical"
+    course_name = sf_course.get("title") or header.get("course_name") or "--"
+    course_code = sf_course.get("code") or header.get("course_code") or "--"
+    vertical = sf_course.get("vertical") or header.get("vertical") or "--"
     ksa = header.get("ksa_mapping") or "Knowledge & Skill"
-    prereqs = header.get("prerequisites") or "Faculty to enter: Pre-requisite required"
-    prereq_for = header.get("prerequisite_for") or "Faculty to enter: Pre-requisite for"
     sem_val = sf_course.get("preferred_semester")
-    rec_sem = str(sem_val) if sem_val is not None else (header.get("recommended_semester") or "Faculty to enter: Recommended Semester")
+    rec_sem = str(sem_val) if sem_val is not None else (header.get("recommended_semester") or "--")
+    prereqs = header.get("prerequisites") or ("None (first-semester course)" if str(rec_sem).strip() == "1" else "--")
+    prereq_for = header.get("prerequisite_for") or "--"
 
     _add_label_value_line(doc, "Course Name", str(course_name))
     _add_label_value_line(doc, "Course Code", str(course_code))
@@ -280,7 +284,7 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
 
     # 4. Preamble
     _add_section_heading(doc, "Preamble:")
-    preamble_text = str(content.get("preamble") or "").strip() or "Faculty to enter: Preamble"
+    preamble_text = str(content.get("preamble") or "").strip() or "--"
     p_pre = doc.add_paragraph(preamble_text)
     p_pre.paragraph_format.space_after = Pt(4)
 
@@ -288,7 +292,7 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
     _add_section_heading(doc, "Course Objectives:")
     objectives = [str(o).strip() for o in (content.get("objectives") or []) if str(o).strip()]
     if not objectives:
-        objectives = ["Faculty to enter: Course Objectives"]
+        objectives = ["--"]
     for obj in objectives:
         p_obj = doc.add_paragraph(f"• {obj}")
         p_obj.paragraph_format.left_indent = Inches(0.25)
@@ -308,14 +312,14 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
         _write_cell(t2.cell(0, ci), lbl, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, fill_hex=HEADER_FILL_HEX)
     if cos:
         for idx, co in enumerate(cos, start=1):
-            stmt = str(co.get("statement") or "").strip() or "Faculty to enter: Course Outcome Statement"
+            stmt = str(co.get("statement") or "").strip() or "--"
             bloom = classify_bloom_from_verb(stmt, str(co.get("blooms_level") or ""))
             _write_cell(t2.cell(idx, 0), str(co.get("co_id") or f"CO{idx}").upper(), bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
             _write_cell(t2.cell(idx, 1), stmt)
             _write_cell(t2.cell(idx, 2), bloom, align=WD_ALIGN_PARAGRAPH.CENTER)
     else:
         _write_cell(t2.cell(1, 0), "CO1", align=WD_ALIGN_PARAGRAPH.CENTER)
-        _write_cell(t2.cell(1, 1), "Faculty to enter: Course Outcomes")
+        _write_cell(t2.cell(1, 1), "--")
         _write_cell(t2.cell(1, 2), "--", align=WD_ALIGN_PARAGRAPH.CENTER)
 
     # 7. Detailed Syllabus Table (T03) — 5 columns + Total row
@@ -339,8 +343,8 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
             total_hours += m_hrs
             topics_text = str(m.get("content") or "").strip()
             if not topics_text:
-                topics_text = ", ".join(m.get("topics") or []) or "Faculty to enter: Module Content"
-            self_learn = str(m.get("self_learning_topics") or "").strip() or "Faculty to enter: Self-Learning Topics"
+                topics_text = ", ".join(m.get("topics") or []) or "--"
+            self_learn = str(m.get("self_learning_topics") or "").strip() or "--"
 
             # Module LOs formatted as "LOx.y\t<statement>\t<PI code>"
             mod_los = [lo for lo in learning_outcomes if int(lo.get("module_num") or 0) == m_no]
@@ -363,8 +367,8 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
             _write_cell(t3.cell(idx, 4), mapped_str, align=WD_ALIGN_PARAGRAPH.CENTER)
     else:
         _write_cell(t3.cell(1, 0), "1", align=WD_ALIGN_PARAGRAPH.CENTER)
-        _write_cell(t3.cell(1, 1), "Faculty to enter: Module Name")
-        _write_cell(t3.cell(1, 2), "Faculty to enter: Module Content\n\nSelf-Learning Topics: Faculty to enter: Self-Learning Topics")
+        _write_cell(t3.cell(1, 1), "--")
+        _write_cell(t3.cell(1, 2), "--")
         _write_cell(t3.cell(1, 3), "0", align=WD_ALIGN_PARAGRAPH.CENTER)
         _write_cell(t3.cell(1, 4), "CO1", align=WD_ALIGN_PARAGRAPH.CENTER)
 
@@ -377,28 +381,58 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
 
     # 8. Textbooks
     _add_section_heading(doc, "Textbooks:")
-    textbooks = [str(b).strip() for b in (content.get("textbooks") or []) if str(b).strip()]
+    textbooks = [b for b in (content.get("textbooks") or []) if (isinstance(b, dict) and str(b.get("title") or "").strip()) or (isinstance(b, str) and b.strip())]
     if textbooks:
         for idx, tb in enumerate(textbooks, start=1):
-            p = doc.add_paragraph(f"{idx}. {tb}")
+            b_title, b_cit, b_url = format_book_citation(tb)
+            p = doc.add_paragraph()
             p.paragraph_format.left_indent = Inches(0.25)
             p.paragraph_format.space_before = Pt(1)
             p.paragraph_format.space_after = Pt(2)
+            r_num = p.add_run(f"{idx}. ")
+            r_num.font.name = "Calibri"
+            r_num.font.size = Pt(10)
+            if b_url:
+                add_hyperlink(p, b_url, b_title)
+                rest = b_cit.replace(b_title, "").strip(" ,-")
+                if rest:
+                    r_rest = p.add_run(f" — {rest}")
+                    r_rest.font.name = "Calibri"
+                    r_rest.font.size = Pt(10)
+            else:
+                r_txt = p.add_run(b_cit)
+                r_txt.font.name = "Calibri"
+                r_txt.font.size = Pt(10)
     else:
-        p = doc.add_paragraph("Faculty to add: Textbooks")
+        p = doc.add_paragraph("--")
         p.paragraph_format.left_indent = Inches(0.25)
 
     # 9. Reference Books
     _add_section_heading(doc, "Reference Books:")
-    ref_books = [str(b).strip() for b in (content.get("reference_books") or []) if str(b).strip()]
+    ref_books = [b for b in (content.get("reference_books") or []) if (isinstance(b, dict) and str(b.get("title") or "").strip()) or (isinstance(b, str) and b.strip())]
     if ref_books:
         for idx, rb in enumerate(ref_books, start=1):
-            p = doc.add_paragraph(f"{idx}. {rb}")
+            r_title, r_cit, r_url = format_book_citation(rb)
+            p = doc.add_paragraph()
             p.paragraph_format.left_indent = Inches(0.25)
             p.paragraph_format.space_before = Pt(1)
             p.paragraph_format.space_after = Pt(2)
+            r_num = p.add_run(f"{idx}. ")
+            r_num.font.name = "Calibri"
+            r_num.font.size = Pt(10)
+            if r_url:
+                add_hyperlink(p, r_url, r_title)
+                rest = r_cit.replace(r_title, "").strip(" ,-")
+                if rest:
+                    r_rest = p.add_run(f" — {rest}")
+                    r_rest.font.name = "Calibri"
+                    r_rest.font.size = Pt(10)
+            else:
+                r_txt = p.add_run(r_cit)
+                r_txt.font.name = "Calibri"
+                r_txt.font.size = Pt(10)
     else:
-        p = doc.add_paragraph("Faculty to add: Reference Books")
+        p = doc.add_paragraph("--")
         p.paragraph_format.left_indent = Inches(0.25)
 
     # 10. Online Reference Material (real clickable hyperlinks!)
@@ -406,16 +440,17 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
     online_refs = [r for r in (content.get("online_references") or []) if isinstance(r, dict) and r.get("url")]
     if online_refs:
         for idx, item in enumerate(online_refs, start=1):
+            clean_u = strip_tracking_params(str(item["url"]))
             p = doc.add_paragraph()
             p.paragraph_format.left_indent = Inches(0.25)
             p.paragraph_format.space_before = Pt(1)
             p.paragraph_format.space_after = Pt(2)
-            r_title = p.add_run(f"{idx}. {item.get('title') or item['url']} — ")
+            r_title = p.add_run(f"{idx}. {item.get('title') or clean_u} — ")
             r_title.font.name = "Calibri"
             r_title.font.size = Pt(10)
-            add_hyperlink(p, str(item["url"]), str(item["url"]))
+            add_hyperlink(p, clean_u, clean_u)
     else:
-        p = doc.add_paragraph("Faculty to add: Online Reference Material")
+        p = doc.add_paragraph("--")
         p.paragraph_format.left_indent = Inches(0.25)
 
     # Optional: Suggested List of Practicals (only when paired lab exists and practicals are provided)
@@ -507,8 +542,8 @@ def build_studio_detailed_syllabus_docx(content: Dict[str, Any], output_path: Pa
             _write_cell(t7.cell(idx, 1), str(item.get("criteria") or ""), font_size=9.0)
             _write_cell(t7.cell(idx, 2), str(item.get("evaluated_in") or "ISA/MSE/ESE"), align=WD_ALIGN_PARAGRAPH.CENTER, font_size=9.0)
     else:
-        _write_cell(t7.cell(1, 0), "Faculty to enter: Learning Outcomes")
-        _write_cell(t7.cell(1, 1), "Faculty to enter: Assessment Criteria")
+        _write_cell(t7.cell(1, 0), "--")
+        _write_cell(t7.cell(1, 1), "--")
         _write_cell(t7.cell(1, 2), "ISA/MSE/ESE", align=WD_ALIGN_PARAGRAPH.CENTER)
 
     doc.save(str(out_path))

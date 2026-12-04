@@ -155,6 +155,7 @@ def build_context_from_db(
             ctx["verified_context"] = verified_data
             ctx["verification_audit"] = verified_data.get("audit_trail", [])
             for vk in [
+                "textbooks",
                 "research_papers",
                 "problem_statements",
                 "reference_books",
@@ -162,7 +163,12 @@ def build_context_from_db(
                 "companies",
                 "guest_speakers",
                 "technical_competitions",
+                "faculty_top_schools",
                 "top_university_courses",
+                "overlap_audit_table",
+                "certifications",
+                "refresher_training",
+                "best_practices",
                 "web_links",
                 "mooc_courses",
                 "prerequisites",
@@ -198,6 +204,31 @@ def build_context_from_db(
             academic_year=course.academic_year or (ctx.get("course") or {}).get("academic_year"),
             existing_context=ctx,
         )
+
+    # Review Hub faculty overrides (from editable aap.course_foundations, aap.section_4_resources, aap.course_details)
+    # take precedence so faculty edits, additions, and deletions reflect in generated DOCX.
+    if isinstance(c_details, dict):
+        for link_k in ("vrefer_link", "v_refer_link", "teams_link", "microsite_link", "cluster_mentor"):
+            v = c_details.get(link_k)
+            if v is not None and str(v).strip() not in ("", "--", "NA"):
+                ctx["course"][link_k] = str(v).strip()
+    found_sec = ctx.get("course_foundations")
+    if isinstance(found_sec, dict):
+        for fk in ("prerequisites", "future_courses", "real_life_scenarios"):
+            if fk in found_sec and isinstance(found_sec[fk], list):
+                ctx[fk] = found_sec[fk]
+    sec4_ed = ctx.get("section_4_resources")
+    if isinstance(sec4_ed, dict):
+        for sk in (
+            "textbooks", "reference_books", "ebooks", "research_papers", "problem_statements",
+            "companies", "guest_speakers", "technical_competitions", "faculty_top_schools",
+            "top_university_courses", "certifications", "refresher_training",
+            "best_practices", "web_links", "mooc_courses",
+        ):
+            if sk in sec4_ed and isinstance(sec4_ed[sk], list):
+                ctx[sk] = sec4_ed[sk]
+                if sk == "reference_books":
+                    ctx["references"] = sec4_ed[sk]
 
     from app.services.catalogue_service import get_catalogue
     from app.services.mapping_engine import compute_mappings

@@ -89,16 +89,17 @@ def test_phase_c_aap_sections_1_to_3_complete_and_honest(tmp_path: Path):
     aap_tot = aap.tables[24].rows[-1].cells[2].text.strip()
     assert ds_tot == aap_tot == "30"
 
-    # 6. 2.b Prerequisites formatted as CODE (Course Name); 2.c missing future course -> Faculty to enter
+    # 6. 2.b Prerequisites formatted as CODE (Course Name); 2.c missing future course -> "--"
     assert "CE2021 (Data Structures)" in aap.tables[26].rows[1].cells[2].text
-    assert "Faculty to enter:" in aap.tables[28].rows[1].cells[2].text
+    assert aap.tables[28].rows[1].cells[2].text.strip() == "--"
 
     # 7. 2.d Real-life scenarios: ONE row per module (6 rows), module-specific
     assert len(aap.tables[30].rows) == 7  # header + 6 modules
     assert "OS Architecture" in aap.tables[30].rows[1].cells[0].text
     assert "Security" in aap.tables[30].rows[6].cells[0].text
 
-    # 8. Section 3 Past Results missing -> "Faculty to enter: past pass % and target %" (not NA!)
+    # 8. Section 3 Past Results missing -> "--" (not "Faculty to enter" or NA!)
     t32_txt = " ".join(c.text for r in aap.tables[32].rows[1:] for c in r.cells)
-    assert "Faculty to enter:" in t32_txt
+    assert "--" in t32_txt
+    assert "faculty to" not in t32_txt.lower()
     assert "NA" not in t32_txt

@@ -15,6 +15,7 @@ from app.services.generators.base_generator import (
     add_hyperlink,
     is_valid_http_url,
     extract_first_url,
+    strip_tracking_params,
     friendly_link_label,
     clone_table_row,
     insert_cloned_row_after,
@@ -43,6 +44,12 @@ from app.services.generators.base_generator import (
     format_course_code_name_list,
 )
 from app.services.external_verifier_service import enrich_research_paper
+from app.services.aap_section4_verifier import (
+    BEST_PRACTICE_ITEMS,
+    is_search_or_listing_url,
+    is_listing_title,
+    map_text_to_module_numbers,
+)
 
 
 def _resize_simple_rubric_table(table: Table, target_cols: int) -> None:
@@ -192,10 +199,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     program = _safe_str(course.get("program"), course.get("department") or "Engineering")
     academic_year = _safe_str(course.get("academic_year"), "2026-27")
     faculty_name = _clean_faculty_name(course, context)
-    faculty_display = faculty_name if faculty_name else "Faculty to enter: Theory Faculty"
+    faculty_display = faculty_name if faculty_name else "--"
     cluster_mentor = str(course.get("cluster_mentor") or context.get("cluster_mentor") or "").strip()
-    if cluster_mentor.lower() in ("", "na", "none"):
-        cluster_mentor = "Faculty to enter: Cluster Mentor"
+    if cluster_mentor.lower() in ("", "na", "none") or cluster_mentor.lower().startswith("faculty to"):
+        cluster_mentor = "--"
 
     # Roman numeral semester if integer string
     roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
@@ -229,23 +236,23 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # Paragraph 6 (v-Refer Link) & Paragraph 7 (Teams Link) — clickable when valid URL supplied
     # ==========================================
     if len(doc.paragraphs) > 6:
-        v_refer = str(course.get("vrefer_link") or course.get("v_refer_link") or "").strip()
+        v_refer = strip_tracking_params(str(course.get("vrefer_link") or course.get("v_refer_link") or "").strip())
         p6 = doc.paragraphs[6]
         if is_valid_http_url(v_refer):
             p6.text = ""
             p6.add_run("The v-Refer Link: ")
             add_hyperlink(p6, v_refer, f"{course_code} v-Refer Portal")
         else:
-            p6.text = f"The v-Refer Link: {v_refer or 'Faculty to enter: v-Refer link'}"
+            p6.text = f"The v-Refer Link: {v_refer if (v_refer and not v_refer.lower().startswith('faculty to')) else '--'}"
     if len(doc.paragraphs) > 7:
-        teams_link = str(course.get("teams_link") or course.get("microsite_link") or "").strip()
+        teams_link = strip_tracking_params(str(course.get("teams_link") or course.get("microsite_link") or "").strip())
         p7 = doc.paragraphs[7]
         if is_valid_http_url(teams_link):
             p7.text = ""
             p7.add_run("Creation of microsite or teams link – (Division wise): ")
             add_hyperlink(p7, teams_link, f"{course_code} Microsoft Teams / Microsite")
         else:
-            p7.text = f"Creation of microsite or teams link – (Division wise): {teams_link or 'Faculty to enter: Teams / microsite link'}"
+            p7.text = f"Creation of microsite or teams link – (Division wise): {teams_link if (teams_link and not teams_link.lower().startswith('faculty to')) else '--'}"
 
     # ==========================================
     # Table 0: Title Block (cell 0,1) — Course, Semester, Engineering Year (FE/SE/TE/BE), Programme, Theory Faculty, Cluster Mentor
@@ -547,15 +554,15 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     divs_from_oh = [e["division"] for e in oh_entries if e["division"] not in ("", "-")]
     unique_divs = list(dict.fromkeys(divs_from_oh))
     if not unique_divs:
-        unique_divs = ["Faculty to enter: Division"]
+        unique_divs = ["--"]
 
     while len(t20.rows) - 2 < len(unique_divs):
         clone_table_row(t20, len(t20.rows) - 1)
     while len(t20.rows) - 2 > len(unique_divs) and len(t20.rows) > 3:
         remove_row(t20, len(t20.rows) - 1)
 
-    lect_fac_cell = f"{t_hrs_wk_num} ({faculty_name})" if faculty_name else "Faculty to enter: Theory Faculty & hrs"
-    prac_fac_cell = f"{p_hrs_wk_str} ({faculty_name})" if faculty_name else "Faculty to enter: Practical Faculty"
+    lect_fac_cell = f"{t_hrs_wk_num} ({faculty_name})" if faculty_name else "--"
+    prac_fac_cell = f"{p_hrs_wk_str} ({faculty_name})" if faculty_name else "--"
     for d_idx, div_lbl in enumerate(unique_divs):
         r = t20.rows[2 + d_idx]
         set_cell_text(r.cells[0], div_lbl)
@@ -563,7 +570,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if len(r.cells) > 2:
             set_cell_text(r.cells[2], prac_fac_cell if has_practicals else "--")
             for c_i in range(3, len(r.cells)):
-                set_cell_text(r.cells[c_i], "Faculty to enter: Batch" if (has_practicals and c_i <= 5) else "--")
+                set_cell_text(r.cells[c_i], "--")
 
     t22 = doc.tables[22]
     if oh_entries:
@@ -580,10 +587,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     else:
         while len(t22.rows) > 2:
             remove_row(t22, len(t22.rows) - 1)
-        set_cell_text(t22.rows[1].cells[0], "Faculty to enter: Division")
-        set_cell_text(t22.rows[1].cells[1], "Faculty to enter: Day")
-        set_cell_text(t22.rows[1].cells[2], "Faculty to enter: Time")
-        set_cell_text(t22.rows[1].cells[3], "Faculty to enter: Venue")
+        set_cell_text(t22.rows[1].cells[0], "--")
+        set_cell_text(t22.rows[1].cells[1], "--")
+        set_cell_text(t22.rows[1].cells[2], "--")
+        set_cell_text(t22.rows[1].cells[3], "--")
 
     # ==========================================
     # 2.a Syllabus Module Wise (Table 24)
@@ -728,9 +735,18 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     # 2.b Prerequisites (Table 26) & 2.c Future Courses (Table 28) & 2.d Real-Life Scenarios (Table 30)
     # ==========================================
+    def _clean_dash(val: Any, default: str = "--") -> str:
+        s = str(val or "").strip()
+        if not s or s.lower() in ("na", "none", "n/a") or s.lower().startswith("faculty to"):
+            return default
+        return s
+
     prereqs = context.get("prerequisites") or course.get("prerequisites") or []
     if isinstance(prereqs, str):
         prereqs = [p.strip() for p in re.split(r"[;,]\s*(?![^()]*\))", prereqs) if p.strip() and p.strip().lower() not in ("none", "na")]
+    is_sem1 = str(semester).strip() in ("1", "I") or str(course_code).strip().upper().startswith("AEC01")
+    if not prereqs and is_sem1:
+        prereqs = [{"course_name": "None (first-semester course)", "semester": "Sem 1", "topics": "--"}]
     t26 = doc.tables[26]
     target_p_rows = max(1, len(prereqs))
     while len(t26.rows) - 1 < target_p_rows:
@@ -741,25 +757,30 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         for p_idx, p in enumerate(prereqs):
             r = t26.rows[p_idx + 1]
             if isinstance(p, dict):
-                sem_p = str(p.get("semester") or "").strip()
-                sem_p = sem_p if sem_p and sem_p.lower() not in ("na", "none", "-") else "Faculty to confirm title/semester"
-                cname = str(p.get("course_name") or "").strip() if "Faculty to confirm" in str(p.get("course_name") or "") else format_course_code_name_list([p], "Prerequisite Course")
-                topics_p = str(p.get("topics") or "").strip() or "Faculty to enter: Prerequisite topics"
+                sem_p = _clean_dash(p.get("semester"), "--")
+                raw_cn = str(p.get("course_name") or "").strip()
+                if "none (first-semester course)" in raw_cn.lower():
+                    cname = "None (first-semester course)"
+                else:
+                    cname = format_course_code_name_list([p], "Prerequisite Course", empty_default="--")
+                    if cname.endswith("(--)"):
+                        cname = cname[:-4].strip()
+                topics_p = _clean_dash(p.get("topics"), "--")
                 set_cell_text(r.cells[0], str(p_idx + 1))
                 set_cell_text(r.cells[1], sem_p)
                 set_cell_text(r.cells[2], cname)
                 set_cell_text(r.cells[3], topics_p)
             else:
                 set_cell_text(r.cells[0], str(p_idx + 1))
-                set_cell_text(r.cells[1], "Faculty to enter: Semester")
-                set_cell_text(r.cells[2], format_course_code_name_list([str(p)], "Prerequisite Course"))
-                set_cell_text(r.cells[3], "Faculty to enter: Prerequisite topics")
+                set_cell_text(r.cells[1], "--")
+                set_cell_text(r.cells[2], format_course_code_name_list([str(p)], "Prerequisite Course", empty_default="--"))
+                set_cell_text(r.cells[3], "--")
     else:
         r = t26.rows[1]
         set_cell_text(r.cells[0], "1")
-        set_cell_text(r.cells[1], "Faculty to enter: Semester")
-        set_cell_text(r.cells[2], "Faculty to enter: Prerequisite course (CODE (Course Name))")
-        set_cell_text(r.cells[3], "Faculty to enter: Prerequisite topics")
+        set_cell_text(r.cells[1], "--")
+        set_cell_text(r.cells[2], "--")
+        set_cell_text(r.cells[3], "--")
 
     t28 = doc.tables[28]
     future_courses = context.get("future_courses") or course.get("future_courses") or []
@@ -775,19 +796,20 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             r = t28.rows[f_idx + 1]
             set_cell_text(r.cells[0], str(f_idx + 1))
             if isinstance(fc, dict):
-                sem_f = str(fc.get("semester") or "").strip()
-                sem_f = sem_f if sem_f and sem_f.lower() not in ("na", "none", "-") else "Faculty to confirm title/semester"
-                fc_name = str(fc.get("course_name") or "").strip() if "Faculty to confirm" in str(fc.get("course_name") or "") else format_course_code_name_list([fc], "Future Course")
+                sem_f = _clean_dash(fc.get("semester"), "--")
+                fc_name = format_course_code_name_list([fc], "Future Course", empty_default="--")
+                if fc_name.endswith("(--)"):
+                    fc_name = fc_name[:-4].strip()
                 set_cell_text(r.cells[1], sem_f)
                 set_cell_text(r.cells[2], fc_name)
             else:
-                set_cell_text(r.cells[1], "Faculty to enter: Semester")
-                set_cell_text(r.cells[2], format_course_code_name_list([str(fc)], "Future Course"))
+                set_cell_text(r.cells[1], "--")
+                set_cell_text(r.cells[2], format_course_code_name_list([str(fc)], "Future Course", empty_default="--"))
     else:
         r = t28.rows[1]
         set_cell_text(r.cells[0], "1")
-        set_cell_text(r.cells[1], "Faculty to enter: Semester")
-        set_cell_text(r.cells[2], "Faculty to enter: Future course (CODE (Course Name))")
+        set_cell_text(r.cells[1], "--")
+        set_cell_text(r.cells[2], "--")
 
     # 2.d Real-Life Scenarios (Table 30): ONE per module, 1-2 sentences, module-specific
     t30 = doc.tables[30]
@@ -803,13 +825,11 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(r.cells[1], sc["concept"])
 
     # ==========================================
-    # 3 Past Results (Tables 32 & 33) — from faculty form, else "Faculty to enter: past pass % and target %"
+    # 3 Past Results (Tables 32 & 33) — from faculty form, else "--"
     # ==========================================
     t32 = doc.tables[32]
     t33 = doc.tables[33]
     past_results = context.get("past_results") or course.get("past_results")
-    # Normalize Phase 3 UploadScreen faculty_details.past_results shape:
-    # {previous_year, pass_percentage, remarks} -> unified structure
     if isinstance(past_results, dict) and not (
         past_results.get("target_pass_pct") or past_results.get("history")
     ) and (
@@ -819,70 +839,70 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         pass_pct = str(past_results.get("pass_percentage") or "").strip()
         remarks_pr = str(past_results.get("remarks") or "").strip()
         fac_init = str(course.get("faculty_name") or "").strip()
-        if fac_init and not fac_init.lower().startswith("faculty to enter"):
+        if fac_init and not fac_init.lower().startswith("faculty to"):
             fac_init = "".join(w[0].upper() for w in re.findall(r"[A-Za-z]+", fac_init.split(",")[0]) if w.lower() not in ("dr", "prof", "mr", "ms", "mrs")) or fac_init[:6]
         else:
-            fac_init = "Faculty to enter: initials"
+            fac_init = "--"
         past_results = {
-            "target_pass_pct": pass_pct or "Faculty to enter: target %",
-            "target_topper": remarks_pr or "Faculty to enter: target topper marks",
+            "target_pass_pct": pass_pct or "--",
+            "target_topper": remarks_pr or "--",
             "history": [{"year": prev_yr, "pass_pct": pass_pct, "topper_marks": remarks_pr}] if (prev_yr or pass_pct) else [],
             "division_history": [
                 {
-                    "year": prev_yr or "Faculty to enter: past academic year",
+                    "year": prev_yr or "--",
                     "col_1": fac_init,
-                    "col_2": pass_pct or "Faculty to enter: past pass %",
+                    "col_2": pass_pct or "--",
                     "col_3": fac_init,
-                    "col_4": pass_pct or "Faculty to enter: past pass %",
+                    "col_4": pass_pct or "--",
                 }
             ] if (prev_yr or pass_pct) else [],
         }
 
     if isinstance(past_results, dict) and (past_results.get("target_pass_pct") or past_results.get("history")):
-        target_pass = str(past_results.get("target_pass_pct") or "Faculty to enter: target %")
-        target_topper = str(past_results.get("target_topper") or "Faculty to enter: target topper marks")
+        target_pass = _clean_dash(past_results.get("target_pass_pct"), "--")
+        target_topper = _clean_dash(past_results.get("target_topper"), "--")
         hist = past_results.get("history") or []
         if len(t32.rows) > 1:
             set_cell_text(t32.rows[1].cells[1], target_pass)
             for idx_h, cell in enumerate(t32.rows[1].cells[2:]):
                 h_item = hist[idx_h] if idx_h < len(hist) and isinstance(hist[idx_h], dict) else {}
-                set_cell_text(cell, str(h_item.get("pass_pct") or "Faculty to enter: past pass %"))
+                set_cell_text(cell, _clean_dash(h_item.get("pass_pct"), "--"))
         if len(t32.rows) > 2:
             set_cell_text(t32.rows[2].cells[1], target_topper)
             for idx_h, cell in enumerate(t32.rows[2].cells[2:]):
                 h_item = hist[idx_h] if idx_h < len(hist) and isinstance(hist[idx_h], dict) else {}
-                set_cell_text(cell, str(h_item.get("topper_marks") or "Faculty to enter: topper marks"))
+                set_cell_text(cell, _clean_dash(h_item.get("topper_marks"), "--"))
         div_hist = past_results.get("division_history") or []
         while len(t33.rows) > max(3, 2 + len(div_hist)):
             remove_row(t33, len(t33.rows) - 1)
         for r_i, r in enumerate(t33.rows[2:]):
             if r_i < len(div_hist) and isinstance(div_hist[r_i], dict):
                 dh = div_hist[r_i]
-                set_cell_text(r.cells[0], str(dh.get("year") or ""))
+                set_cell_text(r.cells[0], _clean_dash(dh.get("year"), "--"))
                 for c_i in range(1, len(r.cells)):
-                    set_cell_text(r.cells[c_i], str(dh.get(f"col_{c_i}") or "Faculty to enter"))
+                    set_cell_text(r.cells[c_i], _clean_dash(dh.get(f"col_{c_i}"), "--"))
             else:
                 for c in r.cells:
                     set_cell_text(c, "")
     else:
         if len(t32.rows) > 1:
-            set_cell_text(t32.rows[1].cells[1], "Faculty to enter: target %")
+            set_cell_text(t32.rows[1].cells[1], "--")
             for c in t32.rows[1].cells[2:]:
-                set_cell_text(c, "Faculty to enter: past pass % and target %")
+                set_cell_text(c, "--")
         if len(t32.rows) > 2:
-            set_cell_text(t32.rows[2].cells[1], "Faculty to enter: target topper marks")
+            set_cell_text(t32.rows[2].cells[1], "--")
             for c in t32.rows[2].cells[2:]:
-                set_cell_text(c, "Faculty to enter: past topper marks")
+                set_cell_text(c, "--")
         while len(t33.rows) > 3:
             remove_row(t33, len(t33.rows) - 1)
         if len(t33.rows) > 2:
-            set_cell_text(t33.rows[2].cells[0], "Faculty to enter: past academic year")
+            set_cell_text(t33.rows[2].cells[0], "--")
             for c in t33.rows[2].cells[1:]:
-                set_cell_text(c, "Faculty to enter: past pass % and target %")
+                set_cell_text(c, "--")
 
     # ==========================================
     # 4.a Textbooks (Table 36) & 4.b References (Table 38) & 4.c E-books (Table 40)
-    # Library availability defaults to "Faculty to confirm" (never "No" or "NA").
+    # Library availability defaults to "--" (faculty-only field).
     # ==========================================
     canonical_books = get_canonical_course_books(context)
     textbooks = canonical_books.get("textbooks") or []
@@ -893,10 +913,16 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     def _strip_suggested(s: str) -> str:
         return re.sub(r"\s*\(suggested\)\s*$", "", str(s or ""), flags=re.IGNORECASE).strip()
 
-    def _lib_confirm(val: Any) -> str:
+    def _lib_dash(val: Any) -> str:
         s = str(val or "").strip()
-        if not s or s.lower() in ("na", "none", "no", "-"):
-            return "Faculty to confirm"
+        if not s or s.lower() in ("na", "none", "no", "-") or s.lower().startswith("faculty to"):
+            return "--"
+        return s
+
+    def _clean_book_val(val: Any, fallback: str = "--") -> str:
+        s = str(val or "").strip()
+        if not s or s.lower() in ("na", "none", "n/a") or s.lower().startswith("faculty to"):
+            return fallback
         return s
 
     # Build clean unique textbooks list (deduplicate by parsed book title too)
@@ -923,40 +949,44 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             r = t36.rows[b_idx + 1]
             t_code = f"T{b_idx+1}"
             if isinstance(tb_item, dict):
-                tb_title = _strip_suggested(tb_item.get("title")) or "Faculty to enter: Textbook Title"
-                tb_url = tb_item.get("url") or extract_first_url(tb_title)
+                tb_title = _strip_suggested(tb_item.get("title")) or "--"
+                tb_url = strip_tracking_params(tb_item.get("url") or extract_first_url(tb_title) or "")
+                mods_val = _clean_book_val(tb_item.get("modules"), "") or map_text_to_module_numbers(tb_title, modules)
+                ed_val = _clean_book_val(tb_item.get("edition") or tb_item.get("year"), "--")
+                if tb_item.get("year") and str(tb_item.get("year")) not in ed_val and ed_val != "--":
+                    ed_val = f"{ed_val} ({tb_item['year']})"
                 set_cell_text(r.cells[0], t_code)
                 set_cell_hyperlink(r.cells[1], tb_title, tb_url, default=tb_title)
-                set_cell_text(r.cells[2], _safe_str(tb_item.get("authors") or tb_item.get("author"), "Faculty to confirm"))
+                set_cell_text(r.cells[2], _clean_book_val(tb_item.get("authors") or tb_item.get("author"), "--"))
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(tb_item.get("publisher"), "Faculty to confirm"))
+                    set_cell_text(r.cells[3], _clean_book_val(tb_item.get("publisher"), "--"))
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(tb_item.get("edition") or tb_item.get("year"), "Faculty to confirm"))
-                if len(r.cells) > 5:
-                    set_cell_text(r.cells[5], _safe_str(tb_item.get("modules"), all_mods_span))
-                if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], _lib_confirm(tb_item.get("available_in_library")))
-            else:
-                tb_url = extract_first_url(str(tb_item))
-                b_parsed = parse_textbook_citation(str(tb_item))
-                set_cell_text(r.cells[0], t_code)
-                set_cell_hyperlink(r.cells[1], _strip_suggested(b_parsed["title"]), tb_url, default=b_parsed["title"])
-                set_cell_text(r.cells[2], b_parsed["authors"] if b_parsed["authors"] != "NA" else "Faculty to confirm")
-                if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], b_parsed["publisher"] if b_parsed["publisher"] != "NA" else "Faculty to confirm")
-                if len(r.cells) > 4:
-                    ed_val = b_parsed["edition"] if b_parsed["edition"] != "NA" else (b_parsed["year"] if b_parsed["year"] != "NA" else "Faculty to confirm")
                     set_cell_text(r.cells[4], ed_val)
                 if len(r.cells) > 5:
-                    set_cell_text(r.cells[5], all_mods_span)
+                    set_cell_text(r.cells[5], mods_val)
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], "Faculty to confirm")
+                    set_cell_text(r.cells[6], _lib_dash(tb_item.get("available_in_library")))
+            else:
+                tb_url = extract_first_url(str(tb_item)) or ""
+                b_parsed = parse_textbook_citation(str(tb_item))
+                t_clean = _strip_suggested(b_parsed["title"])
+                set_cell_text(r.cells[0], t_code)
+                set_cell_hyperlink(r.cells[1], t_clean, tb_url, default=t_clean)
+                set_cell_text(r.cells[2], b_parsed["authors"] if b_parsed["authors"] != "NA" else "--")
+                if len(r.cells) > 3:
+                    set_cell_text(r.cells[3], b_parsed["publisher"] if b_parsed["publisher"] != "NA" else "--")
+                if len(r.cells) > 4:
+                    ed_val = b_parsed["edition"] if b_parsed["edition"] != "NA" else (b_parsed["year"] if b_parsed["year"] != "NA" else "--")
+                    set_cell_text(r.cells[4], ed_val)
+                if len(r.cells) > 5:
+                    set_cell_text(r.cells[5], map_text_to_module_numbers(t_clean, modules))
+                if len(r.cells) > 6:
+                    set_cell_text(r.cells[6], "--")
     else:
         r = t36.rows[1]
         set_cell_text(r.cells[0], "T1")
-        set_cell_text(r.cells[1], "Faculty to enter: Textbook Title")
-        for c_i in range(2, len(r.cells)):
-            set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "Faculty to enter")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # 4.b Reference Books (Table 38): prefer syllabus references first; deduplicate against textbooks
     t38 = doc.tables[38]
@@ -969,7 +999,6 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 continue
             if raw_t.lower() in seen_ref:
                 continue
-            # Avoid duplicating exact or prefix-matching textbook/reference titles from secondary verifier cache
             if references and src is not references:
                 low_t = raw_t.lower()
                 if low_t in seen_tb_titles or any(low_t in existing or existing in low_t for existing in (seen_tb_titles | seen_ref) if len(existing) >= 12):
@@ -988,38 +1017,42 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             r_code = f"R{b_idx+1}"
             set_cell_text(r.cells[0], r_code)
             if isinstance(item, dict):
-                r_title = _strip_suggested(item.get("title")) or "Faculty to enter: Reference Book"
-                r_url = item.get("url") or extract_first_url(r_title)
+                r_title = _strip_suggested(item.get("title")) or "--"
+                r_url = strip_tracking_params(item.get("url") or extract_first_url(r_title) or "")
+                mods_val = _clean_book_val(item.get("modules"), "") or map_text_to_module_numbers(r_title, modules)
+                ed_val = _clean_book_val(item.get("edition") or item.get("year"), "--")
+                if item.get("year") and str(item.get("year")) not in ed_val and ed_val != "--":
+                    ed_val = f"{ed_val} ({item['year']})"
                 set_cell_hyperlink(r.cells[1], r_title, r_url, default=r_title)
-                set_cell_text(r.cells[2], _safe_str(item.get("authors") or item.get("author"), "Faculty to confirm"))
+                set_cell_text(r.cells[2], _clean_book_val(item.get("authors") or item.get("author"), "--"))
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(item.get("publisher"), "Faculty to confirm"))
+                    set_cell_text(r.cells[3], _clean_book_val(item.get("publisher"), "--"))
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(item.get("edition") or item.get("year"), "Faculty to confirm"))
-                if len(r.cells) > 5:
-                    set_cell_text(r.cells[5], _safe_str(item.get("modules"), all_mods_span))
-                if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], _lib_confirm(item.get("available_in_library")))
-            else:
-                r_url = extract_first_url(str(item))
-                r_parsed = parse_textbook_citation(str(item))
-                set_cell_hyperlink(r.cells[1], _strip_suggested(r_parsed["title"]), r_url, default=r_parsed["title"])
-                set_cell_text(r.cells[2], r_parsed["authors"] if r_parsed["authors"] != "NA" else "Faculty to confirm")
-                if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], r_parsed["publisher"] if r_parsed["publisher"] != "NA" else "Faculty to confirm")
-                if len(r.cells) > 4:
-                    ed_val = r_parsed["edition"] if r_parsed["edition"] != "NA" else (r_parsed["year"] if r_parsed["year"] != "NA" else "Faculty to confirm")
                     set_cell_text(r.cells[4], ed_val)
                 if len(r.cells) > 5:
-                    set_cell_text(r.cells[5], all_mods_span)
+                    set_cell_text(r.cells[5], mods_val)
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], "Faculty to confirm")
+                    set_cell_text(r.cells[6], _lib_dash(item.get("available_in_library")))
+            else:
+                r_url = extract_first_url(str(item)) or ""
+                r_parsed = parse_textbook_citation(str(item))
+                t_clean = _strip_suggested(r_parsed["title"])
+                set_cell_hyperlink(r.cells[1], t_clean, r_url, default=t_clean)
+                set_cell_text(r.cells[2], r_parsed["authors"] if r_parsed["authors"] != "NA" else "--")
+                if len(r.cells) > 3:
+                    set_cell_text(r.cells[3], r_parsed["publisher"] if r_parsed["publisher"] != "NA" else "--")
+                if len(r.cells) > 4:
+                    ed_val = r_parsed["edition"] if r_parsed["edition"] != "NA" else (r_parsed["year"] if r_parsed["year"] != "NA" else "--")
+                    set_cell_text(r.cells[4], ed_val)
+                if len(r.cells) > 5:
+                    set_cell_text(r.cells[5], map_text_to_module_numbers(t_clean, modules))
+                if len(r.cells) > 6:
+                    set_cell_text(r.cells[6], "--")
     else:
         r = t38.rows[1]
         set_cell_text(r.cells[0], "R1")
-        set_cell_text(r.cells[1], "Faculty to enter: Reference Book Title")
-        for c_i in range(2, len(r.cells)):
-            set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "Faculty to enter")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # 4.c E-books (Table 40)
     t40 = doc.tables[40]
@@ -1036,92 +1069,78 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         for b_idx, eb in enumerate(ebooks):
             r = t40.rows[b_idx + 1]
             if isinstance(eb, dict):
-                eb_title_raw = _strip_suggested(eb.get("title")) or "Faculty to enter: E-book Title"
-                eb_url = eb.get("url") or eb.get("link") or extract_first_url(eb_title_raw)
+                eb_title_raw = _strip_suggested(eb.get("title")) or "--"
+                eb_url = strip_tracking_params(eb.get("url") or eb.get("link") or extract_first_url(eb_title_raw) or "")
+                mods_val = _clean_book_val(eb.get("modules"), "") or map_text_to_module_numbers(eb_title_raw, modules)
                 set_cell_text(r.cells[0], str(b_idx + 1))
                 set_cell_hyperlink(r.cells[1], eb_title_raw, eb_url, default=eb_title_raw)
-                set_cell_text(r.cells[2], _safe_str(eb.get("authors") or eb.get("author"), "Faculty to confirm"))
+                set_cell_text(r.cells[2], _clean_book_val(eb.get("authors") or eb.get("author"), "--"))
                 if len(r.cells) > 3:
-                    set_cell_text(r.cells[3], _safe_str(eb.get("publisher"), "Faculty to confirm"))
+                    set_cell_text(r.cells[3], _clean_book_val(eb.get("publisher"), "--"))
                 if len(r.cells) > 4:
-                    set_cell_text(r.cells[4], _safe_str(eb.get("edition"), "Online Edition"))
+                    set_cell_text(r.cells[4], _clean_book_val(eb.get("edition") or eb.get("year"), "Online Edition"))
                 if len(r.cells) > 5:
-                    set_cell_text(r.cells[5], _safe_str(eb.get("modules"), all_mods_span))
+                    set_cell_text(r.cells[5], mods_val)
                 if len(r.cells) > 6:
-                    if is_valid_http_url(eb_url) and str(eb.get("available_in_library") or "").strip().lower() in ("", "na", "no"):
-                        set_cell_hyperlink(r.cells[6], "Open E-Book Link", eb_url, default="Faculty to confirm")
-                    else:
-                        set_cell_text(r.cells[6], _lib_confirm(eb.get("available_in_library")))
+                    set_cell_text(r.cells[6], _lib_dash(eb.get("available_in_library")))
             else:
                 eb_str = _strip_suggested(str(eb))
-                eb_url = extract_first_url(eb_str)
+                eb_url = extract_first_url(eb_str) or ""
                 set_cell_text(r.cells[0], str(b_idx + 1))
                 set_cell_hyperlink(r.cells[1], eb_str, eb_url, default=eb_str)
                 for c_i in range(2, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "-")
+                    set_cell_text(r.cells[c_i], "--")
     else:
         r = t40.rows[1]
         set_cell_text(r.cells[0], "1")
-        set_cell_text(r.cells[1], "Faculty to enter: E-book Title & URL")
-        for c_i in range(2, len(r.cells)):
-            set_cell_text(r.cells[c_i], "Faculty to confirm" if c_i == 6 else "Faculty to enter")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
-    # 4.d Research Papers (Table 42) — >=5 verified papers (HTTP 200 DOI/URL), else verified + "Faculty to add"
+    # 4.d Research Papers (Table 42) — <= 5 verified journal/conference papers (never pad!)
     # ==========================================
     raw_papers = context.get("research_papers", []) or []
-    papers = [enrich_research_paper(p) for p in raw_papers if isinstance(p, dict) and str(p.get("paper_name") or p.get("title") or "").strip()]
+    papers = [enrich_research_paper(p) for p in raw_papers if isinstance(p, dict) and str(p.get("paper_name") or p.get("title") or "").strip()][:5]
     t42 = doc.tables[42]
-    target_p_rows = max(5, len(papers))
+    target_p_rows = max(1, len(papers))
     while len(t42.rows) - 2 < target_p_rows:
         clone_table_row(t42, len(t42.rows) - 1)
     while len(t42.rows) - 2 > target_p_rows and len(t42.rows) > 3:
         remove_row(t42, len(t42.rows) - 1)
-    for p_idx in range(target_p_rows):
-        r = t42.rows[p_idx + 2]
-        _allow_row_auto_height(r)
-        if p_idx < len(papers):
-            p = papers[p_idx]
+    if papers:
+        for p_idx, p in enumerate(papers):
+            r = t42.rows[p_idx + 2]
+            _allow_row_auto_height(r)
             p_title = str(p.get("paper_name") or p.get("title") or "").strip()
-            p_authors = str(p.get("authors") or "").strip()
-            p_url = p.get("url") or p.get("doi") or extract_first_url(str(p.get("journal") or ""))
+            p_authors = _clean_dash(p.get("authors"), "--")
+            p_url = strip_tracking_params(p.get("url") or p.get("doi") or extract_first_url(str(p.get("journal") or "")) or "")
             set_cell_hyperlink(r.cells[0], p_title, p_url, default=p_title)
-            set_cell_text(r.cells[1], _safe_str(p_authors, "Faculty to confirm"))
-            set_cell_text(r.cells[2], _safe_str(p.get("published_date") or p.get("year"), "Faculty to confirm"))
-            journal_raw = _safe_str(p.get("journal") or p.get("published_in"), "Faculty to confirm")
+            set_cell_text(r.cells[1], p_authors)
+            set_cell_text(r.cells[2], _clean_dash(p.get("published_date") or p.get("year"), "--"))
+            journal_raw = _clean_dash(p.get("journal") or p.get("published_in"), "--")
             set_cell_text(r.cells[3], friendly_link_label(journal_raw, p_url) if is_valid_http_url(p_url) and extract_first_url(journal_raw) else journal_raw)
             if len(r.cells) > 4:
-                set_cell_text(r.cells[4], _safe_str(p.get("problem_statement"), f"Investigate and apply methods from '{p_title}' to course problem scenarios."))
+                set_cell_text(r.cells[4], _clean_dash(p.get("problem_statement"), "--"))
             if len(r.cells) > 5:
-                if is_valid_http_url(p_url):
-                    link_lbl = "View Paper (DOI)" if "doi.org" in p_url.lower() else ("View Paper (arXiv)" if "arxiv.org" in p_url.lower() else "View Source Paper")
-                    set_cell_hyperlink(r.cells[5], link_lbl, p_url, default="Faculty to confirm")
-                else:
-                    set_cell_text(r.cells[5], _lib_confirm(p.get("available_in_library")))
-        else:
-            set_cell_text(r.cells[0], "Faculty to add: Verified recent research paper")
-            set_cell_text(r.cells[1], "Faculty to add: Authors")
-            set_cell_text(r.cells[2], "Faculty to add: Year")
-            set_cell_text(r.cells[3], "Faculty to add: Venue / Journal")
-            if len(r.cells) > 4:
-                set_cell_text(r.cells[4], "Faculty to add: Problem statement")
-            if len(r.cells) > 5:
-                set_cell_text(r.cells[5], "Faculty to add: DOI / URL")
+                set_cell_text(r.cells[5], _lib_dash(p.get("available_in_library")))
+    else:
+        r = t42.rows[2]
+        for cell in r.cells:
+            set_cell_text(cell, "--")
 
     # ==========================================
-    # 4.e Problem Statements (Table 44) — ONE concise line per verified paper + "✔" ticks per assessment plan
+    # 4.e Problem Statements (Table 44) — ONE <= 30-word student task per verified paper + "✔" ticks
     # ==========================================
     def _one_line_problem_stmt(raw_stmt: str, paper_title: str = "") -> str:
         s = " ".join(str(raw_stmt or "").split()).strip()
-        if not s or "full abstract/problem details not available" in s.lower() or s.lower().startswith("source paper:"):
+        if not s or "insufficient source" in s.lower() or s.lower().startswith("source paper:") or s.lower().startswith("faculty to"):
             if paper_title:
-                return f"Formulate and evaluate an engineering solution based on '{paper_title}' for {course_name}."
-            return "Faculty to add: One-line problem statement derived from verified paper."
-        # Take first complete sentence (<= 200 chars) so each row stays strictly one line
-        first_sent = re.split(r"(?<=[.!?])\s+", s)[0].strip()
-        if len(first_sent) > 200:
-            first_sent = first_sent[:197].rsplit(" ", 1)[0].rstrip(",;:") + "."
-        return first_sent
+                return f"Analyze and apply key methods from '{paper_title[:65]}' to a real {course_name} task."
+            return "--"
+        words = s.split()
+        if len(words) > 30:
+            s = " ".join(words[:28]).rstrip(",;:") + "."
+        return s
 
     t44 = doc.tables[44]
     p_stmts: List[Dict[str, Any]] = []
@@ -1143,7 +1162,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             p_stmts.append({
                 "statement": _one_line_problem_stmt(str(raw_s)),
                 "quiz": "✔" if (isinstance(ps, dict) and str(ps.get("used_in_quiz") or "").strip().lower() not in ("", "na", "no", "-")) else "",
-                "assignment": "✔",
+                "assignment": "✔" if has_theory else "",
                 "mini_project": "✔" if (has_practicals and idx % 2 == 0) else "",
                 "poster": "",
                 "test": "",
@@ -1168,12 +1187,12 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             if len(r.cells) > 6: set_cell_text(r.cells[6], ps["any_other"])
     else:
         r = t44.rows[2]
-        set_cell_text(r.cells[0], "Faculty to add: Problem statements derived from verified papers")
+        set_cell_text(r.cells[0], "--")
         for c_i in range(1, len(r.cells)):
             set_cell_text(r.cells[c_i], "")
 
     # ==========================================
-    # 4.f Companies (Table 46) & 4.g Guest Speakers (Table 48) — live URL/profile only, else "Faculty to enter"
+    # 4.f Companies (Table 46) & 4.g Guest Speakers (Table 48)
     # ==========================================
     raw_companies = context.get("companies") or context.get("industry_map") or []
     companies = [
@@ -1192,16 +1211,15 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         for c_idx, c in enumerate(companies):
             r = t46.rows[c_idx + 2]
             c_name_txt = _safe_str(c.get("name") or c.get("company") or c.get("company_or_domain"), "")
-            c_url = c.get("url") or c.get("website") or extract_first_url(c_name_txt)
+            c_url = strip_tracking_params(c.get("url") or c.get("website") or extract_first_url(c_name_txt) or "")
             set_cell_hyperlink(r.cells[0], c_name_txt, c_url, default=c_name_txt)
-            if len(r.cells) > 1: set_cell_text(r.cells[1], _lib_confirm(c.get("student_internship")))
-            if len(r.cells) > 2: set_cell_text(r.cells[2], _lib_confirm(c.get("student_placement")))
-            if len(r.cells) > 3: set_cell_text(r.cells[3], _lib_confirm(c.get("faculty_internship")))
+            if len(r.cells) > 1: set_cell_text(r.cells[1], _clean_dash(c.get("student_internship"), "--"))
+            if len(r.cells) > 2: set_cell_text(r.cells[2], _clean_dash(c.get("student_placement"), "--"))
+            if len(r.cells) > 3: set_cell_text(r.cells[3], _clean_dash(c.get("faculty_internship"), "--"))
     else:
         r = t46.rows[2]
-        set_cell_text(r.cells[0], "Faculty to enter: Target companies (with live website URL)")
-        for c_i in range(1, len(r.cells)):
-            set_cell_text(r.cells[c_i], "Faculty to enter")
+        for c_i in range(len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     raw_speakers = context.get("guest_speakers") or []
     speakers = [
@@ -1220,18 +1238,17 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     if speakers:
         for s_idx, s in enumerate(speakers):
             r = t48.rows[s_idx + 1]
-            s_url = s.get("reference_url") or s.get("url")
+            s_url = strip_tracking_params(s.get("reference_url") or s.get("url") or "")
             set_cell_hyperlink(r.cells[0], _safe_str(s.get("name"), ""), s_url, default=str(s.get("name")))
-            set_cell_text(r.cells[1], _safe_str(s.get("designation") or s.get("affiliation"), "Faculty to confirm"))
-            set_cell_text(r.cells[2], _safe_str(s.get("company") or s.get("organization"), "Faculty to confirm"))
+            set_cell_text(r.cells[1], _clean_dash(s.get("designation") or s.get("affiliation"), "--"))
+            set_cell_text(r.cells[2], _clean_dash(s.get("company") or s.get("organization"), "--"))
     else:
         r = t48.rows[1]
-        set_cell_text(r.cells[0], "Faculty to enter: Guest speaker name (with verified profile URL)")
-        set_cell_text(r.cells[1], "Faculty to enter: Designation")
-        set_cell_text(r.cells[2], "Faculty to enter: Organization / Company")
+        for c_i in range(len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
-    # 4.h Technical Competitions (Table 50) — MUST have a real date (never invent one!)
+    # 4.h Technical Competitions (Table 50) — 3 cols + 1-line relevance note under name; verified dates only
     # ==========================================
     raw_comps = context.get("technical_competitions") or context.get("competitions") or []
     competitions = []
@@ -1239,9 +1256,15 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if isinstance(comp, dict):
             c_name_v = str(comp.get("name") or "").strip()
             c_date = str(comp.get("date") or "").strip()
-            # Must have a real event date (containing a month or year/digits, never NA/TBD)
-            has_real_date = bool(c_date) and c_date.lower() not in ("na", "none", "tbd", "tba", "-", "annual") and bool(re.search(r"\d", c_date))
-            if c_name_v and has_real_date:
+            has_date_or_verified = bool(
+                (comp.get("verified") is True and c_date)
+                or (
+                    c_date
+                    and c_date.lower() not in ("na", "none", "tbd", "tba", "-", "annual")
+                    and (bool(re.search(r"\d", c_date)) or "official site" in c_date.lower() or "annually" in c_date.lower())
+                )
+            )
+            if c_name_v and has_date_or_verified:
                 competitions.append(comp)
     t50 = doc.tables[50]
     target_tc_rows = max(1, len(competitions))
@@ -1252,58 +1275,56 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     if competitions:
         for c_idx, comp in enumerate(competitions):
             r = t50.rows[c_idx + 1]
+            _allow_row_auto_height(r)
             comp_name = _safe_str(comp.get("name"), "")
-            comp_url = comp.get("url") or extract_first_url(comp_name)
-            set_cell_hyperlink(r.cells[0], comp_name, comp_url, default=comp_name)
-            set_cell_text(r.cells[1], _safe_str(comp.get("organized_by") or comp.get("organizer"), "Faculty to confirm"))
-            set_cell_text(r.cells[2], _safe_str(comp.get("date"), ""))
+            comp_url = strip_tracking_params(comp.get("url") or extract_first_url(comp_name) or "")
+            rel_note = str(comp.get("relevance") or "").strip()
+            suffix_txt = f"\nRelevance: {rel_note}" if rel_note else ""
+            set_cell_hyperlink(r.cells[0], comp_name, comp_url, suffix=suffix_txt, default=comp_name)
+            set_cell_text(r.cells[1], _clean_dash(comp.get("organized_by") or comp.get("organizer"), "--"))
+            set_cell_text(r.cells[2], _clean_dash(comp.get("date"), "Dates on official site"))
     else:
         r = t50.rows[1]
-        set_cell_text(r.cells[0], "Faculty to enter: Technical competition (with verified URL)")
-        set_cell_text(r.cells[1], "Faculty to enter: Organizer")
-        set_cell_text(r.cells[2], "Faculty to enter: Verified event date")
+        for c_i in range(len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
-    # 4.i University Collaborations (Table 52) — live URL only, else "Faculty to enter"
+    # 4.i Faculty at Top Schools (Table 52)
     # ==========================================
-    raw_unis = context.get("top_university_courses") or []
-    uni_courses = [
-        uc for uc in raw_unis
+    raw_fac_top = context.get("faculty_top_schools") or context.get("top_university_courses") or []
+    fac_top_list = [
+        uc for uc in raw_fac_top
         if isinstance(uc, dict)
         and is_valid_http_url(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")))
     ]
     t52 = doc.tables[52]
-    target_u_rows = max(1, len(uni_courses))
+    target_u_rows = max(1, len(fac_top_list))
     while len(t52.rows) - 2 < target_u_rows:
         clone_table_row(t52, len(t52.rows) - 1)
     while len(t52.rows) - 2 > target_u_rows and len(t52.rows) > 3:
         remove_row(t52, len(t52.rows) - 1)
-    if uni_courses:
-        for u_idx, uc in enumerate(uni_courses):
+    if fac_top_list:
+        for u_idx, uc in enumerate(fac_top_list):
             r = t52.rows[u_idx + 2]
-            uc_url = uc.get("url") or extract_first_url(str(uc.get("remarks") or ""))
-            set_cell_text(r.cells[0], _safe_str(uc.get("university"), "Faculty to confirm"))
-            set_cell_hyperlink(r.cells[1], _safe_str(uc.get("course_name"), "View Course"), uc_url, default="View Course")
-            set_cell_text(r.cells[2], _safe_str(uc.get("faculty"), "Faculty to enter: Instructor"))
+            uc_url = strip_tracking_params(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")) or "")
+            set_cell_text(r.cells[0], _clean_dash(uc.get("university"), "--"))
+            set_cell_hyperlink(r.cells[1], _clean_dash(uc.get("course_name"), "View Course"), uc_url, default="View Course")
+            set_cell_text(r.cells[2], _clean_dash(uc.get("faculty"), "--"))
             if len(r.cells) > 3:
-                set_cell_hyperlink(r.cells[3], "Course Materials", uc_url, default="Yes")
+                set_cell_hyperlink(r.cells[3], "Course Materials", uc_url, default="--")
             if len(r.cells) > 4:
-                set_cell_text(r.cells[4], _safe_str(uc.get("joint_research"), "Faculty to enter"))
+                set_cell_text(r.cells[4], _clean_book_val(uc.get("joint_research"), "--"))
             if len(r.cells) > 5:
-                set_cell_text(r.cells[5], _safe_str(uc.get("other"), "-"))
+                set_cell_text(r.cells[5], _clean_book_val(uc.get("other"), "--"))
     else:
         r = t52.rows[2]
-        set_cell_text(r.cells[0], "Faculty to enter: Top University")
-        set_cell_text(r.cells[1], "Faculty to enter: Equivalent Course & live URL")
-        set_cell_text(r.cells[2], "Faculty to enter: Faculty Name")
-        for c_i in range(3, len(r.cells)):
-            set_cell_text(r.cells[c_i], "Faculty to enter")
+        for c_i in range(len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
-    # 4.j Module Best Resource (Table 54) — ONE row per module, FULL titles, ticks from 4.a-4.d, remove "Mention the Tile"
+    # 4.j Module Best Resource (Table 54)
     # ==========================================
     t54 = doc.tables[54]
-    # Fix merged header row 0 ("Mention the Tile" -> clean heading) while preserving row 1 column names
     if len(t54.rows) > 0:
         for cell in unique_cells(t54.rows[0]):
             if "mention" in cell.text.lower() or "tile" in cell.text.lower():
@@ -1334,24 +1355,31 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if m_idx < len(modules):
             m_num = int(modules[m_idx].get("module_no") or (m_idx + 1))
             m_title = str(modules[m_idx].get("title") or f"Module {m_num}").strip()
-            tb_tick = ", ".join(tb_codes[:2]) if tb_codes else "Faculty to enter"
-            ref_tick = ", ".join(ref_codes[:2]) if ref_codes else "Faculty to enter"
+            tb_tick = ", ".join(tb_codes[:2]) if tb_codes else "--"
+            ref_tick = ", ".join(ref_codes[:2]) if ref_codes else "--"
             set_cell_text(r.cells[0], str(m_num))
-            set_cell_text(r.cells[1], m_title)  # Full module title, zero truncation
+            set_cell_text(r.cells[1], m_title)
             if len(r.cells) > 2: set_cell_text(r.cells[2], tb_tick)
             if len(r.cells) > 3: set_cell_text(r.cells[3], ref_tick)
-            if len(r.cells) > 4: set_cell_text(r.cells[4], "✔" if has_ebooks_4c else "")
-            if len(r.cells) > 5: set_cell_text(r.cells[5], "✔" if has_papers_4d else "")
-            if len(r.cells) > 6: set_cell_text(r.cells[6], "✔" if has_online_papers_4d else "")
-            if len(r.cells) > 7: set_cell_text(r.cells[7], "Faculty to confirm")
-            if len(r.cells) > 8: set_cell_text(r.cells[8], "Faculty to enter")
+            if len(r.cells) > 4: set_cell_text(r.cells[4], "✔" if has_ebooks_4c else "--")
+            if len(r.cells) > 5: set_cell_text(r.cells[5], "✔" if has_papers_4d else "--")
+            if len(r.cells) > 6: set_cell_text(r.cells[6], "✔" if has_online_papers_4d else "--")
+            if len(r.cells) > 7: set_cell_text(r.cells[7], "--")
+            if len(r.cells) > 8: set_cell_text(r.cells[8], "--")
         else:
             for cell in r.cells:
-                set_cell_text(cell, "")
+                set_cell_text(cell, "--")
 
     # ==========================================
-    # 4.k Top University Courses (Table 56) — live URL only, else "Faculty to enter"
+    # 4.k Top University Courses with >50% Content Overlap (Table 56)
     # ==========================================
+    raw_unis = context.get("top_university_courses") or []
+    uni_courses = [
+        uc for uc in raw_unis
+        if isinstance(uc, dict)
+        and is_valid_http_url(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")))
+        and (uc.get("overlap_pct") is None or float(uc.get("overlap_pct", 0)) > 50.0)
+    ]
     t56 = doc.tables[56]
     target_u56_rows = max(1, len(uni_courses))
     while len(t56.rows) - 1 < target_u56_rows:
@@ -1361,95 +1389,144 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     if uni_courses:
         for u_idx, uc in enumerate(uni_courses):
             r = t56.rows[u_idx + 1]
-            uc_url = uc.get("url") or extract_first_url(str(uc.get("remarks") or ""))
-            set_cell_text(r.cells[0], _safe_str(uc.get("university"), "Faculty to confirm"))
-            set_cell_hyperlink(r.cells[1], _safe_str(uc.get("course_name"), "View Course"), uc_url, default="View Course")
-            set_cell_text(r.cells[2], _safe_str(uc.get("faculty"), "Faculty to enter: Instructor"))
+            _allow_row_auto_height(r)
+            uc_url = strip_tracking_params(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")) or "")
+            set_cell_text(r.cells[0], _clean_dash(uc.get("university"), "--"))
+            set_cell_hyperlink(r.cells[1], _clean_dash(uc.get("course_name"), "View Course"), uc_url, default="View Course")
+            set_cell_text(r.cells[2], _clean_dash(uc.get("faculty"), "--"))
             if len(r.cells) > 3:
-                set_cell_text(r.cells[3], _safe_str(uc.get("date_of_delivery"), "Faculty to confirm"))
+                set_cell_text(r.cells[3], _clean_dash(uc.get("date_of_delivery"), "Dates on official site"))
             if len(r.cells) > 4:
-                set_cell_hyperlink(r.cells[4], _safe_str(uc.get("remarks") or "View Course Page", "View Course Page"), uc_url, default="View Course Page")
+                rem_txt = _clean_dash(uc.get("remarks"), "View Course Page")
+                set_cell_hyperlink(r.cells[4], rem_txt, uc_url, default=rem_txt)
     else:
         r = t56.rows[1]
-        set_cell_text(r.cells[0], "Faculty to enter: Top University")
-        set_cell_text(r.cells[1], "Faculty to enter: Equivalent Course & live URL")
-        set_cell_text(r.cells[2], "Faculty to enter: Faculty Name")
-        if len(r.cells) > 3: set_cell_text(r.cells[3], "Faculty to enter: Delivery Term")
-        if len(r.cells) > 4: set_cell_text(r.cells[4], "Faculty to enter: Live URL / Remarks")
+        for c_i in range(len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
-    # 4.l Certifications (Table 58), 4.m Faculty Training (Table 60), 4.n Best Practices (Table 62)
-    # Preserve 2-row merged headers; populate data row with "Faculty to enter: <field>" (not blank/NA)
+    # 4.l Certifications (Table 58) — Recommended/Completed split rows cleanly
     # ==========================================
     t58 = doc.tables[58]
-    while len(t58.rows) > 3:
+    cert_rows = [c for c in (context.get("certifications") or []) if isinstance(c, dict) and str(c.get("course") or "").strip()]
+    target_c58 = max(1, len(cert_rows))
+    while len(t58.rows) - 2 < target_c58:
+        clone_table_row(t58, len(t58.rows) - 1)
+    while len(t58.rows) - 2 > target_c58 and len(t58.rows) > 3:
         remove_row(t58, len(t58.rows) - 1)
-    if len(t58.rows) > 2:
-        t58_prompts = [
-            "Faculty to enter: Certification course",
-            "Faculty to enter: Certifying agency",
-            "Faculty to enter: Hours",
-            "Faculty to enter",
-            "Faculty to enter",
-            "Faculty to enter: Date",
-            "Faculty to enter: Proposed date",
-            "Faculty to enter: Remarks",
-        ]
-        for c_i, cell in enumerate(t58.rows[2].cells):
-            set_cell_text(cell, t58_prompts[c_i] if c_i < len(t58_prompts) else "Faculty to enter")
+    if cert_rows:
+        for c_idx, cr in enumerate(cert_rows):
+            r = t58.rows[c_idx + 2]
+            _allow_row_auto_height(r)
+            cr_url = strip_tracking_params(cr.get("url") or "")
+            set_cell_hyperlink(r.cells[0], str(cr.get("course") or "--"), cr_url, default=str(cr.get("course") or "--"))
+            if len(r.cells) > 1: set_cell_text(r.cells[1], _clean_dash(cr.get("agency"), "--"))
+            if len(r.cells) > 2: set_cell_text(r.cells[2], _clean_dash(cr.get("hours"), "--"))
+            if len(r.cells) > 3: set_cell_text(r.cells[3], _clean_book_val(cr.get("introductory"), "--"))
+            if len(r.cells) > 4: set_cell_text(r.cells[4], _clean_book_val(cr.get("advanced"), "--"))
+            if len(r.cells) > 5: set_cell_text(r.cells[5], _clean_book_val(cr.get("done_on"), "--"))
+            if len(r.cells) > 6: set_cell_text(r.cells[6], _clean_book_val(cr.get("proposed_on"), "--"))
+            if len(r.cells) > 7: set_cell_text(r.cells[7], _clean_dash(cr.get("remarks"), "--"))
+    else:
+        for cell in t58.rows[2].cells:
+            set_cell_text(cell, "--")
 
+    # ==========================================
+    # 4.m Faculty Refresher / Training (Table 60)
+    # ==========================================
     t60 = doc.tables[60]
-    while len(t60.rows) > 3:
+    ref_tr_rows = [c for c in (context.get("refresher_training") or []) if isinstance(c, dict) and str(c.get("course") or "").strip()]
+    target_r60 = max(1, len(ref_tr_rows))
+    while len(t60.rows) - 2 < target_r60:
+        clone_table_row(t60, len(t60.rows) - 1)
+    while len(t60.rows) - 2 > target_r60 and len(t60.rows) > 3:
         remove_row(t60, len(t60.rows) - 1)
-    if len(t60.rows) > 2:
-        t60_prompts = [
-            "Faculty to enter: Refresher / training course",
-            "Faculty to enter: Certifying agency",
-            "Faculty to enter: Done on",
-            "Faculty to enter: Proposed date",
-            "Faculty to enter: Remarks",
-        ]
-        for c_i, cell in enumerate(t60.rows[2].cells):
-            set_cell_text(cell, t60_prompts[c_i] if c_i < len(t60_prompts) else "Faculty to enter")
+    if ref_tr_rows:
+        for r_idx, rt in enumerate(ref_tr_rows):
+            r = t60.rows[r_idx + 2]
+            _allow_row_auto_height(r)
+            rt_url = strip_tracking_params(rt.get("url") or "")
+            set_cell_hyperlink(r.cells[0], str(rt.get("course") or "--"), rt_url, default=str(rt.get("course") or "--"))
+            if len(r.cells) > 1: set_cell_text(r.cells[1], _clean_dash(rt.get("agency"), "--"))
+            if len(r.cells) > 2: set_cell_text(r.cells[2], _clean_book_val(rt.get("done_on"), "--"))
+            if len(r.cells) > 3: set_cell_text(r.cells[3], _clean_book_val(rt.get("proposed_on"), "--"))
+            if len(r.cells) > 4: set_cell_text(r.cells[4], _clean_dash(rt.get("remarks"), "--"))
+    else:
+        for cell in t60.rows[2].cells:
+            set_cell_text(cell, "--")
 
+    # ==========================================
+    # 4.n Best Practices (Table 62) — up to 3 verified universities per item, else "--"
+    # ==========================================
     t62 = doc.tables[62]
+    bp_rows = [b for b in (context.get("best_practices") or []) if isinstance(b, dict)]
+    if not bp_rows:
+        bp_rows = [
+            {
+                "no": idx,
+                "item": it_name,
+                "univ_headers": ["Benchmark Institute 1", "Benchmark Institute 2", "Benchmark Institute 3"],
+                "univ_1": {"text": "--", "url": ""},
+                "univ_2": {"text": "--", "url": ""},
+                "univ_3": {"text": "--", "url": ""},
+            }
+            for idx, it_name in enumerate(BEST_PRACTICE_ITEMS, start=1)
+        ]
+
+    u_hdrs = (bp_rows[0].get("univ_headers") if bp_rows else None) or ["Benchmark Institute 1", "Benchmark Institute 2", "Benchmark Institute 3"]
     if len(t62.rows) > 1:
         set_cell_text(t62.rows[1].cells[0], "No.")
         set_cell_text(t62.rows[1].cells[1], "Item")
-        if len(t62.rows[1].cells) > 2: set_cell_text(t62.rows[1].cells[2], "Benchmark Institute 1")
-        if len(t62.rows[1].cells) > 3: set_cell_text(t62.rows[1].cells[3], "Benchmark Institute 2")
-        if len(t62.rows[1].cells) > 4: set_cell_text(t62.rows[1].cells[4], "Benchmark Institute 3")
-    while len(t62.rows) > 3:
+        for u_i in range(3):
+            if len(t62.rows[1].cells) > 2 + u_i:
+                set_cell_text(t62.rows[1].cells[2 + u_i], str(u_hdrs[u_i] if u_i < len(u_hdrs) else f"Benchmark Institute {u_i+1}"))
+
+    target_bp = max(1, len(bp_rows))
+    while len(t62.rows) - 2 < target_bp:
+        clone_table_row(t62, len(t62.rows) - 1)
+    while len(t62.rows) - 2 > target_bp and len(t62.rows) > 3:
         remove_row(t62, len(t62.rows) - 1)
-    if len(t62.rows) > 2:
-        set_cell_text(t62.rows[2].cells[0], "1")
-        set_cell_text(t62.rows[2].cells[1], "Faculty to enter: Best practice item")
-        for c_i in range(2, len(t62.rows[2].cells)):
-            set_cell_text(t62.rows[2].cells[c_i], "Faculty to enter: Best practice & live URL")
+    for b_idx, bp in enumerate(bp_rows):
+        r = t62.rows[b_idx + 2]
+        _allow_row_auto_height(r)
+        set_cell_text(r.cells[0], str(bp.get("no") or (b_idx + 1)))
+        set_cell_text(r.cells[1], str(bp.get("item") or BEST_PRACTICE_ITEMS[b_idx] if b_idx < len(BEST_PRACTICE_ITEMS) else "--"))
+        for u_i, key_u in enumerate(("univ_1", "univ_2", "univ_3")):
+            if len(r.cells) > 2 + u_i:
+                val_u = bp.get(key_u)
+                if isinstance(val_u, dict):
+                    u_txt = str(val_u.get("text") or "--").strip()
+                    u_url = strip_tracking_params(val_u.get("url") or "")
+                    if is_valid_http_url(u_url) and u_txt != "--":
+                        set_cell_hyperlink(r.cells[2 + u_i], u_txt, u_url, default=u_txt)
+                    else:
+                        set_cell_text(r.cells[2 + u_i], u_txt or "--")
+                else:
+                    set_cell_text(r.cells[2 + u_i], _clean_book_val(val_u, "--"))
 
     # ==========================================
     # 4.o NPTEL / YouTube / Web Links (Table 64) & 4.p MOOC Courses (Table 66)
-    # Verified HTTP 200 links ONLY, rendered as real clickable Word hyperlinks; NO interview pages!
+    # Verified HTTP 200 links ONLY, rendered as real clickable Word hyperlinks; NO search/listing pages!
     # ==========================================
     t64 = doc.tables[64]
     web_links: List[Dict[str, Any]] = []
     seen_wl_urls: set = set()
     for wl in (context.get("web_links") or []):
         if isinstance(wl, dict):
-            u = str(wl.get("url") or extract_first_url(str(wl.get("website") or "")) or "").strip()
+            u = strip_tracking_params(str(wl.get("url") or extract_first_url(str(wl.get("website") or "")) or "").strip())
             t_lbl = str(wl.get("title") or wl.get("website") or u).strip()
-            if is_valid_http_url(u) and not is_uploaded_notes_or_test_file(f"{t_lbl} {u}") and u.lower() not in seen_wl_urls:
-                web_links.append({"title": t_lbl, "url": u, "modules": _safe_str(wl.get("modules"), all_mods_span)})
+            if is_valid_http_url(u) and not is_uploaded_notes_or_test_file(f"{t_lbl} {u}") and not is_search_or_listing_url(u) and u.lower() not in seen_wl_urls:
+                web_links.append({"title": t_lbl, "url": u, "modules": _clean_book_val(wl.get("modules"), "") or map_text_to_module_numbers(t_lbl, modules)})
                 seen_wl_urls.add(u.lower())
         elif isinstance(wl, str) and wl.strip():
-            u = extract_first_url(wl.strip())
-            if u and not is_uploaded_notes_or_test_file(wl) and u.lower() not in seen_wl_urls:
-                web_links.append({"title": wl.strip(), "url": u, "modules": all_mods_span})
+            u = extract_first_url(wl.strip()) or ""
+            if u and not is_uploaded_notes_or_test_file(wl) and not is_search_or_listing_url(u) and u.lower() not in seen_wl_urls:
+                web_links.append({"title": wl.strip(), "url": u, "modules": map_text_to_module_numbers(wl, modules)})
                 seen_wl_urls.add(u.lower())
     for oref in online_refs_from_syllabus:
-        o_url = extract_first_url(str(oref))
-        if o_url and not is_uploaded_notes_or_test_file(str(oref)) and o_url.lower() not in seen_wl_urls:
-            web_links.append({"title": str(oref), "url": o_url, "modules": all_mods_span})
+        o_url = extract_first_url(str(oref)) or ""
+        if o_url and not is_uploaded_notes_or_test_file(str(oref)) and not is_search_or_listing_url(o_url) and o_url.lower() not in seen_wl_urls:
+            web_links.append({"title": str(oref), "url": o_url, "modules": map_text_to_module_numbers(str(oref), modules)})
             seen_wl_urls.add(o_url.lower())
 
     target_wl_rows = max(1, len(web_links))
@@ -1466,7 +1543,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     else:
         r = t64.rows[1]
         set_cell_text(r.cells[0], "1")
-        set_cell_text(r.cells[1], "Faculty to enter: Verified NPTEL / YouTube link (HTTP 200)")
+        set_cell_text(r.cells[1], "--")
         set_cell_text(r.cells[2], all_mods_span)
 
     raw_moocs = context.get("mooc_courses") or context.get("mooc_recommendations") or []
@@ -1474,22 +1551,28 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     seen_m_urls: set = set()
     for m in raw_moocs:
         if isinstance(m, dict):
-            m_url = str(m.get("url") or m.get("link") or extract_first_url(str(m.get("title") or "")) or "").strip()
+            m_url = strip_tracking_params(str(m.get("url") or m.get("link") or extract_first_url(str(m.get("title") or "")) or "").strip())
             m_lbl = str(m.get("title") or m.get("name") or m.get("link") or m_url).strip()
-            if is_valid_http_url(m_url) and not is_uploaded_notes_or_test_file(f"{m_lbl} {m_url}") and m_url.lower() not in seen_m_urls:
+            if (
+                is_valid_http_url(m_url)
+                and not is_uploaded_notes_or_test_file(f"{m_lbl} {m_url}")
+                and not is_search_or_listing_url(m_url)
+                and not is_listing_title(m_lbl)
+                and m_url.lower() not in seen_m_urls
+            ):
                 seen_m_urls.add(m_url.lower())
                 moocs.append({
                     "title": m_lbl,
                     "url": m_url,
-                    "conducted_by": _safe_str(m.get("conducted_by") or m.get("platform"), "Faculty to confirm"),
-                    "duration": _safe_str(m.get("duration"), "Faculty to confirm"),
-                    "certificate": _safe_str(m.get("certificate"), "Y"),
+                    "conducted_by": _clean_dash(m.get("conducted_by") or m.get("platform"), "--"),
+                    "duration": _clean_dash(m.get("duration"), "--"),
+                    "certificate": _clean_dash(m.get("certificate"), "--"),
                 })
         elif isinstance(m, str) and m.strip():
-            m_url = extract_first_url(m)
-            if m_url and not is_uploaded_notes_or_test_file(m) and m_url.lower() not in seen_m_urls:
+            m_url = extract_first_url(m) or ""
+            if m_url and not is_uploaded_notes_or_test_file(m) and not is_search_or_listing_url(m_url) and not is_listing_title(m) and m_url.lower() not in seen_m_urls:
                 seen_m_urls.add(m_url.lower())
-                moocs.append({"title": m.strip(), "url": m_url, "conducted_by": "Faculty to confirm", "duration": "Faculty to confirm", "certificate": "Y"})
+                moocs.append({"title": m.strip(), "url": m_url, "conducted_by": "--", "duration": "--", "certificate": "--"})
 
     t66 = doc.tables[66]
     target_mooc_rows = max(1, len(moocs))
@@ -1508,10 +1591,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     else:
         r = t66.rows[1]
         set_cell_text(r.cells[0], "1")
-        set_cell_text(r.cells[1], "Faculty to enter: Verified MOOC course & HTTP 200 URL")
-        set_cell_text(r.cells[2], "Faculty to enter: Platform / University")
-        set_cell_text(r.cells[3], "Faculty to enter: Duration")
-        set_cell_text(r.cells[4], "Y")
+        for c_i in range(1, len(r.cells)):
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
     # 5 Consolidated Lesson Plan (Table 68 Dates & Table 69 Topics)
@@ -1520,10 +1601,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     sem_duration = context.get("semester_duration") or {}
     if len(t68.rows) > 0 and len(t68.rows[0].cells) >= 3:
         set_cell_text(t68.rows[0].cells[2], "To (date/month/year)")
-    from_d = str(sem_duration.get("from_date") or "").strip()
-    to_d = str(sem_duration.get("to_date") or "").strip()
-    set_cell_text(t68.rows[1].cells[1], from_d if (from_d and from_d.lower() != "na") else "Faculty to enter: Semester start date")
-    set_cell_text(t68.rows[1].cells[2], to_d if (to_d and to_d.lower() != "na") else "Faculty to enter: Semester end date")
+    from_d = _clean_dash(sem_duration.get("from_date"), "--")
+    to_d = _clean_dash(sem_duration.get("to_date"), "--")
+    set_cell_text(t68.rows[1].cells[1], from_d)
+    set_cell_text(t68.rows[1].cells[2], to_d)
     set_cell_text(t68.rows[1].cells[3], str(sem_duration.get("total_weeks") or "15"))
 
     t69 = doc.tables[69]
@@ -1621,7 +1702,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(r.cells[5], str(a.get("submit_week", "")))
         else:
             set_cell_text(r.cells[0], "1")
-            set_cell_text(r.cells[1], "Faculty to enter: Assignment details")
+            set_cell_text(r.cells[1], "--")
             for c_i in range(2, len(r.cells)):
                 set_cell_text(r.cells[c_i], "")
 
@@ -1724,7 +1805,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         r = t82.rows[1]
         set_cell_text(r.cells[0], "1")
         for c_i in range(1, len(r.cells)):
-            set_cell_text(r.cells[c_i], "Faculty to enter: Pedagogical activity")
+            set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
     # 11 & 12 V-refer Upload Records (Tables 83, 85) & Signatures (Table 86)
@@ -1736,14 +1817,14 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(tbl_u.rows[1].cells[0], "1")
             set_cell_text(tbl_u.rows[1].cells[1], program)
             set_cell_text(tbl_u.rows[1].cells[2], f"{course_name} ({course_code})")
-            set_cell_text(tbl_u.rows[1].cells[3], "Faculty to confirm")
-            set_cell_text(tbl_u.rows[1].cells[4], "Faculty to enter")
+            set_cell_text(tbl_u.rows[1].cells[3], "--")
+            set_cell_text(tbl_u.rows[1].cells[4], "--")
 
     t86 = doc.tables[86]
     if faculty_name:
         set_cell_text(t86.rows[0].cells[0], f"Faculty 1: {faculty_name}")
     else:
-        set_cell_text(t86.rows[0].cells[0], "Faculty 1: Faculty to enter")
+        set_cell_text(t86.rows[0].cells[0], "Faculty 1: --")
 
     # ==========================================
     # Annexure: Assessment Criteria (Table 88) — identical to Detailed Syllabus Table 8

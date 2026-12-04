@@ -75,15 +75,15 @@ def test_phase_d_section_4_resources_and_links(tmp_path: Path):
     fill_aap_template(ctx, out)
     doc = docx.Document(str(out))
 
-    # 1. 4.a & 4.b Library availability = "Faculty to confirm" (never "No" or "NA")
-    assert doc.tables[36].rows[1].cells[6].text.strip() == "Faculty to confirm"
-    assert doc.tables[38].rows[1].cells[6].text.strip() == "Faculty to confirm"
+    # 1. 4.a & 4.b Library availability = "--" (never "No" or "NA" or "Faculty to confirm")
+    assert doc.tables[36].rows[1].cells[6].text.strip() == "--"
+    assert doc.tables[38].rows[1].cells[6].text.strip() == "--"
 
-    # 2. 4.d Research papers: 2 verified + 3 "Faculty to add" rows = 5 total data rows
+    # 2. 4.d Research papers: 2 verified papers kept (never padded with "Faculty to add")
     t42 = doc.tables[42]
-    assert len(t42.rows) == 7  # 2 headers + 5 rows
+    assert len(t42.rows) == 4  # 2 headers + 2 verified papers
     assert "UNIX Time-Sharing" in t42.rows[2].cells[0].text
-    assert "Faculty to add" in t42.rows[4].cells[0].text
+    assert "faculty to" not in "\n".join(c.text for r in t42.rows for c in r.cells).lower()
 
     # 3. 4.e Problem statements: one-line each + "✔" ticks (no NA)
     t44 = doc.tables[44]
@@ -109,11 +109,12 @@ def test_phase_d_section_4_resources_and_links(tmp_path: Path):
     assert t54.rows[2].cells[5].text.strip() == "✔"  # Journal papers present
     assert t54.rows[2].cells[6].text.strip() == "✔"  # E-Journal DOI links present
 
-    # 6. 4.l/4.m/4.n headers preserved & data row says "Faculty to enter"
+    # 6. 4.l/4.m/4.n headers preserved & empty cells show "--" (never "Faculty to enter")
     assert "Course" in doc.tables[58].rows[0].cells[0].text
-    assert "Faculty to enter" in doc.tables[58].rows[2].cells[0].text
-    assert "Faculty to enter" in doc.tables[60].rows[2].cells[0].text
-    assert "Faculty to enter" in doc.tables[62].rows[2].cells[1].text
+    assert doc.tables[58].rows[2].cells[0].text.strip() == "--"
+    assert doc.tables[60].rows[2].cells[0].text.strip() == "--"
+    assert doc.tables[62].rows[2].cells[1].text.strip() != ""
+    assert "faculty to" not in doc.tables[62].rows[2].cells[1].text.lower()
 
     # 7. 4.o & 4.p: interview page excluded, real clickable Word hyperlinks present
     t64_txt = "\n".join(c.text for r in doc.tables[64].rows for c in r.cells)

@@ -17,6 +17,7 @@ from app.services.generators.base_generator import (
     scrub_template_residuals,
     get_canonical_modules,
     parse_textbook_citation,
+    format_book_citation,
     is_uploaded_notes_or_test_file,
     deduplicate_course_code,
     get_shared_mapping_data,
@@ -251,11 +252,11 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
                 stmt = str(co.get("statement") or co.get("text") or "").strip()
                 bloom_verb = classify_bloom_from_verb(stmt, str(co.get("blooms_level") or co.get("bloom_level") or ""))
                 set_cell_text(t2.rows[r_idx].cells[0], str(co.get("co_id") or co.get("code") or f"CO{idx+1}").strip().upper())
-                set_cell_text(t2.rows[r_idx].cells[1], stmt or "Faculty to enter: Course Outcome statement")
+                set_cell_text(t2.rows[r_idx].cells[1], stmt or "--")
                 set_cell_text(t2.rows[r_idx].cells[2], bloom_verb)
     else:
         set_cell_text(t2.rows[1].cells[0], "-")
-        set_cell_text(t2.rows[1].cells[1], "Faculty to enter: Course Outcomes")
+        set_cell_text(t2.rows[1].cells[1], "--")
         set_cell_text(t2.rows[1].cells[2], "-")
 
     # Table 3: Detailed Syllabus Table — 5 columns including "CO's Mapped" (matching R24NEP_PCIT03T)
@@ -298,7 +299,7 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
                 m_hrs = int(m.get("hours") or 0)
                 tot_hours += m_hrs
                 topics_list = m.get("topics") or []
-                content_desc = m.get("content") or (", ".join(topics_list) if topics_list else "Faculty to enter: Module topics")
+                content_desc = m.get("content") or (", ".join(topics_list) if topics_list else "--")
                 self_learn = str(m.get("self_learning_topics") or "").strip()
                 if self_learn and "self-learning" not in content_desc.lower():
                     content_full = f"{content_desc}\nSelf-Learning Topics: {self_learn}"
@@ -313,8 +314,8 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     else:
         if len(t3.rows) > 2:
             set_cell_text(t3.rows[1].cells[0], "1")
-            set_cell_text(t3.rows[1].cells[1], "Faculty to enter: Module Name")
-            set_cell_text(t3.rows[1].cells[2], "Faculty to enter: Module Content")
+            set_cell_text(t3.rows[1].cells[1], "--")
+            set_cell_text(t3.rows[1].cells[2], "--")
             set_cell_text(t3.rows[1].cells[3], "0")
             set_cell_text(t3.rows[1].cells[4], "")
 
@@ -486,40 +487,51 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
     ref_start = _find_heading_idx("reference books", 47) + 1
     onl_start = _find_heading_idx("online reference", 51) + 1
 
-    # Textbooks: up to 6 slots (target 3 real textbooks; never fabricate)
+    # Textbooks: up to 6 slots (identical to AAP 4.a, clickable hyperlink when URL verified)
     for idx in range(6):
         p_idx = tb_start + idx
         if p_idx < len(doc.paragraphs):
+            p = doc.paragraphs[p_idx]
             if idx < len(clean_textbooks):
-                raw_tb = clean_textbooks[idx]
-                clean_tb = re.sub(r"^[•\-\*\s\d\.]+", "", str(raw_tb)).strip()
-                doc.paragraphs[p_idx].text = f"{idx+1}. {clean_tb}"
+                b_title, b_cit, b_url = format_book_citation(clean_textbooks[idx])
+                p.text = ""
+                p.add_run(f"{idx+1}. ")
+                if b_url:
+                    add_hyperlink(p, b_url, b_title)
+                    rest = b_cit.replace(b_title, "").strip(" ,-")
+                    if rest:
+                        p.add_run(f" — {rest}")
+                else:
+                    p.add_run(b_cit)
             elif idx == 0 and not clean_textbooks:
-                doc.paragraphs[p_idx].text = "Faculty to enter: Textbooks (target 3)"
+                p.text = "--"
             else:
-                doc.paragraphs[p_idx].text = ""
+                p.text = ""
 
-    # Reference Books: target 3-4 real reference books (insert extra paragraph if 4th exists)
+    # Reference Books: target 3-4 real reference books (identical to AAP 4.b, clickable hyperlink when URL verified)
     ref_entries = clean_references[:4]
     for idx in range(3):
         p_idx = ref_start + idx
         if p_idx < len(doc.paragraphs):
+            p = doc.paragraphs[p_idx]
             if idx < len(ref_entries):
-                raw_ref = ref_entries[idx]
-                if isinstance(raw_ref, dict):
-                    parts = [p for p in [raw_ref.get("authors"), raw_ref.get("title"), raw_ref.get("edition"), raw_ref.get("publisher"), raw_ref.get("year")] if p and str(p).strip() not in ("", "NA")]
-                    clean_ref = ", ".join(str(p).strip() for p in parts)
+                r_title, r_cit, r_url = format_book_citation(ref_entries[idx])
+                p.text = ""
+                p.add_run(f"{idx+1}. ")
+                if r_url:
+                    add_hyperlink(p, r_url, r_title)
+                    rest = r_cit.replace(r_title, "").strip(" ,-")
+                    if rest:
+                        p.add_run(f" — {rest}")
                 else:
-                    clean_ref = re.sub(r"^[•\-\*\s\d\.]+", "", str(raw_ref)).strip()
-                doc.paragraphs[p_idx].text = f"{idx+1}. {clean_ref}"
+                    p.add_run(r_cit)
             elif idx == 0 and not ref_entries:
-                doc.paragraphs[p_idx].text = "Faculty to enter: Reference books (target 3-4)"
+                p.text = "--"
             else:
-                doc.paragraphs[p_idx].text = ""
+                p.text = ""
     if len(ref_entries) > 3 and ref_start + 2 < len(doc.paragraphs):
-        raw_ref4 = ref_entries[3]
-        clean_ref4 = re.sub(r"^[•\-\*\s\d\.]+", "", str(raw_ref4)).strip()
-        insert_paragraph_after(doc.paragraphs[ref_start + 2], f"4. {clean_ref4}")
+        _, r_cit4, _ = format_book_citation(ref_entries[3])
+        insert_paragraph_after(doc.paragraphs[ref_start + 2], f"4. {r_cit4}")
 
     # Re-locate Online Reference heading in case a 4th reference book was inserted
     onl_start = _find_heading_idx("online reference", 51) + 1
@@ -533,7 +545,7 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
                 p.add_run(f"{idx+1}. ")
                 add_hyperlink(p, entry["url"], entry["title"])
             elif idx == 0 and not verified_online:
-                p.text = "Faculty to enter: Online reference material (target 3 verified HTTP 200 links)"
+                p.text = "--"
             else:
                 p.text = ""
 

@@ -11,7 +11,7 @@ from docx.table import Table, _Row, _Cell
 from docx.text.paragraph import Paragraph
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit, parse_qsl, urlencode
 
 # Common search paths for templates
 TEMPLATE_CANDIDATES = [
@@ -75,11 +75,36 @@ def unique_cells(row: _Row) -> List[_Cell]:
 _URL_RE = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
 
 
+_TRACKING_PARAM_EXACT = {"msockid", "gclid", "fbclid", "mc_cid", "mc_eid", "ref_src", "_hsenc", "_hsmi"}
+
+
+def strip_tracking_params(url: Any) -> str:
+    """Removes tracking query params (utm_*, msockid, gclid, fbclid, etc.) from a URL."""
+    if not isinstance(url, str):
+        return ""
+    u = url.strip()
+    if not u:
+        return ""
+    try:
+        parts = urlsplit(u)
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            return u
+        filtered = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_PARAM_EXACT
+        ]
+        new_query = urlencode(filtered, doseq=True)
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+    except Exception:
+        return u
+
+
 def is_valid_http_url(url: Any) -> bool:
     """Returns True strictly when `url` is a syntactically valid http(s) URL with a real host."""
     if not isinstance(url, str):
         return False
-    u = url.strip()
+    u = strip_tracking_params(url)
     if not u:
         return False
     try:
@@ -90,13 +115,13 @@ def is_valid_http_url(url: Any) -> bool:
 
 
 def extract_first_url(text: Any) -> Optional[str]:
-    """Extracts the first valid http(s) URL from a string, or returns None."""
+    """Extracts the first valid http(s) URL from a string, stripped of tracking params, or None."""
     if not isinstance(text, str):
         return None
     m = _URL_RE.search(text)
     if not m:
         return None
-    candidate = m.group(0).rstrip(".,;:")
+    candidate = strip_tracking_params(m.group(0).rstrip(".,;:"))
     return candidate if is_valid_http_url(candidate) else None
 
 
@@ -145,6 +170,7 @@ def add_hyperlink(
 
     Only adds a link when `url` is a valid http(s) URL. Never fabricates URLs.
     """
+    url = strip_tracking_params(url)
     if not is_valid_http_url(url):
         if display_text:
             r = paragraph.add_run(display_text)
@@ -155,7 +181,7 @@ def add_hyperlink(
         return False
 
     label = (display_text or "").strip() or friendly_link_label(None, url)
-    r_id = paragraph.part.relate_to(url.strip(), RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+    r_id = paragraph.part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
 
     hyperlink = OxmlElement("w:hyperlink")
     hyperlink.set(qn("r:id"), r_id)
@@ -221,7 +247,7 @@ def set_cell_hyperlink(
     preserving the cell's font style. Falls back cleanly to plain text when no valid URL exists.
     """
     fname, fsize = _extract_run_style(cell)
-    clean_url = url.strip() if isinstance(url, str) else ""
+    clean_url = strip_tracking_params(url) if isinstance(url, str) else ""
     if not is_valid_http_url(clean_url):
         fallback = f"{prefix}{display_text}{suffix}".strip() or default
         set_cell_text(cell, fallback, default=default)
@@ -468,9 +494,9 @@ def normalize_vertical_subvertical(raw_vertical: Any, course_code: str = "") -> 
     return "PC_PCC"
 
 
-def format_course_code_name_list(items: Any, field_label: str) -> str:
+def format_course_code_name_list(items: Any, field_label: str, *, empty_default: str = "--") -> str:
     """Formats prerequisites / future courses strictly as 'CODE (Course Name)'.
-    Returns 'Faculty to enter: <field_label>' when missing (never 'NA').
+    Returns `empty_default` (default '--') when missing.
     """
     formatted: List[str] = []
 
@@ -522,7 +548,7 @@ def format_course_code_name_list(items: Any, field_label: str) -> str:
         if x.lower() not in seen:
             seen.add(x.lower())
             uniq.append(x)
-    return ", ".join(uniq) if uniq else f"Faculty to enter: {field_label}"
+    return ", ".join(uniq) if uniq else empty_default
 
 
 def replace_in_paragraph(paragraph: Paragraph, placeholder: str, replacement: str) -> bool:
@@ -1283,25 +1309,45 @@ def get_canonical_course_books(context: Dict[str, Any]) -> Dict[str, List[Any]]:
 
     if not extracted_tb:
         raw_tb = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
-        raw_ref = context.get("references") or context.get("reference_books") or (context.get("parsed_syllabus") or {}).get("references") or []
+        raw_ref = context.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+        # If raw_ref came from plain strings while context.get("reference_books") has verified dicts, prefer dicts
+        vb_refs = [x for x in (context.get("reference_books") or []) if isinstance(x, dict) and x.get("url")]
+        if vb_refs and raw_ref and not any(isinstance(x, dict) and x.get("url") for x in raw_ref):
+            raw_ref = context.get("reference_books") or raw_ref
         for b in raw_tb:
-            b_str = str(b.get("title") if isinstance(b, dict) else b).strip()
-            if b_str and not is_uploaded_notes_or_test_file(b_str):
-                if any(k in b_str.lower() for k in ("http://", "https://", "www.")):
-                    extracted_online.append(b_str)
+            if isinstance(b, dict):
+                b_title = str(b.get("title") or "").strip()
+                b_url = strip_tracking_params(b.get("url") or "")
+                if not b_title or is_uploaded_notes_or_test_file(f"{b_title} {b_url}"):
+                    continue
+                if b_url and is_valid_http_url(b_url) and not b.get("authors") and not b.get("author"):
+                    extracted_online.append(f"{b_title}: {b_url}")
                 else:
-                    extracted_tb.append(b_str)
+                    clean_b = dict(b)
+                    if b_url:
+                        clean_b["url"] = b_url
+                    extracted_tb.append(clean_b)
+            else:
+                b_str = str(b).strip()
+                if b_str and not is_uploaded_notes_or_test_file(b_str):
+                    if any(k in b_str.lower() for k in ("http://", "https://", "www.")) and parse_textbook_citation(b_str).get("authors") in ("", "NA", None):
+                        extracted_online.append(b_str)
+                    else:
+                        extracted_tb.append(b_str)
 
         for r in raw_ref:
             if isinstance(r, dict):
                 r_title = str(r.get("title") or "").strip()
-                r_url = str(r.get("url") or "").strip()
+                r_url = strip_tracking_params(r.get("url") or "")
                 if is_uploaded_notes_or_test_file(f"{r_title} {r_url}"):
                     continue
-                if r_url and is_valid_http_url(r_url) and not r.get("authors"):
+                if r_url and is_valid_http_url(r_url) and not r.get("authors") and not r.get("author"):
                     extracted_online.append(f"{r_title}: {r_url}" if r_title else r_url)
                 elif r_title:
-                    extracted_ref.append(r)
+                    clean_r = dict(r)
+                    if r_url:
+                        clean_r["url"] = r_url
+                    extracted_ref.append(clean_r)
             else:
                 r_str = str(r).strip()
                 if not r_str or is_uploaded_notes_or_test_file(r_str):
@@ -1311,6 +1357,17 @@ def get_canonical_course_books(context: Dict[str, Any]) -> Dict[str, List[Any]]:
                 else:
                     extracted_ref.append(r_str)
 
+    # Also keep explicit verified reference_books / ebooks when context["references"] wasn't merged
+    if not extracted_ref:
+        for r in (context.get("reference_books") or []):
+            if isinstance(r, dict) and str(r.get("title") or "").strip():
+                clean_r = dict(r)
+                if clean_r.get("url"):
+                    clean_r["url"] = strip_tracking_params(clean_r["url"])
+                extracted_ref.append(clean_r)
+            elif isinstance(r, str) and r.strip() and not is_uploaded_notes_or_test_file(r):
+                extracted_ref.append(r.strip())
+
     # Filter out any interview-question pages from online references as well
     extracted_online = [x for x in extracted_online if not is_uploaded_notes_or_test_file(x)]
 
@@ -1319,6 +1376,25 @@ def get_canonical_course_books(context: Dict[str, Any]) -> Dict[str, List[Any]]:
         "reference_books": extracted_ref,
         "online_references": extracted_online,
     }
+
+
+def format_book_citation(book: Any) -> Tuple[str, str, Optional[str]]:
+    """Returns (title, formatted_citation, clean_url) for a dict or string book entry."""
+    if isinstance(book, dict):
+        title = re.sub(r"\s*\(suggested\)\s*$", "", str(book.get("title") or "").strip(), flags=re.IGNORECASE)
+        authors = str(book.get("authors") or book.get("author") or "").strip()
+        edition = str(book.get("edition") or "").strip()
+        publisher = str(book.get("publisher") or "").strip()
+        year = str(book.get("year") or "").strip()
+        url = strip_tracking_params(book.get("url") or "")
+        parts = [p for p in [authors, title, edition, publisher, year] if p and p.upper() != "NA" and p != "--"]
+        citation = ", ".join(parts) if parts else title
+        return title, citation, (url if is_valid_http_url(url) else None)
+    raw = re.sub(r"^[•\-\*\s\d\.]+", "", str(book or "")).strip()
+    url = extract_first_url(raw)
+    parsed = parse_textbook_citation(raw)
+    title = re.sub(r"\s*\(suggested\)\s*$", "", str(parsed.get("title") or raw).strip(), flags=re.IGNORECASE)
+    return title, raw, url
 
 
 def get_verified_online_references(context: Dict[str, Any], target_count: int = 3) -> List[Dict[str, str]]:
@@ -1489,7 +1565,7 @@ def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict
                     "week": str(item.get("week") or ((idx // 3) + 1)),
                     "lec": str(item.get("lec") or (idx + 1)),
                     "mod": str(item.get("mod") or f"M{(idx // 3) + 1}"),
-                    "topic": str(item.get("topic") or "Faculty to enter: Topic"),
+                    "topic": str(item.get("topic") or "--"),
                     "co": co_str,
                     "bloom": str(item.get("bloom") or "Applying"),
                     "lms": str(item.get("lms_lecture") or "--"),
@@ -2226,14 +2302,15 @@ def generate_module_real_life_scenarios(
             topics = [t.strip() for t in re.split(r"[;,\n]+", str(m["content"])) if t.strip()]
         key_topics = ", ".join(topics[:3]) if topics else m_title
 
-        # Reuse existing scenario if it is genuinely module-specific (>= 30 chars, not NA)
+        # Reuse existing scenario only if genuinely module-specific and not boilerplate leak
         reused = None
         if idx < len(existing):
             sc = existing[idx]
             if isinstance(sc, dict):
                 s_txt = str(sc.get("scenario") or "").strip()
                 c_txt = str(sc.get("concept") or "").strip()
-                if len(s_txt) >= 30 and s_txt.lower() != "na":
+                is_banned = "applied engineering analysis and decision-making using" in s_txt.lower()
+                if len(s_txt) >= 30 and s_txt.lower() != "na" and not is_banned:
                     reused = {
                         "scenario": s_txt,
                         "concept": c_txt if (c_txt and c_txt.lower() != "na") else f"Module {m_num}: {m_title} ({key_topics})",
@@ -2242,9 +2319,9 @@ def generate_module_real_life_scenarios(
             out.append(reused)
         else:
             scenario_txt = (
-                f"In production {course_name} engineering workflows, teams apply {m_title} "
-                f"(specifically {key_topics}) to diagnose system bottlenecks and meet accuracy or latency targets. "
-                f"Students analyze how design trade-offs in {m_title} directly affect reliability on real-world workloads."
+                f"In professional {course_name} settings, practitioners apply {m_title} concepts "
+                f"({key_topics}) to resolve concrete real-world communication or system challenges. "
+                f"Learners evaluate trade-offs and execute structured solutions tailored to the audience or workload requirements."
             )
             out.append({
                 "scenario": scenario_txt,
@@ -2750,8 +2827,8 @@ def sanitize_document_text(doc: docx.Document) -> None:
         # Never destroy clickable <w:hyperlink> elements during sanitization
         if any(child.tag.endswith("hyperlink") for child in p._element):
             for t_el in p._element.xpath(".//w:t"):
-                if t_el.text and re.search(r"\bNone\b", t_el.text):
-                    t_el.text = re.sub(r"\bNone\b", "NA", t_el.text)
+                if t_el.text and re.search(r"\bNone\b(?!\s*\(first-semester)", t_el.text):
+                    t_el.text = re.sub(r"\bNone\b(?!\s*\(first-semester)", "--", t_el.text)
             return
         txt = p.text
         if not txt:
@@ -2767,9 +2844,9 @@ def sanitize_document_text(doc: docx.Document) -> None:
                 txt = re.sub(r"\[\{.*?\}\]", "NA", txt)
             modified = True
 
-        # Clean stray standalone 'None'
-        if re.search(r"\bNone\b", txt):
-            txt = re.sub(r"\bNone\b", "NA", txt)
+        # Clean stray standalone 'None' (except "None (first-semester course)")
+        if re.search(r"\bNone\b(?!\s*\(first-semester)", txt):
+            txt = re.sub(r"\bNone\b(?!\s*\(first-semester)", "--", txt)
             modified = True
 
         if modified:
@@ -2803,5 +2880,27 @@ def sanitize_document_text(doc: docx.Document) -> None:
                 for c in r.cells:
                     for p in c.paragraphs:
                         _clean_paragraph(p)
+
+    # Prune orphan external hyperlink rels left over from overwritten template cells/rows
+    # and strip any tracking parameters from every surviving hyperlink target.
+    try:
+        referenced_rids = {
+            h.get(qn("r:id"))
+            for h in doc.element.xpath(".//w:hyperlink")
+            if h.get(qn("r:id"))
+        }
+        to_delete = []
+        for r_id, rel in list(doc.part.rels.items()):
+            if getattr(rel, "is_external", False) and getattr(rel, "reltype", None) == RELATIONSHIP_TYPE.HYPERLINK:
+                if r_id not in referenced_rids:
+                    to_delete.append(r_id)
+                else:
+                    target = str(getattr(rel, "_target", "") or "")
+                    if target:
+                        rel._target = strip_tracking_params(target)
+        for r_id in to_delete:
+            del doc.part.rels[r_id]
+    except Exception:
+        pass
 
 

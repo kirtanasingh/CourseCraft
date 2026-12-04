@@ -7,8 +7,33 @@ type Theme = ReturnType<typeof useTheme>;
 
 const BLOOMS = ["remember", "understand", "apply", "analyze", "evaluate", "create"];
 
+const SUBFIELD_SCHEMAS: Record<string, string[]> = {
+  prerequisites: ["code", "course_name", "semester", "topics"],
+  future_courses: ["code", "course_name", "semester"],
+  real_life_scenarios: ["scenario", "concept"],
+  textbooks: ["title", "authors", "publisher", "edition", "modules", "url", "available_in_library"],
+  reference_books: ["title", "authors", "publisher", "edition", "modules", "url", "available_in_library"],
+  ebooks: ["title", "authors", "publisher", "edition", "modules", "url", "available_in_library"],
+  research_papers: ["paper_name", "authors", "published_date", "journal", "problem_statement", "url"],
+  problem_statements: ["statement"],
+  companies: ["name", "url", "student_internship", "student_placement", "faculty_internship"],
+  guest_speakers: ["name", "designation", "company", "url"],
+  technical_competitions: ["name", "relevance", "organized_by", "date", "url"],
+  faculty_top_schools: ["university", "course_name", "faculty", "url"],
+  top_university_courses: ["university", "course_name", "faculty", "date_of_delivery", "remarks", "url"],
+  certifications: ["course", "agency", "hours", "introductory", "advanced", "done_on", "proposed_on", "remarks", "url"],
+  refresher_training: ["course", "agency", "done_on", "proposed_on", "remarks", "url"],
+  best_practices: ["item", "univ_1", "univ_2", "univ_3"],
+  web_links: ["title", "url", "modules"],
+  mooc_courses: ["title", "conducted_by", "duration", "certificate", "url"],
+  office_hours: ["division", "day", "time", "venue"],
+};
+
 function isStringArray(v: unknown): v is string[] {
-  return Array.isArray(v) && v.every((x) => typeof x === "string");
+  return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string");
+}
+function isEmptyArrayForSchema(key: string, v: unknown): boolean {
+  return Array.isArray(v) && v.length === 0 && (key in SUBFIELD_SCHEMAS || key.endsWith("s"));
 }
 function isCOArray(v: unknown): v is Array<Record<string, any>> {
   return Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === "object" && "co_id" in x && "statement" in x);
@@ -548,9 +573,11 @@ export function SectionEditor({
       <div className="flex-1 flex flex-col overflow-auto">
         <div className="space-y-4">
           {entries.map(([k, v]) => {
-            if (isObjectArray(v)) {
-              const subRows = v as Array<Record<string, any>>;
-              const subKeys = Object.keys(subRows[0] || {}).slice(0, 7);
+            if (isObjectArray(v) || isEmptyArrayForSchema(k, v)) {
+              const subRows = (Array.isArray(v) ? v : []) as Array<Record<string, any>>;
+              const subKeys = subRows.length > 0
+                ? Object.keys(subRows[0] || {}).filter((sk) => sk !== "univ_headers").slice(0, 9)
+                : (SUBFIELD_SCHEMAS[k] ?? ["title", "url"]);
               return (
                 <div key={k} className="p-3 rounded-lg border" style={{ borderColor: T.divider, background: T.pageBg }}>
                   <div className="flex items-center justify-between mb-2">
@@ -567,43 +594,65 @@ export function SectionEditor({
                       <Plus className="w-3 h-3" /> Add row
                     </button>
                   </div>
-                  <table className="w-full border-collapse text-xs" style={{ border: `1px solid ${T.divider}` }}>
-                    <thead>
-                      <tr>
-                        {subKeys.map((sk) => <th key={sk} style={thStyle}>{humanize(sk)}</th>)}
-                        <th style={{ ...thStyle, width: 85, textAlign: "right" }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {subRows.map((sRow, sIdx) => (
-                        <tr key={sIdx} style={{ borderBottom: `1px solid ${T.divider}` }}>
-                          {subKeys.map((sk) => (
-                            <td key={sk} style={tdStyle}>
-                              <input
-                                value={typeof sRow[sk] === "object" ? JSON.stringify(sRow[sk]) : String(sRow[sk] ?? "")}
-                                onChange={(e) => {
-                                  const updated = [...subRows];
-                                  updated[sIdx] = { ...updated[sIdx], [sk]: e.target.value };
-                                  markDirty({ ...draft, [k]: updated });
-                                }}
-                                style={inputStyle(T, isMissing(sRow[sk]))}
-                              />
-                            </td>
-                          ))}
-                          <td style={{ ...tdStyle, width: 85 }}>
-                            <RowActions
-                              T={T}
-                              canMoveUp={sIdx > 0}
-                              canMoveDown={sIdx < subRows.length - 1}
-                              onMoveUp={() => markDirty({ ...draft, [k]: moveRow(subRows, sIdx, sIdx - 1) })}
-                              onMoveDown={() => markDirty({ ...draft, [k]: moveRow(subRows, sIdx, sIdx + 1) })}
-                              onRemove={() => markDirty({ ...draft, [k]: subRows.filter((_, idx) => idx !== sIdx) })}
-                            />
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs" style={{ border: `1px solid ${T.divider}` }}>
+                      <thead>
+                        <tr>
+                          {subKeys.map((sk) => <th key={sk} style={thStyle}>{humanize(sk)}</th>)}
+                          <th style={{ ...thStyle, width: 85, textAlign: "right" }}>Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {subRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={subKeys.length + 1} className="p-3 text-center text-xs" style={{ color: T.textMuted }}>
+                              No rows yet. Click &quot;Add row&quot; to create one.
+                            </td>
+                          </tr>
+                        ) : (
+                          subRows.map((sRow, sIdx) => (
+                            <tr key={sIdx} style={{ borderBottom: `1px solid ${T.divider}` }}>
+                              {subKeys.map((sk) => {
+                                const rawVal = sRow[sk];
+                                const strVal = typeof rawVal === "object" && rawVal !== null ? JSON.stringify(rawVal) : String(rawVal ?? "");
+                                return (
+                                  <td key={sk} style={tdStyle}>
+                                    <input
+                                      value={strVal}
+                                      onChange={(e) => {
+                                        const updated = [...subRows];
+                                        let nextVal: any = e.target.value;
+                                        if (typeof rawVal === "object" && rawVal !== null) {
+                                          try {
+                                            nextVal = JSON.parse(e.target.value);
+                                          } catch {
+                                            nextVal = e.target.value;
+                                          }
+                                        }
+                                        updated[sIdx] = { ...updated[sIdx], [sk]: nextVal };
+                                        markDirty({ ...draft, [k]: updated });
+                                      }}
+                                      style={inputStyle(T, isMissing(rawVal))}
+                                    />
+                                  </td>
+                                );
+                              })}
+                              <td style={{ ...tdStyle, width: 85 }}>
+                                <RowActions
+                                  T={T}
+                                  canMoveUp={sIdx > 0}
+                                  canMoveDown={sIdx < subRows.length - 1}
+                                  onMoveUp={() => markDirty({ ...draft, [k]: moveRow(subRows, sIdx, sIdx - 1) })}
+                                  onMoveDown={() => markDirty({ ...draft, [k]: moveRow(subRows, sIdx, sIdx + 1) })}
+                                  onRemove={() => markDirty({ ...draft, [k]: subRows.filter((_, idx) => idx !== sIdx) })}
+                                />
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               );
             }
