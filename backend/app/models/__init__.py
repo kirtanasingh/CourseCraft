@@ -8,4 +8,5 @@ from app.models import (  # noqa: F401
     section_version,
     aap_section,
     question_paper,
+    review,
 )

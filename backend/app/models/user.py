@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, DateTime, String, Integer
+from sqlalchemy import Column, DateTime, String, Integer, JSON
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 
@@ -20,6 +20,7 @@ class User(Base):
     division = Column(String, nullable=True)
     university_name = Column(String, nullable=True, default="Vidyalankar Institute of Technology")
     office_hours = Column(String, nullable=True)
+    roles = Column(JSON, nullable=False, default=lambda: ["faculty"])
     token_version = Column(Integer, default=1, nullable=False, server_default="1")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

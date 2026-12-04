@@ -19,6 +19,7 @@ class Course(Base):
     academic_year = Column(String, nullable=True)
     program = Column(String, nullable=True)
     department = Column(String, nullable=True)
+    cluster_id = Column(UUID(as_uuid=True), ForeignKey("clusters.id", ondelete="SET NULL"), nullable=True, index=True)
     teaching_hours = Column(Integer, nullable=True)
     credits = Column(Integer, nullable=True)
     prerequisites = Column(Text, nullable=True)

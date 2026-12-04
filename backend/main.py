@@ -15,7 +15,7 @@ from app.api.routes import auth, courses, upload, generate, sections, question_p
 from app.core.database import Base, engine
 from app.core.config import settings
 # Import models so SQLAlchemy registers them before create_all runs.
-from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models, detailed_syllabus as ds_models, activity_event  # noqa: F401
+from app.models import aap_section, course, generation_job, user, document_chunk, section_version, question_paper as qp_models, detailed_syllabus as ds_models, activity_event, review as review_models  # noqa: F401
 
 from sqlalchemy import event, text
 
@@ -42,6 +42,8 @@ Base.metadata.create_all(bind=engine)
 with engine.connect() as conn:
     try:
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS roles JSON NOT NULL DEFAULT '[\"faculty\"]';"))
+        conn.execute(text("ALTER TABLE courses ADD COLUMN IF NOT EXISTS cluster_id UUID REFERENCES clusters(id) ON DELETE SET NULL;"))
         conn.commit()
     except Exception as e:
         print(f"Migration notice: {e}")

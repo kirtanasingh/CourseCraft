@@ -1,6 +1,6 @@
 import re
 import uuid
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.schemas.enums import DepartmentCode
@@ -77,6 +77,7 @@ class UserResponse(BaseModel):
     division: Optional[str] = None
     university_name: Optional[str] = None
     office_hours: Optional[str] = None
+    roles: List[str] = Field(default_factory=lambda: ["faculty"])
 
     class Config:
         from_attributes = True
