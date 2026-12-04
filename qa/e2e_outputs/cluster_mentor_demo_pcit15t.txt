@@ -1,0 +1,74 @@
+=== CLUSTER MENTOR WORKFLOW DEMO: PCIT15T (Machine Learning) ===
+Document Mapping Summary:
+  * aap -> Academic Activity Plan (aap_generator.py)
+  * detailed_syllabus -> Detailed Syllabus (detailed_syllabus_studio_docx.py)
+  * question_paper -> Question Paper (question_paper_generator.py)
+  * question_paper_audit (audit) -> Question Paper Audit (audit_generator.py)
+  * lecturer_guide (handbook) -> Course Handbook / Lecturer Guide (handbook_generator.py)
+  * lecturer_notes -> NO standalone generator in CourseCraft (module lecture notes are handbook subsections)
+
+--- STEP 1: Initial AI-generated documents (before faculty approval) ---
+Document          | Lifecycle Badge  | Review Status     | Ver | Rating
+------------------+------------------+-------------------+-----+-------
+aap               | AI generated     | not_submitted     | --  | --
+detailed_syllabus | AI generated     | not_submitted     | --  | --
+lecturer_guide    | AI generated     | not_submitted     | --  | --
+question_paper    | AI generated     | not_submitted     | --  | --
+question_paper_audit | AI generated     | not_submitted     | --  | --
+lecturer_notes    | AI generated     | not_supported     | --  | --
+
+--- STEP 2: Faculty approves AAP & Detailed Syllabus sections ---
+Document          | Lifecycle Badge  | Review Status     | Ver | Rating
+------------------+------------------+-------------------+-----+-------
+aap               | Faculty approved | not_submitted     | --  | --
+detailed_syllabus | Faculty approved | not_submitted     | --  | --
+lecturer_guide    | AI generated     | not_submitted     | --  | --
+question_paper    | AI generated     | not_submitted     | --  | --
+question_paper_audit | AI generated     | not_submitted     | --  | --
+lecturer_notes    | AI generated     | not_supported     | --  | --
+
+--- STEP 3: Submitted PCIT15T AAP (v1) & Detailed Syllabus (v1) ---
+Document          | Lifecycle Badge  | Review Status     | Ver | Rating
+------------------+------------------+-------------------+-----+-------
+aap               | Faculty approved | submitted         | v1  | --
+detailed_syllabus | Faculty approved | submitted         | v1  | --
+lecturer_guide    | AI generated     | not_submitted     | --  | --
+question_paper    | AI generated     | not_submitted     | --  | --
+question_paper_audit | AI generated     | not_submitted     | --  | --
+lecturer_notes    | AI generated     | not_supported     | --  | --
+
+--- STEP 4: Mentor requests changes on AAP (3/5) and approves Detailed Syllabus (5/5) ---
+Document          | Lifecycle Badge  | Review Status     | Ver | Rating
+------------------+------------------+-------------------+-----+-------
+aap               | Faculty approved | changes_requested | v1  | 3/5
+detailed_syllabus | Mentor approved  | approved          | v1  | 5/5
+lecturer_guide    | AI generated     | not_submitted     | --  | --
+question_paper    | AI generated     | not_submitted     | --  | --
+question_paper_audit | AI generated     | not_submitted     | --  | --
+lecturer_notes    | AI generated     | not_supported     | --  | --
+
+--- STEP 5: Faculty replies, updates COs, and resubmits AAP as v2 ---
+Document          | Lifecycle Badge  | Review Status     | Ver | Rating
+------------------+------------------+-------------------+-----+-------
+aap               | Faculty approved | resubmitted       | v2  | --
+detailed_syllabus | Mentor approved  | approved          | v1  | 5/5
+lecturer_guide    | AI generated     | not_submitted     | --  | --
+question_paper    | AI generated     | not_submitted     | --  | --
+question_paper_audit | AI generated     | not_submitted     | --  | --
+lecturer_notes    | AI generated     | not_supported     | --  | --
+
+[Mentor Resubmission Diff Check] changed_section_keys=['course_outcomes'] | prev_comments=1
+
+--- STEP 6: Mentor verifies v2 diff & approves AAP v2 (5/5) ---
+Document          | Lifecycle Badge  | Review Status     | Ver | Rating
+------------------+------------------+-------------------+-----+-------
+aap               | Mentor approved  | approved          | v2  | 5/5
+detailed_syllabus | Mentor approved  | approved          | v1  | 5/5
+lecturer_guide    | AI generated     | not_submitted     | --  | --
+question_paper    | AI generated     | not_submitted     | --  | --
+question_paper_audit | AI generated     | not_submitted     | --  | --
+lecturer_notes    | AI generated     | not_supported     | --  | --
+
+=== EVENT TIMELINE SUMMARY ===
+AAP v1 events: submitted -> opened -> commented -> changes_requested -> replied -> resubmitted
+AAP v2 events: resubmitted -> opened -> approved

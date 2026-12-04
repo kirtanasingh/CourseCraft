@@ -232,13 +232,18 @@ OPTIONAL_OR_AUTO_FIELDS = {
     "PO1", "PO2", "PO3", "PO4", "PO5", "PO6", "PO7", "PO8", "PO9", "PO10", "PO11", "PO12",
     "PSO1", "PSO2", "PSO3", "primary_pi_id", "primary_po", "primary_pso",
     "co_to_los", "co_lo_pi_text", "faculty_name", "office_hours",
+    # Editable Review Hub resource / foundation / comparison row fields (empty/'--' optional)
+    "semester", "topics", "modules", "available_in_library", "url", "course_url",
+    "evidence_quote", "student_internship", "student_placement", "faculty_internship",
+    "date_of_delivery", "hours", "done_on", "proposed_on", "duration", "certificate",
+    "relevance", "note", "vrefer_link", "teams_link", "cluster_mentor",
 }
 
 
 def _is_acceptable_str(s: str) -> bool:
     s_clean = s.strip().lower()
     return (
-        s_clean in ("auto", "not found in marking scheme", "-", "none")
+        s_clean in ("auto", "not found in marking scheme", "-", "--", "none")
         or s_clean.startswith((
             "na:", "na (", "na -", "n/a:", "n/a (", "n/a -",
             "no pis available", "auto-generated", "faculty to enter", "faculty to confirm", "faculty to add",
@@ -254,6 +259,14 @@ def validate_section_approvable(section: AAPSection) -> None:
         raise ValueError(f"Section '{section.section_key}' has no content.")
 
     if isinstance(content, dict) and content.get("na_intended"):
+        return
+
+    if section.section_key in (
+        "course_foundations",
+        "section_4_resources",
+        "section_10_activity_comparison",
+        "verification_audit",
+    ):
         return
 
     def _check_item(item: Any, path: str):
