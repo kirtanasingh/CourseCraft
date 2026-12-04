@@ -76,6 +76,7 @@ AAP_SECTIONS = [
     {"key": "evaluation_scheme", "title": "Evaluation Scheme", "description": "Assessment breakdown across ISA, MSE, and ESE"},
     {"key": "mapping_matrix", "title": "CO-PO-PSO Mapping", "description": "Curriculum mapping matrix"},
     {"key": "section_4_resources", "title": "Section 4 Resources (4.a–4.p)", "description": "Editable rows for books, papers, problem statements, companies, speakers, competitions, top univ courses, certifications, training, best practices, web links, and MOOCs"},
+    {"key": "section_10_activity_comparison", "title": "Section 10.A University Activity Comparison", "description": "Suggested teaching/learning comparisons with reputed university courses (evidence-backed suggestions; editable rows)"},
     {"key": "nba_annexure", "title": "NBA Annexure", "description": "Accreditation alignment check"},
     {"key": "verification_audit", "title": "Sources and Verification", "description": "Audit log of verified external resources: research papers, MOOCs, web links, books, and companies with verification timestamps and status"},
 ]

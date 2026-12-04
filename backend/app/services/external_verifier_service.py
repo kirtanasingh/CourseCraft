@@ -37,6 +37,7 @@ from app.services.aap_section4_verifier import (
     fetch_and_verify_papers_strict,
     generate_student_problem_statement,
     discover_and_verify_section4_entities,
+    discover_and_verify_section10_comparisons,
     _groq_json,
 )
 
@@ -935,6 +936,8 @@ def get_or_create_verified_context(
             "top_university_courses": [],
             "web_links": [],
             "mooc_courses": [],
+            "activity_comparisons": [],
+            "activity_comparison_logs": [],
             "prerequisites": prereqs,
             "future_courses": [],
             "real_life_scenarios": scenarios,
@@ -989,6 +992,20 @@ def get_or_create_verified_context(
     )
     all_audits.extend(sec4.get("logs") or [])
 
+    # 4b. Section 10.A University Teaching/Learning Activity Comparison (grounded + evidence-backed)
+    act_rows, act_logs = discover_and_verify_section10_comparisons(
+        course_name=course_name or course_code,
+        modules=can_mods,
+        existing_4k=sec4.get("top_university_courses") or [],
+        assignments=context.get("assignments") or parsed_syl.get("assignments") or [],
+        practicals=context.get("practicals") or context.get("practicals_list") or parsed_syl.get("practicals") or [],
+        pedagogical_activities=context.get("pedagogical_activities") or [],
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+        fetch_fn=fetch_url,
+    )
+    all_audits.extend(act_logs)
+
     # 9. Prerequisites & 2-sentence course/module-specific Scenarios
     prereqs = context.get("prerequisites") or get_verified_prerequisites(context)
     scenarios = get_verified_real_life_scenarios(context, allow_llm=allow_llm and allow_network)
@@ -1014,6 +1031,8 @@ def get_or_create_verified_context(
         "best_practices": sec4.get("best_practices") or [],
         "web_links": sec4.get("web_links") or [],
         "mooc_courses": sec4.get("mooc_courses") or [],
+        "activity_comparisons": act_rows,
+        "activity_comparison_logs": act_logs,
         "prerequisites": prereqs,
         "future_courses": context.get("future_courses") or [],
         "real_life_scenarios": scenarios,

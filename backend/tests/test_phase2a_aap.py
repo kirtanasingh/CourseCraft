@@ -151,10 +151,11 @@ def test_faculty_name_and_office_hours_end_to_end_persistence(tmp_path):
         validate_docx_file(str(out_path))
         doc = docx.Document(str(out_path))
 
-        # Verify Faculty Name in Title Block (T0), Distribution (T20), and Sign-off (T86)
+        # Verify Faculty Name in Title Block (T0), Distribution (T20), and Sign-off
         assert "Prof. Ananya Deshmukh" in doc.tables[0].rows[0].cells[1].text
         assert "Prof. Ananya Deshmukh" in doc.tables[20].rows[2].cells[1].text
-        assert "Prof. Ananya Deshmukh" in doc.tables[86].rows[0].cells[0].text
+        sig_tbl = next(t for t in doc.tables if t.rows and "Faculty 1:" in t.rows[0].cells[0].text)
+        assert "Prof. Ananya Deshmukh" in sig_tbl.rows[0].cells[0].text
 
         # Verify ALL 3 Office Hour rows in Table 22 (1 header + 3 data rows)
         t22 = doc.tables[22]
@@ -592,13 +593,14 @@ def test_phase1_mappings_unchanged_after_phase2a_on_ml005(tmp_path):
                 pso_num_sum += int(cell.split("/")[0])
     assert pso_num_sum == 27
 
-    # All 27 LOs in AAP Table 24 AND Annexure Table 88 (one row per module == 6 rows, identical to DS Table 8!)
+    # All 27 LOs in AAP Table 24 AND Annexure Table (last table, one row per module == 6 rows, identical to DS Table 8!)
     t24_los = [r.cells[0].text.strip() for r in aap_doc.tables[24].rows if r.cells[0].text.strip().startswith("Learning Outcome-")]
     assert len(t24_los) == 27
-    assert len(aap_doc.tables[88].rows) - 1 == 6
-    assert _rows(aap_doc, 88, 0) == _rows(ds_doc, 8, 0)
+    ann_idx = len(aap_doc.tables) - 1
+    assert len(aap_doc.tables[ann_idx].rows) - 1 == 6
+    assert _rows(aap_doc, ann_idx, 0) == _rows(ds_doc, 8, 0)
     annexure_lo_lines = [
-        ln for r in aap_doc.tables[88].rows[1:] for ln in r.cells[0].text.splitlines() if ln.strip().startswith("LO")
+        ln for r in aap_doc.tables[ann_idx].rows[1:] for ln in r.cells[0].text.splitlines() if ln.strip().startswith("LO")
     ]
     assert len(annexure_lo_lines) == 27
 

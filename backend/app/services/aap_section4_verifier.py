@@ -221,6 +221,26 @@ def _fix_mojibake(s: str) -> str:
     return s
 
 
+def _extract_pdf_text_bytes(raw_bytes: bytes) -> str:
+    """Extracts visible text lines from PDF bytes using PyMuPDF when a syllabus URL points to a PDF."""
+    if not raw_bytes:
+        return ""
+    try:
+        import pymupdf  # type: ignore
+
+        parts: List[str] = []
+        with pymupdf.open(stream=raw_bytes, filetype="pdf") as pdf_doc:
+            for page_idx in range(min(len(pdf_doc), 8)):
+                txt = pdf_doc[page_idx].get_text("text") or ""
+                if txt.strip():
+                    parts.append(txt)
+        lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in "\n".join(parts).splitlines()]
+        return "\n".join(ln for ln in lines if ln)
+    except Exception as exc:
+        logger.debug("PDF text extraction failed: %s", exc)
+        return ""
+
+
 def extract_html_visible_text(raw_html: str) -> Tuple[str, str]:
     """Returns (page_title, cleaned_visible_text) from HTML."""
     if not raw_html:
@@ -230,8 +250,8 @@ def extract_html_visible_text(raw_html: str) -> Tuple[str, str]:
     page_title = _fix_mojibake(re.sub(r"\s+", " ", html_lib.unescape(raw_title)).strip())
 
     no_scripts = re.sub(r"<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", raw_html, flags=re.IGNORECASE | re.DOTALL)
-    # Preserve line structure around block elements for line-by-line syllabus quoting
-    with_newlines = re.sub(r"</(?:p|div|li|h[1-6]|tr|section|br)[^>]*>", "\n", no_scripts, flags=re.IGNORECASE)
+    # Preserve line structure around block elements (and <title>/<head>/table cells) for line-by-line quoting
+    with_newlines = re.sub(r"</(?:title|head|p|div|li|h[1-6]|tr|td|th|dt|dd|section|article|header|footer|br)[^>]*>", "\n", no_scripts, flags=re.IGNORECASE)
     text_only = re.sub(r"<[^>]+>", " ", with_newlines)
     text_only = html_lib.unescape(text_only)
     lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text_only.splitlines()]
@@ -359,8 +379,27 @@ def verify_live_web_entity(
         meta["reason"] = "Redirected to search/listing URL"
         return False, meta["reason"], meta
 
+    raw_bytes = getattr(resp, "content", b"") or b""
+    ctype = ""
+    try:
+        headers_obj = getattr(resp, "headers", None)
+        if headers_obj:
+            ctype = str(headers_obj.get("Content-Type") or headers_obj.get("content-type") or "").lower()
+    except Exception:
+        ctype = ""
+
+    is_pdf_resp = "application/pdf" in ctype or meta["url"].lower().endswith(".pdf") or (
+        isinstance(raw_bytes, (bytes, bytearray)) and bytes(raw_bytes[:5]) == b"%PDF-"
+    )
     raw_text = getattr(resp, "text", "") or ""
-    page_title, visible_text = extract_html_visible_text(raw_text)
+    if is_pdf_resp and isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0:
+        visible_text = _extract_pdf_text_bytes(bytes(raw_bytes))
+        first_line = next((ln for ln in visible_text.splitlines() if len(ln.strip()) >= 4), "")
+        page_title = first_line[:120]
+        meta["raw_html"] = ""
+    else:
+        page_title, visible_text = extract_html_visible_text(raw_text)
+        meta["raw_html"] = raw_text[:120000] if "<a" in raw_text.lower() else ""
     meta["page_title"] = page_title
     meta["text"] = visible_text[:25000]
 
@@ -2029,3 +2068,591 @@ def discover_and_verify_section4_entities(
         })
     result["best_practices"] = bp_rows
     return result
+
+
+# =========================================================================
+# Section 10.A University Teaching/Learning Activity Comparison (Grounded)
+# =========================================================================
+
+_REPUTED_UNI_HOST_PATTERNS = (
+    "ocw.mit.edu",
+    ".edu",
+    ".ac.in",
+    ".ac.uk",
+    "nptel.ac.in",
+    "swayam.gov.in",
+    "coursera.org/learn",
+    "coursera.org/specializations",
+    "edx.org/learn",
+)
+
+_NON_UNIVERSITY_DOMAINS = (
+    "youtube.com",
+    "youtu.be",
+    "intellipaat.com",
+    "4geeks.com",
+    "geeksforgeeks.org",
+    "simplilearn.com",
+    "coursera.org/courses",
+    "mooc-list.com",
+    "froggyads.com",
+    "assignmentdesk.co.uk",
+    "pastpaperhero.com",
+    "slideshare.net",
+)
+
+_SUBPAGE_CUE_RE = re.compile(
+    r"(?:assignment|homework|pset|problem.?set|lab|practical|project|quiz|exam|syllabus|schedule|calendar|activit|workshop|seminar|recitation|grading)",
+    re.IGNORECASE,
+)
+
+_ACTIVITY_LINE_CUE_RE = re.compile(
+    r"\b(?:assignments?|homework|problem\s+sets?|lab(?:oratory|s)?\s*\d*|practicals?|experiments?|mini[\-\s]?projects?|capstone|term\s+projects?|final\s+projects?|quiz(?:zes)?|workshops?|seminars?|presentations?|peer\s+(?:review|critique|assessment|feedback)|case\s+stud(?:y|ies)|role[\-\s]?plays?|memos?|portfolios?|pitches|debates?|recitations?|drills?|exercises?)\b",
+    re.IGNORECASE,
+)
+
+_ACTIVITY_NOISE_RE = re.compile(
+    r"(?:cookie|privacy\s+policy|sign\s+in|log\s+in|register\s+now|copyright|all\s+rights\s+reserved|opencourseware\s+makes\s+the\s+materials|skip\s+to\s+(?:main|content)|toggle\s+navigation|subscribe|newsletter|menu\b|search\s+results)",
+    re.IGNORECASE,
+)
+
+
+def _is_reputed_university_url(url: str) -> bool:
+    clean = strip_tracking_params(url).lower()
+    if not is_valid_http_url(clean) or is_search_or_listing_url(clean):
+        return False
+    if any(bad in clean for bad in _NON_UNIVERSITY_DOMAINS):
+        return False
+    return any(pat in clean for pat in _REPUTED_UNI_HOST_PATTERNS)
+
+
+def _normalize_quote_text(s: str) -> str:
+    txt = str(s or "").replace("\u201c", '"').replace("\u201d", '"').replace("\u2018", "'").replace("\u2019", "'").replace("\u2013", "-").replace("\u2014", "-")
+    return re.sub(r"\s+", " ", txt).strip().lower()
+
+
+def _quote_exists_in_text(quote: str, page_text: str) -> bool:
+    """Strictly verifies `quote` exists verbatim (whitespace/quote normalized) in `page_text`."""
+    q_norm = _normalize_quote_text(quote).strip(' "\'.;:')
+    if len(q_norm) < 12:
+        return False
+    p_norm = _normalize_quote_text(page_text)
+    if q_norm in p_norm:
+        return True
+    # Also allow stripping leading bullet characters or punctuation differences
+    q_alnum = re.sub(r"[^a-z0-9\s]", "", q_norm)
+    p_alnum = re.sub(r"[^a-z0-9\s]", "", p_norm)
+    return len(q_alnum.split()) >= 3 and len(q_alnum) >= 15 and q_alnum in p_alnum
+
+
+def _infer_university_name(url: str, fallback: str = "") -> str:
+    host = urllib.parse.urlparse(url).netloc.lower()
+    if "mit.edu" in host:
+        return "MIT (OCW)"
+    if "stanford.edu" in host:
+        return "Stanford University"
+    if "cmu.edu" in host:
+        return "Carnegie Mellon University"
+    if "berkeley.edu" in host:
+        return "UC Berkeley"
+    if "harvard.edu" in host:
+        return "Harvard University"
+    if "nptel.ac.in" in host:
+        return "IIT / NPTEL"
+    if "osu.edu" in host:
+        return "Ohio State University"
+    if "purdue.edu" in host:
+        return "Purdue University"
+    return fallback or host.replace("www.", "")
+
+
+def discover_reputed_university_courses(
+    course_name: str,
+    modules: List[Dict[str, Any]],
+    existing_4k: Optional[List[Dict[str, Any]]] = None,
+    *,
+    min_universities: int = 3,
+    max_universities: int = 5,
+    allow_network: bool = True,
+    fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Reuses verified 4.k (>50%) university courses first, then searches & verifies additional
+    reputed university course pages until at least `min_universities` distinct universities are ready.
+    """
+    logs: List[Dict[str, Any]] = []
+    courses: List[Dict[str, Any]] = []
+    seen_unis: set[str] = set()
+    seen_urls: set[str] = set()
+
+    # 1. Reuse 4.k courses first (strictly HTTP-verified)
+    for uc in existing_4k or []:
+        if not isinstance(uc, dict):
+            continue
+        u = strip_tracking_params(uc.get("url") or "")
+        uni = str(uc.get("university") or _infer_university_name(u)).strip()
+        cname = str(uc.get("course_name") or "").strip()
+        if not is_valid_http_url(u) or not uni or u.lower() in seen_urls:
+            continue
+        ok, reason, meta = verify_live_web_entity(u, reject_listing=True, fetch_fn=fetch_fn)
+        logs.append(make_log_row("10.A-uni", f"{uni} - {cname or course_name}", u, meta["status"], meta["name_found"], meta["source"], ok, f"Reused 4.k: {reason}"))
+        if ok:
+            seen_unis.add(uni.lower())
+            seen_urls.add(meta["url"].lower())
+            courses.append({
+                "university": uni,
+                "course_name": cname or meta["page_title"].split("|")[0].strip()[:110] or course_name,
+                "url": meta["url"],
+                "raw_html": meta.get("raw_html") or "",
+                "text": meta.get("text") or "",
+                "from_4k": True,
+            })
+
+    if not allow_network or len(seen_unis) >= max_universities:
+        return courses, logs
+
+    # 2. Expand with verified reputed university courses when fewer than min_universities
+    ds_tokens = _significant_tokens(f"{course_name} {' '.join(extract_ds_topic_lines(modules)[:8])}")
+    core_kws = [w for w in _significant_tokens(course_name) if w not in {"introduction", "fundamentals", "basic", "principles", "engineering"}]
+    queries = [
+        f'"{course_name}" syllabus assignments OR projects site:ocw.mit.edu',
+        f'"{course_name}" syllabus assignments OR lab OR project site:stanford.edu',
+        f'"{course_name}" syllabus homework OR assignments OR project site:cmu.edu',
+        f'"{course_name}" assignments syllabus site:berkeley.edu OR site:osu.edu OR site:purdue.edu OR site:harvard.edu',
+        f'"{course_name}" syllabus assignments site:nptel.ac.in OR site:archive.nptel.ac.in',
+        f'"{course_name}" syllabus assignments university site:coursera.org/learn',
+    ]
+
+    for dom_q in queries:
+        if len(courses) >= max_universities and len(seen_unis) >= min_universities:
+            break
+        for h in _tavily_search(dom_q, max_results=3):
+            if len(courses) >= max_universities and len(seen_unis) >= min_universities:
+                break
+            cand_u = strip_tracking_params(h.get("url") or "")
+            if not _is_reputed_university_url(cand_u) or cand_u.lower() in seen_urls:
+                continue
+            uni = _infer_university_name(cand_u)
+            if uni.lower() in seen_unis and len(seen_unis) < min_universities:
+                continue
+            ok, reason, meta = verify_live_web_entity(cand_u, reject_listing=True, fetch_fn=fetch_fn)
+            if not ok:
+                logs.append(make_log_row("10.A-uni", f"{uni} - {h.get('title', '')[:80]}", cand_u, meta["status"], meta["name_found"], meta["source"], False, reason))
+                continue
+            hay = f"{meta.get('page_title', '')} {meta.get('text', '')}".lower()
+            # Ensure fetched course genuinely relates to this subject (avoid off-domain stats/physics syllabi)
+            rel_hits = sum(1 for kw in core_kws if kw in hay)
+            topic_hits = len(ds_tokens & _significant_tokens(hay))
+            if core_kws and rel_hits == 0 and topic_hits < 2:
+                logs.append(make_log_row("10.A-uni", f"{uni} - {meta.get('page_title', '')[:80]}", meta["url"], meta["status"], "no", meta["source"], False, "Subject mismatch with course syllabus"))
+                continue
+            raw_title = (meta.get("page_title") or h.get("title") or "").strip()
+            clean_title = re.sub(r"^(?:Syllabus|Assignments|Projects|Home)\s*\|\s*", "", raw_title, flags=re.IGNORECASE).split("|")[0].strip()[:110]
+            if not clean_title or len(clean_title) < 4:
+                clean_title = course_name
+            seen_unis.add(uni.lower())
+            seen_urls.add(meta["url"].lower())
+            courses.append({
+                "university": uni,
+                "course_name": clean_title,
+                "url": meta["url"],
+                "raw_html": meta.get("raw_html") or "",
+                "text": meta.get("text") or "",
+                "from_4k": False,
+            })
+            logs.append(make_log_row("10.A-uni", f"{uni} - {clean_title}", meta["url"], 200, "yes", meta["source"], True, "Verified university course page"))
+
+    return courses, logs
+
+
+def _crawl_university_activity_subpages(
+    course: Dict[str, Any],
+    *,
+    allow_network: bool = True,
+    fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
+    max_subpages: int = 4,
+) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]]]:
+    """Fetches assignment/lab/project/syllabus/schedule pages linked from a university course."""
+    base_url = course["url"].split("#", 1)[0]
+    uni = course["university"]
+    cname = course["course_name"]
+    pages: List[Dict[str, str]] = [
+        {"url": base_url, "page_title": cname, "text": course.get("text") or ""}
+    ]
+    logs: List[Dict[str, Any]] = []
+    seen: set[str] = {base_url.lower(), f"{base_url.rstrip('/').lower()}/index.html"}
+
+    parsed_base = urllib.parse.urlparse(base_url)
+    base_host = parsed_base.netloc.lower()
+    base_prefix = "/".join(parsed_base.path.split("/")[:3]) if parsed_base.path.count("/") >= 2 else ""
+
+    cand_urls: List[str] = []
+    raw_html = course.get("raw_html") or ""
+    for m in re.finditer(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', raw_html, re.IGNORECASE | re.DOTALL):
+        href = html_lib.unescape(m.group(1)).strip()
+        anchor = re.sub(r"<[^>]+>", " ", m.group(2))
+        if not href or href.startswith(("#", "mailto:", "javascript:")):
+            continue
+        abs_u = strip_tracking_params(urllib.parse.urljoin(base_url, href)).split("#", 1)[0]
+        if not is_valid_http_url(abs_u) or abs_u.lower() in seen:
+            continue
+        p_u = urllib.parse.urlparse(abs_u)
+        if p_u.netloc.lower() != base_host:
+            continue
+        if base_prefix and not p_u.path.startswith(base_prefix) and not p_u.path.startswith("/courses"):
+            continue
+        if re.search(r"(?:^|/)(?:download/?|\.(?:zip|mp4|mp3|png|jpe?g|gif|svg|css|js))$", p_u.path, re.IGNORECASE) or p_u.path.rstrip("/").endswith("/download"):
+            continue
+        if _SUBPAGE_CUE_RE.search(f"{p_u.path} {anchor}"):
+            cand_urls.append(abs_u)
+
+    # Prioritize dedicated assignments/labs/projects URLs first
+    def _prio(u: str) -> Tuple[int, str]:
+        ul = u.lower()
+        for idx, tok in enumerate(("assignment", "homework", "lab", "practical", "project", "quiz", "syllabus", "calendar", "schedule")):
+            if tok in ul:
+                return (idx, ul)
+        return (99, ul)
+
+    ordered_cands: List[str] = []
+    for u in sorted(dict.fromkeys(cand_urls), key=_prio):
+        if u.lower() not in seen:
+            ordered_cands.append(u)
+
+    if allow_network and len(ordered_cands) < 2 and base_host:
+        for h in _tavily_search(f'site:{base_host} "{cname}" assignments OR labs OR projects OR syllabus', max_results=3):
+            hu = strip_tracking_params(h.get("url") or "")
+            if is_valid_http_url(hu) and hu.lower() not in seen and urllib.parse.urlparse(hu).netloc.lower() == base_host:
+                if _SUBPAGE_CUE_RE.search(f"{hu} {h.get('title', '')}"):
+                    ordered_cands.append(hu)
+
+    fetched_cnt = 0
+    for sub_u in ordered_cands:
+        if fetched_cnt >= max_subpages or sub_u.lower() in seen:
+            break
+        seen.add(sub_u.lower())
+        ok, reason, meta = verify_live_web_entity(sub_u, reject_listing=True, fetch_fn=fetch_fn)
+        logs.append(make_log_row("10.A-page", f"{uni} subpage", sub_u, meta["status"], meta["name_found"], meta["source"], ok, reason))
+        if ok and len(meta.get("text") or "") > 100:
+            pages.append({"url": meta["url"], "page_title": meta.get("page_title") or cname, "text": meta["text"]})
+            fetched_cnt += 1
+
+    return pages, logs
+
+
+_ACTIVITY_ADMIN_RE = re.compile(
+    r"(?:submit\s+a\s+webform|consulting\s+request|^\d+(?:\.\d+)?\s*[–-]\s*(?:unacceptable|needs\s+improvement|proficient|advanced)|^(?:exams?|assignments?|problem\s+sets?|midterms?|finals?|projects?|homeworks?|lecture\s+notes)$|^syllabus\s*\|)",
+    re.IGNORECASE,
+)
+
+
+def _extract_grounded_activities_from_page(
+    university: str,
+    course_name: str,
+    page_url: str,
+    page_text: str,
+    *,
+    allow_llm: bool = True,
+) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]]]:
+    """Extracts concrete teaching/learning activities strictly grounded with a verbatim quote from `page_text`."""
+    kept: List[Dict[str, str]] = []
+    logs: List[Dict[str, Any]] = []
+    if not page_text or not is_valid_http_url(page_url):
+        return kept, logs
+
+    candidates: List[Dict[str, str]] = []
+    if allow_llm:
+        res = _groq_json(
+            f"University: {university}\nCourse: {course_name}\nSource Page URL: {page_url}\n\n"
+            f"Fetched Page Content:\n{page_text[:7500]}\n\n"
+            "Extract up to 4 CONCRETE student teaching/learning activities visible on this page "
+            "(specific assignments, problem sets, practicals/labs, projects, quizzes, in-class workshops/presentations/peer-reviews).\n"
+            "STRICT RULES:\n"
+            "1. Only extract substantive student learning activities explicitly mentioned in the fetched text.\n"
+            "2. Copy a short VERBATIM `evidence_quote` (exact substring, 20-180 chars) directly from the fetched text.\n"
+            "3. Never include navigation menus, administrative forms/webforms, grading scale rubrics, or copyright boilerplate.\n"
+            'Return JSON: {"activities": [{"title": "...", "activity_type": "Assignment|Lab|Project|Quiz|Workshop", "evidence_quote": "exact substring from page"}]}',
+            max_tokens=1600,
+        )
+        if isinstance(res, dict) and isinstance(res.get("activities"), list):
+            for it in res["activities"][:6]:
+                if isinstance(it, dict) and it.get("title"):
+                    candidates.append({
+                        "title": str(it.get("title") or "").strip()[:160],
+                        "activity_type": str(it.get("activity_type") or "Activity").strip()[:40],
+                        "evidence_quote": str(it.get("evidence_quote") or "").strip()[:220],
+                    })
+
+    # Deterministic grounded line fallback only when LLM returned < 2 candidates (e.g. offline/stubbed tests)
+    if len(candidates) < 2:
+        seen_quotes: set[str] = {c["evidence_quote"].lower() for c in candidates if c.get("evidence_quote")}
+        for raw_ln in page_text.splitlines():
+            ln = re.sub(r"\s+", " ", raw_ln).strip(" -*•\t")
+            if len(ln) < 28 or len(ln) > 220:
+                continue
+            if _ACTIVITY_NOISE_RE.search(ln) or _ACTIVITY_ADMIN_RE.search(ln):
+                continue
+            if not _ACTIVITY_LINE_CUE_RE.search(ln):
+                continue
+            if ln.lower() in seen_quotes:
+                continue
+            seen_quotes.add(ln.lower())
+            act_type = "Activity"
+            ln_low = ln.lower()
+            if any(k in ln_low for k in ("lab", "practical", "experiment")):
+                act_type = "Lab"
+            elif any(k in ln_low for k in ("project", "capstone")):
+                act_type = "Project"
+            elif any(k in ln_low for k in ("assignment", "homework", "problem set")):
+                act_type = "Assignment"
+            elif "quiz" in ln_low:
+                act_type = "Quiz"
+            elif any(k in ln_low for k in ("workshop", "peer", "presentation", "seminar", "debate", "case study")):
+                act_type = "Workshop"
+            candidates.append({"title": ln[:140], "activity_type": act_type, "evidence_quote": ln[:200]})
+            if len(candidates) >= 5:
+                break
+
+    # Strict grounding verification gate: MUST have verbatim quote present in page_text
+    seen_titles: set[str] = set()
+    for c in candidates:
+        title = re.sub(r"\s+", " ", str(c.get("title") or "")).strip()
+        quote = re.sub(r"\s+", " ", str(c.get("evidence_quote") or "")).strip()
+        if _ACTIVITY_ADMIN_RE.search(title) or _ACTIVITY_ADMIN_RE.search(quote) or title.lower() == course_name.lower():
+            logs.append(make_log_row("10.A-extract", f"{university}: {title}", page_url, 200, "no", university, False, "Skipped administrative/heading/generic item"))
+            continue
+        if not title or not quote or not _quote_exists_in_text(quote, page_text):
+            logs.append(make_log_row("10.A-extract", f"{university}: {title or '(untitled)'}", page_url, 200, "no", university, False, "Dropped: evidence_quote missing or not verbatim in fetched page"))
+            continue
+        key = title.lower()[:70]
+        if key in seen_titles:
+            continue
+        seen_titles.add(key)
+        kept.append({
+            "university": university,
+            "course_name": course_name,
+            "activity_title": title,
+            "activity_type": c.get("activity_type") or "Activity",
+            "evidence_quote": quote[:200],
+            "url": page_url,
+        })
+        logs.append(make_log_row("10.A-extract", f"{university}: {title}", page_url, 200, "yes", university, True, f"Evidence verified: \"{quote[:80]}\""))
+
+    return kept, logs
+
+
+def compare_university_activities_with_plan(
+    *,
+    course_name: str,
+    modules: List[Dict[str, Any]],
+    assignments: Optional[List[Dict[str, Any]]] = None,
+    practicals: Optional[List[Dict[str, Any]]] = None,
+    pedagogical_activities: Optional[List[Dict[str, Any]]] = None,
+    grounded_activities: List[Dict[str, Any]],
+    allow_llm: bool = True,
+    max_rows: int = 8,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Matches grounded university activities against Detailed Syllabus modules and OUR Section 7/9/10 plan,
+    keeping balanced gaps/improvements across universities with 1-2 sentence faculty adoption suggestions.
+    """
+    logs: List[Dict[str, Any]] = []
+    if not grounded_activities or not modules:
+        return [], logs
+
+    # Summarize OUR existing plan for novelty/gap judgment
+    our_items: List[str] = []
+    for a in (assignments or [])[:15]:
+        if isinstance(a, dict) and a.get("title"):
+            our_items.append(str(a["title"]))
+    for p in (practicals or [])[:15]:
+        if isinstance(p, dict) and p.get("title"):
+            our_items.append(str(p["title"]))
+    for pa in (pedagogical_activities or [])[:10]:
+        if isinstance(pa, dict) and (pa.get("type") or pa.get("activity")):
+            our_items.append(f"{pa.get('type', '')}: {pa.get('activity', '')}")
+    our_plan_blob = " ".join(our_items).lower()
+
+    mod_lookup: Dict[int, Dict[str, Any]] = {}
+    mod_brief_lines: List[str] = []
+    for idx, m in enumerate(modules):
+        m_no = int(m.get("module_no") or m.get("module_number") or (idx + 1))
+        m_title = str(m.get("title") or f"Module {m_no}").strip()
+        m_topics = m.get("topics") or []
+        if not m_topics and m.get("content"):
+            m_topics = [t.strip() for t in re.split(r"[;\n]+", str(m["content"])) if t.strip()][:5]
+        mod_lookup[m_no] = {"title": m_title, "topics": [str(t).strip() for t in m_topics]}
+        mod_brief_lines.append(f"Module {m_no} ({m_title}): {', '.join(mod_lookup[m_no]['topics'][:5])}")
+
+    # Pre-select up to 3 balanced activities per university BEFORE LLM judgment so batch fits cleanly in tokens
+    pre_by_uni: Dict[str, List[Dict[str, Any]]] = {}
+    for g in grounded_activities:
+        u = str(g.get("university") or "")
+        pre_by_uni.setdefault(u, []).append(g)
+    shortlisted: List[Dict[str, Any]] = []
+    u_keys_pre = list(pre_by_uni.keys())
+    p_idx = 0
+    while len(shortlisted) < 12 and any(p_idx < len(pre_by_uni[u]) for u in u_keys_pre):
+        for u in u_keys_pre:
+            if p_idx < len(pre_by_uni[u]):
+                shortlisted.append(pre_by_uni[u][p_idx])
+                if len(shortlisted) >= 12:
+                    break
+        p_idx += 1
+
+    # Optional batched LLM comparison for novelty + tailored 1-2 sentence suggestions
+    llm_decisions: Dict[int, Dict[str, Any]] = {}
+    if allow_llm and shortlisted:
+        cand_text = "\n".join(
+            f"{i+1}. [{c['university']} - {c['course_name']}] ({c['activity_type']}) {c['activity_title']} | Quote: \"{c['evidence_quote'][:140]}\""
+            for i, c in enumerate(shortlisted)
+        )
+        res = _groq_json(
+            f"Course: {course_name}\n"
+            f"Our Syllabus Modules:\n" + "\n".join(mod_brief_lines[:8]) + "\n\n"
+            f"Our Current Plan (Sections 7, 9, 10):\n" + "\n".join(f"- {x}" for x in our_items[:12]) + "\n\n"
+            f"University Activities Found (with verified quotes):\n{cand_text}\n\n"
+            "For EACH numbered university activity:\n"
+            "1. Map to the MOST topic-accurate Module No. (e.g., speaking/presentations -> presentation module, writing/memos -> writing module, interviews/GD -> workplace module) and list specific matching syllabus topics.\n"
+            "2. Judge `already_covered`: true ONLY if our Section 7/9/10 plan already runs essentially the same activity, false if it is missing or adds an improvement.\n"
+            "3. Write `suggested_implementation` in 1-2 concise sentences starting with 'Suggested:' framing it as optional for faculty.\n"
+            'Return JSON: {"evaluations": [{"index": 1, "module_no": 1, "matched_topics": "...", "already_covered": false, "suggested_implementation": "Suggested: ..."}]}',
+            max_tokens=3000,
+        )
+        if isinstance(res, dict) and isinstance(res.get("evaluations"), list):
+            for ev in res["evaluations"]:
+                if isinstance(ev, dict) and ev.get("index"):
+                    llm_decisions[int(ev["index"]) - 1] = ev
+
+    pool_by_uni: Dict[str, List[Dict[str, Any]]] = {}
+    for idx, act in enumerate(shortlisted):
+        url = strip_tracking_params(act.get("url") or "")
+        quote = str(act.get("evidence_quote") or "").strip()
+        if not is_valid_http_url(url) or len(quote) < 12:
+            continue
+        title = str(act.get("activity_title") or "").strip()
+        uni = str(act.get("university") or "").strip()
+        cname = str(act.get("course_name") or course_name).strip()
+        atype = str(act.get("activity_type") or "Activity").strip()
+
+        ev = llm_decisions.get(idx) or {}
+        # Verify coverage judgment cleanly
+        already_cov = bool(ev.get("already_covered"))
+        if not ev:
+            # Deterministic overlap check: skip exact duplicates only if an identical specific artifact is already present
+            t_toks = _significant_tokens(title)
+            if t_toks and our_items:
+                best_existing_ov = max(
+                    (len(t_toks & _significant_tokens(oi)) / max(len(t_toks), 1))
+                    for oi in our_items
+                )
+                if best_existing_ov >= 0.78:
+                    already_cov = True
+
+        if already_cov:
+            logs.append(make_log_row("10.A-compare", f"{uni}: {title}", url, 200, "yes", uni, False, "Skipped: similar activity already in our Section 7/9/10 plan"))
+            continue
+
+        # Module & topic match
+        mod_no = int(ev.get("module_no") or 0) if str(ev.get("module_no") or "").isdigit() else 0
+        if mod_no not in mod_lookup:
+            mapped = map_text_to_module_numbers(f"{title} {quote}", modules, max_mods=1)
+            m_first = re.search(r"\d+", mapped)
+            mod_no = int(m_first.group(0)) if m_first else next(iter(mod_lookup.keys()), 1)
+        m_info = mod_lookup.get(mod_no, {"title": f"Module {mod_no}", "topics": []})
+        matched_topics = str(ev.get("matched_topics") or ", ".join(m_info["topics"][:2]) or m_info["title"]).strip()
+        relevance = f"Module {mod_no} ({m_info['title']}): {matched_topics}"
+
+        sugg = re.sub(r"\s+", " ", str(ev.get("suggested_implementation") or "")).strip()
+        if not sugg:
+            sugg = (
+                f"Suggested: Adapt this {atype.lower()} in Module {mod_no} ({m_info['title']}) as an optional "
+                f"student exercise targeting {matched_topics}."
+            )
+        if not re.match(r"^(?:Suggested|Faculty may|Optional|Consider)\b", sugg, re.IGNORECASE):
+            sugg = f"Suggested: {sugg}"
+
+        row = {
+            "university": uni,
+            "course_name": cname,
+            "course_url": str(act.get("course_url") or url),
+            "activity": title,
+            "evidence_quote": quote,
+            "url": url,
+            "relevance": relevance,
+            "suggested_implementation": sugg,
+            "is_suggestion": True,
+        }
+        pool_by_uni.setdefault(uni, []).append(row)
+
+    # Balance across distinct universities via round-robin
+    balanced: List[Dict[str, Any]] = []
+    uni_keys = list(pool_by_uni.keys())
+    pos = 0
+    while len(balanced) < max_rows and any(pos < len(pool_by_uni[u]) for u in uni_keys):
+        for u in uni_keys:
+            if pos < len(pool_by_uni[u]):
+                row = pool_by_uni[u][pos]
+                balanced.append(row)
+                logs.append(make_log_row("10.A-final", f"{row['university']}: {row['activity']}", row["url"], 200, "yes", row["university"], True, f"{row['relevance']} | Quote: \"{row['evidence_quote'][:70]}\""))
+                if len(balanced) >= max_rows:
+                    break
+        pos += 1
+
+    return balanced, logs
+
+
+def discover_and_verify_section10_comparisons(
+    *,
+    course_name: str,
+    modules: List[Dict[str, Any]],
+    existing_4k: Optional[List[Dict[str, Any]]] = None,
+    assignments: Optional[List[Dict[str, Any]]] = None,
+    practicals: Optional[List[Dict[str, Any]]] = None,
+    pedagogical_activities: Optional[List[Dict[str, Any]]] = None,
+    allow_network: bool = True,
+    allow_llm: bool = True,
+    fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """End-to-end grounded pipeline for AAP Section 10.A university activity comparisons."""
+    all_logs: List[Dict[str, Any]] = []
+    uni_courses, disc_logs = discover_reputed_university_courses(
+        course_name=course_name,
+        modules=modules,
+        existing_4k=existing_4k,
+        min_universities=3,
+        max_universities=5,
+        allow_network=allow_network,
+        fetch_fn=fetch_fn,
+    )
+    all_logs.extend(disc_logs)
+    if not uni_courses:
+        return [], all_logs
+
+    grounded: List[Dict[str, Any]] = []
+    for uc in uni_courses:
+        pages, sub_logs = _crawl_university_activity_subpages(uc, allow_network=allow_network, fetch_fn=fetch_fn, max_subpages=4)
+        all_logs.extend(sub_logs)
+        for pg in pages:
+            ext_acts, ext_logs = _extract_grounded_activities_from_page(
+                university=uc["university"],
+                course_name=uc["course_name"],
+                page_url=pg["url"],
+                page_text=pg["text"],
+                allow_llm=allow_llm,
+            )
+            for ea in ext_acts:
+                ea["course_url"] = uc["url"]
+            grounded.extend(ext_acts)
+            all_logs.extend(ext_logs)
+
+    final_rows, cmp_logs = compare_university_activities_with_plan(
+        course_name=course_name,
+        modules=modules,
+        assignments=assignments,
+        practicals=practicals,
+        pedagogical_activities=pedagogical_activities,
+        grounded_activities=grounded,
+        allow_llm=allow_llm,
+        max_rows=8,
+    )
+    all_logs.extend(cmp_logs)
+    return final_rows, all_logs

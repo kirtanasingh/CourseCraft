@@ -16,7 +16,9 @@ import pytest
 
 from app.services.aap_deterministic_hydrator import hydrate_aap_context_deterministically
 from app.services.aap_section4_verifier import (
+    compare_university_activities_with_plan,
     compute_university_course_overlap,
+    discover_and_verify_section10_comparisons,
     evaluate_university_courses_overlap,
     fetch_and_verify_papers_strict,
     verify_and_enrich_books,
@@ -611,6 +613,7 @@ def test_review_hub_row_edit_add_remove_flows_to_aap_docx(tmp_path: Path):
         by_key = {s.section_key: s for s in loaded["aap"]}
         assert "course_foundations" in by_key
         assert "section_4_resources" in by_key
+        assert "section_10_activity_comparison" in by_key
 
         # Faculty edits one competition, adds a MOOC row, and removes default company
         sec4 = dict(by_key["section_4_resources"].content)
@@ -625,6 +628,20 @@ def test_review_hub_row_edit_add_remove_flows_to_aap_docx(tmp_path: Path):
             }
         ]
         by_key["section_4_resources"].content = sec4
+        sec10 = dict(by_key["section_10_activity_comparison"].content)
+        sec10["activity_comparisons"] = [
+            {
+                "university": "MIT (OCW)",
+                "course_name": "Science Communication",
+                "course_url": "https://ocw.mit.edu/courses/sts-034/",
+                "activity": "2-Minute Elevator Pitch Workshop",
+                "evidence_quote": "Come to class prepared to speak informally and briefly (maximum 2 minutes).",
+                "url": "https://ocw.mit.edu/courses/sts-034/pages/assignments/",
+                "relevance": "Module 4 (Presentation and Speaking Skills): Audience adaptation",
+                "suggested_implementation": "Suggested: Pilot as a 15-minute warm-up speaking exercise.",
+            }
+        ]
+        by_key["section_10_activity_comparison"].content = sec10
         found = dict(by_key["course_foundations"].content)
         found["real_life_scenarios"] = [
             {
@@ -645,5 +662,168 @@ def test_review_hub_row_edit_add_remove_flows_to_aap_docx(tmp_path: Path):
         assert "Business English Communication" in t66_txt  # MOOC added
         t30_txt = "\n".join(c.text for r in d.tables[30].rows for c in r.cells)
         assert "executive project status memos" in t30_txt  # scenario edited
+        t10a_txt = "\n".join(c.text for r in d.tables[83].rows for c in r.cells)
+        assert "2-Minute Elevator Pitch Workshop" in t10a_txt
+        assert _table_has_hyperlink(d.tables[83])
     finally:
         db.close()
+
+
+def test_section_10a_university_activity_comparison_evidence_and_aec01t_pcit15t(tmp_path: Path):
+    """Section 10.A checks:
+    - Reuses 4.k courses & expands across >= 3 universities using stubbed HTML subpages
+    - Drops any candidate lacking a source URL or verbatim quoted evidence line
+    - Produces >= 5 balanced rows with real clickable hyperlinks in AAP directly after Table 82
+    - Works cleanly for both AEC01T and PCIT15T without cross-subject leakage
+    """
+    aec_pages = {
+        "https://ocw.mit.edu/courses/comm101/syllabus": (
+            "<html><title>Technical Communication | MIT OCW</title><body>"
+            "<a href='https://ocw.mit.edu/courses/comm101/assignments'>Assignments</a>"
+            "</body></html>"
+        ),
+        "https://ocw.mit.edu/courses/comm101/assignments": (
+            "<html><title>Assignments | MIT OCW</title><body>"
+            "<p>Workshop: 2-minute informal elevator pitch on technical concepts with peer feedback.</p>"
+            "<p>Op-Ed Drafting Assignment: Come to class with a draft technical op-ed under 800 words.</p>"
+            "</body></html>"
+        ),
+        "https://engineering.stanford.edu/comm202": (
+            "<html><title>Engineering Communication | Stanford</title><body>"
+            "<p>Individualized Weekly Writing Conference: One-on-one coaching on technical proposals and memos.</p>"
+            "<p>Personal Project Presentation Lab: Deliver a structured slide briefing and CV/resume walkthrough.</p>"
+            "</body></html>"
+        ),
+        "https://mse.cmu.edu/comm603/syllabus": (
+            "<html><title>Communications for Leaders | CMU</title><body>"
+            "<p>Case Study Assignment: Analyze four stakeholder communication scenarios in engineering teams.</p>"
+            "<p>In-class Impromptu Speaking Drill: Respond briefly under time pressure to executive prompts.</p>"
+            "</body></html>"
+        ),
+    }
+
+    ml_pages = {
+        "https://ocw.mit.edu/courses/ml6867/syllabus": (
+            "<html><title>Machine Learning | MIT OCW</title><body>"
+            "<a href='https://ocw.mit.edu/courses/ml6867/labs'>Labs</a>"
+            "<p>Problem Set 1: Derive closed-form linear regression and implement gradient descent classifiers.</p>"
+            "</body></html>"
+        ),
+        "https://ocw.mit.edu/courses/ml6867/labs": (
+            "<html><title>Labs | MIT OCW</title><body>"
+            "<p>Regularization Coding Lab: Compare L1 and L2 penalty curves on validation accuracy benchmarks.</p>"
+            "</body></html>"
+        ),
+        "https://cs229.stanford.edu/syllabus": (
+            "<html><title>CS229 Machine Learning | Stanford</title><body>"
+            "<p>Project Milestone Submission: Submit a 3-page empirical benchmark and baseline model evaluation.</p>"
+            "<p>Poster Presentation Session: Present ensemble learning and SVM experimental error analysis.</p>"
+            "</body></html>"
+        ),
+        "https://www.cs.cmu.edu/~mgormley/courses/10601/syllabus": (
+            "<html><title>Introduction to Machine Learning | CMU</title><body>"
+            "<p>Weekly Programming Coding Lab: Build Decision Trees and Adaboost classifiers from scratch in Python.</p>"
+            "<p>Concept Quiz Series: Short programming and theory quizzes on K-Means clustering and PCA variance.</p>"
+            "</body></html>"
+        ),
+    }
+
+    def _run_for(code: str, cname: str, pages_map: Dict[str, str], sf: Dict[str, Any], ds: Dict[str, Any], uni_4k: List[Dict[str, Any]]):
+        def fake_fetch(url: str):
+            html = pages_map.get(url)
+            return _mock_response(200 if html else 404, html or "", url=url)
+
+        rows, logs = discover_and_verify_section10_comparisons(
+            course_name=cname,
+            modules=ds["modules"],
+            existing_4k=uni_4k,
+            assignments=[{"title": "Analyze core concepts"}],
+            practicals=[{"title": "Lab 1"}],
+            pedagogical_activities=[{"type": "Assignments"}],
+            allow_network=False,
+            allow_llm=False,
+            fetch_fn=fake_fetch,
+        )
+        assert len(rows) >= 5, f"{code} expected >= 5 rows, got {len(rows)}: {rows}"
+        assert len({r["university"] for r in rows}) >= 3, f"{code} expected >= 3 universities"
+        for r in rows:
+            assert r.get("url") and r["url"].startswith("http")
+            assert r.get("evidence_quote") and len(r["evidence_quote"]) >= 12
+            assert "suggested" in r["suggested_implementation"].lower()
+
+        # Verify dropping candidate without verbatim evidence quote
+        dropped_rows, drop_logs = compare_university_activities_with_plan(
+            course_name=cname,
+            modules=ds["modules"],
+            grounded_activities=[
+                {"university": "NoUrlUni", "course_name": "X", "activity_title": "Ghost Activity", "activity_type": "Lab", "evidence_quote": "Valid quote", "url": ""},
+                {"university": "NoQuoteUni", "course_name": "Y", "activity_title": "Blank Quote", "activity_type": "Lab", "evidence_quote": "", "url": "https://example.edu/lab"},
+            ],
+            allow_llm=False,
+        )
+        assert dropped_rows == []
+        assert len(drop_logs) == 0
+
+        ctx = hydrate_aap_context_deterministically(confirmed_structure_facts=sf, approved_ds_content=ds)
+        ctx["activity_comparisons"] = rows
+        out_p = tmp_path / f"{code}_sec10a.docx"
+        fill_aap_template(ctx, out_p)
+        doc = docx.Document(str(out_p))
+        all_txt = _extract_all_table_text(doc)
+        assert "10.A Comparison of teaching and learning activities with reputed universities" in all_txt
+        # Official Section 10 table stays at index 82; 10.A sits directly after at index 83
+        assert "Type of the Activity" in doc.tables[82].rows[0].cells[1].text
+        t10a = doc.tables[83]
+        assert "University" in t10a.rows[0].cells[0].text
+        assert "Suggested implementation" in t10a.rows[0].cells[4].text
+        assert len(t10a.rows) - 1 == len(rows)
+        assert _table_has_hyperlink(t10a)
+        for u in _extract_rels_urls(out_p):
+            assert not any(bad in u.lower() for bad in ("utm_", "msockid", "gclid", "fbclid"))
+        return all_txt
+
+    sf_aec, ds_aec = _build_aec01t_fixtures()
+    aec_txt = _run_for(
+        "AEC01T",
+        "Effective Communication",
+        aec_pages,
+        sf_aec,
+        ds_aec,
+        [
+            {"university": "MIT (OCW)", "course_name": "Technical Communication", "url": "https://ocw.mit.edu/courses/comm101/syllabus"},
+            {"university": "Stanford University", "course_name": "Engineering Communication", "url": "https://engineering.stanford.edu/comm202"},
+            {"university": "Carnegie Mellon University", "course_name": "Communications for Leaders", "url": "https://mse.cmu.edu/comm603/syllabus"},
+        ],
+    )
+    assert "decision trees" not in aec_txt.lower()
+
+    sf_ml = {
+        "confirmed": True,
+        "course": {"code": "PCIT15T", "title": "Machine Learning", "vertical": "PC_PCC", "preferred_semester": 5, "theory_hours": 3, "credits": 3},
+        "paired_lab_course": {"code": "PCIT15P", "title": "Machine Learning Lab", "preferred_semester": 5, "practical_hours": 2, "credits": 1},
+        "assessment": {"theory": {"isa": 15, "mse": 20, "ese": 40, "total": 75}, "practical": {"isa": 25, "oral": 25, "total": 50}},
+        "prerequisites_resolved": {"prerequisites": [], "prerequisite_for": []},
+    }
+    ds_ml = {
+        "header": {"course_code": "PCIT15T", "course_name": "Machine Learning", "vertical": "PC_PCC", "recommended_semester": "5"},
+        "modules": [
+            {"module_no": 1, "title": "Supervised Learning", "hours": 10, "topics": ["Linear Regression", "Gradient Descent", "Regularization"]},
+            {"module_no": 2, "title": "Ensemble & Unsupervised Learning", "hours": 10, "topics": ["Decision Trees", "Adaboost", "K-Means clustering", "PCA"]},
+        ],
+        "course_outcomes": [{"co_id": "CO1", "statement": "Apply supervised and unsupervised models.", "blooms_level": "apply"}],
+        "textbooks": [{"title": "Pattern Recognition and Machine Learning", "authors": "Christopher Bishop", "publisher": "Springer", "edition": "2006", "modules": "1, 2", "url": "https://openlibrary.org/works/OL2634643W"}],
+    }
+    ml_txt = _run_for(
+        "PCIT15T",
+        "Machine Learning",
+        ml_pages,
+        sf_ml,
+        ds_ml,
+        [
+            {"university": "MIT (OCW)", "course_name": "Machine Learning", "url": "https://ocw.mit.edu/courses/ml6867/syllabus"},
+            {"university": "Stanford University", "course_name": "CS229 Machine Learning", "url": "https://cs229.stanford.edu/syllabus"},
+            {"university": "Carnegie Mellon University", "course_name": "Introduction to Machine Learning", "url": "https://www.cs.cmu.edu/~mgormley/courses/10601/syllabus"},
+        ],
+    )
+    assert "elevator pitch" not in ml_txt.lower()
+

@@ -1,0 +1,90 @@
+[
+  {
+    "university": "MIT (OCW)",
+    "course_name": "Science Communication: A Practical Guide",
+    "course_url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "activity": "Assessed speaking assignments",
+    "evidence_quote": "Assessed speaking assignments 10%",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "relevance": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting",
+    "suggested_implementation": "Suggested: Integrate a peer\u2011review workshop where students draft and critique formal business emails and technical proposals.",
+    "is_suggestion": true
+  },
+  {
+    "university": "Stanford University",
+    "course_name": "Technical Communication Program",
+    "course_url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "activity": "One\u2011on\u2011one writing instruction conferences",
+    "evidence_quote": "once weekly one\u2011on\u2011one conferences with lecturers from the Technical Communication Program",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "relevance": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting",
+    "suggested_implementation": "Suggested: Offer weekly one\u2011on\u2011one writing coaching sessions focused on refining technical documents and academic manuscripts.",
+    "is_suggestion": true
+  },
+  {
+    "university": "Carnegie Mellon University",
+    "course_name": "17-603 Communications for Software Leaders I",
+    "course_url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "activity": "Small Assignment",
+    "evidence_quote": "7 small assignments [S] @ 5.5% each",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "relevance": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting",
+    "suggested_implementation": "Suggested: Assign micro\u2011projects that require students to produce concise technical reports, each worth 5.5% of the course grade.",
+    "is_suggestion": true
+  },
+  {
+    "university": "MIT (OCW)",
+    "course_name": "Science Communication: A Practical Guide",
+    "course_url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "activity": "Assessed writing assignments",
+    "evidence_quote": "Assessed writing assignments 30%",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "relevance": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting",
+    "suggested_implementation": "Suggested: Incorporate a writing lab where students submit drafts of research proposals for instructor feedback, contributing 30% to the final grade.",
+    "is_suggestion": true
+  },
+  {
+    "university": "Stanford University",
+    "course_name": "Technical Communication Program",
+    "course_url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "activity": "Writing projects such as dissertations, fellowship proposals, theses, journal articles, and research statements",
+    "evidence_quote": "writing instruction for students working on important writing projects such as dissertations, fellowship proposals, theses, journal articles, and research statements",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "relevance": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting",
+    "suggested_implementation": "Suggested: Provide a capstone writing project that culminates in a dissertation\u2011style proposal, with faculty mentorship throughout.",
+    "is_suggestion": true
+  },
+  {
+    "university": "Carnegie Mellon University",
+    "course_name": "17-603 Communications for Software Leaders I",
+    "course_url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "activity": "Medium Assignment",
+    "evidence_quote": "2 medium assignments [M] @ 12.25% each",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "relevance": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting",
+    "suggested_implementation": "Suggested: Design medium\u2011sized assignments (12.25% each) that require drafting and revising technical reports or grant proposals.",
+    "is_suggestion": true
+  },
+  {
+    "university": "MIT (OCW)",
+    "course_name": "Science Communication: A Practical Guide",
+    "course_url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "activity": "Practical Project",
+    "evidence_quote": "Practical Project 40%",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "relevance": "Module 4 (Presentation and Speaking Skills): Slide design and visual aids, Public speaking and voice modulation, Audience adaptation",
+    "suggested_implementation": "Suggested: Conduct a practical project where students create and present a science communication talk, accounting for 40% of the course.",
+    "is_suggestion": true
+  },
+  {
+    "university": "Stanford University",
+    "course_name": "Technical Communication Program",
+    "course_url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "activity": "Collaborative project writing and presenting with CV/resume work",
+    "evidence_quote": "you will hone your communication skills by writing and presenting about a project of your choosing and working on your CV/resume",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "relevance": "Module 4 (Presentation and Speaking Skills): Slide design and visual aids, Public speaking and voice modulation, Audience adaptation",
+    "suggested_implementation": "Suggested: Facilitate a collaborative project that blends writing and presenting, including CV/resume development as part of the final deliverable.",
+    "is_suggestion": true
+  }
+]

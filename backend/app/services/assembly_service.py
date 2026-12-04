@@ -171,6 +171,8 @@ def build_context_from_db(
                 "best_practices",
                 "web_links",
                 "mooc_courses",
+                "activity_comparisons",
+                "activity_comparison_logs",
                 "prerequisites",
                 "future_courses",
                 "real_life_scenarios",
@@ -229,6 +231,11 @@ def build_context_from_db(
                 ctx[sk] = sec4_ed[sk]
                 if sk == "reference_books":
                     ctx["references"] = sec4_ed[sk]
+    sec10_ed = ctx.get("section_10_activity_comparison")
+    if isinstance(sec10_ed, dict) and isinstance(sec10_ed.get("activity_comparisons"), list):
+        ctx["activity_comparisons"] = sec10_ed["activity_comparisons"]
+    elif isinstance(sec10_ed, list):
+        ctx["activity_comparisons"] = sec10_ed
 
     from app.services.catalogue_service import get_catalogue
     from app.services.mapping_engine import compute_mappings

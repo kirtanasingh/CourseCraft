@@ -5,8 +5,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import docx
 from docx.table import Table
 
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
+from docx.shared import Inches, Pt, RGBColor
+from docx.enum.table import WD_ALIGN_VERTICAL
 
 from app.services.generators.base_generator import (
     prepare_document_from_template,
@@ -1852,6 +1854,12 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t88.rows[1].cells[1], "NA")
         set_cell_text(t88.rows[1].cells[2], "-")
 
+    # ==========================================
+    # 10.A Comparison of teaching and learning activities with reputed universities
+    # (Inserted directly after official Table 82 without modifying T82 or shifting T83-T88 during fill)
+    # ==========================================
+    _insert_section_10a_table_after_t82(doc, t82, context)
+
     # Final scrubber pass to guarantee zero residual template strings (hyperlink-safe)
     scrub_template_residuals(doc, course_name, course_code, faculty_name or None, semester=semester, department=program)
 
@@ -1860,4 +1868,151 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     doc.save(str(output_path))
     return output_path
+
+
+def _style_sec10a_table(tbl: Table, widths_inches: List[float]) -> None:
+    """Applies clean borders, fixed column widths, and vertical margins matching AAP style."""
+    tblPr = tbl._tbl.tblPr
+    tblPr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+    tblPr.append(
+        parse_xml(
+            f'<w:tblBorders {nsdecls("w")}>'
+            '<w:top w:val="single" w:sz="6" w:space="0" w:color="444444"/>'
+            '<w:left w:val="single" w:sz="6" w:space="0" w:color="444444"/>'
+            '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="444444"/>'
+            '<w:right w:val="single" w:sz="6" w:space="0" w:color="444444"/>'
+            '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="777777"/>'
+            '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="777777"/>'
+            "</w:tblBorders>"
+        )
+    )
+    for row in tbl.rows:
+        _allow_row_auto_height(row)
+        for idx, cell in enumerate(row.cells):
+            if idx < len(widths_inches):
+                cell.width = Inches(widths_inches[idx])
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            tcPr = cell._tc.get_or_add_tcPr()
+            tcMar = OxmlElement("w:tcMar")
+            for side, val in (("top", 55), ("bottom", 55), ("left", 85), ("right", 85)):
+                node = OxmlElement(f"w:{side}")
+                node.set(qn("w:w"), str(val))
+                node.set(qn("w:type"), "dxa")
+                tcMar.append(node)
+            tcPr.append(tcMar)
+
+
+def _insert_section_10a_table_after_t82(doc: docx.Document, t82: Table, context: Dict[str, Any]) -> None:
+    """Inserts Table 10.A right after official Section 10 (t82) with verified hyperlinks & quoted evidence."""
+    raw_rows = context.get("activity_comparisons") or []
+    valid_rows: List[Dict[str, str]] = []
+    for item in raw_rows:
+        if not isinstance(item, dict):
+            continue
+        url = strip_tracking_params(str(item.get("url") or ""))
+        course_url = strip_tracking_params(str(item.get("course_url") or url))
+        quote = re.sub(r"\s+", " ", str(item.get("evidence_quote") or item.get("evidence") or "")).strip()
+        activity = re.sub(r"\s+", " ", str(item.get("activity") or item.get("activity_title") or "")).strip()
+        if not is_valid_http_url(url) or len(quote) < 8 or not activity:
+            continue
+        sug = re.sub(r"\s+", " ", str(item.get("suggested_implementation") or "")).strip()
+        if sug and not re.match(r"^(?:Suggested|Faculty may|Optional|Consider)\b", sug, re.IGNORECASE):
+            sug = f"Suggested: {sug}"
+        valid_rows.append({
+            "university": str(item.get("university") or "--").strip() or "--",
+            "course_name": str(item.get("course_name") or "--").strip() or "--",
+            "course_url": course_url if is_valid_http_url(course_url) else url,
+            "activity": activity,
+            "evidence_quote": quote[:220],
+            "url": url,
+            "relevance": str(item.get("relevance") or "--").strip() or "--",
+            "suggested_implementation": sug or "Suggested: Review activity for optional adoption in this module.",
+        })
+
+    # Heading & non-commitment suggestion notice immediately following Table 82
+    h_p = doc.add_paragraph()
+    h_p.paragraph_format.space_before = Pt(8)
+    h_p.paragraph_format.space_after = Pt(2)
+    h_run = h_p.add_run("10.A Comparison of teaching and learning activities with reputed universities")
+    h_run.bold = True
+    h_run.font.size = Pt(10.5)
+    h_run.font.name = "Calibri"
+    h_run.font.color.rgb = RGBColor(0x1F, 0x4E, 0x79)
+
+    note_p = doc.add_paragraph()
+    note_p.paragraph_format.space_before = Pt(0)
+    note_p.paragraph_format.space_after = Pt(4)
+    n_run = note_p.add_run(
+        "Note: Rows below are evidence-backed suggestions extracted from public university course materials for faculty review — not mandatory commitments."
+    )
+    n_run.italic = True
+    n_run.font.size = Pt(8.5)
+    n_run.font.name = "Calibri"
+    n_run.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
+
+    headers = [
+        "University",
+        "Course",
+        "Activity / Assignment / Practical (identified from course material)",
+        "Relevance to our syllabus (matching topics, module no.)",
+        "Suggested implementation",
+    ]
+    data_count = max(1, len(valid_rows))
+    tbl = doc.add_table(rows=data_count + 1, cols=5)
+    _style_sec10a_table(tbl, [0.95, 1.25, 1.85, 1.20, 1.25])
+
+    for c_i, hdr in enumerate(headers):
+        cell = tbl.rows[0].cells[c_i]
+        cell._tc.get_or_add_tcPr().append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="1F4E79"/>'))
+        set_cell_text(cell, hdr)
+        for p in cell.paragraphs:
+            for r in p.runs:
+                r.bold = True
+                r.font.size = Pt(9.0)
+                r.font.name = "Calibri"
+                r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+    if valid_rows:
+        for r_idx, row in enumerate(valid_rows):
+            tr = tbl.rows[r_idx + 1]
+            set_cell_text(tr.cells[0], row["university"])
+            set_cell_hyperlink(tr.cells[1], row["course_name"], row["course_url"], default=row["course_name"])
+            set_cell_hyperlink(tr.cells[2], row["activity"], row["url"], default=row["activity"])
+            ev_p = tr.cells[2].add_paragraph()
+            ev_p.paragraph_format.space_before = Pt(2)
+            ev_p.paragraph_format.space_after = Pt(0)
+            ev_r = ev_p.add_run(f'Evidence: "{row["evidence_quote"]}"')
+            ev_r.italic = True
+            ev_r.font.size = Pt(8.0)
+            ev_r.font.name = "Calibri"
+            ev_r.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
+            set_cell_text(tr.cells[3], row["relevance"])
+            set_cell_text(tr.cells[4], row["suggested_implementation"])
+            for ci in (0, 1, 3, 4):
+                for p in tr.cells[ci].paragraphs:
+                    for r in p.runs:
+                        r.font.size = Pt(9.0)
+                        r.font.name = "Calibri"
+    else:
+        tr = tbl.rows[1]
+        set_cell_text(tr.cells[0], "--")
+        set_cell_text(tr.cells[1], "--")
+        set_cell_text(tr.cells[2], "Run external verification (or add via Review Hub; requires source URL + quoted evidence)")
+        set_cell_text(tr.cells[3], "--")
+        set_cell_text(tr.cells[4], "Suggested only (not a commitment)")
+        for cell in tr.cells:
+            for p in cell.paragraphs:
+                for r in p.runs:
+                    r.font.size = Pt(9.0)
+                    r.font.name = "Calibri"
+
+    # Relocate heading + disclaimer + table directly after official Section 10 table (t82)
+    body = doc.element.body
+    for el in (h_p._p, note_p._p, tbl._tbl):
+        if el.getparent() is body:
+            body.remove(el)
+    t82._tbl.addnext(tbl._tbl)
+    t82._tbl.addnext(note_p._p)
+    t82._tbl.addnext(h_p._p)
+
 

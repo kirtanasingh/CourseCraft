@@ -1,7 +1,7 @@
 [
   {
     "university": "edX",
-    "course_name": "Effective Communication: Writing, Speaking, and Listening",
+    "course_name": "Effective Communication Skills",
     "url": "https://www.edx.org/resources/effective-communication-skills",
     "total_topics": 15,
     "matched_count": 0,
@@ -13,32 +13,72 @@
   },
   {
     "university": "Coursera",
-    "course_name": "Business Communication Skills",
-    "url": "https://www.coursera.org/courses?query=business+communication",
+    "course_name": "Business Communication",
+    "url": "https://www.jflet.com/author/john-smith-58106",
     "total_topics": 15,
-    "matched_count": 0,
-    "overlap_pct": 0.0,
+    "matched_count": 1,
+    "overlap_pct": 6.7,
     "included": false,
-    "matched_topics": [],
-    "evidence": [],
-    "reason": "Rejected search/listing URL or roundup title"
+    "matched_topics": [
+      "Communication process"
+    ],
+    "evidence": [
+      {
+        "topic": "Communication process",
+        "quote": "Educational Tools for Learning Business English Communication",
+        "method": "similarity(1.0)"
+      }
+    ],
+    "reason": "Excluded (<=50%)"
   },
   {
     "university": "Stanford Online",
-    "course_name": "Communication for the 21st Century",
-    "url": "https://searchworks.stanford.edu/view/8446026",
+    "course_name": "Communication in the Digital Age",
+    "url": "https://www.emilychen.phd",
+    "total_topics": 15,
+    "matched_count": 1,
+    "overlap_pct": 6.7,
+    "included": false,
+    "matched_topics": [
+      "Communication process"
+    ],
+    "evidence": [
+      {
+        "topic": "Communication process",
+        "quote": "I earned my Ph.D. in Computer Science from the University of Southern California in 2025, where my work examined how digital environments (social media and games) reveal different facets of human behavior. My research sp",
+        "method": "similarity(1.0)"
+      }
+    ],
+    "reason": "Excluded (<=50%)"
+  },
+  {
+    "university": "CMU Open Learning",
+    "course_name": "Technical Writing and Communication",
+    "url": "https://linkedin.com/in/michael-johnson-647403212",
     "total_topics": 15,
     "matched_count": 0,
     "overlap_pct": 0.0,
     "included": false,
     "matched_topics": [],
     "evidence": [],
-    "reason": "Entity name/keywords not found on page (searchworks.stanford.edu)"
+    "reason": "HTTP status 999"
   },
   {
-    "university": "OCW",
-    "course_name": "Communication and Media Studies",
-    "url": "https://ocw.tau.edu.ng/courses/comparative-media-studies-writing/cms-360-introduction-to-civic-media-fall-2012/syllabus",
+    "university": "NPTEL",
+    "course_name": "Communication Skills for Engineers",
+    "url": "https://linkedin.com/in/mehak-gupta-20203a20b",
+    "total_topics": 15,
+    "matched_count": 0,
+    "overlap_pct": 0.0,
+    "included": false,
+    "matched_topics": [],
+    "evidence": [],
+    "reason": "HTTP status 999"
+  },
+  {
+    "university": "Saylor Academy",
+    "course_name": "Professional Communication",
+    "url": "https://profiles.stanford.edu/lisa-patel",
     "total_topics": 15,
     "matched_count": 0,
     "overlap_pct": 0.0,
@@ -48,39 +88,15 @@
     "reason": "Connection failed or timed out"
   },
   {
-    "university": "NPTEL",
-    "course_name": "Communication Skills for Engineers",
-    "url": "http://digimat.in/nptel/courses/video/109104031/L33.html",
+    "university": "OCW (MIT)",
+    "course_name": "Communication and Persuasion",
+    "url": "https://www.greatassignmenthelp.com/experts/prof.-david-brown",
     "total_topics": 15,
     "matched_count": 0,
     "overlap_pct": 0.0,
     "included": false,
     "matched_topics": [],
     "evidence": [],
-    "reason": "Entity name/keywords not found on page (digimat.in)"
-  },
-  {
-    "university": "CMU Open Learning",
-    "course_name": "Effective Communication in the Workplace",
-    "url": "https://www.cmu.edu/dietrich/english/academic-programs/writing-and-communication/270-course-descriptions.pdf",
-    "total_topics": 15,
-    "matched_count": 0,
-    "overlap_pct": 0.0,
-    "included": false,
-    "matched_topics": [],
-    "evidence": [],
-    "reason": "Entity name/keywords not found on page (cmu.edu)"
-  },
-  {
-    "university": "Saylor Academy",
-    "course_name": "Communication Skills for Professionals",
-    "url": "https://www.mooc-list.com/course/corporate-communication-saylororg",
-    "total_topics": 15,
-    "matched_count": 0,
-    "overlap_pct": 0.0,
-    "included": false,
-    "matched_topics": [],
-    "evidence": [],
-    "reason": "HTTP status 403"
+    "reason": "HTTP status 404"
   }
 ]

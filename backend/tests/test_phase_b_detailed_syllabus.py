@@ -146,10 +146,10 @@ def test_phase_b_detailed_syllabus_structure_2credit_and_interview_exclusion(tmp
         lines = [ln.strip() for ln in r.cells[1].text.splitlines() if ln.strip()]
         assert all(re.match(r"^LO\d+\.\d+\s+.+\d+\.\d+\.\d+", ln) for ln in lines), f"Bad CO-LO format: {lines}"
 
-    # 7. Annexure T8: one row per module (6 rows), real assessment criteria (no paraphrase/mapping rule), identical to AAP T88
+    # 7. Annexure T8: one row per module (6 rows), real assessment criteria (no paraphrase/mapping rule), identical to AAP Annexure
     assert len(ds.tables[8].rows) == 7  # header + 6 modules
     ds_annex = [[c.text.strip() for c in r.cells] for r in ds.tables[8].rows]
-    aap_annex = [[c.text.strip() for c in r.cells] for r in aap.tables[88].rows]
+    aap_annex = [[c.text.strip() for c in r.cells] for r in aap.tables[-1].rows]
     assert ds_annex == aap_annex
     for r in ds.tables[8].rows[1:]:
         crit_txt = r.cells[1].text.strip()

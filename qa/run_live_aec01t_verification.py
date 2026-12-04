@@ -152,9 +152,13 @@ def main() -> None:
     # Persist structured audit JSON artifacts
     logs = verified.get("audit_trail") or []
     ov_table = verified.get("overlap_audit_table") or []
+    sec10a_rows = verified.get("activity_comparisons") or []
+    sec10a_logs = verified.get("activity_comparison_logs") or []
     missing_panel = get_missing_data_report(merged_ctx)
     (out_dir / "verification_log.json").write_text(json.dumps(logs, indent=2), encoding="utf-8")
     (out_dir / "overlap_table.json").write_text(json.dumps(ov_table, indent=2), encoding="utf-8")
+    (out_dir / "section10a_comparisons.json").write_text(json.dumps(sec10a_rows, indent=2), encoding="utf-8")
+    (out_dir / "section10a_evidence_log.json").write_text(json.dumps(sec10a_logs, indent=2), encoding="utf-8")
     (out_dir / "missing_data_panel.json").write_text(json.dumps(missing_panel, indent=2), encoding="utf-8")
 
     # Render readable verification report
@@ -196,7 +200,15 @@ def main() -> None:
         (62, "4.n Best Practices"),
         (64, "4.o Web Links"),
         (66, "4.p MOOCs"),
+        (82, "10 Uncovering Syllabus Activities (Official Template Table)"),
+        (83, "10.A Comparison of Teaching & Learning Activities with Reputed Universities"),
     ]
+    report_lines.append("\n=== 10.A EVIDENCE LOG ===")
+    for lg in sec10a_logs:
+        report_lines.append(
+            f"[{lg.get('section', '-')}] kept={lg.get('kept')} | entity={lg.get('entity')} | url={lg.get('url')} | {lg.get('reason')}"
+        )
+
     report_lines.append("\n=== FINAL AEC01T AAP TABLES ===")
     for t_idx, label in sec_tables:
         report_lines.append(f"\n--- Table {t_idx}: {label} ---")

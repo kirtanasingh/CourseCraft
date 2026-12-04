@@ -8,7 +8,7 @@
     "source": "OpenAlex",
     "kept": false,
     "reason": "Topic score 1 < 2",
-    "timestamp": "2026-12-04T17:01:09.695963+00:00"
+    "timestamp": "2026-12-04T17:22:17.928398+00:00"
   },
   {
     "section": "4.d",
@@ -19,7 +19,7 @@
     "source": "Crossref",
     "kept": false,
     "reason": "Topic score 1 < 2",
-    "timestamp": "2026-12-04T17:01:11.723414+00:00"
+    "timestamp": "2026-12-04T17:22:19.640619+00:00"
   },
   {
     "section": "4.d",
@@ -30,7 +30,7 @@
     "source": "Crossref",
     "kept": false,
     "reason": "Topic score 1 < 2",
-    "timestamp": "2026-12-04T17:01:11.723414+00:00"
+    "timestamp": "2026-12-04T17:22:19.642407+00:00"
   },
   {
     "section": "4.d",
@@ -41,7 +41,7 @@
     "source": "Crossref",
     "kept": false,
     "reason": "Topic score 1 < 2",
-    "timestamp": "2026-12-04T17:01:11.723414+00:00"
+    "timestamp": "2026-12-04T17:22:19.642407+00:00"
   },
   {
     "section": "4.d",
@@ -52,7 +52,7 @@
     "source": "OpenAlex",
     "kept": true,
     "reason": "Topics matched (6): Communication process, Barriers to communication, Verbal and nonverbal communication, Critical reading and summarizing, ",
-    "timestamp": "2026-12-04T17:01:16.663749+00:00"
+    "timestamp": "2026-12-04T17:22:24.098297+00:00"
   },
   {
     "section": "4.d",
@@ -63,7 +63,7 @@
     "source": "OpenAlex",
     "kept": true,
     "reason": "Topics matched (3): Communication process, Barriers to communication, Verbal and nonverbal communication",
-    "timestamp": "2026-12-04T17:01:17.565799+00:00"
+    "timestamp": "2026-12-04T17:22:25.034193+00:00"
   },
   {
     "section": "4.d",
@@ -74,7 +74,7 @@
     "source": "OpenAlex",
     "kept": true,
     "reason": "Topics matched (3): Communication process, Barriers to communication, Verbal and nonverbal communication",
-    "timestamp": "2026-12-04T17:01:18.481859+00:00"
+    "timestamp": "2026-12-04T17:22:25.943312+00:00"
   },
   {
     "section": "4.d",
@@ -85,7 +85,7 @@
     "source": "OpenAlex",
     "kept": true,
     "reason": "Topics matched (3): Communication process, Barriers to communication, Verbal and nonverbal communication",
-    "timestamp": "2026-12-04T17:01:19.418917+00:00"
+    "timestamp": "2026-12-04T17:22:26.810233+00:00"
   },
   {
     "section": "4.d",
@@ -96,7 +96,7 @@
     "source": "OpenAlex",
     "kept": true,
     "reason": "Topics matched (3): Communication process, Barriers to communication, Verbal and nonverbal communication",
-    "timestamp": "2026-12-04T17:01:20.507514+00:00"
+    "timestamp": "2026-12-04T17:22:27.672357+00:00"
   },
   {
     "section": "4.a",
@@ -107,7 +107,7 @@
     "source": "Crossref",
     "kept": true,
     "reason": "Verified via Crossref",
-    "timestamp": "2026-12-04T17:01:28.715640+00:00"
+    "timestamp": "2026-12-04T17:22:35.507811+00:00"
   },
   {
     "section": "4.a",
@@ -118,7 +118,7 @@
     "source": "Crossref",
     "kept": true,
     "reason": "Verified via Crossref",
-    "timestamp": "2026-12-04T17:01:32.647932+00:00"
+    "timestamp": "2026-12-04T17:22:39.409410+00:00"
   },
   {
     "section": "4.b",
@@ -129,7 +129,7 @@
     "source": "Crossref",
     "kept": true,
     "reason": "Verified via Crossref",
-    "timestamp": "2026-12-04T17:01:37.434727+00:00"
+    "timestamp": "2026-12-04T17:22:42.056366+00:00"
   },
   {
     "section": "4.b",
@@ -140,7 +140,7 @@
     "source": "books.google.co.in",
     "kept": true,
     "reason": "Verified via books.google.co.in",
-    "timestamp": "2026-12-04T17:01:48.841500+00:00"
+    "timestamp": "2026-12-04T17:22:50.612623+00:00"
   },
   {
     "section": "4.c",
@@ -151,29 +151,18 @@
     "source": "open.umn.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:01:57.348636+00:00"
+    "timestamp": "2026-12-04T17:23:00.073122+00:00"
   },
   {
     "section": "4.c",
-    "entity": "Effective Professional Communication: A Rhetorical Approach - Open Textbook Library",
-    "url": "https://open.umn.edu/opentextbooks/textbooks/1122",
+    "entity": "Interpersonal Communication: A Mindful Approach to Relationships - 2nd Edition - Open Textbook Library",
+    "url": "https://open.umn.edu/opentextbooks/textbooks/906",
     "status": 200,
     "name_found": "yes",
     "source": "open.umn.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:01:59.182235+00:00"
-  },
-  {
-    "section": "4.c",
-    "entity": "Effective Professional Communication: A Rhetorical Approach - Open Textbook Library",
-    "url": "https://open.umn.edu/opentextbooks/textbooks/1122?locale=es",
-    "status": 200,
-    "name_found": "yes",
-    "source": "open.umn.edu",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:01.115784+00:00"
+    "timestamp": "2026-12-04T17:23:02.625285+00:00"
   },
   {
     "section": "4.c",
@@ -184,7 +173,18 @@
     "source": "open.umn.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:03.806193+00:00"
+    "timestamp": "2026-12-04T17:23:05.131080+00:00"
+  },
+  {
+    "section": "4.c",
+    "entity": "Communication for Business Success - Open Textbook Library",
+    "url": "https://open.umn.edu/opentextbooks/textbooks/8",
+    "status": 200,
+    "name_found": "yes",
+    "source": "open.umn.edu",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:23:07.498643+00:00"
   },
   {
     "section": "4.f",
@@ -195,161 +195,205 @@
     "source": "business.linkedin.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:12.829879+00:00"
+    "timestamp": "2026-12-04T17:23:14.204140+00:00"
   },
   {
     "section": "4.f",
     "entity": "HubSpot",
-    "url": "https://remotive.com/remote/jobs/marketing/hubspot-strategist-4359110",
-    "status": 410,
+    "url": "https://pitchmeai.com/jobs/hubspot/principal-program-manager-communications-zw0b5m93q9",
+    "status": 404,
     "name_found": "no",
-    "source": "remotive.com",
+    "source": "pitchmeai.com",
     "kept": false,
-    "reason": "HTTP status 410",
-    "timestamp": "2026-12-04T17:02:19.937610+00:00"
+    "reason": "HTTP status 404",
+    "timestamp": "2026-12-04T17:23:24.841283+00:00"
   },
   {
     "section": "4.f",
-    "entity": "Accenture",
-    "url": "https://www.accenture.com/us-en/careers/jobdetails?id=AIOC-S015_en",
+    "entity": "HubSpot",
+    "url": "https://blog.pipelineops.com/are-you-our-next-hubspot-client-success-manager-job-posting-hiring",
     "status": 200,
     "name_found": "yes",
-    "source": "accenture.com",
+    "source": "blog.pipelineops.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:24.300094+00:00"
+    "timestamp": "2026-12-04T17:23:26.424819+00:00"
   },
   {
     "section": "4.f",
-    "entity": "The New York Times",
-    "url": "https://freelancehub.substack.com/p/editorial-world-remote-writing-jobs-3e4",
+    "entity": "Adobe",
+    "url": "https://www.linkedin.com/jobs/view/ux-content-strategist-adobe-express-at-adobe-4340663077",
+    "status": 404,
+    "name_found": "no",
+    "source": "linkedin.com",
+    "kept": false,
+    "reason": "HTTP status 404",
+    "timestamp": "2026-12-04T17:23:40.901628+00:00"
+  },
+  {
+    "section": "4.f",
+    "entity": "Adobe",
+    "url": "https://workingincontent.com/jobs/adobe-sr-content-strategist-bf0d8b/apply",
+    "status": 500,
+    "name_found": "no",
+    "source": "workingincontent.com",
+    "kept": false,
+    "reason": "HTTP status 500",
+    "timestamp": "2026-12-04T17:23:42.567431+00:00"
+  },
+  {
+    "section": "4.f",
+    "entity": "Adobe",
+    "url": "https://builtin.com/job/senior-content-strategist/6651863",
     "status": 200,
     "name_found": "yes",
-    "source": "freelancehub.substack.com",
+    "source": "builtin.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:30.904694+00:00"
+    "timestamp": "2026-12-04T17:23:43.608780+00:00"
   },
   {
     "section": "4.f",
     "entity": "Google",
-    "url": "https://careers.google.com/jobs/results/94665486968464070-external-product-communications-manager",
-    "status": 200,
-    "name_found": "yes",
-    "source": "google.com",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:39.149326+00:00"
-  },
-  {
-    "section": "4.g",
-    "entity": "Shiv K.",
-    "url": "https://usccareers.usc.edu/job/los-angeles/assistant-or-associate-professor-of-clinical-business-communication-open-rank/1209/102602680960",
-    "status": 200,
+    "url": "https://www.linkedin.com/jobs/view/technical-writer-ai-hardware-at-google-4360951224",
+    "status": 404,
     "name_found": "no",
-    "source": "usccareers.usc.edu",
-    "kept": false,
-    "reason": "Entity name/keywords not found on page (usccareers.usc.edu)",
-    "timestamp": "2026-12-04T17:02:50.864075+00:00"
-  },
-  {
-    "section": "4.g",
-    "entity": "Shiv K.",
-    "url": "https://www.youtube.com/watch?v=OX1vUD0cdzs",
-    "status": 200,
-    "name_found": "no",
-    "source": "youtube.com",
-    "kept": false,
-    "reason": "Entity name/keywords not found on page (youtube.com)",
-    "timestamp": "2026-12-04T17:02:52.663530+00:00"
-  },
-  {
-    "section": "4.g",
-    "entity": "Shiv K.",
-    "url": "https://theconversation.com/institutions/university-of-southern-california-1265/authors?page=5",
-    "status": 200,
-    "name_found": "no",
-    "source": "theconversation.com",
-    "kept": false,
-    "reason": "Entity name/keywords not found on page (theconversation.com)",
-    "timestamp": "2026-12-04T17:02:54.071365+00:00"
-  },
-  {
-    "section": "4.g",
-    "entity": "Dr. Lisa B.",
-    "url": "https://linkedin.com/in/lisamariechen",
-    "status": 200,
-    "name_found": "yes",
     "source": "linkedin.com",
+    "kept": false,
+    "reason": "HTTP status 404",
+    "timestamp": "2026-12-04T17:23:51.983122+00:00"
+  },
+  {
+    "section": "4.f",
+    "entity": "Google",
+    "url": "https://developers.google.com/tech-writing/becoming",
+    "status": 200,
+    "name_found": "yes",
+    "source": "developers.google.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:02:59.042717+00:00"
+    "timestamp": "2026-12-04T17:23:53.244274+00:00"
+  },
+  {
+    "section": "4.f",
+    "entity": "Microsoft",
+    "url": "https://campusbuilding.com/company/microsoft/jobs/director-communications/9284",
+    "status": 200,
+    "name_found": "yes",
+    "source": "campusbuilding.com",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:24:02.882136+00:00"
+  },
+  {
+    "section": "4.f",
+    "entity": "IBM Watson",
+    "url": "https://www.wizbii.com/company/ibm/job/sales-and-revenue-operations-analyst-for-watson-advertising",
+    "status": 200,
+    "name_found": "yes",
+    "source": "en.wizbii.com",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:24:13.229265+00:00"
   },
   {
     "section": "4.g",
-    "entity": "Dr. R. K. Gupta",
-    "url": "https://linkedin.com/in/manoj-gupta-6baa2167",
+    "entity": "Shiv K. Batra",
+    "url": "https://linkedin.com/in/shiv-batra-480487154",
     "status": 999,
     "name_found": "no",
     "source": "linkedin.com",
     "kept": false,
     "reason": "HTTP status 999",
-    "timestamp": "2026-12-04T17:03:03.352557+00:00"
+    "timestamp": "2026-12-04T17:24:25.552236+00:00"
   },
   {
     "section": "4.g",
-    "entity": "Dr. R. K. Gupta",
-    "url": "https://scholar.google.com/citations?user=k8jRCDEAAAAJ&hl=en",
+    "entity": "Shiv K. Batra",
+    "url": "https://linkedin.com/in/hanstara",
+    "status": 999,
+    "name_found": "no",
+    "source": "linkedin.com",
+    "kept": false,
+    "reason": "HTTP status 999",
+    "timestamp": "2026-12-04T17:24:28.249266+00:00"
+  },
+  {
+    "section": "4.g",
+    "entity": "Shiv K. Batra",
+    "url": "https://www.linkedin.com/in/shiv-batra-201586361",
+    "status": 999,
+    "name_found": "no",
+    "source": "linkedin.com",
+    "kept": false,
+    "reason": "HTTP status 999",
+    "timestamp": "2026-12-04T17:24:29.698772+00:00"
+  },
+  {
+    "section": "4.g",
+    "entity": "Ginni R. Rao",
+    "url": "https://www.prnewswire.com/news-releases/the-ad-councils-65th-annual-public-service-award-dinner-honors-ibm-chairman-president-and-ceo-ginni-rometty-celebrates-the-power-of-communications-for-social-change-300761381.html",
+    "status": 200,
+    "name_found": "no",
+    "source": "prnewswire.com",
+    "kept": false,
+    "reason": "Entity name/keywords not found on page (prnewswire.com)",
+    "timestamp": "2026-12-04T17:24:34.329431+00:00"
+  },
+  {
+    "section": "4.g",
+    "entity": "Ginni R. Rao",
+    "url": "https://gainingaltitude.delta.com/s2-episode3-ginnirometty.php",
+    "status": 200,
+    "name_found": "no",
+    "source": "gainingaltitude.delta.com",
+    "kept": false,
+    "reason": "Entity name/keywords not found on page (gainingaltitude.delta.com)",
+    "timestamp": "2026-12-04T17:24:36.117384+00:00"
+  },
+  {
+    "section": "4.g",
+    "entity": "Ginni R. Rao",
+    "url": "https://www.trilateral.org/people/ginni-rometty",
+    "status": 200,
+    "name_found": "no",
+    "source": "trilateral.org",
+    "kept": false,
+    "reason": "Entity name/keywords not found on page (trilateral.org)",
+    "timestamp": "2026-12-04T17:24:38.515969+00:00"
+  },
+  {
+    "section": "4.g",
+    "entity": "Seth Godin",
+    "url": "https://www.media.mit.edu/people/sgodin/overview",
     "status": 200,
     "name_found": "yes",
-    "source": "scholar.google.com",
+    "source": "media.mit.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:05.788577+00:00"
+    "timestamp": "2026-12-04T17:24:44.209481+00:00"
   },
   {
     "section": "4.g",
-    "entity": "Dr. Emily R.",
-    "url": "https://www.hbr.org/about-hbr",
+    "entity": "Dr. Nancy Duarte",
+    "url": "https://www.ted.com/speakers/nancy_duarte",
     "status": 200,
     "name_found": "yes",
-    "source": "hbr.org",
+    "source": "ted.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:11.997245+00:00"
+    "timestamp": "2026-12-04T17:24:47.955584+00:00"
   },
   {
     "section": "4.g",
-    "entity": "Dr. Anil S.",
-    "url": "https://linkedin.com/in/anil-subhrai-a4767187",
-    "status": 999,
-    "name_found": "no",
-    "source": "linkedin.com",
-    "kept": false,
-    "reason": "HTTP status 999",
-    "timestamp": "2026-12-04T17:03:16.426707+00:00"
-  },
-  {
-    "section": "4.g",
-    "entity": "Dr. Anil S.",
-    "url": "https://linkedin.com/in/anilalexander",
-    "status": 999,
-    "name_found": "no",
-    "source": "linkedin.com",
-    "kept": false,
-    "reason": "HTTP status 999",
-    "timestamp": "2026-12-04T17:03:19.429879+00:00"
-  },
-  {
-    "section": "4.g",
-    "entity": "Dr. Anil S.",
-    "url": "https://www.linkedin.com/in/anil-subhrai-a4767187",
-    "status": 999,
-    "name_found": "no",
-    "source": "linkedin.com",
-    "kept": false,
-    "reason": "HTTP status 999",
-    "timestamp": "2026-12-04T17:03:20.816577+00:00"
+    "entity": "Dr. David A. A. B. Smith",
+    "url": "https://sdpsnet.org/people/david-smith",
+    "status": 200,
+    "name_found": "yes",
+    "source": "sdpsnet.org",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:24:52.351288+00:00"
   },
   {
     "section": "4.h",
@@ -360,7 +404,7 @@
     "source": "postecards.poste.it",
     "kept": false,
     "reason": "Connection failed or timed out",
-    "timestamp": "2026-12-04T17:03:25.258487+00:00"
+    "timestamp": "2026-12-04T17:24:56.755662+00:00"
   },
   {
     "section": "4.h",
@@ -371,51 +415,40 @@
     "source": "hackathon.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:26.598686+00:00"
+    "timestamp": "2026-12-04T17:24:58.149246+00:00"
   },
   {
     "section": "4.h",
-    "entity": "Kaggle Competition: Sentiment Analysis on Social Media",
-    "url": "https://www.ijrti.org/papers/IJRTI2208143.pdf",
-    "status": 200,
-    "name_found": "no",
-    "source": "ijrti.org",
-    "kept": false,
-    "reason": "Entity name/keywords not found on page (ijrti.org)",
-    "timestamp": "2026-12-04T17:03:34.920843+00:00"
-  },
-  {
-    "section": "4.h",
-    "entity": "Kaggle Competition: Sentiment Analysis on Social Media",
-    "url": "https://www.kaggle.com/code/anuragnayak03/sentiment-analysis-on-social-media-data",
+    "entity": "Kaggle Competition: Sentiment Analysis of Corporate Communications",
+    "url": "https://www.kaggle.com/general/421686",
     "status": 200,
     "name_found": "yes",
     "source": "kaggle.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:36.130558+00:00"
+    "timestamp": "2026-12-04T17:25:00.327256+00:00"
   },
   {
     "section": "4.h",
-    "entity": "Smart India Hackathon 2024: Digital Communication Solutions",
+    "entity": "Smart India Hackathon 2025: Communication & Media Solutions",
     "url": "https://sih.gov.in/",
     "status": 200,
     "name_found": "yes",
     "source": "sih.gov.in",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:37.993180+00:00"
+    "timestamp": "2026-12-04T17:25:03.811170+00:00"
   },
   {
     "section": "4.h",
-    "entity": "TIH Innovation Challenge: AI for Inclusive Communication",
-    "url": "https://passion4social.com/blog/how-generative-ai-is-transforming-inclusive-communication",
+    "entity": "TIH Innovation Challenge: Corporate Communication Platforms",
+    "url": "http://www.tih.hk/eng/governance/pdf/20240403-1_TIHL_Members'_Communication_Policy.pdf",
     "status": 200,
     "name_found": "yes",
-    "source": "passion4social.com",
+    "source": "tih.hk",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:44.810004+00:00"
+    "timestamp": "2026-12-04T17:25:07.083795+00:00"
   },
   {
     "section": "4.h",
@@ -426,7 +459,7 @@
     "source": "legacy.esuus.org",
     "kept": false,
     "reason": "Connection failed or timed out",
-    "timestamp": "2026-12-04T17:03:48.975981+00:00"
+    "timestamp": "2026-12-04T17:25:09.259968+00:00"
   },
   {
     "section": "4.h",
@@ -437,282 +470,304 @@
     "source": "esuus.org",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:51.642706+00:00"
+    "timestamp": "2026-12-04T17:25:10.850106+00:00"
   },
   {
     "section": "4.i",
-    "entity": "Dr. John M. (MIT)",
-    "url": "https://professionalprograms.mit.edu/online-program-persuasive-communication",
+    "entity": "-- (MIT)",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus",
     "status": 200,
     "name_found": "yes",
-    "source": "professionalprograms.mit.edu",
+    "source": "ocw.mit.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:03:57.847944+00:00"
+    "timestamp": "2026-12-04T17:25:15.026675+00:00"
   },
   {
     "section": "4.i",
-    "entity": "-- (Stanford)",
-    "url": "https://www.gsb.stanford.edu/exec-ed/programs/sharpen-your-communication-skills/curriculum",
-    "status": 200,
-    "name_found": "yes",
-    "source": "gsb.stanford.edu",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:04:01.918496+00:00"
-  },
-  {
-    "section": "4.i",
-    "entity": "Dr. Rajesh K. (CMU)",
-    "url": "https://www.cs.cmu.edu/~rajesh",
-    "status": 200,
-    "name_found": "yes",
-    "source": "cs.cmu.edu",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:04:08.006292+00:00"
+    "entity": "-- (CMU)",
+    "url": "http://reports-archive.adm.cs.cmu.edu/cs2001.html",
+    "status": "connection_error",
+    "name_found": "no",
+    "source": "reports-archive.adm.cs.cmu.edu",
+    "kept": false,
+    "reason": "Connection failed or timed out; uni_ok=False",
+    "timestamp": "2026-12-04T17:25:25.857112+00:00"
   },
   {
     "section": "4.k",
-    "entity": "edX - Effective Communication: Writing, Speaking, and Listening",
+    "entity": "edX - Effective Communication Skills",
     "url": "https://www.edx.org/resources/effective-communication-skills",
     "status": 410,
     "name_found": "no",
     "source": "edx.org",
     "kept": false,
     "reason": "HTTP status 410",
-    "timestamp": "2026-12-04T17:04:25.526177+00:00"
+    "timestamp": "2026-12-04T17:25:49.192501+00:00"
   },
   {
     "section": "4.k",
-    "entity": "Coursera - Business Communication Skills",
-    "url": "https://www.coursera.org/courses?query=business+communication",
-    "status": null,
-    "name_found": "no",
-    "source": "coursera.org",
-    "kept": false,
-    "reason": "Rejected search/listing URL or roundup title",
-    "timestamp": "2026-12-04T17:04:25.526177+00:00"
-  },
-  {
-    "section": "4.k",
-    "entity": "Stanford Online - Communication for the 21st Century",
-    "url": "https://searchworks.stanford.edu/view/8446026",
+    "entity": "Coursera - Business Communication (6.7%)",
+    "url": "https://www.jflet.com/author/john-smith-58106",
     "status": 200,
-    "name_found": "no",
-    "source": "searchworks.stanford.edu",
+    "name_found": "yes",
+    "source": "jflet.com",
     "kept": false,
-    "reason": "Entity name/keywords not found on page (searchworks.stanford.edu)",
-    "timestamp": "2026-12-04T17:04:27.091428+00:00"
+    "reason": "Overlap 6.7% (1/15 topics)",
+    "timestamp": "2026-12-04T17:26:15.098354+00:00"
   },
   {
     "section": "4.k",
-    "entity": "OCW - Communication and Media Studies",
-    "url": "https://ocw.tau.edu.ng/courses/comparative-media-studies-writing/cms-360-introduction-to-civic-media-fall-2012/syllabus",
-    "status": "connection_error",
-    "name_found": "no",
-    "source": "ocw.tau.edu.ng",
+    "entity": "Stanford Online - Communication in the Digital Age (6.7%)",
+    "url": "https://www.emilychen.phd",
+    "status": 200,
+    "name_found": "yes",
+    "source": "emilychen.phd",
     "kept": false,
-    "reason": "Connection failed or timed out",
-    "timestamp": "2026-12-04T17:04:30.722215+00:00"
+    "reason": "Overlap 6.7% (1/15 topics)",
+    "timestamp": "2026-12-04T17:26:23.898368+00:00"
+  },
+  {
+    "section": "4.k",
+    "entity": "CMU Open Learning - Technical Writing and Communication",
+    "url": "https://linkedin.com/in/michael-johnson-647403212",
+    "status": 999,
+    "name_found": "no",
+    "source": "linkedin.com",
+    "kept": false,
+    "reason": "HTTP status 999",
+    "timestamp": "2026-12-04T17:26:26.450265+00:00"
   },
   {
     "section": "4.k",
     "entity": "NPTEL - Communication Skills for Engineers",
-    "url": "http://digimat.in/nptel/courses/video/109104031/L33.html",
-    "status": 200,
+    "url": "https://linkedin.com/in/mehak-gupta-20203a20b",
+    "status": 999,
     "name_found": "no",
-    "source": "digimat.in",
+    "source": "linkedin.com",
     "kept": false,
-    "reason": "Entity name/keywords not found on page (digimat.in)",
-    "timestamp": "2026-12-04T17:04:30.871196+00:00"
+    "reason": "HTTP status 999",
+    "timestamp": "2026-12-04T17:26:29.021581+00:00"
   },
   {
     "section": "4.k",
-    "entity": "CMU Open Learning - Effective Communication in the Workplace",
-    "url": "https://www.cmu.edu/dietrich/english/academic-programs/writing-and-communication/270-course-descriptions.pdf",
-    "status": 200,
+    "entity": "Saylor Academy - Professional Communication",
+    "url": "https://profiles.stanford.edu/lisa-patel",
+    "status": "connection_error",
     "name_found": "no",
-    "source": "cmu.edu",
+    "source": "profiles.stanford.edu",
     "kept": false,
-    "reason": "Entity name/keywords not found on page (cmu.edu)",
-    "timestamp": "2026-12-04T17:04:34.229752+00:00"
+    "reason": "Connection failed or timed out",
+    "timestamp": "2026-12-04T17:26:35.262668+00:00"
   },
   {
     "section": "4.k",
-    "entity": "Saylor Academy - Communication Skills for Professionals",
-    "url": "https://www.mooc-list.com/course/corporate-communication-saylororg",
+    "entity": "OCW (MIT) - Communication and Persuasion",
+    "url": "https://www.greatassignmenthelp.com/experts/prof.-david-brown",
+    "status": 404,
+    "name_found": "no",
+    "source": "greatassignmenthelp.com",
+    "kept": false,
+    "reason": "HTTP status 404",
+    "timestamp": "2026-12-04T17:26:38.287716+00:00"
+  },
+  {
+    "section": "4.l",
+    "entity": "Professional Communication Certificate",
+    "url": "https://www.coursera.org/specializations/professional-communication-career-growth",
+    "status": 200,
+    "name_found": "yes",
+    "source": "coursera.org",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:26:41.456073+00:00"
+  },
+  {
+    "section": "4.l",
+    "entity": "Technical Writing Certification",
+    "url": "https://www.edx.org/learn/professional-writing",
+    "status": null,
+    "name_found": "no",
+    "source": "edx.org",
+    "kept": false,
+    "reason": "Rejected search/listing URL or roundup title",
+    "timestamp": "2026-12-04T17:26:43.815103+00:00"
+  },
+  {
+    "section": "4.l",
+    "entity": "Technical Writing Certification",
+    "url": "https://course.careers/career-guides/edx-salary-complete-breakdown-2026-data",
+    "status": 200,
+    "name_found": "yes",
+    "source": "course.careers",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:26:45.003654+00:00"
+  },
+  {
+    "section": "4.l",
+    "entity": "Effective Communication Practitioner",
+    "url": "https://www.futurelearn.com/courses/effective-workplace-communication",
+    "status": 403,
+    "name_found": "no",
+    "source": "futurelearn.com",
+    "kept": false,
+    "reason": "HTTP status 403",
+    "timestamp": "2026-12-04T17:26:47.695943+00:00"
+  },
+  {
+    "section": "4.l",
+    "entity": "Effective Communication Practitioner",
+    "url": "https://mooc-list.com/course/effective-communication-skills-engineers-futurelearn",
     "status": 403,
     "name_found": "no",
     "source": "mooc-list.com",
     "kept": false,
     "reason": "HTTP status 403",
-    "timestamp": "2026-12-04T17:04:35.031830+00:00"
+    "timestamp": "2026-12-04T17:26:48.444610+00:00"
   },
   {
-    "section": "4.l",
-    "entity": "Professional Communication Certificate",
-    "url": "https://globalfinanceschool.com/product/online-course-uci-certified-professional-certificate-in-project-management",
+    "section": "4.m",
+    "entity": "Faculty Development Program: Communication Pedagogy",
+    "url": "https://provost.illinois.edu/policies/provosts-communications/communication-26-promotion-to-teaching-research-or-clinical-associate-or-full-professor-titles",
     "status": 200,
     "name_found": "yes",
-    "source": "globalfinanceschool.com",
+    "source": "provost.illinois.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:04:39.677800+00:00"
+    "timestamp": "2026-12-04T17:26:53.676445+00:00"
   },
   {
-    "section": "4.l",
-    "entity": "Effective Communication Certificate",
+    "section": "4.m",
+    "entity": "Teaching Communication Skills: A Workshop",
     "url": "https://extension.harvard.edu/academics/programs/business-communication-certificate",
     "status": 200,
     "name_found": "yes",
     "source": "extension.harvard.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:04:45.198302+00:00"
+    "timestamp": "2026-12-04T17:26:58.082172+00:00"
   },
   {
-    "section": "4.l",
-    "entity": "Business Communication Certification",
-    "url": "https://froggyads.com/blog/uiuc-pr-certificate-boost-your-career-with-the-best-program",
-    "status": 410,
-    "name_found": "no",
-    "source": "froggyads.com",
-    "kept": false,
-    "reason": "HTTP status 410",
-    "timestamp": "2026-12-04T17:04:47.994508+00:00"
-  },
-  {
-    "section": "4.l",
-    "entity": "Business Communication Certification",
-    "url": "http://catalog.registrar.uiowa.edu/tippie-business/master-of-business-administration/business-communication-certificate",
+    "section": "4.m",
+    "entity": "Faculty FDP: Advanced Communication Techniques",
+    "url": "https://department-of-electronics-and-communication-engineering.newhorizoncollegeofengineering.in/fdp-on-innovative-pedagogies-and-technological-advances-in-wireless-communications-vlsi-and-artificial-intelligence",
     "status": 200,
     "name_found": "yes",
-    "source": "catalog.registrar.uiowa.edu",
+    "source": "department-of-electronics-and-communication-engineering.newhorizoncollegeofengineering.in",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:04:51.333030+00:00"
-  },
-  {
-    "section": "4.m",
-    "entity": "Faculty Development Program in Communication",
-    "url": "https://faculty.utexas.edu/career/165750",
-    "status": 200,
-    "name_found": "yes",
-    "source": "faculty.utexas.edu",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:04:55.337608+00:00"
-  },
-  {
-    "section": "4.m",
-    "entity": "Teaching Communication Skills Workshop",
-    "url": "https://medschool.umich.edu/offices/faculty/skill-development/leadership-communication",
-    "status": 403,
-    "name_found": "no",
-    "source": "medschool.umich.edu",
-    "kept": false,
-    "reason": "HTTP status 403",
-    "timestamp": "2026-12-04T17:04:58.077383+00:00"
-  },
-  {
-    "section": "4.m",
-    "entity": "Teaching Communication Skills Workshop",
-    "url": "https://hr.umich.edu/about-uhr/uhr-news/learn-how-communicate-more-effectively-workplace",
-    "status": 403,
-    "name_found": "no",
-    "source": "hr.umich.edu",
-    "kept": false,
-    "reason": "HTTP status 403",
-    "timestamp": "2026-12-04T17:04:59.176655+00:00"
-  },
-  {
-    "section": "4.m",
-    "entity": "Pedagogical Strategies for Communication Courses",
-    "url": "https://catalog.uwlax.edu/undergraduate/coursedescriptions/cst",
-    "status": 202,
-    "name_found": "no",
-    "source": "catalog.uwlax.edu",
-    "kept": false,
-    "reason": "HTTP status 202",
-    "timestamp": "2026-12-04T17:05:04.115355+00:00"
-  },
-  {
-    "section": "4.m",
-    "entity": "Pedagogical Strategies for Communication Courses",
-    "url": "https://catalog.uwm.edu/courses/commun",
-    "status": 200,
-    "name_found": "yes",
-    "source": "catalog.uwm.edu",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:07.364396+00:00"
+    "timestamp": "2026-12-04T17:27:02.766835+00:00"
   },
   {
     "section": "4.o",
     "entity": "Mod 1: Fundamentals of Communication",
-    "url": "https://wordscr.com/what-is-the-communication-process-model",
-    "status": 404,
+    "url": "https://courses.lumenlearning.com/suny-rockland-coursesupport/chapter/communication-theory",
+    "status": 200,
     "name_found": "no",
-    "source": "wordscr.com",
+    "source": "courses.lumenlearning.com",
     "kept": false,
-    "reason": "HTTP status 404",
-    "timestamp": "2026-12-04T17:05:10.945824+00:00"
+    "reason": "Entity name/keywords not found on page (courses.lumenlearning.com)",
+    "timestamp": "2026-12-04T17:27:07.244575+00:00"
   },
   {
     "section": "4.o",
     "entity": "Mod 1: Fundamentals of Communication",
-    "url": "https://clearinfo.in/blog/what-is-communication-process",
-    "status": "connection_error",
+    "url": "https://www.youtube.com/watch?v=5RJx07W3CRE",
+    "status": 200,
     "name_found": "no",
-    "source": "clearinfo.in",
+    "source": "youtube.com",
     "kept": false,
-    "reason": "Connection failed or timed out",
-    "timestamp": "2026-12-04T17:05:11.856858+00:00"
+    "reason": "Entity name/keywords not found on page (youtube.com)",
+    "timestamp": "2026-12-04T17:27:08.676334+00:00"
   },
   {
     "section": "4.o",
     "entity": "Mod 1: Fundamentals of Communication",
-    "url": "https://www.assignmentdesk.co.uk/blog/argyles-communication-cycle",
+    "url": "https://www.softed.com/courses/business-process-modelling",
+    "status": 200,
+    "name_found": "no",
+    "source": "softed.com",
+    "kept": false,
+    "reason": "Entity name/keywords not found on page (softed.com)",
+    "timestamp": "2026-12-04T17:27:09.543391+00:00"
+  },
+  {
+    "section": "4.o",
+    "entity": "Mod 1: Fundamentals of Communication",
+    "url": "https://sites.google.com/austincc.edu/interpersonaloer/unit-1-fundamentals-of-interpersonal-communication/module-2-basic-process-models-of-communication",
     "status": 200,
     "name_found": "yes",
-    "source": "assignmentdesk.co.uk",
+    "source": "sites.google.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:13.859054+00:00"
+    "timestamp": "2026-12-04T17:27:10.731006+00:00"
   },
   {
     "section": "4.o",
     "entity": "Mod 2: Listening and Reading Comprehension",
-    "url": "https://www.slideshare.net/slideshow/overcoming-communication-barriers-types-causes-and-solutions-for-effective-interaction/286355284",
+    "url": "https://pubmed.ncbi.nlm.nih.gov/42757234",
+    "status": 203,
+    "name_found": "no",
+    "source": "pubmed.ncbi.nlm.nih.gov",
+    "kept": false,
+    "reason": "HTTP status 203",
+    "timestamp": "2026-12-04T17:27:14.910108+00:00"
+  },
+  {
+    "section": "4.o",
+    "entity": "Mod 2: Listening and Reading Comprehension",
+    "url": "https://www.slideshare.net/slideshow/how-to-improve-communication-skills-workshop/57106348",
     "status": 200,
     "name_found": "yes",
     "source": "slideshare.net",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:18.116369+00:00"
+    "timestamp": "2026-12-04T17:27:15.986774+00:00"
   },
   {
     "section": "4.o",
     "entity": "Mod 3: Technical and Business Writing",
-    "url": "https://socialworktestprep.com/blog/2024/march/22/verbal-and-nonverbal-communication-techniques",
+    "url": "https://www.pryor.com/blog/communication/verbal-and-nonverbal-communication.html",
+    "status": 200,
+    "name_found": "no",
+    "source": "pryor.com",
+    "kept": false,
+    "reason": "Entity name/keywords not found on page (pryor.com)",
+    "timestamp": "2026-12-04T17:27:19.579214+00:00"
+  },
+  {
+    "section": "4.o",
+    "entity": "Mod 3: Technical and Business Writing",
+    "url": "https://connectedspeechpathology.com/blog/nonverbal-communication-training",
     "status": 200,
     "name_found": "yes",
-    "source": "socialworktestprep.com",
+    "source": "connectedspeechpathology.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:22.127020+00:00"
+    "timestamp": "2026-12-04T17:27:21.415859+00:00"
   },
   {
     "section": "4.o",
     "entity": "Mod 4: Presentation and Speaking Skills",
-    "url": "https://www.oakinnovation.com/blog/free-training-guides/active-listening-exercises",
+    "url": "https://www.maguiretraining.co.uk/online-learning/modules/active-listening-skills",
     "status": 200,
     "name_found": "yes",
-    "source": "oakinnovation.com",
+    "source": "maguiretraining.co.uk",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:25.925330+00:00"
+    "timestamp": "2026-12-04T17:27:25.382559+00:00"
+  },
+  {
+    "section": "4.o",
+    "entity": "Mod 5: Workplace and Interview Communication",
+    "url": "https://gabble.ai/blog/ielts-reading-skimming-scanning-techniques",
+    "status": 200,
+    "name_found": "no",
+    "source": "gabble.ai",
+    "kept": false,
+    "reason": "Entity name/keywords not found on page (gabble.ai)",
+    "timestamp": "2026-12-04T17:27:28.094011+00:00"
   },
   {
     "section": "4.o",
@@ -723,270 +778,820 @@
     "source": "pastpaperhero.com",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:29.701021+00:00"
+    "timestamp": "2026-12-04T17:27:29.917506+00:00"
   },
   {
     "section": "4.p",
-    "entity": "Communication Skills for Professionals",
-    "url": "https://www.coursera.org/specializations/professional-communication",
+    "entity": "Effective Communication: Writing, Speaking & Listening",
+    "url": "https://www.coursera.org/learn/communication-skill-course",
     "status": 200,
     "name_found": "yes",
     "source": "coursera.org",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:33.497353+00:00"
+    "timestamp": "2026-12-04T17:27:34.449797+00:00"
   },
   {
     "section": "4.p",
-    "entity": "Effective Communication: Writing, Speaking, and Listening",
-    "url": "https://www.edx.org/resources/effective-communication-skills",
-    "status": 410,
-    "name_found": "no",
-    "source": "edx.org",
-    "kept": false,
-    "reason": "HTTP status 410",
-    "timestamp": "2026-12-04T17:05:36.632422+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Effective Communication: Writing, Speaking, and Listening",
-    "url": "https://www.edx.org/resources/5-ways-communicate-effectively-work",
-    "status": 410,
-    "name_found": "no",
-    "source": "edx.org",
-    "kept": false,
-    "reason": "HTTP status 410",
-    "timestamp": "2026-12-04T17:05:37.451003+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Effective Communication: Writing, Speaking, and Listening",
-    "url": "https://www.edx.org/learn/english",
+    "entity": "Business Communication: Writing, Listening, and Presenting",
+    "url": "https://www.edx.org/learn/business-communications",
     "status": null,
     "name_found": "no",
     "source": "edx.org",
     "kept": false,
     "reason": "Rejected search/listing URL or roundup title",
-    "timestamp": "2026-12-04T17:05:37.451003+00:00"
+    "timestamp": "2026-12-04T17:27:36.747873+00:00"
   },
   {
     "section": "4.p",
-    "entity": "Business Communication Skills",
-    "url": "https://www.coursera.org/courses?query=business+communication",
+    "entity": "Business Communication: Writing, Listening, and Presenting",
+    "url": "https://www.findcourses.com/training-supplier/edx/business-communications-1843659",
+    "status": 405,
+    "name_found": "no",
+    "source": "findcourses.com",
+    "kept": false,
+    "reason": "HTTP status 405",
+    "timestamp": "2026-12-04T17:27:37.971904+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Business Communication: Writing, Listening, and Presenting",
+    "url": "https://www.edx.org/learn/public-speaking",
     "status": null,
     "name_found": "no",
+    "source": "edx.org",
+    "kept": false,
+    "reason": "Rejected search/listing URL or roundup title",
+    "timestamp": "2026-12-04T17:27:37.971904+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Technical Communication",
+    "url": "https://www.educations.com/institutions/futurelearn/technical-report-writing-for-engineers-course-the-university-of-sheffield",
+    "status": 202,
+    "name_found": "no",
+    "source": "educations.com",
+    "kept": false,
+    "reason": "HTTP status 202",
+    "timestamp": "2026-12-04T17:27:41.031708+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Technical Communication",
+    "url": "https://mooc-list.com/course/effective-communication-skills-engineers-futurelearn",
+    "status": 403,
+    "name_found": "no",
+    "source": "mooc-list.com",
+    "kept": false,
+    "reason": "HTTP status 403",
+    "timestamp": "2026-12-04T17:27:41.818216+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Technical Communication",
+    "url": "https://www.intechopen.com/chapters/1130111",
+    "status": 200,
+    "name_found": "yes",
+    "source": "intechopen.com",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:27:44.922254+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Communication Skills for the 21st Century",
+    "url": "https://elearn.nptel.ac.in/shop/completed-courses/short-term-programs-completed/21st-century-teaching-and-learning-skills",
+    "status": 404,
+    "name_found": "no",
+    "source": "elearn.nptel.ac.in",
+    "kept": false,
+    "reason": "HTTP status 404",
+    "timestamp": "2026-12-04T17:27:53.605664+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Communication Skills for the 21st Century",
+    "url": "https://elearn.nptel.ac.in/shop/iit-workshops/ongoing/management-computer-science/21st-century-teaching-and-learning-skills-batch-6",
+    "status": 404,
+    "name_found": "no",
+    "source": "elearn.nptel.ac.in",
+    "kept": false,
+    "reason": "HTTP status 404",
+    "timestamp": "2026-12-04T17:27:55.719360+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Communication Skills for the 21st Century",
+    "url": "https://archive-elearn.nptel.ac.in/shop/completed-courses/short-term-programs-completed/21st-century-teaching-and-learning-skills-batch-6",
+    "status": 200,
+    "name_found": "yes",
+    "source": "archive-elearn.nptel.ac.in",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:27:57.009288+00:00"
+  },
+  {
+    "section": "4.p",
+    "entity": "Public Speaking and Presentation Skills",
+    "url": "https://www.courselounge.com/details-dynamic-public-speaking-coursera",
+    "status": 200,
+    "name_found": "yes",
     "source": "coursera.org",
-    "kept": false,
-    "reason": "Rejected search/listing URL or roundup title",
-    "timestamp": "2026-12-04T17:05:40.048954+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Business Communication Skills",
-    "url": "https://www.youtube.com/watch?v=Il4YwWK1-kE",
-    "status": 200,
-    "name_found": "no",
-    "source": "youtube.com",
-    "kept": false,
-    "reason": "Rejected listing page title: Best Business Communication Courses on Coursera: Top 3 Ranked in 2026 - YouTube",
-    "timestamp": "2026-12-04T17:05:41.428520+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Business Communication Skills",
-    "url": "https://www.youtube.com/watch?v=sgXGt1vFHBg",
-    "status": 200,
-    "name_found": "no",
-    "source": "youtube.com",
-    "kept": false,
-    "reason": "Rejected listing page title: Best Communication Skills Courses on Coursera (2026) | Improve Speaking & Writin",
-    "timestamp": "2026-12-04T17:05:42.732924+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Communication for the 21st Century",
-    "url": "https://searchworks.stanford.edu/view/8446026",
-    "status": 200,
-    "name_found": "no",
-    "source": "searchworks.stanford.edu",
-    "kept": false,
-    "reason": "Entity name/keywords not found on page (searchworks.stanford.edu)",
-    "timestamp": "2026-12-04T17:05:46.881713+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Communication for the 21st Century",
-    "url": "https://hci.stanford.edu/seminar/speaker.php?date=1999-10-08",
-    "status": 200,
-    "name_found": "yes",
-    "source": "hci.stanford.edu",
     "kept": true,
     "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:48.349252+00:00"
-  },
-  {
-    "section": "4.p",
-    "entity": "Communication Skills for Engineers",
-    "url": "http://digimat.in/nptel/courses/video/109104031/L01.html",
-    "status": 200,
-    "name_found": "yes",
-    "source": "digimat.in",
-    "kept": true,
-    "reason": "HTTP 200 and entity verified",
-    "timestamp": "2026-12-04T17:05:50.169121+00:00"
+    "timestamp": "2026-12-04T17:28:04.392585+00:00"
   },
   {
     "section": "4.n",
     "entity": "Microsite @ MIT",
-    "url": "https://professionalprograms.mit.edu/online-program-persuasive-communication/",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
     "source": "MIT",
     "kept": true,
     "reason": "Found practice keyword 'course'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
-  },
-  {
-    "section": "4.n",
-    "entity": "Microsite @ Stanford",
-    "url": "https://www.gsb.stanford.edu/exec-ed/programs/sharpen-your-communication-skills/curriculum",
-    "status": 200,
-    "name_found": "yes",
-    "source": "Stanford",
-    "kept": true,
-    "reason": "Found practice keyword 'course'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "timestamp": "2026-12-04T17:28:05.124904+00:00"
   },
   {
     "section": "4.n",
     "entity": "Video Lectures @ MIT",
-    "url": "https://professionalprograms.mit.edu/online-program-persuasive-communication/",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
     "source": "MIT",
     "kept": true,
-    "reason": "Found practice keyword 'video'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "reason": "Found practice keyword 'lecture'",
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
     "section": "4.n",
-    "entity": "Video Lectures @ Stanford",
-    "url": "https://www.gsb.stanford.edu/exec-ed/programs/sharpen-your-communication-skills/curriculum",
+    "entity": "Assignments @ MIT",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
-    "source": "Stanford",
-    "kept": true,
-    "reason": "Found practice keyword 'video'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
-  },
-  {
-    "section": "4.n",
-    "entity": "Assignments @ Stanford",
-    "url": "https://www.gsb.stanford.edu/exec-ed/programs/sharpen-your-communication-skills/curriculum",
-    "status": 200,
-    "name_found": "yes",
-    "source": "Stanford",
+    "source": "MIT",
     "kept": true,
     "reason": "Found practice keyword 'assignment'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
     "section": "4.n",
     "entity": "Mini Project @ MIT",
-    "url": "https://professionalprograms.mit.edu/online-program-persuasive-communication/",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
     "source": "MIT",
     "kept": true,
     "reason": "Found practice keyword 'project'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
-  },
-  {
-    "section": "4.n",
-    "entity": "Mini Project @ CMU",
-    "url": "https://www.cs.cmu.edu/~rajesh/",
-    "status": 200,
-    "name_found": "yes",
-    "source": "CMU",
-    "kept": true,
-    "reason": "Found practice keyword 'project'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
     "section": "4.n",
     "entity": "Assessment Metric @ MIT",
-    "url": "https://professionalprograms.mit.edu/online-program-persuasive-communication/",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
     "source": "MIT",
     "kept": true,
-    "reason": "Found practice keyword 'assessment'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
-  },
-  {
-    "section": "4.n",
-    "entity": "Assessment Metric @ CMU",
-    "url": "https://www.cs.cmu.edu/~rajesh/",
-    "status": 200,
-    "name_found": "yes",
-    "source": "CMU",
-    "kept": true,
-    "reason": "Found practice keyword 'evaluation'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "reason": "Found practice keyword 'grading'",
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
     "section": "4.n",
     "entity": "Labs/ Practical (PBL) @ MIT",
-    "url": "https://professionalprograms.mit.edu/online-program-persuasive-communication/",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
     "source": "MIT",
     "kept": true,
     "reason": "Found practice keyword 'lab'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
     "section": "4.n",
-    "entity": "Labs/ Practical (PBL) @ Stanford",
-    "url": "https://www.gsb.stanford.edu/exec-ed/programs/sharpen-your-communication-skills/curriculum",
+    "entity": "Tests @ MIT",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
-    "source": "Stanford",
+    "source": "MIT",
     "kept": true,
-    "reason": "Found practice keyword 'practical'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "reason": "Found practice keyword 'exam'",
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
     "section": "4.n",
-    "entity": "Labs/ Practical (PBL) @ CMU",
-    "url": "https://www.cs.cmu.edu/~rajesh/",
+    "entity": "Any Other @ MIT",
+    "url": "https://ocw.mit.edu/courses/sts-014-principles-and-practice-of-science-communication-spring-2006/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
-    "source": "CMU",
+    "source": "MIT",
     "kept": true,
-    "reason": "Found practice keyword 'workshop'",
-    "timestamp": "2026-12-04T17:05:54.416303+00:00"
+    "reason": "Found practice keyword 'readings'",
+    "timestamp": "2026-12-04T17:28:05.127773+00:00"
   },
   {
-    "section": "4.n",
-    "entity": "Peer Assessment @ Stanford",
-    "url": "https://www.gsb.stanford.edu/exec-ed/programs/sharpen-your-communication-skills/curriculum",
+    "section": "10.A-uni",
+    "entity": "MIT (OCW) - Science Communication: A Practical Guide",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
     "status": 200,
     "name_found": "yes",
-    "source": "Stanford",
+    "source": "ocw.mit.edu",
     "kept": true,
-    "reason": "Found practice keyword 'feedback'",
-    "timestamp": "2026-12-04T17:05:54.418157+00:00"
+    "reason": "Verified university course page",
+    "timestamp": "2026-12-04T17:28:07.744226+00:00"
   },
   {
-    "section": "4.n",
-    "entity": "Any Other @ CMU",
-    "url": "https://www.cs.cmu.edu/~rajesh/",
+    "section": "10.A-uni",
+    "entity": "Stanford University - Technical Communication Program",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
     "status": 200,
     "name_found": "yes",
-    "source": "CMU",
+    "source": "engineering.stanford.edu",
     "kept": true,
-    "reason": "Found practice keyword 'slides'",
-    "timestamp": "2026-12-04T17:05:54.418157+00:00"
+    "reason": "Verified university course page",
+    "timestamp": "2026-12-04T17:28:10.168816+00:00"
+  },
+  {
+    "section": "10.A-uni",
+    "entity": "Carnegie Mellon University - 17-603 Communications for Software Leaders I",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "mse.s3d.cmu.edu",
+    "kept": true,
+    "reason": "Verified university course page",
+    "timestamp": "2026-12-04T17:28:13.333313+00:00"
+  },
+  {
+    "section": "10.A-uni",
+    "entity": "Carnegie Mellon University - 17-656 Communication for Software Engineers \u2013 Fall 2018",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17656-f18-communication.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "mse.s3d.cmu.edu",
+    "kept": true,
+    "reason": "Verified university course page",
+    "timestamp": "2026-12-04T17:28:15.614430+00:00"
+  },
+  {
+    "section": "10.A-uni",
+    "entity": "Carnegie Mellon University - 17-604 Communications for Software Leaders II",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17-604-syllabus-spring-2026-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "mse.s3d.cmu.edu",
+    "kept": true,
+    "reason": "Verified university course page",
+    "timestamp": "2026-12-04T17:28:17.938737+00:00"
+  },
+  {
+    "section": "10.A-page",
+    "entity": "MIT (OCW) subpage",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/assignments/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "ocw.mit.edu",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:28:18.735696+00:00"
+  },
+  {
+    "section": "10.A-page",
+    "entity": "MIT (OCW) subpage",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "ocw.mit.edu",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:28:19.528256+00:00"
+  },
+  {
+    "section": "10.A-page",
+    "entity": "MIT (OCW) subpage",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/lecture-notes/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "ocw.mit.edu",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:28:20.250010+00:00"
+  },
+  {
+    "section": "10.A-page",
+    "entity": "MIT (OCW) subpage",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/readings/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "ocw.mit.edu",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:28:21.249770+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Assessed speaking assignments",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"Assessed speaking assignments 10%\"",
+    "timestamp": "2026-12-04T17:28:22.316411+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Assessed writing assignments",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"Assessed writing assignments 30%\"",
+    "timestamp": "2026-12-04T17:28:22.316411+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Practical Project",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"Practical Project 40%\"",
+    "timestamp": "2026-12-04T17:28:22.319186+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Workshop: Talking Science",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"Workshop: Talking Science\"",
+    "timestamp": "2026-12-04T17:28:22.320095+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Introduction: Why Be A Science Communicator?",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/assignments/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"1 Introduction: Why Be A Science Communicator? None assigned.\"",
+    "timestamp": "2026-12-04T17:28:23.556905+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): In the Elevator or the Hallway: Talking Informally About Science",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/assignments/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"2 In the Elevator or the Hallway: Talking Informally About Science Come to class\"",
+    "timestamp": "2026-12-04T17:28:23.558013+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Workshop: Writing Science (cont.)",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/assignments/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"9 Workshop: Writing Science (cont.) Come to class with a draft op-ed on a curren\"",
+    "timestamp": "2026-12-04T17:28:23.559119+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Critiquing Science on Display (reviews of exhibits)",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/assignments/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"11 Critiquing Science on Display (reviews of exhibits) Please tour the public ga\"",
+    "timestamp": "2026-12-04T17:28:23.560220+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Presentation Assignments",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"assignment Presentation Assignments\"",
+    "timestamp": "2026-12-04T17:28:24.718915+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Written Assignments",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"assignment Written Assignments\"",
+    "timestamp": "2026-12-04T17:28:24.718915+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Interactive Exhibit Project",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"creation of an interactive exhibit for display in the MIT Museum\"",
+    "timestamp": "2026-12-04T17:28:24.719464+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Live Interviews for Broadcast",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"giving live interviews for broadcast\"",
+    "timestamp": "2026-12-04T17:28:24.720033+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Lecture Notes | Science Communication: A Practical Guide | Science, Technology, and Society | MIT OpenCourseWare",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/lecture-notes/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"Lecture Notes | Science Communication: A Practical Guide | Science, Technology, \"",
+    "timestamp": "2026-12-04T17:28:25.543418+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Science Communication: A Practical Guide",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/lecture-notes/",
+    "status": 200,
+    "name_found": "no",
+    "source": "MIT (OCW)",
+    "kept": false,
+    "reason": "Skipped administrative/heading/generic item",
+    "timestamp": "2026-12-04T17:28:25.543418+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Workshop: Talking Science",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/readings/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"In small groups or pairs, we will practice speaking about the topic in science, \"",
+    "timestamp": "2026-12-04T17:28:26.779178+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Workshop: Writing Science",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/readings/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"In small groups or pairs, you will react to and edit each other\u2019s writing, provi\"",
+    "timestamp": "2026-12-04T17:28:26.780963+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Workshop: Projects",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/readings/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"In groups or pairs, we will edit and provide feedback to each other on the writt\"",
+    "timestamp": "2026-12-04T17:28:26.782686+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "MIT (OCW): Exhibiting \u201cUnfinished\u201d Science",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/readings/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Evidence verified: \"In this class, we will discuss the distinctive challenges involved in trying to \"",
+    "timestamp": "2026-12-04T17:28:26.784901+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Stanford University: One\u2011on\u2011one writing instruction conferences",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Evidence verified: \"once weekly one\u2011on\u2011one conferences with lecturers from the Technical Communicati\"",
+    "timestamp": "2026-12-04T17:28:28.930100+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Stanford University: Writing projects such as dissertations, fellowship proposals, theses, journal articles, and research statements",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Evidence verified: \"writing instruction for students working on important writing projects such as d\"",
+    "timestamp": "2026-12-04T17:28:28.932114+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Stanford University: Collaborative project writing and presenting with CV/resume work",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Evidence verified: \"you will hone your communication skills by writing and presenting about a projec\"",
+    "timestamp": "2026-12-04T17:28:28.933018+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Stanford University: Workshops on various aspects of technical communication",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Evidence verified: \"offers workshops on various aspects of technical communication\"",
+    "timestamp": "2026-12-04T17:28:28.933018+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Small Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"7 small assignments [S] @ 5.5% each\"",
+    "timestamp": "2026-12-04T17:28:30.943197+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Medium Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"2 medium assignments [M] @ 12.25% each\"",
+    "timestamp": "2026-12-04T17:28:30.946754+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Large Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"2 large assignments [L] @ 16.0% each\"",
+    "timestamp": "2026-12-04T17:28:30.949995+00:00"
+  },
+  {
+    "section": "10.A-page",
+    "entity": "Carnegie Mellon University subpage",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/sp2022/17643-d4-quality-management.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "mse.s3d.cmu.edu",
+    "kept": true,
+    "reason": "HTTP 200 and entity verified",
+    "timestamp": "2026-12-04T17:28:34.046098+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Homework and Assignments",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17656-f18-communication.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"Homework and assignments are meant to help you improve your writing and presenti\"",
+    "timestamp": "2026-12-04T17:28:35.028083+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Class Presentations",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17656-f18-communication.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"Give oral presentations that are interesting and clear, and that achieve your go\"",
+    "timestamp": "2026-12-04T17:28:35.029316+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Quizzes",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17656-f18-communication.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"We might give some short quizzes to encourage you to read the homework.\"",
+    "timestamp": "2026-12-04T17:28:35.031128+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: In\u2011class Workshops and Peer Reviews",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17656-f18-communication.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"Class sessions are a mix of mini\u2011lectures, discussions, and workshop activities.\"",
+    "timestamp": "2026-12-04T17:28:35.033321+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Individual Assignments",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/sp2022/17643-d4-quality-management.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"50% Individual assignments\"",
+    "timestamp": "2026-12-04T17:28:36.160734+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Reading Quizzes",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/sp2022/17643-d4-quality-management.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"10% Reading quizzes.\"",
+    "timestamp": "2026-12-04T17:28:36.160734+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Quality Plan",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/sp2022/17643-d4-quality-management.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"30% Quality plan\"",
+    "timestamp": "2026-12-04T17:28:36.161288+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Distance Section Weekly Meeting",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/sp2022/17643-d4-quality-management.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"The distance section of the course also has a weekly meeting set for Monday from\"",
+    "timestamp": "2026-12-04T17:28:36.161910+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Small Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17-604-syllabus-spring-2026-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"6 small assignments [S] @ 5% each\"",
+    "timestamp": "2026-12-04T17:28:38.114105+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Medium Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17-604-syllabus-spring-2026-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"5 medium assignments [M] @ 10% each\"",
+    "timestamp": "2026-12-04T17:28:38.116413+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Large Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17-604-syllabus-spring-2026-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"1 large assignment [L] @ 15%\"",
+    "timestamp": "2026-12-04T17:28:38.118166+00:00"
+  },
+  {
+    "section": "10.A-extract",
+    "entity": "Carnegie Mellon University: Participation/Attendance",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/17-604-syllabus-spring-2026-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Evidence verified: \"participation/attendance 5%\"",
+    "timestamp": "2026-12-04T17:28:38.120483+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "MIT (OCW): Assessed speaking assignments",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting | Quote: \"Assessed speaking assignments 10%\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "Stanford University: One\u2011on\u2011one writing instruction conferences",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting | Quote: \"once weekly one\u2011on\u2011one conferences with lecturers from the Technical C\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "Carnegie Mellon University: Small Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting | Quote: \"7 small assignments [S] @ 5.5% each\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "MIT (OCW): Assessed writing assignments",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting | Quote: \"Assessed writing assignments 30%\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "Stanford University: Writing projects such as dissertations, fellowship proposals, theses, journal articles, and research statements",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting | Quote: \"writing instruction for students working on important writing projects\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "Carnegie Mellon University: Medium Assignment",
+    "url": "https://mse.s3d.cmu.edu/0_documents/syllabi/fa2024/17603-fa2024-communications-v1.pdf",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Carnegie Mellon University",
+    "kept": true,
+    "reason": "Module 3 (Technical and Business Writing): Formal emails and memos, Technical report writing, Proposal drafting | Quote: \"2 medium assignments [M] @ 12.25% each\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "MIT (OCW): Practical Project",
+    "url": "https://ocw.mit.edu/courses/sts-034-science-communication-a-practical-guide-fall-2011/pages/syllabus/",
+    "status": 200,
+    "name_found": "yes",
+    "source": "MIT (OCW)",
+    "kept": true,
+    "reason": "Module 4 (Presentation and Speaking Skills): Slide design and visual aids, Public speaking and voice modulation, Audience adaptation | Quote: \"Practical Project 40%\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
+  },
+  {
+    "section": "10.A-final",
+    "entity": "Stanford University: Collaborative project writing and presenting with CV/resume work",
+    "url": "https://engineering.stanford.edu/students-academics/technical-communication-program",
+    "status": 200,
+    "name_found": "yes",
+    "source": "Stanford University",
+    "kept": true,
+    "reason": "Module 4 (Presentation and Speaking Skills): Slide design and visual aids, Public speaking and voice modulation, Audience adaptation | Quote: \"you will hone your communication skills by writing and presenting abou\"",
+    "timestamp": "2026-12-04T17:28:40.084138+00:00"
   }
 ]

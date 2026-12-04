@@ -26,6 +26,7 @@ const SUBFIELD_SCHEMAS: Record<string, string[]> = {
   best_practices: ["item", "univ_1", "univ_2", "univ_3"],
   web_links: ["title", "url", "modules"],
   mooc_courses: ["title", "conducted_by", "duration", "certificate", "url"],
+  activity_comparisons: ["university", "course_name", "activity", "evidence_quote", "url", "relevance", "suggested_implementation"],
   office_hours: ["division", "day", "time", "venue"],
 };
 

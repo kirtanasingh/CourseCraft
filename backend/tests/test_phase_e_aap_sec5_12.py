@@ -117,11 +117,13 @@ def test_phase_e_lesson_plan_2credit_mse_lab_rubrics_and_topic_matched_practical
     t82_types = [r.cells[1].text.strip() for r in aap.tables[82].rows[1:]]
     assert all("✔" in t for t in t82_types)
     assert len(set(t82_types)) == len(t82_types), f"Duplicate vMerge cells in T82: {t82_types}"
-    assert aap.tables[83].rows[1].cells[4].text.strip() == "--"
-    assert aap.tables[85].rows[1].cells[4].text.strip() == "--"
+    vrefer_tables = [t for t in aap.tables if t.rows and len(t.rows[0].cells) >= 5 and "Uploaded on V-refer" in t.rows[0].cells[3].text]
+    assert len(vrefer_tables) == 2
+    assert vrefer_tables[0].rows[1].cells[4].text.strip() == "--"
+    assert vrefer_tables[1].rows[1].cells[4].text.strip() == "--"
 
     # 6. Annexure identical to Detailed Syllabus; zero mapping-rule text
-    aap_ann = [[c.text.strip() for c in r.cells] for r in aap.tables[88].rows]
+    aap_ann = [[c.text.strip() for c in r.cells] for r in aap.tables[-1].rows]
     ds_ann = [[c.text.strip() for c in r.cells] for r in ds.tables[8].rows]
     assert aap_ann == ds_ann
     assert "assumed hours-based" not in " ".join(c for r in aap_ann for c in r).lower()

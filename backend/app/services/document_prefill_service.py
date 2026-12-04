@@ -941,6 +941,10 @@ def _compute_prefill_data_for_doc(
                 "web_links": context.get("web_links") or [],
                 "mooc_courses": context.get("mooc_courses") or [],
             },
+            "section_10_activity_comparison": {
+                "note": "Suggested teaching/learning comparisons derived from verified public university course pages for faculty review (not commitments).",
+                "activity_comparisons": context.get("activity_comparisons") or [],
+            },
             "nba_annexure": context.get("nba_annexure", {}),
             "verification_audit": context.get("verification_audit") or [],
         }
