@@ -100,10 +100,32 @@ REVIEW_DOCUMENT_MAP: Dict[str, Dict[str, Any]] = {
 }
 
 DEFAULT_CLUSTERS: List[Dict[str, str]] = [
-    {"name": "Machine Learning", "department": "Information Technology", "description": "AI, Machine Learning, Deep Learning, and Pattern Recognition cluster"},
+    {"name": "Computer Networks", "department": "Information Technology", "description": "Computer Networks, Protocols, Distributed Systems cluster"},
+    {"name": "Cyber Security", "department": "Information Technology", "description": "Information Security, Cryptography, Network Defense cluster"},
     {"name": "Data Visualisation", "department": "Information Technology", "description": "Data Analytics, Visualisation, and Business Intelligence cluster"},
-    {"name": "NLP", "department": "Information Technology", "description": "Natural Language Processing, Text Mining, and Effective Communication cluster"},
+    {"name": "Database Systems", "department": "Information Technology", "description": "Database Management Systems, Data Warehousing, NoSQL cluster"},
+    {"name": "Machine Learning", "department": "Information Technology", "description": "AI, Machine Learning, Deep Learning, and Pattern Recognition cluster"},
+    {"name": "Natural Language Processing", "department": "Information Technology", "description": "Natural Language Processing, Text Mining, and Computational Linguistics cluster"},
+    {"name": "Operating Systems", "department": "Information Technology", "description": "Operating Systems, System Programming, Virtualization cluster"},
+    {"name": "Software Engineering", "department": "Information Technology", "description": "Software Engineering, DevOps, Architecture, Testing cluster"},
 ]
+
+
+def normalize_department(department: Optional[str]) -> str:
+    """Normalizes common VIT department abbreviations (e.g. INFT / IT <-> Information Technology)."""
+    raw = str(department or "").strip()
+    low = raw.lower()
+    if low in {"it", "inft", "information technology", "info tech", "infotech", "i.t.", "dept of it", "department of information technology"}:
+        return "Information Technology"
+    if low in {"cs", "ce", "comps", "cmpn", "computer", "computer engineering", "computer science"}:
+        return "Computer Engineering"
+    if low in {"extc", "et", "electronics", "electronics and telecommunication"}:
+        return "Electronics & Telecommunication"
+    if low in {"ec", "etrx", "electronics engineering"}:
+        return "Electronics Engineering"
+    if low in {"biomed", "bm", "biomedical", "biomedical engineering"}:
+        return "Biomedical Engineering"
+    return raw
 
 
 def normalize_review_document_type(raw_doc_type: str) -> Dict[str, Any]:
@@ -190,20 +212,22 @@ def create_cluster_and_assign_member(
     return cluster
 
 
-def seed_default_clusters(db: Session) -> List[Cluster]:
-    """Seeds standard VIT clusters (Machine Learning, Data Visualisation, NLP) cleanly."""
+def seed_default_clusters(db: Session, *, is_demo: bool = False) -> List[Cluster]:
+    """Seeds standard IT clusters alphabetically cleanly and idempotently."""
     created: List[Cluster] = []
     for item in DEFAULT_CLUSTERS:
-        created.append(
-            create_cluster_and_assign_member(
-                db,
-                cluster_name=item["name"],
-                department=item["department"],
-                description=item["description"],
-            )
+        c = create_cluster_and_assign_member(
+            db,
+            cluster_name=item["name"],
+            department=item["department"],
+            description=item["description"],
         )
+        if is_demo and not getattr(c, "is_demo", False):
+            c.is_demo = True
+            db.add(c)
+        created.append(c)
     db.commit()
-    return created
+    return sorted(created, key=lambda x: x.name.lower())
 
 
 def assert_user_is_cluster_member(

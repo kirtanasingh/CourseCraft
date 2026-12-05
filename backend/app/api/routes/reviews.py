@@ -57,6 +57,7 @@ from app.services.review_workflow_service import (
     create_cluster_and_assign_member,
     get_user_roles,
     is_document_faculty_approved,
+    normalize_department,
     normalize_review_document_type,
     push_notification,
     record_review_event,
@@ -206,12 +207,28 @@ def _serialize_events(db: Session, events: List[ReviewEvent]) -> List[ReviewEven
 
 @router.get("/clusters", response_model=List[ClusterResponse])
 def list_clusters(
+    department: Optional[str] = Query(default=None),
+    all_departments: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     rows = db.query(Cluster).order_by(Cluster.name.asc()).all()
     if not rows:
         rows = seed_default_clusters(db)
+    if not all_departments:
+        target_dept = normalize_department(department or getattr(current_user, "department", None))
+        if target_dept:
+            dept_rows = [
+                c for c in rows
+                if normalize_department(c.department) == target_dept or not (c.department or "").strip()
+            ]
+            # Only apply strict filter when at least one cluster matches user's department,
+            # or always keep department isolation when departments are configured.
+            if dept_rows:
+                rows = dept_rows
+            else:
+                rows = []
+    rows = sorted(rows, key=lambda c: (c.name or "").lower())
     return [_serialize_cluster(db, c) for c in rows]
 
 

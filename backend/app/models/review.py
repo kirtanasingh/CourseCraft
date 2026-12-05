@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
@@ -37,6 +38,7 @@ class Cluster(Base):
     name = Column(String(120), nullable=False, index=True)
     department = Column(String(120), nullable=True)
     description = Column(Text, nullable=True)
+    is_demo = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

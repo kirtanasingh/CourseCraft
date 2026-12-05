@@ -37,6 +37,7 @@ class CourseCreateRequest(BaseModel):
     program: Optional[str] = None
     academic_year: Optional[str] = None
     department: Optional[str] = None
+    cluster_id: Optional[uuid.UUID] = None
     teaching_hours: Optional[int] = None
     credits: Optional[int] = None
     prerequisites: Optional[str] = None
@@ -55,6 +56,7 @@ class CourseUpdateRequest(BaseModel):
     program: Optional[str] = None
     academic_year: Optional[str] = None
     department: Optional[str] = None
+    cluster_id: Optional[uuid.UUID] = None
     teaching_hours: Optional[int] = None
     credits: Optional[int] = None
     prerequisites: Optional[str] = None
@@ -74,6 +76,7 @@ class CourseResponse(BaseModel):
     program: Optional[str] = None
     academic_year: Optional[str] = None
     department: Optional[str] = None
+    cluster_id: Optional[uuid.UUID] = None
     teaching_hours: Optional[int] = None
     credits: Optional[int] = None
     prerequisites: Optional[str] = None
@@ -145,6 +148,7 @@ def _serialize_course(course: Course, user: Optional[User] = None) -> CourseResp
         program=course.program,
         academic_year=course.academic_year,
         department=course.department,
+        cluster_id=course.cluster_id,
         teaching_hours=course.teaching_hours,
         credits=course.credits,
         prerequisites=course.prerequisites,
@@ -369,6 +373,7 @@ def get_course(
         program=course.program,
         academic_year=course.academic_year,
         department=course.department,
+        cluster_id=course.cluster_id,
         teaching_hours=course.teaching_hours,
         credits=course.credits,
         prerequisites=course.prerequisites,

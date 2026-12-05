@@ -1,0 +1,95 @@
+"""
+Global pytest fixtures & test database isolation guard.
+
+Guarantees that automated tests NEVER touch the real `public` PostgreSQL database.
+Tests run in an isolated schema (`coursecraft_test`) or an explicit `TEST_DATABASE_URL`
+whose database/schema name contains `"test"`, and every test's created rows are wiped
+on teardown.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import create_engine, text
+from sqlalchemy.ext.compiler import compiles
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+os.environ["COURSECRAFT_TESTING"] = "1"
+os.environ.setdefault("TEST_SCHEMA", "coursecraft_test")
+
+# Ensure `VECTOR(dim)` resolves against `public.vector` while keeping `search_path`
+# isolated strictly to `coursecraft_test, extensions` (never `public`).
+@compiles(Vector, "postgresql")
+def _compile_pgvector_for_test_schema(element, compiler, **kw):
+    if element.dim is None:
+        return "public.vector"
+    return f"public.vector({int(element.dim)})"
+
+# Import after setting COURSECRAFT_TESTING=1 so engine binds search_path to test schema.
+from app.core.config import settings  # noqa: E402
+from app.core.database import (  # noqa: E402
+    ACTIVE_DATABASE_URL,
+    Base,
+    TEST_DATABASE_URL,
+    TEST_SCHEMA,
+    assert_test_database_guard,
+    engine,
+)
+import app.models  # noqa: E402,F401  - ensure every model is registered
+
+
+def _ensure_test_schema_ready() -> None:
+    if not TEST_DATABASE_URL:
+        if "test" not in TEST_SCHEMA.lower() or TEST_SCHEMA.lower() == "public":
+            pytest.exit(
+                f"ABORTING: TEST_SCHEMA={TEST_SCHEMA!r} does not contain 'test'.",
+                returncode=1,
+            )
+        bootstrap = create_engine(settings.DATABASE_URL, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+        try:
+            with bootstrap.connect() as conn:
+                conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {TEST_SCHEMA}"))
+        finally:
+            bootstrap.dispose()
+
+    try:
+        assert_test_database_guard(engine)
+    except Exception as exc:
+        pytest.exit(f"ABORTING TEST SUITE: {exc}", returncode=1)
+
+
+_ensure_test_schema_ready()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _bootstrap_test_tables():
+    """Creates fresh schema tables inside the isolated test database/schema once per session."""
+    assert_test_database_guard(engine)
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    yield
+    _truncate_all_test_tables()
+
+
+def _truncate_all_test_tables() -> None:
+    assert_test_database_guard(engine)
+    table_names = [t.name for t in Base.metadata.sorted_tables if t.name != "alembic_version"]
+    if not table_names:
+        return
+    quoted = ", ".join(f'"{t}"' for t in table_names)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_after_each_test():
+    """Cleans up anything created by a test so tests stay isolated and deterministic."""
+    yield
+    _truncate_all_test_tables()

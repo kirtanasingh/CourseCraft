@@ -163,6 +163,8 @@ export type CourseListItem = {
   semester: string | null;
   status: string;
   program: string | null;
+  department?: string | null;
+  cluster_id?: string | null;
   syllabus_path?: string | null;
 };
 

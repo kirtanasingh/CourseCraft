@@ -114,6 +114,31 @@ export function SendForReviewScreen() {
       .catch(() => setLifecycle(null));
   }, [selectedCourseId]);
 
+  const activeCourse = courses.find((c) => c.id === selectedCourseId) ?? null;
+
+  useEffect(() => {
+    if (!activeCourse || clusters.length === 0) return;
+    // Auto-select cluster linked to course OR unique subject match
+    if (activeCourse.cluster_id && clusters.some((c) => c.id === activeCourse.cluster_id)) {
+      setSelectedClusterId(activeCourse.cluster_id);
+      return;
+    }
+    const cname = (activeCourse.course_name || "").trim().toLowerCase();
+    if (!cname) return;
+    const exactMatches = clusters.filter((cl) => cl.name.trim().toLowerCase() === cname);
+    if (exactMatches.length === 1) {
+      setSelectedClusterId(exactMatches[0].id);
+      return;
+    }
+    const partialMatches = clusters.filter((cl) => {
+      const clLow = cl.name.trim().toLowerCase();
+      return cname.includes(clLow) || clLow.includes(cname);
+    });
+    if (partialMatches.length === 1) {
+      setSelectedClusterId(partialMatches[0].id);
+    }
+  }, [activeCourse, clusters]);
+
   const activeCluster = clusters.find((c) => c.id === selectedClusterId) ?? null;
 
   useEffect(() => {
@@ -321,7 +346,7 @@ export function SendForReviewScreen() {
                 onClick={async () => {
                   const res = await reviewsApi.seedClusters();
                   setClusters(res);
-                  toast.success("Default clusters seeded (Machine Learning, Data Visualisation, NLP)");
+                  toast.success("Default IT subject clusters seeded");
                 }}
                 className="text-xs px-2.5 py-1 rounded border"
                 style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
@@ -418,12 +443,21 @@ export function SendForReviewScreen() {
                     className="w-full px-3 py-2 rounded-lg border text-xs"
                     style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
                   >
-                    {clusters.map((cl) => (
-                      <option key={cl.id} value={cl.id}>
-                        {cl.name} {cl.department ? `(${cl.department})` : ""}
-                      </option>
-                    ))}
+                    {[...clusters]
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((cl) => (
+                        <option key={cl.id} value={cl.id}>
+                          {cl.name}
+                        </option>
+                      ))}
                   </select>
+                  {activeCluster && (
+                    <p className="text-[11px] mt-1" style={{ color: T.textMuted }}>
+                      {activeCluster.mentors.length > 0
+                        ? `Mentor${activeCluster.mentors.length > 1 ? "s" : ""}: ${activeCluster.mentors.map((m) => getDisplayName(m)).join(", ")}`
+                        : "No mentor assigned to this cluster yet"}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -439,7 +473,7 @@ export function SendForReviewScreen() {
                     {activeCluster && activeCluster.mentors.length > 0 ? (
                       activeCluster.mentors.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {getDisplayName(m)} ({m.email})
+                          {getDisplayName(m)}
                         </option>
                       ))
                     ) : (
