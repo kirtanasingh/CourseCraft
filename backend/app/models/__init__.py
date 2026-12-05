@@ -7,6 +7,8 @@ from app.models import (  # noqa: F401
     generation_job,
     section_version,
     aap_section,
+    detailed_syllabus,
     question_paper,
+    activity_event,
     review,
 )

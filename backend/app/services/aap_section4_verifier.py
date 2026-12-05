@@ -18,8 +18,10 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -35,8 +37,8 @@ from app.services.generators.base_generator import (
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "CourseCraft-AcademicVerifier/2.0 (+https://coursecraft.local)"
-DEFAULT_TIMEOUT = 8.0
-DEFAULT_RETRIES = 1
+DEFAULT_TIMEOUT = 5.0
+DEFAULT_RETRIES = 0
 
 # Non-paper work types or listing URLs excluded from 4.d Research Papers
 EXCLUDED_PAPER_TYPES = {
@@ -1638,10 +1640,10 @@ def discover_and_verify_section4_entities(
     if not allow_network:
         return result
 
-    # 1. Ask Groq in two focused JSON calls for tightly course-grounded candidates
+    # 1. Ask Groq in two focused JSON calls in parallel for tightly course-grounded candidates
     plan: Dict[str, Any] = {}
     if allow_llm:
-        p1 = _groq_json(
+        p1_prompt = (
             f"Course Code: {course_code}\nCourse Title: {course_name}\n"
             f"Modules:\n" + "\n".join(mod_titles) + "\n\n"
             "Propose REAL external candidates strictly matching THIS subject's exact domain "
@@ -1649,324 +1651,309 @@ def discover_and_verify_section4_entities(
             "- companies: 6 real companies hiring skills taught in this course [{name, search_query}]\n"
             "- speakers: 5 real authors, professors, or industry leaders [{name, designation, company, search_query}]\n"
             "- competitions: 5 domain competitions/hackathons + Kaggle competitions page + Smart India Hackathon + 1 Indian Technology Innovation Hub (TIH) [{name, organizer, relevance_note, search_query}]\n"
-            "- faculty_top_schools: 4 faculty at MIT, Stanford, CMU, IITs, Berkeley teaching an equivalent course [{faculty, university, course_name, search_query}]",
-            max_tokens=2000,
+            "- faculty_top_schools: 4 faculty at MIT, Stanford, CMU, IITs, Berkeley teaching an equivalent course [{faculty, university, course_name, search_query}]"
         )
-        if isinstance(p1, dict):
-            plan.update(p1)
-
-        p2 = _groq_json(
+        p2_prompt = (
             f"Course Code: {course_code}\nCourse Title: {course_name}\nTopics: {topics_str}\n\n"
             "Propose REAL online university courses, MOOCs, certifications, faculty FDPs, and lecture videos strictly for THIS course. Return JSON with:\n"
             "- university_courses: 7 OCW/NPTEL/Stanford/CMU/edX/Coursera/Saylor courses with detailed online syllabus pages [{university, course_name, faculty, search_query}]\n"
             "- moocs: 5 individual MOOC course pages (Coursera/NPTEL/edX/FutureLearn) [{title, provider, search_query}]\n"
             "- certifications: 3 student certification courses [{course, agency, level, search_query}]\n"
             "- refresher_training: 3 faculty pedagogy/FDP/refresher courses [{course, agency, search_query}]\n"
-            "- web_queries_per_module: 1 search query per module (5 total matching modules 1..N) [{module_no, query}]",
-            max_tokens=2000,
+            "- web_queries_per_module: 1 search query per module (5 total matching modules 1..N) [{module_no, query}]"
         )
-        if isinstance(p2, dict):
-            plan.update(p2)
+        with ThreadPoolExecutor(max_workers=2) as llm_pool:
+            f1 = llm_pool.submit(_groq_json, p1_prompt, max_tokens=2000)
+            f2 = llm_pool.submit(_groq_json, p2_prompt, max_tokens=2000)
+            p1 = f1.result()
+            p2 = f2.result()
+            if isinstance(p1, dict):
+                plan.update(p1)
+            if isinstance(p2, dict):
+                plan.update(p2)
 
-    # 2. 4.f Companies (5-6 verified official company sites/careers pages — exclude third-party job boards)
-    logger.info("Discovering 4.f Companies (%d candidates)...", len(plan.get("companies") or []))
-    for item in (plan.get("companies") or [])[:8]:
-        if len(result["companies"]) >= 6:
-            break
-        cname = str(item.get("name") or "").strip()
-        if not cname:
-            continue
-        q = str(item.get("search_query") or f"{cname} official website careers").strip()
-        hits = _tavily_search(q, max_results=3)
-        for h in hits:
-            if any(bad in h["url"].lower() for bad in _THIRD_PARTY_JOB_DOMAINS):
-                continue
-            ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname, fetch_fn=fetch_fn)
-            logs.append(make_log_row("4.f", cname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
-            if ok:
-                careers_hits = _tavily_search(f"site:{meta['source']} careers internships", max_results=1)
-                c_text = meta["text"]
-                if careers_hits:
-                    c_ok, _, c_meta = verify_live_web_entity(careers_hits[0]["url"], fetch_fn=fetch_fn)
-                    if c_ok:
-                        c_text = c_meta["text"]
-                flags = extract_company_careers_flags(c_text)
-                result["companies"].append({
-                    "name": cname,
-                    "url": meta["url"],
-                    **flags,
-                    "verified": True,
-                })
+    logs_lock = threading.Lock()
+
+    def _add_log(row: Dict[str, Any]) -> None:
+        with logs_lock:
+            logs.append(row)
+
+    def _sec_4f() -> None:
+        logger.info("Discovering 4.f Companies (%d candidates)...", len(plan.get("companies") or []))
+        for item in (plan.get("companies") or [])[:6]:
+            if len(result["companies"]) >= 6:
                 break
-
-    # 3. 4.g Guest Speakers (3-4 verified public profiles)
-    logger.info("Discovering 4.g Guest Speakers (%d candidates)...", len(plan.get("speakers") or []))
-    for item in (plan.get("speakers") or [])[:6]:
-        if len(result["guest_speakers"]) >= 4:
-            break
-        sname = str(item.get("name") or "").strip()
-        desig = str(item.get("designation") or "--").strip() or "--"
-        org = str(item.get("company") or "--").strip() or "--"
-        q = str(item.get("search_query") or f'"{sname}" {org} profile').strip()
-        if not sname:
-            continue
-        hits = _tavily_search(q, max_results=3)
-        for h in hits:
-            if any(bad in h["url"].lower() for bad in _THIRD_PARTY_JOB_DOMAINS):
+            cname = str(item.get("name") or "").strip()
+            if not cname:
                 continue
-            ok, reason, meta = verify_live_web_entity(h["url"], entity_name=sname, fetch_fn=fetch_fn)
-            logs.append(make_log_row("4.g", sname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
-            if ok:
-                result["guest_speakers"].append({
-                    "name": sname,
-                    "designation": desig,
-                    "company": org,
-                    "url": meta["url"],
-                    "reference_url": meta["url"],
-                    "verified": True,
-                })
-                break
-
-    # 4. 4.h Technical / Subject Competitions (domain + Kaggle + SIH + TIH)
-    logger.info("Discovering 4.h Competitions...")
-    comp_candidates = list(plan.get("competitions") or [])
-    if not any("smart india hackathon" in str(c.get("name", "")).lower() for c in comp_candidates):
-        comp_candidates.append({
-            "name": "Smart India Hackathon (SIH)",
-            "organizer": "Ministry of Education & AICTE, Govt. of India",
-            "relevance_note": f"National innovation challenge featuring communication, problem-framing, and project pitching tracks aligned with {course_name}.",
-            "search_query": "Smart India Hackathon official sih.gov.in",
-        })
-    if not any("kaggle" in str(c.get("name", "")).lower() for c in comp_candidates):
-        comp_candidates.append({
-            "name": "Kaggle Competitions (NLP / Text & Communication Data)",
-            "organizer": "Kaggle",
-            "relevance_note": f"Applied competitions involving text evaluation, writing quality, and structured communication aligned with {course_name}.",
-            "search_query": "https://www.kaggle.com/competitions",
-            "direct_url": "https://www.kaggle.com/competitions",
-        })
-    for comp in comp_candidates[:6]:
-        if len(result["technical_competitions"]) >= 5:
-            break
-        name = str(comp.get("name") or "").strip()
-        org = str(comp.get("organizer") or "--").strip() or "--"
-        rel_note = str(comp.get("relevance_note") or f"Applies {course_name} competencies.").strip()
-        direct = comp.get("direct_url")
-        urls_to_try = [{"url": direct}] if direct else _tavily_search(str(comp.get("search_query") or name), max_results=3)
-        if "smart india hackathon" in name.lower():
-            urls_to_try = [{"url": "https://sih.gov.in/"}] + [h for h in urls_to_try if "sih.gov.in" not in h.get("url", "")]
-        for h in urls_to_try:
-            u = h["url"]
-            if any(bad in u.lower() for bad in _THIRD_PARTY_JOB_DOMAINS):
-                continue
-            ok, reason, meta = verify_live_web_entity(u, entity_name=name.split("(")[0].strip(), fetch_fn=fetch_fn)
-            logs.append(make_log_row("4.h", name, u, meta["status"], meta["name_found"], meta["source"], ok, reason))
-            if ok:
-                c_date = extract_competition_date_from_text(meta["text"])
-                result["technical_competitions"].append({
-                    "name": name,
-                    "relevance": rel_note,
-                    "organized_by": org,
-                    "date": c_date,
-                    "url": meta["url"],
-                    "verified": True,
-                })
-                break
-
-    # 5. 4.i Faculty at Top Schools (target 3 — must verify actual course page & professor name on page)
-    logger.info("Discovering 4.i Faculty at Top Schools (%d candidates)...", len(plan.get("faculty_top_schools") or []))
-    for item in (plan.get("faculty_top_schools") or [])[:6]:
-        if len(result["faculty_top_schools"]) >= 3:
-            break
-        fac_name = str(item.get("faculty") or "").strip()
-        uni = str(item.get("university") or "").strip()
-        cname = str(item.get("course_name") or "").strip()
-        q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus OR instructor site:.edu OR site:.ac.in').strip()
-        if not (uni and cname):
-            continue
-        for h in _tavily_search(q, max_results=3):
-            u_low = h["url"].lower()
-            if any(bad in u_low for bad in _THIRD_PARTY_JOB_DOMAINS) or "linkedin.com" in u_low:
-                continue
-            if not any(adom in u_low for adom in _ACADEMIC_DOMAINS):
-                continue
-            ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname, reject_listing=True, fetch_fn=fetch_fn)
-            hay_l = f"{meta['page_title']}\n{meta['text']}".lower()
-            uni_ok = _entity_name_found_in_text(uni, hay_l)
-            fac_ok = bool(fac_name and _entity_name_found_in_text(fac_name, hay_l))
-            final_ok = ok and uni_ok
-            logs.append(make_log_row("4.i", f"{fac_name if fac_ok else '--'} ({uni})", h["url"], meta["status"], "yes" if final_ok else "no", meta["source"], final_ok, reason if final_ok else f"{reason}; uni_ok={uni_ok}"))
-            if final_ok:
-                page_t = (meta["page_title"] or cname).split("|")[0].strip()[:120]
-                result["faculty_top_schools"].append({
-                    "university": uni,
-                    "course_name": page_t or cname,
-                    "faculty": fac_name if fac_ok else "--",
-                    "url": meta["url"],
-                    "exchange": "Course Materials",
-                    "joint_research": "--",
-                    "other": "--",
-                    "verified": True,
-                })
-                break
-
-    # 6. 4.k Top University Courses with >50% Topic Overlap (5-8 candidates searched)
-    logger.info("Discovering 4.k Top University Courses...")
-    uni_candidates: List[Dict[str, Any]] = []
-    raw_u_plan = plan.get("university_courses") or []
-    for item in raw_u_plan[:8]:
-        uni = str(item.get("university") or "").strip()
-        cname = str(item.get("course_name") or "").strip()
-        fac_n = str(item.get("faculty") or "--").strip() or "--"
-        q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus site:ocw.mit.edu OR site:nptel.ac.in OR site:online.stanford.edu OR site:cmu.edu').strip()
-        hits = _tavily_search(q, max_results=2)
-        if hits:
-            uni_candidates.append({
-                "university": uni,
-                "course_name": cname,
-                "faculty": fac_n,
-                "url": hits[0]["url"],
-                "date_of_delivery": "Dates on official site",
-            })
-
-    # Add broad MIT OCW / NPTEL / Coursera academic fallback searches if fewer than 5 candidates found
-    if len(uni_candidates) < 5:
-        for dom_q in [
-            f"{course_name} syllabus site:ocw.mit.edu",
-            f"{course_name} course site:nptel.ac.in OR site:archive.nptel.ac.in",
-            f"{course_name} syllabus site:coursera.org",
-            f"{course_name} syllabus site:edx.org",
-            f"{course_name} syllabus site:saylor.org",
-        ]:
-            if len(uni_candidates) >= 7:
-                break
-            for h in _tavily_search(dom_q, max_results=2):
-                if h["url"] not in {c["url"] for c in uni_candidates}:
-                    uni_candidates.append({
-                        "university": h["title"].split("|")[-1].strip()[:60] or urllib.parse.urlparse(h["url"]).netloc,
-                        "course_name": h["title"].split("|")[0].strip()[:100] or course_name,
-                        "faculty": "--",
-                        "url": h["url"],
-                        "date_of_delivery": "Dates on official site",
+            q = str(item.get("search_query") or f"{cname} official website careers").strip()
+            for h in _tavily_search(q, max_results=2):
+                if any(bad in h["url"].lower() for bad in _THIRD_PARTY_JOB_DOMAINS):
+                    continue
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname, fetch_fn=fetch_fn)
+                _add_log(make_log_row("4.f", cname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
+                if ok:
+                    flags = extract_company_careers_flags(meta["text"])
+                    result["companies"].append({
+                        "name": cname,
+                        "url": meta["url"],
+                        **flags,
+                        "verified": True,
                     })
+                    break
 
-    inc_4k, ov_table, ov_logs = evaluate_university_courses_overlap(
-        uni_candidates[:8],
-        modules,
-        allow_llm=allow_llm,
-        use_embeddings=True,
-        fetch_fn=fetch_fn,
-    )
-    result["top_university_courses"] = inc_4k
-    result["overlap_audit_table"] = ov_table
-    logs.extend(ov_logs)
-
-    # 7. 4.l Certifications (recommended future rows only unless faculty form states completed)
-    logger.info("Discovering 4.l Certifications & 4.m Refresher Training...")
-    completed_certs = fac.get("completed_certifications") if isinstance(fac.get("completed_certifications"), list) else []
-    for cc in completed_certs:
-        if isinstance(cc, dict) and cc.get("course"):
-            result["certifications"].append({
-                "course": cc.get("course"),
-                "agency": cc.get("agency") or "--",
-                "hours": cc.get("hours") or "--",
-                "introductory": cc.get("introductory") or "--",
-                "advanced": cc.get("advanced") or "--",
-                "done_on": cc.get("done_on") or "--",
-                "proposed_on": "--",
-                "remarks": cc.get("remarks") or "Completed",
-                "url": strip_tracking_params(cc.get("url") or ""),
-                "row_type": "Completed",
-            })
-
-    for item in (plan.get("certifications") or [])[:4]:
-        cname = str(item.get("course") or "").strip()
-        agency = str(item.get("agency") or "--").strip()
-        level = str(item.get("level") or "Introductory").lower()
-        q = str(item.get("search_query") or f"{cname} {agency} course").strip()
-        if not cname:
-            continue
-        for h in _tavily_search(q, max_results=2):
-            ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname.split()[0], reject_listing=True, fetch_fn=fetch_fn)
-            logs.append(make_log_row("4.l", cname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
-            if ok:
-                m_info = extract_mooc_page_metadata(meta["text"], meta["page_title"], cname, meta["url"])
-                result["certifications"].append({
-                    "course": m_info["title"],
-                    "agency": agency if agency != "--" else m_info["conducted_by"],
-                    "hours": m_info["duration"],
-                    "introductory": "✔" if "adv" not in level else "--",
-                    "advanced": "✔" if "adv" in level else "--",
-                    "done_on": "--",
-                    "proposed_on": sem_window,
-                    "remarks": f"Recommended: covers {', '.join(ds_topics[:3])}",
-                    "url": meta["url"],
-                    "row_type": "Recommended",
-                })
+    def _sec_4g() -> None:
+        logger.info("Discovering 4.g Guest Speakers (%d candidates)...", len(plan.get("speakers") or []))
+        for item in (plan.get("speakers") or [])[:5]:
+            if len(result["guest_speakers"]) >= 4:
                 break
-
-    # 8. 4.m Refresher / Training (pedagogy / PBL / subject-content refreshers)
-    completed_tr = fac.get("completed_trainings") if isinstance(fac.get("completed_trainings"), list) else []
-    for ct in completed_tr:
-        if isinstance(ct, dict) and ct.get("course"):
-            result["refresher_training"].append({
-                "course": ct.get("course"),
-                "agency": ct.get("agency") or "--",
-                "done_on": ct.get("done_on") or "--",
-                "proposed_on": "--",
-                "remarks": ct.get("remarks") or "Completed",
-                "url": strip_tracking_params(ct.get("url") or ""),
-                "row_type": "Completed",
-            })
-
-    seen_rt_urls: set[str] = set()
-    for item in (plan.get("refresher_training") or [])[:4]:
-        cname = str(item.get("course") or "").strip()
-        agency = str(item.get("agency") or "AICTE / NPTEL / Coursera").strip()
-        q = str(item.get("search_query") or f"{cname} {agency}").strip()
-        if not cname:
-            continue
-        for h in _tavily_search(q, max_results=2):
-            if h["url"].lower() in seen_rt_urls:
+            sname = str(item.get("name") or "").strip()
+            desig = str(item.get("designation") or "--").strip() or "--"
+            org = str(item.get("company") or "--").strip() or "--"
+            q = str(item.get("search_query") or f'"{sname}" {org} profile').strip()
+            if not sname:
                 continue
-            ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname.split()[0], reject_listing=True, fetch_fn=fetch_fn)
-            logs.append(make_log_row("4.m", cname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
-            if ok:
-                seen_rt_urls.add(meta["url"].lower())
-                seen_rt_urls.add(h["url"].lower())
-                m_info = extract_mooc_page_metadata(meta["text"], meta["page_title"], cname, meta["url"])
-                result["refresher_training"].append({
-                    "course": m_info["title"],
-                    "agency": agency,
-                    "done_on": "--",
-                    "proposed_on": sem_window,
-                    "remarks": f"Recommended faculty refresher ({m_info['duration']})" if m_info["duration"] != "--" else "Recommended faculty refresher",
-                    "url": meta["url"],
-                    "row_type": "Recommended",
-                })
-                break
+            for h in _tavily_search(q, max_results=2):
+                if any(bad in h["url"].lower() for bad in _THIRD_PARTY_JOB_DOMAINS):
+                    continue
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=sname, fetch_fn=fetch_fn)
+                _add_log(make_log_row("4.g", sname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
+                if ok:
+                    result["guest_speakers"].append({
+                        "name": sname,
+                        "designation": desig,
+                        "company": org,
+                        "url": meta["url"],
+                        "reference_url": meta["url"],
+                        "verified": True,
+                    })
+                    break
 
-    # 9. 4.o Web Links per Module (>= 1 verified NPTEL / YouTube / university lecture per module)
-    logger.info("Discovering 4.o Web Links & 4.p MOOCs...")
-    mod_queries = plan.get("web_queries_per_module") or []
-    query_by_mod = {int(q.get("module_no") or (i + 1)): str(q.get("query") or "") for i, q in enumerate(mod_queries) if isinstance(q, dict)}
-    seen_wl_urls: set[str] = set()
-    for i, mod in enumerate(modules or []):
-        m_num = int(mod.get("module_no") or (i + 1))
-        m_title = str(mod.get("title") or f"Module {m_num}").strip()
-        q_list = [
-            query_by_mod.get(m_num) or f'"{course_name}" "{m_title}" lecture NPTEL OR university OR youtube',
-            f'"{m_title}" "{course_name}" guide OR notes OR video',
-        ]
-        added_for_mod = False
-        for q in q_list:
-            if added_for_mod:
+    def _sec_4h() -> None:
+        logger.info("Discovering 4.h Competitions...")
+        comp_candidates = list(plan.get("competitions") or [])
+        if not any("smart india hackathon" in str(c.get("name", "")).lower() for c in comp_candidates):
+            comp_candidates.append({
+                "name": "Smart India Hackathon (SIH)",
+                "organizer": "Ministry of Education & AICTE, Govt. of India",
+                "relevance_note": f"National innovation challenge aligned with {course_name}.",
+                "search_query": "Smart India Hackathon official sih.gov.in",
+            })
+        if not any("kaggle" in str(c.get("name", "")).lower() for c in comp_candidates):
+            comp_candidates.append({
+                "name": "Kaggle Competitions",
+                "organizer": "Kaggle",
+                "relevance_note": f"Applied data and technical competitions aligned with {course_name}.",
+                "search_query": "https://www.kaggle.com/competitions",
+                "direct_url": "https://www.kaggle.com/competitions",
+            })
+        for comp in comp_candidates[:5]:
+            if len(result["technical_competitions"]) >= 5:
                 break
-            for h in _tavily_search(q, max_results=4):
+            name = str(comp.get("name") or "").strip()
+            org = str(comp.get("organizer") or "--").strip() or "--"
+            rel_note = str(comp.get("relevance_note") or f"Applies {course_name} competencies.").strip()
+            direct = comp.get("direct_url")
+            urls_to_try = [{"url": direct}] if direct else _tavily_search(str(comp.get("search_query") or name), max_results=2)
+            if "smart india hackathon" in name.lower():
+                urls_to_try = [{"url": "https://sih.gov.in/"}] + [h for h in urls_to_try if "sih.gov.in" not in h.get("url", "")]
+            for h in urls_to_try:
+                u = h["url"]
+                if any(bad in u.lower() for bad in _THIRD_PARTY_JOB_DOMAINS):
+                    continue
+                ok, reason, meta = verify_live_web_entity(u, entity_name=name.split("(")[0].strip(), fetch_fn=fetch_fn)
+                _add_log(make_log_row("4.h", name, u, meta["status"], meta["name_found"], meta["source"], ok, reason))
+                if ok:
+                    c_date = extract_competition_date_from_text(meta["text"])
+                    result["technical_competitions"].append({
+                        "name": name,
+                        "relevance": rel_note,
+                        "organized_by": org,
+                        "date": c_date,
+                        "url": meta["url"],
+                        "verified": True,
+                    })
+                    break
+
+    def _sec_4i() -> None:
+        logger.info("Discovering 4.i Faculty at Top Schools (%d candidates)...", len(plan.get("faculty_top_schools") or []))
+        for item in (plan.get("faculty_top_schools") or [])[:5]:
+            if len(result["faculty_top_schools"]) >= 3:
+                break
+            fac_name = str(item.get("faculty") or "").strip()
+            uni = str(item.get("university") or "").strip()
+            cname = str(item.get("course_name") or "").strip()
+            q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus OR instructor site:.edu OR site:.ac.in').strip()
+            if not (uni and cname):
+                continue
+            for h in _tavily_search(q, max_results=2):
+                u_low = h["url"].lower()
+                if any(bad in u_low for bad in _THIRD_PARTY_JOB_DOMAINS) or "linkedin.com" in u_low:
+                    continue
+                if not any(adom in u_low for adom in _ACADEMIC_DOMAINS):
+                    continue
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname, reject_listing=True, fetch_fn=fetch_fn)
+                hay_l = f"{meta['page_title']}\n{meta['text']}".lower()
+                uni_ok = _entity_name_found_in_text(uni, hay_l)
+                fac_ok = bool(fac_name and _entity_name_found_in_text(fac_name, hay_l))
+                final_ok = ok and uni_ok
+                _add_log(make_log_row("4.i", f"{fac_name if fac_ok else '--'} ({uni})", h["url"], meta["status"], "yes" if final_ok else "no", meta["source"], final_ok, reason if final_ok else f"{reason}; uni_ok={uni_ok}"))
+                if final_ok:
+                    page_t = (meta["page_title"] or cname).split("|")[0].strip()[:120]
+                    result["faculty_top_schools"].append({
+                        "university": uni,
+                        "course_name": page_t or cname,
+                        "faculty": fac_name if fac_ok else "--",
+                        "url": meta["url"],
+                        "exchange": "Course Materials",
+                        "joint_research": "--",
+                        "other": "--",
+                        "verified": True,
+                    })
+                    break
+
+    def _sec_4k() -> None:
+        logger.info("Discovering 4.k Top University Courses...")
+        uni_candidates: List[Dict[str, Any]] = []
+        raw_u_plan = plan.get("university_courses") or []
+        for item in raw_u_plan[:6]:
+            uni = str(item.get("university") or "").strip()
+            cname = str(item.get("course_name") or "").strip()
+            fac_n = str(item.get("faculty") or "--").strip() or "--"
+            q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus site:ocw.mit.edu OR site:nptel.ac.in OR site:online.stanford.edu OR site:cmu.edu').strip()
+            hits = _tavily_search(q, max_results=2)
+            if hits:
+                uni_candidates.append({
+                    "university": uni,
+                    "course_name": cname,
+                    "faculty": fac_n,
+                    "url": hits[0]["url"],
+                    "date_of_delivery": "Dates on official site",
+                })
+        if len(uni_candidates) < 4:
+            for dom_q in [
+                f"{course_name} syllabus site:ocw.mit.edu",
+                f"{course_name} course site:nptel.ac.in OR site:archive.nptel.ac.in",
+                f"{course_name} syllabus site:coursera.org",
+            ]:
+                if len(uni_candidates) >= 6:
+                    break
+                for h in _tavily_search(dom_q, max_results=2):
+                    if h["url"] not in {c["url"] for c in uni_candidates}:
+                        uni_candidates.append({
+                            "university": h["title"].split("|")[-1].strip()[:60] or urllib.parse.urlparse(h["url"]).netloc,
+                            "course_name": h["title"].split("|")[0].strip()[:100] or course_name,
+                            "faculty": "--",
+                            "url": h["url"],
+                            "date_of_delivery": "Dates on official site",
+                        })
+        inc_4k, ov_table, ov_logs = evaluate_university_courses_overlap(
+            uni_candidates[:6],
+            modules,
+            allow_llm=allow_llm,
+            use_embeddings=True,
+            fetch_fn=fetch_fn,
+        )
+        result["top_university_courses"] = inc_4k
+        result["overlap_audit_table"] = ov_table
+        with logs_lock:
+            logs.extend(ov_logs)
+
+    def _sec_4l_4m() -> None:
+        logger.info("Discovering 4.l Certifications & 4.m Refresher Training...")
+        completed_certs = fac.get("completed_certifications") if isinstance(fac.get("completed_certifications"), list) else []
+        for cc in completed_certs:
+            if isinstance(cc, dict) and cc.get("course"):
+                result["certifications"].append({
+                    "course": cc.get("course"),
+                    "agency": cc.get("agency") or "--",
+                    "hours": cc.get("hours") or "--",
+                    "introductory": cc.get("introductory") or "--",
+                    "advanced": cc.get("advanced") or "--",
+                    "done_on": cc.get("done_on") or "--",
+                    "proposed_on": "--",
+                    "remarks": cc.get("remarks") or "Completed",
+                    "url": strip_tracking_params(cc.get("url") or ""),
+                    "row_type": "Completed",
+                })
+        for item in (plan.get("certifications") or [])[:3]:
+            cname = str(item.get("course") or "").strip()
+            agency = str(item.get("agency") or "--").strip()
+            level = str(item.get("level") or "Introductory").lower()
+            q = str(item.get("search_query") or f"{cname} {agency} course").strip()
+            if not cname:
+                continue
+            for h in _tavily_search(q, max_results=2):
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname.split()[0], reject_listing=True, fetch_fn=fetch_fn)
+                _add_log(make_log_row("4.l", cname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
+                if ok:
+                    m_info = extract_mooc_page_metadata(meta["text"], meta["page_title"], cname, meta["url"])
+                    result["certifications"].append({
+                        "course": m_info["title"],
+                        "agency": agency if agency != "--" else m_info["conducted_by"],
+                        "hours": m_info["duration"],
+                        "introductory": "✔" if "adv" not in level else "--",
+                        "advanced": "✔" if "adv" in level else "--",
+                        "done_on": "--",
+                        "proposed_on": sem_window,
+                        "remarks": f"Recommended: covers {', '.join(ds_topics[:3])}",
+                        "url": meta["url"],
+                        "row_type": "Recommended",
+                    })
+                    break
+        completed_tr = fac.get("completed_trainings") if isinstance(fac.get("completed_trainings"), list) else []
+        for ct in completed_tr:
+            if isinstance(ct, dict) and ct.get("course"):
+                result["refresher_training"].append({
+                    "course": ct.get("course"),
+                    "agency": ct.get("agency") or "--",
+                    "done_on": ct.get("done_on") or "--",
+                    "proposed_on": "--",
+                    "remarks": ct.get("remarks") or "Completed",
+                    "url": strip_tracking_params(ct.get("url") or ""),
+                    "row_type": "Completed",
+                })
+        seen_rt_urls: set[str] = set()
+        for item in (plan.get("refresher_training") or [])[:3]:
+            cname = str(item.get("course") or "").strip()
+            agency = str(item.get("agency") or "AICTE / NPTEL / Coursera").strip()
+            q = str(item.get("search_query") or f"{cname} {agency}").strip()
+            if not cname:
+                continue
+            for h in _tavily_search(q, max_results=2):
+                if h["url"].lower() in seen_rt_urls:
+                    continue
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname.split()[0], reject_listing=True, fetch_fn=fetch_fn)
+                _add_log(make_log_row("4.m", cname, h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
+                if ok:
+                    seen_rt_urls.add(meta["url"].lower())
+                    seen_rt_urls.add(h["url"].lower())
+                    m_info = extract_mooc_page_metadata(meta["text"], meta["page_title"], cname, meta["url"])
+                    result["refresher_training"].append({
+                        "course": m_info["title"],
+                        "agency": agency,
+                        "done_on": "--",
+                        "proposed_on": sem_window,
+                        "remarks": f"Recommended faculty refresher ({m_info['duration']})" if m_info["duration"] != "--" else "Recommended faculty refresher",
+                        "url": meta["url"],
+                        "row_type": "Recommended",
+                    })
+                    break
+
+    def _sec_4o_4p() -> None:
+        logger.info("Discovering 4.o Web Links & 4.p MOOCs...")
+        mod_queries = plan.get("web_queries_per_module") or []
+        query_by_mod = {int(q.get("module_no") or (i + 1)): str(q.get("query") or "") for i, q in enumerate(mod_queries) if isinstance(q, dict)}
+        seen_wl_urls: set[str] = set()
+        for i, mod in enumerate(modules or []):
+            m_num = int(mod.get("module_no") or (i + 1))
+            m_title = str(mod.get("title") or f"Module {m_num}").strip()
+            q = query_by_mod.get(m_num) or f'"{course_name}" "{m_title}" lecture NPTEL OR university OR youtube'
+            for h in _tavily_search(q, max_results=3):
                 if h["url"].lower() in seen_wl_urls:
                     continue
                 ok, reason, meta = verify_live_web_entity(h["url"], entity_name=m_title.split()[0], required_keywords=[course_name.split()[0], m_title], fetch_fn=fetch_fn)
-                logs.append(make_log_row("4.o", f"Mod {m_num}: {m_title}", h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
+                _add_log(make_log_row("4.o", f"Mod {m_num}: {m_title}", h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
                 if ok:
                     w_title = (meta["page_title"] or h["title"] or m_title).split("|")[0].strip()[:120]
                     if any(bad in w_title.lower() for bad in ("digital communication", "electrical communication", "communication engineering")) and "engineering" not in course_name.lower():
@@ -1978,44 +1965,59 @@ def discover_and_verify_section4_entities(
                         "modules": str(m_num),
                         "verified": True,
                     })
-                    added_for_mod = True
                     break
-        if not added_for_mod and result["top_university_courses"]:
-            uc0 = result["top_university_courses"][0]
-            result["web_links"].append({
-                "title": f"{uc0['course_name']} (Lecture Materials)",
-                "url": uc0["url"],
-                "modules": str(m_num),
-                "verified": True,
-            })
 
-    # 10. 4.p MOOCs (real course pages only — reject search/listing URLs & Top/Best titles)
-    seen_m_urls: set[str] = set()
-    for item in (plan.get("moocs") or [])[:6]:
-        if len(result["mooc_courses"]) >= 4:
-            break
-        mname = str(item.get("title") or "").strip()
-        q = str(item.get("search_query") or f"{mname} {course_name} course site:coursera.org/learn OR site:edx.org/learn OR site:onlinecourses.nptel.ac.in").strip()
-        for h in _tavily_search(q, max_results=3):
-            u_l = h["url"].lower()
-            if u_l in seen_m_urls or "linkedin.com" in u_l or any(bad in u_l for bad in _THIRD_PARTY_JOB_DOMAINS):
-                continue
-            ok, reason, meta = verify_live_web_entity(h["url"], entity_name=mname.split()[0] if mname else "", reject_listing=True, fetch_fn=fetch_fn)
-            logs.append(make_log_row("4.p", mname or meta["page_title"], h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
-            if ok:
-                m_info = extract_mooc_page_metadata(meta["text"], meta["page_title"], mname or meta["source"], meta["url"])
-                if is_listing_title(m_info["title"]):
+        seen_m_urls: set[str] = set()
+        for item in (plan.get("moocs") or [])[:5]:
+            if len(result["mooc_courses"]) >= 4:
+                break
+            mname = str(item.get("title") or "").strip()
+            q = str(item.get("search_query") or f"{mname} {course_name} course site:coursera.org/learn OR site:edx.org/learn OR site:onlinecourses.nptel.ac.in").strip()
+            for h in _tavily_search(q, max_results=2):
+                u_l = h["url"].lower()
+                if u_l in seen_m_urls or "linkedin.com" in u_l or any(bad in u_l for bad in _THIRD_PARTY_JOB_DOMAINS):
                     continue
-                seen_m_urls.add(meta["url"].lower())
-                result["mooc_courses"].append({
-                    "title": m_info["title"],
-                    "url": meta["url"],
-                    "conducted_by": m_info["conducted_by"],
-                    "duration": m_info["duration"],
-                    "certificate": m_info["certificate"],
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=mname.split()[0] if mname else "", reject_listing=True, fetch_fn=fetch_fn)
+                _add_log(make_log_row("4.p", mname or meta["page_title"], h["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))
+                if ok:
+                    m_info = extract_mooc_page_metadata(meta["text"], meta["page_title"], mname or meta["source"], meta["url"])
+                    if is_listing_title(m_info["title"]):
+                        continue
+                    seen_m_urls.add(meta["url"].lower())
+                    result["mooc_courses"].append({
+                        "title": m_info["title"],
+                        "url": meta["url"],
+                        "conducted_by": m_info["conducted_by"],
+                        "duration": m_info["duration"],
+                        "certificate": m_info["certificate"],
+                        "verified": True,
+                    })
+                    break
+
+    with ThreadPoolExecutor(max_workers=7) as sec_pool:
+        futs = [sec_pool.submit(fn) for fn in (_sec_4f, _sec_4g, _sec_4h, _sec_4i, _sec_4k, _sec_4l_4m, _sec_4o_4p)]
+        done, not_done = wait(futs, timeout=45.0)
+        if not_done:
+            logger.warning("Section 4 parallel discovery hit 45s timeout budget (%d subsections partial)", len(not_done))
+        for f in done:
+            try:
+                f.result()
+            except Exception as exc:
+                logger.warning("Section 4 discovery worker error: %s", exc)
+
+    # Ensure every module without a direct 4.o link falls back to top university course if discovered
+    covered_mods = {str(w.get("modules")) for w in result["web_links"]}
+    if result["top_university_courses"]:
+        uc0 = result["top_university_courses"][0]
+        for i, mod in enumerate(modules or []):
+            m_num = str(int(mod.get("module_no") or (i + 1)))
+            if m_num not in covered_mods:
+                result["web_links"].append({
+                    "title": f"{uc0['course_name']} (Lecture Materials)",
+                    "url": uc0["url"],
+                    "modules": m_num,
                     "verified": True,
                 })
-                break
 
     # 11. 4.n Best Practices (up to 3 verified universities with that practice; else "--")
     bp_unis = [uc for uc in (result["top_university_courses"] or result["faculty_top_schools"]) if is_valid_http_url(uc.get("url"))]

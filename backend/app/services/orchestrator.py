@@ -1,6 +1,7 @@
 
 
 import logging
+import os
 import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -522,48 +523,21 @@ def run_pipeline(
         snapshot["course"] = {**(snapshot.get("course") or {}), **(hydrated_fixed.get("course") or {})}
 
     course.context_snapshot = snapshot
-
-    # Run external verification (Section 4, Section 10.A, Sources and Verification) directly in the
-    # generation pipeline so Review Hub opens with verified sources and explicit failure/skip logs.
-    try:
-        from app.services.external_verifier_service import (
-            get_or_create_verified_context,
-            persist_verified_context_to_db,
-        )
-        job.current_agent = "Section4_10A_Verifier"
-        job.progress = {**(job.progress or {}), "Section4_10A_Verifier": "running"}
-        db.commit()
-        verified_data = get_or_create_verified_context(
-            str(course_uuid),
-            snapshot,
-            force_refresh=True,
-            allow_network=True,
-            allow_llm=True,
-            db_session=db,
-        )
-        if verified_data:
-            persist_verified_context_to_db(db, str(course_uuid), verified_data)
-            job.progress = {**(job.progress or {}), "Section4_10A_Verifier": "complete"}
-    except Exception as ver_err:
-        logger.warning("Pipeline verification failed for %s: %s", course_uuid, ver_err)
-        snapshot["verification_audit"] = [{
-            "section": "all",
-            "entity": course_meta.course_name or course_meta.course_code,
-            "url": "",
-            "status": "error",
-            "name_found": "no",
-            "source": "app_pipeline",
-            "kept": False,
-            "reason": f"Verification step failed: {ver_err}",
-        }]
-        course.context_snapshot = snapshot
-        job.progress = {**(job.progress or {}), "Section4_10A_Verifier": f"warning: {ver_err}"}
-
     job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "complete"}
     job.status = "complete"
     job.current_agent = None
     job.completed_at = datetime.now(timezone.utc)
     db.commit()
+
+    # Warm external verification (Section 4, Section 10.A, Sources & Verification) asynchronously in background
+    # so A17_DocumentAssembler completes in ~10s instead of blocking the pipeline UI on live web scraping.
+    if os.getenv("COURSECRAFT_TESTING") != "1":
+        try:
+            from app.services.external_verifier_service import warm_verified_context_async
+            warm_verified_context_async(str(course_uuid), snapshot)
+        except Exception as ver_err:
+            logger.warning("Background verification kickoff failed for %s: %s", course_uuid, ver_err)
+
     asm_ms = (time.perf_counter() - t_asm) * 1000.0
     total_ms = (time.perf_counter() - pipeline_start) * 1000.0
 

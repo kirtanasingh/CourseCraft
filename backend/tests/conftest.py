@@ -70,9 +70,14 @@ _ensure_test_schema_ready()
 
 @pytest.fixture(scope="session", autouse=True)
 def _bootstrap_test_tables():
-    """Creates fresh schema tables inside the isolated test database/schema once per session."""
+    """Recreates the isolated test schema cleanly once per session."""
     assert_test_database_guard(engine)
-    Base.metadata.drop_all(bind=engine)
+    if not TEST_DATABASE_URL:
+        with engine.begin() as conn:
+            conn.execute(text(f"DROP SCHEMA IF EXISTS {TEST_SCHEMA} CASCADE"))
+            conn.execute(text(f"CREATE SCHEMA {TEST_SCHEMA}"))
+    else:
+        Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
     _truncate_all_test_tables()
@@ -80,14 +85,16 @@ def _bootstrap_test_tables():
 
 def _truncate_all_test_tables() -> None:
     assert_test_database_guard(engine)
-    # Delete child-first in reverse topological FK order instead of TRUNCATE
-    # so idle pooler read transactions never block on ACCESS EXCLUSIVE locks.
+    from sqlalchemy import inspect as sa_inspect
+
     reversed_tables = [t.name for t in reversed(Base.metadata.sorted_tables) if t.name != "alembic_version"]
     if not reversed_tables:
         return
     with engine.begin() as conn:
+        existing = set(sa_inspect(conn).get_table_names())
         for tname in reversed_tables:
-            conn.execute(text(f'DELETE FROM "{tname}"'))
+            if tname in existing:
+                conn.execute(text(f'DELETE FROM "{tname}"'))
 
 
 @pytest.fixture(scope="class", autouse=True)

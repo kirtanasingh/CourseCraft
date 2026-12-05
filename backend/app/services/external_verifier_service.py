@@ -959,105 +959,119 @@ def get_or_create_verified_context(
         }
 
     logger.info("Executing external verification checks for course %s...", course_id)
+    from concurrent.futures import ThreadPoolExecutor
+
     all_audits: List[Dict[str, Any]] = []
     parsed_syl = context.get("parsed_syllabus") or {}
     can_mods = context.get("modules") or context.get("canonical_modules") or []
     sem_dur = context.get("semester_duration") or {}
     fac_det = context.get("faculty_details") or {}
 
-    # 1 & 2. Strict Journal/Conference Research Papers (4.d, >=2 DS topics) & <=30-word Student Problem Statements (4.e)
-    try:
-        papers, problem_stmts, paper_audits = fetch_and_verify_papers_strict(
-            course_name=course_name or course_code,
-            modules=can_mods,
-            existing_papers=context.get("research_papers") or [],
-            count=5,
-            allow_network=allow_network,
-            allow_llm=allow_llm,
-            fetch_fn=fetch_url,
-        )
-        all_audits.extend(paper_audits)
-        if not papers:
-            all_audits.append({
-                "section": "4.d/4.e",
-                "entity": "Research Papers & Problem Statements",
-                "url": "",
-                "status": "no candidates" if allow_network else "network_disabled",
-                "name_found": "no",
-                "source": "arxiv/crossref/semanticscholar",
-                "kept": False,
-                "reason": "No verified research papers passed strict course/topic checks" if allow_network else "Network verification disabled during generation",
-            })
-    except Exception as exc:
-        logger.warning("4.d/4.e paper verification failed for %s: %s", course_code, exc)
-        papers, problem_stmts = [], []
-        all_audits.append({
-            "section": "4.d/4.e",
-            "entity": "Research Papers & Problem Statements",
-            "url": "",
-            "status": "error",
-            "name_found": "no",
-            "source": "arxiv/crossref/semanticscholar",
-            "kept": False,
-            "reason": f"Verification error/timeout: {exc}",
-        })
-
-    # 3. Books (4.a Textbooks, 4.b Reference Books, 4.c E-books) via OpenLibrary / GoogleBooks / Crossref
     raw_tbs = context.get("textbooks") or parsed_syl.get("textbooks") or []
     raw_refs = parsed_syl.get("references") or context.get("reference_books") or context.get("references") or []
     raw_ebs = context.get("ebooks") or context.get("e_books") or []
-    try:
-        verified_tbs, verified_refs, verified_ebs, book_logs = verify_and_enrich_books(
-            raw_tbs,
-            raw_refs,
-            raw_ebs,
-            course_name=course_name or course_code,
-            modules=can_mods,
-            allow_network=allow_network,
-            allow_llm=allow_llm,
-            fetch_fn=fetch_url,
-        )
-        all_audits.extend(book_logs)
-    except Exception as exc:
-        logger.warning("4.a-4.c book verification failed for %s: %s", course_code, exc)
-        verified_tbs, verified_refs, verified_ebs = [], [], []
-        all_audits.append({
-            "section": "4.a-4.c",
-            "entity": "Textbooks / Reference Books / E-books",
-            "url": "",
-            "status": "error",
-            "name_found": "no",
-            "source": "openlibrary/googlebooks/crossref",
-            "kept": False,
-            "reason": f"Book verification error/timeout: {exc}",
-        })
 
-    # 4. Course-grounded external discovery & HTTP 200 verification for 4.f - 4.p
-    try:
-        sec4 = discover_and_verify_section4_entities(
-            course_name=course_name or course_code,
-            course_code=course_code,
-            modules=can_mods,
-            semester_duration=sem_dur,
-            faculty_details=fac_det,
-            allow_network=allow_network,
-            allow_llm=allow_llm,
-            fetch_fn=fetch_url,
-        )
-        all_audits.extend(sec4.get("logs") or [])
-    except Exception as exc:
-        logger.warning("Section 4 entity discovery failed for %s: %s", course_code, exc)
-        sec4 = {}
-        all_audits.append({
-            "section": "4.f-4.p",
-            "entity": "Section 4 Web Discovery",
-            "url": "",
-            "status": "error",
-            "name_found": "no",
-            "source": "section4_verifier",
-            "kept": False,
-            "reason": f"Section 4 discovery error/timeout: {exc}",
-        })
+    def _run_papers():
+        try:
+            papers, problem_stmts, paper_audits = fetch_and_verify_papers_strict(
+                course_name=course_name or course_code,
+                modules=can_mods,
+                existing_papers=context.get("research_papers") or [],
+                count=5,
+                allow_network=allow_network,
+                allow_llm=allow_llm,
+                fetch_fn=fetch_url,
+            )
+            audits = list(paper_audits)
+            if not papers:
+                audits.append({
+                    "section": "4.d/4.e",
+                    "entity": "Research Papers & Problem Statements",
+                    "url": "",
+                    "status": "no candidates" if allow_network else "network_disabled",
+                    "name_found": "no",
+                    "source": "arxiv/crossref/semanticscholar",
+                    "kept": False,
+                    "reason": "No verified research papers passed strict course/topic checks" if allow_network else "Network verification disabled during generation",
+                })
+            return papers, problem_stmts, audits
+        except Exception as exc:
+            logger.warning("4.d/4.e paper verification failed for %s: %s", course_code, exc)
+            return [], [], [{
+                "section": "4.d/4.e",
+                "entity": "Research Papers & Problem Statements",
+                "url": "",
+                "status": "error",
+                "name_found": "no",
+                "source": "arxiv/crossref/semanticscholar",
+                "kept": False,
+                "reason": f"Verification error/timeout: {exc}",
+            }]
+
+    def _run_books():
+        try:
+            vt, vr, ve, bl = verify_and_enrich_books(
+                raw_tbs,
+                raw_refs,
+                raw_ebs,
+                course_name=course_name or course_code,
+                modules=can_mods,
+                allow_network=allow_network,
+                allow_llm=allow_llm,
+                fetch_fn=fetch_url,
+            )
+            return vt, vr, ve, list(bl)
+        except Exception as exc:
+            logger.warning("4.a-4.c book verification failed for %s: %s", course_code, exc)
+            return [], [], [], [{
+                "section": "4.a-4.c",
+                "entity": "Textbooks / Reference Books / E-books",
+                "url": "",
+                "status": "error",
+                "name_found": "no",
+                "source": "openlibrary/googlebooks/crossref",
+                "kept": False,
+                "reason": f"Book verification error/timeout: {exc}",
+            }]
+
+    def _run_sec4():
+        try:
+            s4 = discover_and_verify_section4_entities(
+                course_name=course_name or course_code,
+                course_code=course_code,
+                modules=can_mods,
+                semester_duration=sem_dur,
+                faculty_details=fac_det,
+                allow_network=allow_network,
+                allow_llm=allow_llm,
+                fetch_fn=fetch_url,
+            )
+            return s4, list(s4.get("logs") or [])
+        except Exception as exc:
+            logger.warning("Section 4 entity discovery failed for %s: %s", course_code, exc)
+            return {}, [{
+                "section": "4.f-4.p",
+                "entity": "Section 4 Web Discovery",
+                "url": "",
+                "status": "error",
+                "name_found": "no",
+                "source": "section4_verifier",
+                "kept": False,
+                "reason": f"Section 4 discovery error/timeout: {exc}",
+            }]
+
+    with ThreadPoolExecutor(max_workers=3) as ver_pool:
+        f_papers = ver_pool.submit(_run_papers)
+        f_books = ver_pool.submit(_run_books)
+        f_sec4 = ver_pool.submit(_run_sec4)
+
+        papers, problem_stmts, p_audits = f_papers.result()
+        verified_tbs, verified_refs, verified_ebs, b_audits = f_books.result()
+        sec4, s4_audits = f_sec4.result()
+
+    all_audits.extend(p_audits)
+    all_audits.extend(b_audits)
+    all_audits.extend(s4_audits)
 
     # 4b. Section 10.A University Teaching/Learning Activity Comparison (grounded + evidence-backed)
     try:
