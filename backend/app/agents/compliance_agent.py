@@ -12,6 +12,7 @@ import json
 
 from app.agents.base import BaseAgent
 from app.core.config import settings
+from app.services.bloom_utils import CANONICAL_BLOOM_ORDER, normalize_bloom_levels
 
 MODEL = settings.GROQ_MODEL
 
@@ -29,11 +30,16 @@ class NBAComplianceAgent(BaseAgent):
             for tag in item.get("co_tags", [])
         }
 
+        bloom_set = {
+            lvl
+            for co in context.course_outcomes
+            for lvl in normalize_bloom_levels(getattr(co, "blooms_level", None))
+        }
         checks = {
             "all_cos_mapped_to_po": sorted(set(co_ids) - mapped_co_ids) == [],
             "all_cos_assessed": sorted(set(co_ids) - assessed_co_ids) == [],
             "min_co_count_met": len(co_ids) >= 5,
-            "blooms_spread": len({co.blooms_level for co in context.course_outcomes if co.blooms_level}) >= 3,
+            "blooms_spread": len(bloom_set) >= 3,
         }
 
         # Let the LLM write the human-readable notes/recommendations; the
@@ -56,10 +62,19 @@ class NBAComplianceAgent(BaseAgent):
             ),
         )
 
+        bloom_coverage = {
+            lvl: sorted(
+                co.co_id
+                for co in context.course_outcomes
+                if lvl in normalize_bloom_levels(getattr(co, "blooms_level", None))
+            )
+            for lvl in CANONICAL_BLOOM_ORDER
+        }
         context.nba_compliance = {
             "checks": checks,
             "notes": result.get("notes", {}),
             "summary": result.get("summary", ""),
             "overall_pass": all(checks.values()),
+            "bloom_coverage": bloom_coverage,
         }
         return context

@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { LayoutDashboard, Plus, BarChart3, FileQuestion, BookOpenCheck, Settings, LogOut, Sun, Moon, Send, ShieldCheck } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { getDisplayName, getUserInitials } from "../lib/userUtils";
 
 const NAV_MAIN = [
   { path: "/dashboard",         label: "Dashboard",         icon: LayoutDashboard },
@@ -175,11 +176,11 @@ export function Sidebar() {
             className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
             style={{ background: T.accent, color: T.textOnAccent }}
           >
-            {(user?.full_name || "Faculty").split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "FM"}
+            {getUserInitials(user)}
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-semibold truncate" style={{ color: T.textPrimary }}>{user?.full_name ?? "Faculty Member"}</p>
-            <p className="text-xs truncate" style={{ color: T.textMuted }}>{user?.department ?? "Information Technology"}</p>
+            <p className="text-xs font-semibold truncate" style={{ color: T.textPrimary }}>{getDisplayName(user)}</p>
+            <p className="text-xs truncate" style={{ color: T.textMuted }}>{user?.department?.trim() || "Department not set"}</p>
           </div>
         </div>
       </div>

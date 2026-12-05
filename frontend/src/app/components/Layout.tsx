@@ -1,6 +1,7 @@
 import { Outlet } from "react-router";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+import { ProfilePromptModal } from "./ProfilePromptModal";
 import { useTheme } from "../context/ThemeContext";
 
 export function Layout() {
@@ -20,6 +21,7 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+      <ProfilePromptModal />
     </div>
   );
 }

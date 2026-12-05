@@ -23,6 +23,7 @@ import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import {
+  authApi,
   courseApi,
   detailedSyllabusApi,
   structureApi,
@@ -36,6 +37,36 @@ import {
 import { ExtractedFactsCard } from "../components/ExtractedFactsCard";
 import { useAuth } from "../context/AuthContext";
 import { StatusBadge } from "../components/ThemeComponents";
+import {
+  formatTimeRange,
+  getDisplayName,
+  hasRealFullName,
+  KNOWN_DEPARTMENTS,
+  OFFICE_DAYS,
+  OFFICE_DIVISIONS,
+  parseTimeRange,
+  TIME_SLOTS_30M,
+  timeSlotToMinutes,
+} from "../lib/userUtils";
+
+interface OfficeHourFormRow {
+  division: string;
+  day: string;
+  fromTime: string;
+  toTime: string;
+  venue: string;
+}
+
+function toOfficeHourFormRow(entry: OfficeHourEntry): OfficeHourFormRow {
+  const parsed = parseTimeRange(entry.time || "");
+  return {
+    division: (entry.division || "").trim(),
+    day: (entry.day || parsed.day || "").trim(),
+    fromTime: parsed.from || "04:00 PM",
+    toTime: parsed.to || "05:00 PM",
+    venue: (entry.venue || "").trim(),
+  };
+}
 
 // Legacy separate syllabus + marking-scheme upload path is OFF by default.
 const ENABLE_LEGACY_AAP_UPLOAD =
@@ -83,7 +114,7 @@ export function UploadScreen() {
   const [searchParams] = useSearchParams();
   const urlCourseId = searchParams.get("course");
   const T = useTheme();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
 
   const INPUT_STYLE = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.inputColor };
   const READONLY_STYLE = { background: T.inputBg, borderColor: T.inputBorder, borderRadius: "8px", color: T.textSecondary };
@@ -119,8 +150,9 @@ export function UploadScreen() {
   const [academicYear, setAcademicYear] = useState("2026-27");
   const [program, setProgram] = useState("B.Tech in Information Technology");
 
-  // Faculty Details Form (names, divisions, batches, office hours, semester dates, cluster mentor, past results)
-  const [facultyName, setFacultyName] = useState(user?.full_name ?? "");
+  // Faculty Details Form (names, department, divisions, batches, office hours, semester dates, cluster mentor, past results)
+  const [department, setDepartment] = useState(user?.department ?? "");
+  const [facultyName, setFacultyName] = useState(() => (user ? getDisplayName(user) : ""));
   const [divisionsText, setDivisionsText] = useState("");
   const [batchesText, setBatchesText] = useState("");
   const [semesterStartDate, setSemesterStartDate] = useState("");
@@ -129,8 +161,8 @@ export function UploadScreen() {
   const [pastResultYear, setPastResultYear] = useState("");
   const [pastPassPercent, setPastPassPercent] = useState("");
   const [pastRemarks, setPastRemarks] = useState("");
-  const [officeHours, setOfficeHours] = useState<OfficeHourEntry[]>([
-    { division: "", day: "", time: "", venue: "" },
+  const [officeHours, setOfficeHours] = useState<OfficeHourFormRow[]>([
+    { division: "", day: "", fromTime: "04:00 PM", toTime: "05:00 PM", venue: "" },
   ]);
 
   // Legacy-only file upload state (hidden behind ENABLE_LEGACY_AAP_UPLOAD=true, OFF by default)
@@ -148,11 +180,15 @@ export function UploadScreen() {
   const [lockedCourse, setLockedCourse] = useState<UploadCourseDetail | null>(null);
 
   useEffect(() => {
-    if (user?.full_name && !facultyName) {
-      setFacultyName(user.full_name);
+    if (!user) return;
+    if (!facultyName || !hasRealFullName({ full_name: facultyName })) {
+      setFacultyName(getDisplayName(user));
+    }
+    if (user.department && !department) {
+      setDepartment(user.department);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.full_name]);
+  }, [user?.full_name, user?.email, user?.department]);
 
   // Load Approved Detailed Syllabi from Detailed Syllabus Studio
   useEffect(() => {
@@ -193,10 +229,11 @@ export function UploadScreen() {
           setCourseCode(fetched.course_code ?? "");
           if (fetched.semester) setSemester(fetched.semester);
           if (fetched.program) setProgram(fetched.program);
+          if (fetched.department) setDepartment(fetched.department);
           if (fetched.academic_year) setAcademicYear(fetched.academic_year);
           if (fetched.faculty_name) setFacultyName(fetched.faculty_name);
           if (Array.isArray(fetched.office_hours) && fetched.office_hours.length > 0) {
-            setOfficeHours(fetched.office_hours);
+            setOfficeHours(fetched.office_hours.map(toOfficeHourFormRow));
           }
           if (fetched.confirmed_structure_facts?.confirmed) {
             setConfirmedStructureFacts(fetched.confirmed_structure_facts);
@@ -290,14 +327,19 @@ export function UploadScreen() {
   };
 
   const buildCoursePayload = () => {
-    const cleanedOfficeHours = officeHours
-      .map((oh) => ({
-        division: oh.division.trim(),
-        day: oh.day.trim(),
-        time: oh.time.trim(),
-        venue: oh.venue.trim(),
-      }))
-      .filter((oh) => oh.division || oh.day || oh.time || oh.venue);
+    const activeRows = officeHours.filter((oh) => oh.division.trim() || oh.day.trim() || oh.venue.trim());
+    for (let i = 0; i < activeRows.length; i++) {
+      const r = activeRows[i];
+      if (timeSlotToMinutes(r.fromTime) >= timeSlotToMinutes(r.toTime)) {
+        throw new Error(`Office hour row ${i + 1}: "From" time (${r.fromTime}) must be earlier than "To" time (${r.toTime}).`);
+      }
+    }
+    const cleanedOfficeHours: OfficeHourEntry[] = activeRows.map((oh) => ({
+      division: oh.division.trim(),
+      day: oh.day.trim(),
+      time: formatTimeRange(oh.fromTime, oh.toTime),
+      venue: oh.venue.trim(),
+    }));
 
     const facultyDetails: FacultyDetailsPayload = {
       faculty_names: facultyName.trim(),
@@ -321,7 +363,7 @@ export function UploadScreen() {
       semester: semester.trim(),
       program: program.trim(),
       academic_year: academicYear.trim() || undefined,
-      department: user?.department?.trim() || undefined,
+      department: department.trim() || user?.department?.trim() || undefined,
       faculty_name: facultyName.trim() || undefined,
       office_hours: cleanedOfficeHours,
       confirmed_structure_facts: confirmedStructureFacts?.confirmed ? confirmedStructureFacts : undefined,
@@ -417,9 +459,25 @@ export function UploadScreen() {
     }
   };
 
-  const updateOfficeHour = (index: number, field: keyof OfficeHourEntry, value: string) => {
+  const updateOfficeHour = (index: number, field: keyof OfficeHourFormRow, value: string) => {
     setOfficeHours((prev) => prev.map((entry, idx) => (idx === index ? { ...entry, [field]: value } : entry)));
   };
+
+  const handleDepartmentChange = async (nextDept: string) => {
+    setDepartment(nextDept);
+    if (nextDept && user && nextDept !== (user.department ?? "")) {
+      try {
+        await authApi.updateProfile({ department: nextDept });
+        await refreshUser();
+      } catch {
+        // Silently ignore background profile sync errors during form editing
+      }
+    }
+  };
+
+  const departmentOptions = department && !KNOWN_DEPARTMENTS.includes(department)
+    ? [department, ...KNOWN_DEPARTMENTS]
+    : KNOWN_DEPARTMENTS;
 
   const engYear = semesterToEngYear(semester);
 
@@ -758,10 +816,23 @@ export function UploadScreen() {
                       </div>
                     </div>
 
-                    {/* Department (read-only) */}
+                    {/* Department (editable dropdown auto-filled from user profile, saves changes back) */}
                     <div className="md:col-span-2">
-                      <Label className="mb-1.5 block" style={LABEL_STYLE}>Department</Label>
-                      <Input value={user?.department ?? ""} placeholder="Not specified" readOnly style={READONLY_STYLE} />
+                      <Label htmlFor="courseDepartment" className="mb-1.5 block" style={LABEL_STYLE}>Department</Label>
+                      <select
+                        id="courseDepartment"
+                        value={department}
+                        onChange={(e) => void handleDepartmentChange(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border rounded-lg outline-none"
+                        style={SELECT_STYLE}
+                      >
+                        <option value="">Select department...</option>
+                        {departmentOptions.map((dept) => (
+                          <option key={dept} value={dept} style={{ backgroundColor: T.surface, color: T.text }}>
+                            {dept}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     {/* Office Hours */}
@@ -772,65 +843,119 @@ export function UploadScreen() {
                         </Label>
                         <button
                           type="button"
-                          onClick={() => setOfficeHours((prev) => [...prev, { division: "", day: "", time: "", venue: "" }])}
+                          onClick={() =>
+                            setOfficeHours((prev) => [
+                              ...prev,
+                              { division: "", day: "", fromTime: "04:00 PM", toTime: "05:00 PM", venue: "" },
+                            ])
+                          }
                           className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border"
                           style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
                         >
                           <Plus className="w-3.5 h-3.5" /> Add Office Hour
                         </button>
                       </div>
-                      <div className="space-y-2">
-                        {officeHours.map((entry, idx) => (
-                          <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                            <div className="col-span-2">
-                              <Input
-                                placeholder="Div (A)"
-                                value={entry.division}
-                                onChange={(e) => updateOfficeHour(idx, "division", e.target.value)}
-                                style={INPUT_STYLE}
-                              />
+                      <div className="space-y-2.5">
+                        {officeHours.map((entry, idx) => {
+                          const invalidRange =
+                            timeSlotToMinutes(entry.fromTime) >= timeSlotToMinutes(entry.toTime);
+                          return (
+                            <div key={idx} className="space-y-1">
+                              <div className="grid grid-cols-12 gap-2 items-center">
+                                <div className="col-span-2">
+                                  <select
+                                    value={entry.division}
+                                    onChange={(e) => updateOfficeHour(idx, "division", e.target.value)}
+                                    className="w-full px-2 py-2 text-xs border rounded-lg outline-none"
+                                    style={SELECT_STYLE}
+                                    aria-label="Division"
+                                  >
+                                    <option value="">Div</option>
+                                    {OFFICE_DIVISIONS.map((div) => (
+                                      <option key={div} value={div} style={{ backgroundColor: T.surface, color: T.text }}>
+                                        Div {div}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="col-span-2">
+                                  <select
+                                    value={entry.day}
+                                    onChange={(e) => updateOfficeHour(idx, "day", e.target.value)}
+                                    className="w-full px-2 py-2 text-xs border rounded-lg outline-none"
+                                    style={SELECT_STYLE}
+                                    aria-label="Day"
+                                  >
+                                    <option value="">Day</option>
+                                    {OFFICE_DAYS.map((d) => (
+                                      <option key={d} value={d} style={{ backgroundColor: T.surface, color: T.text }}>
+                                        {d}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="col-span-2">
+                                  <select
+                                    value={entry.fromTime}
+                                    onChange={(e) => updateOfficeHour(idx, "fromTime", e.target.value)}
+                                    className="w-full px-2 py-2 text-xs border rounded-lg outline-none"
+                                    style={SELECT_STYLE}
+                                    aria-label="From time"
+                                  >
+                                    {TIME_SLOTS_30M.map((slot) => (
+                                      <option key={slot} value={slot} style={{ backgroundColor: T.surface, color: T.text }}>
+                                        {slot}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="col-span-2">
+                                  <select
+                                    value={entry.toTime}
+                                    onChange={(e) => updateOfficeHour(idx, "toTime", e.target.value)}
+                                    className="w-full px-2 py-2 text-xs border rounded-lg outline-none"
+                                    style={SELECT_STYLE}
+                                    aria-label="To time"
+                                  >
+                                    {TIME_SLOTS_30M.map((slot) => (
+                                      <option key={slot} value={slot} style={{ backgroundColor: T.surface, color: T.text }}>
+                                        {slot}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="col-span-3">
+                                  <Input
+                                    placeholder="Venue (Room CC2)"
+                                    value={entry.venue}
+                                    onChange={(e) => updateOfficeHour(idx, "venue", e.target.value)}
+                                    style={INPUT_STYLE}
+                                  />
+                                </div>
+                                <div className="col-span-1 flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOfficeHours((prev) =>
+                                        prev.length <= 1
+                                          ? [{ division: "", day: "", fromTime: "04:00 PM", toTime: "05:00 PM", venue: "" }]
+                                          : prev.filter((_, i) => i !== idx)
+                                      )
+                                    }
+                                    style={{ color: T.textMuted, background: "transparent" }}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                              {invalidRange && (
+                                <p className="text-[11px]" style={{ color: T.status.danger.text }}>
+                                  &quot;From&quot; time must be earlier than &quot;To&quot; time.
+                                </p>
+                              )}
                             </div>
-                            <div className="col-span-3">
-                              <Input
-                                placeholder="Day (Friday)"
-                                value={entry.day}
-                                onChange={(e) => updateOfficeHour(idx, "day", e.target.value)}
-                                style={INPUT_STYLE}
-                              />
-                            </div>
-                            <div className="col-span-3">
-                              <Input
-                                placeholder="Time (4:00-5:00 PM)"
-                                value={entry.time}
-                                onChange={(e) => updateOfficeHour(idx, "time", e.target.value)}
-                                style={INPUT_STYLE}
-                              />
-                            </div>
-                            <div className="col-span-3">
-                              <Input
-                                placeholder="Venue (Room CC2)"
-                                value={entry.venue}
-                                onChange={(e) => updateOfficeHour(idx, "venue", e.target.value)}
-                                style={INPUT_STYLE}
-                              />
-                            </div>
-                            <div className="col-span-1 flex justify-end">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOfficeHours((prev) =>
-                                    prev.length <= 1
-                                      ? [{ division: "", day: "", time: "", venue: "" }]
-                                      : prev.filter((_, i) => i !== idx)
-                                  )
-                                }
-                                style={{ color: T.textMuted, background: "transparent" }}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   </div>

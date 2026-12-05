@@ -10,12 +10,15 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  UserCheck,
   XCircle,
   X,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { getStoredToken, notificationsApi } from "../lib/api";
+import { getDisplayName, getUserInitials } from "../lib/userUtils";
+import { ProfilePromptModal } from "./ProfilePromptModal";
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard":        "Dashboard",
@@ -156,10 +159,13 @@ export function Header() {
     }
   };
 
+  const [showProfileModal, setShowProfileModal] = useState(false);
+
   const title = PAGE_TITLES[location.pathname] ?? "Course Craft";
 
   return (
-    <header
+    <>
+      <header
       className="h-16 flex items-center justify-between flex-shrink-0 transition-colors"
       style={{
         background:     T.headerBg,
@@ -385,9 +391,9 @@ export function Header() {
               className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
               style={{ background: T.accent, color: T.textOnAccent }}
             >
-              {(user?.full_name || "Faculty").split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "FM"}
+              {getUserInitials(user)}
             </div>
-            <span className="text-sm font-medium" style={{ color: T.text }}>{user?.full_name ?? "Faculty Member"}</span>
+            <span className="text-sm font-medium" style={{ color: T.text }}>{getDisplayName(user)}</span>
             <ChevronDown className="w-3.5 h-3.5" style={{ color: T.textMuted }} />
           </button>
 
@@ -401,9 +407,24 @@ export function Header() {
               }}
             >
               <button
-                onClick={() => { navigate("/settings"); setShowDrop(false); }}
+                onClick={() => { setShowProfileModal(true); setShowDrop(false); }}
                 className="w-full px-4 py-2.5 text-left text-xs flex items-center gap-2.5 transition-colors"
                 style={{ color: T.textSecondary }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = T.surfaceSunken;
+                  e.currentTarget.style.color = T.text;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "transparent";
+                  e.currentTarget.style.color = T.textSecondary;
+                }}
+              >
+                <UserCheck className="w-3.5 h-3.5" /> Edit Profile
+              </button>
+              <button
+                onClick={() => { navigate("/settings"); setShowDrop(false); }}
+                className="w-full px-4 py-2.5 text-left text-xs flex items-center gap-2.5 transition-colors border-t"
+                style={{ color: T.textSecondary, borderColor: T.border }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.background = T.surfaceSunken;
                   e.currentTarget.style.color = T.text;
@@ -454,5 +475,7 @@ export function Header() {
         </div>
       </div>
     </header>
+      <ProfilePromptModal openOverride={showProfileModal} onCloseOverride={() => setShowProfileModal(false)} />
+    </>
   );
 }

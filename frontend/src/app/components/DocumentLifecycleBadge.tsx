@@ -1,16 +1,9 @@
 import type { CSSProperties } from "react";
-import { Bot, CheckCircle2, Clock, Edit3, RotateCcw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Clock, Edit3, RotateCcw, ShieldCheck } from "lucide-react";
 
 export type LifecycleState = "ai_generated" | "faculty_approved" | "mentor_approved";
 
-const LIFECYCLE_STYLES: Record<LifecycleState, { label: string; bg: string; fg: string; border: string; Icon: typeof Bot }> = {
-  ai_generated: {
-    label: "AI generated",
-    bg: "#FEF3C7",
-    fg: "#92400E",
-    border: "#F59E0B",
-    Icon: Bot,
-  },
+const LIFECYCLE_STYLES: Record<"faculty_approved" | "mentor_approved", { label: string; bg: string; fg: string; border: string; Icon: typeof CheckCircle2 }> = {
   faculty_approved: {
     label: "Faculty approved",
     bg: "#DBEAFE",
@@ -34,8 +27,10 @@ export function DocumentLifecycleBadge({
   state: LifecycleState | string;
   compact?: boolean;
 }) {
-  const key = (state in LIFECYCLE_STYLES ? state : "ai_generated") as LifecycleState;
-  const cfg = LIFECYCLE_STYLES[key];
+  if (state !== "faculty_approved" && state !== "mentor_approved") {
+    return null;
+  }
+  const cfg = LIFECYCLE_STYLES[state];
   const Icon = cfg.Icon;
   return (
     <span

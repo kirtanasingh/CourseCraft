@@ -10,6 +10,7 @@ export type UserProfile = {
   program?: string | null;
   division?: string | null;
   university_name?: string | null;
+  office_hours?: string | null;
   roles?: string[];
 };
 
@@ -465,6 +466,7 @@ export const authApi = {
     program?: string;
     division?: string;
     university_name?: string;
+    office_hours?: string;
   }) =>
     authorizedRequest<UserProfile>("/api/auth/profile", {
       method: "PUT",
@@ -1868,6 +1870,12 @@ export const reviewsApi = {
 
   submit: (payload: { course_id: string; document_type: string; cluster_id: string; mentor_id: string }) =>
     authorizedRequest<ReviewSubmissionItem>("/api/reviews/submit", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  submitBatch: (payload: { course_id: string; document_types: string[]; cluster_id: string; mentor_id: string }) =>
+    authorizedRequest<{ submissions: ReviewSubmissionItem[]; count: number }>("/api/reviews/submit", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

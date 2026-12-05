@@ -9,6 +9,7 @@ Phase B API Routes for Cluster Mentor Review Workflow & Notifications:
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -65,6 +66,21 @@ from app.services.review_workflow_service import (
 router = APIRouter(tags=["reviews"])
 
 
+def _infer_user_display_name(u: Optional[User], fallback: str = "Faculty Member") -> str:
+    if not u:
+        return fallback
+    fn = str(getattr(u, "full_name", "") or "").strip()
+    if fn and fn.lower() not in ("faculty member", "user", "course faculty"):
+        return fn
+    email = str(getattr(u, "email", "") or "").strip()
+    if "@" in email:
+        local = email.split("@", 1)[0]
+        words = [w for w in re.split(r"[._\-]+", local) if w]
+        if words:
+            return " ".join(w.capitalize() for w in words)
+    return fallback
+
+
 def _user_map(db: Session, user_ids: List[uuid.UUID]) -> Dict[uuid.UUID, User]:
     clean = list({uid for uid in user_ids if uid})
     if not clean:
@@ -82,7 +98,7 @@ def _serialize_cluster(db: Session, c: Cluster) -> ClusterResponse:
         u = umap.get(m.user_id)
         if not u:
             continue
-        mini = UserMini(id=u.id, full_name=u.full_name, email=u.email)
+        mini = UserMini(id=u.id, full_name=_infer_user_display_name(u, u.email), email=u.email)
         if m.role == "mentor":
             mentors.append(mini)
         else:
@@ -132,9 +148,9 @@ def _serialize_submissions(db: Session, subs: List[ReviewSubmission]) -> List[Re
                 cluster_id=s.cluster_id,
                 cluster_name=cl.name if cl else "Cluster",
                 faculty_id=s.faculty_id,
-                faculty_name=f.full_name if f else "Faculty",
+                faculty_name=_infer_user_display_name(f, "Faculty"),
                 mentor_id=s.mentor_id,
-                mentor_name=m.full_name if m else "Cluster Mentor",
+                mentor_name=_infer_user_display_name(m, "Cluster Mentor"),
                 status=s.status,
                 rating=s.rating,
                 overall_feedback=s.overall_feedback,
@@ -156,7 +172,7 @@ def _serialize_comments(db: Session, comments: List[ReviewComment]) -> List[Revi
             submission_id=c.submission_id,
             section_key=c.section_key,
             author_id=c.author_id,
-            author_name=umap[c.author_id].full_name if c.author_id in umap else "Reviewer",
+            author_name=_infer_user_display_name(umap.get(c.author_id), "Reviewer"),
             kind=c.kind,
             text=c.text,
             resolved=bool(c.resolved),
@@ -175,7 +191,7 @@ def _serialize_events(db: Session, events: List[ReviewEvent]) -> List[ReviewEven
             id=e.id,
             submission_id=e.submission_id,
             actor_id=e.actor_id,
-            actor_name=umap[e.actor_id].full_name if e.actor_id in umap else "User",
+            actor_name=_infer_user_display_name(umap.get(e.actor_id), "User"),
             event=e.event,
             payload=e.payload or {},
             at=e.at,
@@ -281,7 +297,7 @@ def get_course_documents_lifecycle(
     if not is_owner and not is_cluster_mentor:
         raise HTTPException(status_code=403, detail="Access denied for course status")
 
-    doc_types = ["aap", "detailed_syllabus", "question_paper", "question_paper_audit", "lecturer_guide", "lecturer_notes"]
+    doc_types = ["aap", "detailed_syllabus", "question_paper", "question_paper_audit", "lecturer_guide"]
     statuses = {dt: compute_document_lifecycle_state(db, course, dt) for dt in doc_types}
     return {
         "course_id": str(course.id),
@@ -296,7 +312,7 @@ def get_course_documents_lifecycle(
 # Faculty Review Workflow Endpoints
 # =========================================================================
 
-@router.post("/reviews/submit", response_model=ReviewSubmissionSummaryOut, status_code=201)
+@router.post("/reviews/submit", status_code=201)
 def submit_for_review(
     body: ReviewSubmitRequest,
     db: Session = Depends(get_db),
@@ -308,12 +324,12 @@ def submit_for_review(
     if course.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Only the course owner can submit documents for review")
 
-    doc_meta = normalize_review_document_type(body.document_type)
-    canon_doc = doc_meta["canonical_type"]
-
-    fac_ok, reason, _ = is_document_faculty_approved(db, course, canon_doc)
-    if not fac_ok:
-        raise HTTPException(status_code=400, detail=reason)
+    requested_types = [t for t in (body.document_types or []) if str(t).strip()]
+    is_batch = body.document_types is not None and len(requested_types) > 0
+    if not requested_types:
+        if not body.document_type:
+            raise HTTPException(status_code=400, detail="Provide document_type or non-empty document_types list.")
+        requested_types = [body.document_type]
 
     cluster = db.get(Cluster, body.cluster_id)
     if not cluster:
@@ -326,55 +342,93 @@ def submit_for_review(
     assert_user_is_cluster_member(db, user=mentor_user, cluster_id=cluster.id, role="mentor")
     course.cluster_id = cluster.id
 
-    latest = (
-        db.query(ReviewSubmission)
-        .filter(ReviewSubmission.course_id == course.id, ReviewSubmission.document_type == canon_doc)
-        .order_by(ReviewSubmission.version_no.desc())
-        .first()
-    )
-    if latest and latest.status in ("submitted", "under_review", "resubmitted"):
-        raise HTTPException(
-            status_code=409,
-            detail=f"{doc_meta['label']} already has an active submission (v{latest.version_no}, status={latest.status}).",
+    created_subs: List[ReviewSubmission] = []
+    submitted_labels: List[str] = []
+    seen_canon: set[str] = set()
+
+    for raw_dt in requested_types:
+        doc_meta = normalize_review_document_type(raw_dt)
+        canon_doc = doc_meta["canonical_type"]
+        if canon_doc in seen_canon:
+            continue
+        seen_canon.add(canon_doc)
+
+        if not doc_meta["has_equivalent"]:
+            raise HTTPException(status_code=400, detail=doc_meta["notes"])
+
+        latest = (
+            db.query(ReviewSubmission)
+            .filter(ReviewSubmission.course_id == course.id, ReviewSubmission.document_type == canon_doc)
+            .order_by(ReviewSubmission.version_no.desc())
+            .first()
         )
+        if latest and latest.status in ("submitted", "under_review", "resubmitted"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"{doc_meta['label']} already has an active submission (v{latest.version_no}, status={latest.status}).",
+            )
 
-    next_ver = (latest.version_no + 1) if latest else 1
-    snapshot = build_immutable_document_snapshot(db, course, canon_doc)
+        next_ver = (latest.version_no + 1) if latest else 1
+        snapshot = build_immutable_document_snapshot(db, course, canon_doc)
+        lc_state = compute_document_lifecycle_state(db, course, canon_doc)
+        snapshot["lifecycle_state_at_submit"] = lc_state["lifecycle_state"]
+        sub_status = "resubmitted" if (latest and latest.status == "changes_requested") else "submitted"
 
-    sub = ReviewSubmission(
-        id=uuid.uuid4(),
-        course_id=course.id,
-        document_type=canon_doc,
-        version_no=next_ver,
-        snapshot=snapshot,
-        cluster_id=cluster.id,
-        faculty_id=current_user.id,
-        mentor_id=mentor_user.id,
-        status="submitted",
-        previous_submission_id=latest.id if latest else None,
-    )
-    db.add(sub)
-    db.flush()
+        sub = ReviewSubmission(
+            id=uuid.uuid4(),
+            course_id=course.id,
+            document_type=canon_doc,
+            version_no=next_ver,
+            snapshot=snapshot,
+            cluster_id=cluster.id,
+            faculty_id=current_user.id,
+            mentor_id=mentor_user.id,
+            status=sub_status,
+            previous_submission_id=latest.id if latest else None,
+        )
+        db.add(sub)
+        db.flush()
 
-    record_review_event(
-        db,
-        submission_id=sub.id,
-        actor_id=current_user.id,
-        event="submitted",
-        payload={"version_no": next_ver, "document_type": canon_doc, "cluster_id": str(cluster.id)},
-    )
+        record_review_event(
+            db,
+            submission_id=sub.id,
+            actor_id=current_user.id,
+            event="resubmitted" if sub_status == "resubmitted" else "submitted",
+            payload={
+                "version_no": next_ver,
+                "document_type": canon_doc,
+                "cluster_id": str(cluster.id),
+                "lifecycle_state_at_submit": lc_state["lifecycle_state"],
+            },
+        )
+        created_subs.append(sub)
+        submitted_labels.append(f"{doc_meta['label']} (v{next_ver})")
+
+    faculty_disp = _infer_user_display_name(current_user, current_user.email)
+    first_sub = created_subs[0]
+    if len(created_subs) == 1:
+        notif_title = f"New Review Submission: {course.course_code or course.course_name}"
+        notif_desc = f"{faculty_disp} submitted {submitted_labels[0]} in {cluster.name}."
+    else:
+        notif_title = f"New Review Submissions ({len(created_subs)}): {course.course_code or course.course_name}"
+        notif_desc = f"{faculty_disp} submitted {', '.join(submitted_labels)} in {cluster.name}."
+
     push_notification(
         db,
         user_id=mentor_user.id,
-        submission_id=sub.id,
-        title=f"New Review Submission: {course.course_code or course.course_name}",
-        description=f"{current_user.full_name} submitted {doc_meta['label']} (v{next_ver}) in {cluster.name}.",
+        submission_id=first_sub.id,
+        title=notif_title,
+        description=notif_desc,
         variant="info",
-        link=f"/mentor-dashboard?submission={sub.id}",
+        link=f"/mentor-dashboard?submission={first_sub.id}",
     )
     db.commit()
-    db.refresh(sub)
-    return _serialize_submissions(db, [sub])[0]
+    for sub in created_subs:
+        db.refresh(sub)
+    serialized = _serialize_submissions(db, created_subs)
+    if is_batch:
+        return {"submissions": [s.model_dump() for s in serialized], "count": len(serialized)}
+    return serialized[0]
 
 
 @router.get("/reviews/mine", response_model=List[ReviewSubmissionSummaryOut])
@@ -603,11 +657,13 @@ def resubmit_after_changes(
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
 
-    fac_ok, reason, doc_meta = is_document_faculty_approved(db, course, prev_sub.document_type)
-    if not fac_ok:
-        raise HTTPException(status_code=400, detail=reason)
+    doc_meta = normalize_review_document_type(prev_sub.document_type)
+    if not doc_meta.get("has_equivalent"):
+        raise HTTPException(status_code=400, detail=doc_meta.get("notes") or "Unsupported document type")
 
+    lc_state = compute_document_lifecycle_state(db, course, prev_sub.document_type)
     new_snapshot = build_immutable_document_snapshot(db, course, prev_sub.document_type)
+    new_snapshot["lifecycle_state_at_submit"] = lc_state["lifecycle_state"]
     diff = compute_snapshot_diff(prev_sub.snapshot, new_snapshot)
     next_ver = prev_sub.version_no + 1
 
@@ -649,7 +705,7 @@ def resubmit_after_changes(
         user_id=prev_sub.mentor_id,
         submission_id=new_sub.id,
         title=f"Document Resubmitted: {course.course_code or course.course_name}",
-        description=f"{current_user.full_name} resubmitted {doc_meta['label']} (v{next_ver}) with {len(diff['changed_section_keys'])} updated section(s).",
+        description=f"{_infer_user_display_name(current_user)} resubmitted {doc_meta['label']} (v{next_ver}) with {len(diff['changed_section_keys'])} updated section(s).",
         variant="info",
         link=f"/mentor-dashboard?submission={new_sub.id}",
     )

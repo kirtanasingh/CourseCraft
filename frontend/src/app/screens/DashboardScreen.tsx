@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { getDisplayName } from "../lib/userUtils";
 import { StatusBadge } from "../components/ThemeComponents";
 import { courseApi, exportApi, type CourseListItem } from "../lib/api";
 interface CompletedCourse {
@@ -119,7 +120,7 @@ export function DashboardScreen() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Faculty Dashboard</h1>
-          <p className="text-sm mt-0.5" style={{ color: T.textSecondary }}>Welcome back, {user?.full_name ?? "Faculty Member"}</p>
+          <p className="text-sm mt-0.5" style={{ color: T.textSecondary }}>Welcome back, {getDisplayName(user)}</p>
         </div>
         <button
           onClick={() => navigate("/upload")}

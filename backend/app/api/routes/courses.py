@@ -8,14 +8,15 @@ from sqlalchemy import select
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.models.user import User
+from app.services.bloom_utils import CANONICAL_BLOOM_ORDER, normalize_bloom_levels
+from app.models.detailed_syllabus import DetailedSyllabus
 from app.models.course import Course
 from app.models.aap_section import AAPSection
 from app.models.section_version import SectionVersion
 from app.models.generation_job import GenerationJob
 from app.models.document_chunk import DocumentChunk
 from app.models.question_paper import QuestionPaper, ReferenceMaterial, QuestionPaperWorkflowDraft
-from app.models.detailed_syllabus import DetailedSyllabus
+from app.models.user import User
 from app.schemas.enums import ProgramName
 from app.services.analytics_service import log_activity_event
 
@@ -280,6 +281,8 @@ def get_course(
     course = _get_owned_course(db, course_id, user)
 
     sections: dict[str, SectionSummary] = {}
+    snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    approved_ds_id = snap.get("approved_detailed_syllabus_id")
     if include_sections:
         section_stmt = (
             select(AAPSection)
@@ -298,10 +301,64 @@ def get_course(
             if row.section_key != "verification_audit"
         }
 
+        # Hydrate course_outcomes & nba_annexure consistently from Approved Detailed Syllabus / snapshot
+        ds_row = None
+        if approved_ds_id:
+            try:
+                ds_row = db.get(DetailedSyllabus, uuid.UUID(str(approved_ds_id)))
+            except Exception:
+                ds_row = None
+        if ds_row is None:
+            ds_row = (
+                db.query(DetailedSyllabus)
+                .filter(DetailedSyllabus.course_id == course_id, DetailedSyllabus.status == "Approved")
+                .order_by(DetailedSyllabus.version.desc())
+                .first()
+            )
+        ds_cos = (ds_row.content or {}).get("course_outcomes") if ds_row and isinstance(ds_row.content, dict) else None
+        snap_cos = snap.get("course_outcomes") if isinstance(snap.get("course_outcomes"), list) else None
+        cur_co_content = sections["course_outcomes"].content if "course_outcomes" in sections else None
+        has_valid_aap_cos = isinstance(cur_co_content, list) and any(isinstance(x, dict) and (x.get("blooms_level") or x.get("bloom_level")) for x in cur_co_content)
+
+        # Pick the richest authoritative CO source so AAP and Detailed Syllabus agree
+        resolved_cos = cur_co_content if has_valid_aap_cos else (ds_cos or snap_cos or cur_co_content)
+        if isinstance(resolved_cos, list) and resolved_cos:
+            if "course_outcomes" in sections:
+                sections["course_outcomes"] = SectionSummary(
+                    content=resolved_cos,
+                    status=sections["course_outcomes"].status,
+                    version=sections["course_outcomes"].version,
+                    needs_review=sections["course_outcomes"].needs_review,
+                )
+            else:
+                sections["course_outcomes"] = SectionSummary(
+                    content=resolved_cos,
+                    status="approved" if ds_row else "pending",
+                    version=1,
+                    needs_review=False,
+                )
+
+            co_bloom_set = {
+                lvl
+                for co in resolved_cos
+                if isinstance(co, dict)
+                for lvl in normalize_bloom_levels(co.get("blooms_level") or co.get("bloom_level"))
+            }
+            if "nba_annexure" in sections and isinstance(sections["nba_annexure"].content, dict):
+                nba_c = dict(sections["nba_annexure"].content)
+                checks = dict(nba_c.get("checks") or {})
+                checks["blooms_spread"] = len(co_bloom_set) >= 3
+                nba_c["checks"] = checks
+                nba_c["bloom_coverage"] = {lvl: (lvl in co_bloom_set) for lvl in CANONICAL_BLOOM_ORDER}
+                sections["nba_annexure"] = SectionSummary(
+                    content=nba_c,
+                    status=sections["nba_annexure"].status,
+                    version=sections["nba_annexure"].version,
+                    needs_review=sections["nba_annexure"].needs_review,
+                )
+
     fac_name, oh_list = _extract_course_faculty_and_office_hours(course, user)
-    snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
     confirmed_facts = snap.get("confirmed_structure_facts") if isinstance(snap.get("confirmed_structure_facts"), dict) else None
-    approved_ds_id = snap.get("approved_detailed_syllabus_id")
     fac_details = snap.get("faculty_details") if isinstance(snap.get("faculty_details"), dict) else None
     return CourseDetailResponse(
         id=course.id,

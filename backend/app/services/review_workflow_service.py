@@ -359,7 +359,7 @@ def compute_document_lifecycle_state(db: Session, course: Course, raw_doc_type: 
         badge = "Faculty approved"
     else:
         state = "ai_generated"
-        badge = "AI generated"
+        badge = ""
 
     return {
         "document_type": canon,

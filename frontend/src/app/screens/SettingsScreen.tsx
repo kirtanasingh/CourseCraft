@@ -8,11 +8,22 @@ import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { authApi } from "../lib/api";
+import {
+  formatTimeRange,
+  getDisplayName,
+  getUserInitials,
+  hasRealFullName,
+  KNOWN_DEPARTMENTS,
+  OFFICE_DAYS,
+  parseTimeRange,
+  TIME_SLOTS_30M,
+  timeSlotToMinutes,
+} from "../lib/userUtils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Tab = "profile" | "preferences";
 
-const DEPARTMENTS = ["INFT", "CMPN", "EXCS", "EXTC", "BIOM"];
+const DEPARTMENTS = KNOWN_DEPARTMENTS;
 const PROGRAMS    = [
   "B.Tech in Information Technology",
   "B.Tech in Computer Engineering",
@@ -48,15 +59,16 @@ export function SettingsScreen() {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   const [form, setForm] = useState({
-    fullName:      user?.full_name ?? "Faculty Member",
+    fullName:      getDisplayName(user),
     employeeId:    user?.employee_id ?? "INFT-FAC-2018-031",
-    department:    user?.department ?? "INFT",
+    department:    user?.department ?? "Information Technology",
     program:       user?.program ?? "B.Tech in Information Technology",
     division:      user?.division ?? "Division A",
     university:    user?.university_name ?? "Vidyalankar Institute of Technology",
     email:         user?.email ?? "faculty@vit.edu",
-    officeFrom:    "10:00",
-    officeTo:      "13:00",
+    officeDay:     "Friday",
+    officeFrom:    "04:00 PM",
+    officeTo:      "05:00 PM",
     clusterMentor: "Prof. R. Mehta",
     oldPw: "", newPw: "", confirmPw: "",
   });
@@ -65,14 +77,18 @@ export function SettingsScreen() {
     if (!user) {
       return;
     }
+    const parsedOh = parseTimeRange(user.office_hours || "");
     setForm((current) => ({
       ...current,
-      fullName: user.full_name,
+      fullName: hasRealFullName(user) ? String(user.full_name || "").trim() : getDisplayName(user),
       employeeId: user.employee_id ?? current.employeeId,
       department: user.department ?? current.department,
       program: user.program ?? current.program,
       division: user.division ?? current.division,
       university: user.university_name ?? current.university,
+      officeDay: parsedOh.day ?? current.officeDay,
+      officeFrom: parsedOh.from || current.officeFrom,
+      officeTo: parsedOh.to || current.officeTo,
       email: user.email,
     }));
   }, [user]);
@@ -156,15 +172,28 @@ export function SettingsScreen() {
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
+    if (!form.fullName.trim()) {
+      toast.error("Full name is required");
+      return;
+    }
+    if (timeSlotToMinutes(form.officeFrom) >= timeSlotToMinutes(form.officeTo)) {
+      toast.error('Office Hours: "From" time must be earlier than "To" time.');
+      return;
+    }
+    const formattedOfficeHours = `${form.officeDay ? `${form.officeDay} ` : ""}${formatTimeRange(
+      form.officeFrom,
+      form.officeTo
+    )}`;
     setSaving(true);
     try {
       await authApi.updateProfile({
-        full_name: form.fullName,
+        full_name: form.fullName.trim(),
         employee_id: form.employeeId,
         department: form.department,
         program: form.program,
         division: form.division,
         university_name: form.university,
+        office_hours: formattedOfficeHours,
       });
       await refreshUser();
       toast.success("Settings saved", { description: "Your profile has been updated successfully." });
@@ -345,7 +374,7 @@ export function SettingsScreen() {
                     ? <img src={avatar} className="rounded-full object-cover" style={{ width: 72, height: 72 }} alt="Profile" />
                     : (
                       <div className="rounded-full flex items-center justify-center font-bold" style={{ width: 72, height: 72, background: T.accent, color: T.textOnAccent, fontSize: 22 }}>
-                        SM
+                        {getUserInitials({ full_name: form.fullName, email: form.email })}
                       </div>
                     )
                   }
@@ -380,7 +409,9 @@ export function SettingsScreen() {
                   <div>
                     <FieldLabel color={T.textMuted}>Department</FieldLabel>
                     <select value={form.department} onChange={set("department")} style={{ ...INPUT, appearance: "none" as const }} onFocus={onFocus} onBlur={onBlur}>
-                      {DEPARTMENTS.map((d) => <option key={d} style={{ backgroundColor: T.surface, color: T.text }}>{d}</option>)}
+                      {(form.department && !DEPARTMENTS.includes(form.department) ? [form.department, ...DEPARTMENTS] : DEPARTMENTS).map((d) => (
+                        <option key={d} value={d} style={{ backgroundColor: T.surface, color: T.text }}>{d}</option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -412,15 +443,43 @@ export function SettingsScreen() {
                   </div>
                   <div>
                     <FieldLabel color={T.textMuted}>Office Hours</FieldLabel>
-                    <div className="flex gap-3">
-                      {(["officeFrom", "officeTo"] as const).map((k, i) => (
-                        <div key={k} className="flex-1 relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs" style={{ color: T.textMuted }}>{i === 0 ? "From" : "To"}</span>
-                          <input type="time" value={form[k]} onChange={(e) => setForm((p) => ({ ...p, [k]: e.target.value }))}
-                            style={{ ...INPUT, paddingLeft: i === 0 ? 52 : 36, paddingRight: 32 }} onFocus={onFocus} onBlur={onBlur} />
-                          <Clock className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: T.textMuted }} />
-                        </div>
-                      ))}
+                    <div className="grid grid-cols-3 gap-2">
+                      <select
+                        value={form.officeDay}
+                        onChange={set("officeDay")}
+                        style={{ ...INPUT, padding: "10px 8px", appearance: "none" as const }}
+                        onFocus={onFocus}
+                        onBlur={onBlur}
+                        aria-label="Office Day"
+                      >
+                        {OFFICE_DAYS.map((d) => (
+                          <option key={d} value={d} style={{ backgroundColor: T.surface, color: T.text }}>{d}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={form.officeFrom}
+                        onChange={(e) => setForm((p) => ({ ...p, officeFrom: e.target.value }))}
+                        style={{ ...INPUT, padding: "10px 8px", appearance: "none" as const }}
+                        onFocus={onFocus}
+                        onBlur={onBlur}
+                        aria-label="Office From"
+                      >
+                        {TIME_SLOTS_30M.map((slot) => (
+                          <option key={slot} value={slot} style={{ backgroundColor: T.surface, color: T.text }}>{slot}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={form.officeTo}
+                        onChange={(e) => setForm((p) => ({ ...p, officeTo: e.target.value }))}
+                        style={{ ...INPUT, padding: "10px 8px", appearance: "none" as const }}
+                        onFocus={onFocus}
+                        onBlur={onBlur}
+                        aria-label="Office To"
+                      >
+                        {TIME_SLOTS_30M.map((slot) => (
+                          <option key={slot} value={slot} style={{ backgroundColor: T.surface, color: T.text }}>{slot}</option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                   <div>

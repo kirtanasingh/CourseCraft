@@ -106,10 +106,10 @@ def test_phase_a_dual_roles_three_states_and_independent_doc_status():
         db.add(course)
         db.flush()
 
-        # State 1: AI generated initially (before faculty approval)
+        # State 1: AI generated initially (before faculty approval — DB stores ai_generated, badge_label is blank)
         st_aap_0 = compute_document_lifecycle_state(db, course, "aap")
         assert st_aap_0["lifecycle_state"] == "ai_generated"
-        assert st_aap_0["badge_label"] == "AI generated"
+        assert st_aap_0["badge_label"] == ""
         assert st_aap_0["faculty_approved"] is False
 
         # Approve AAP sections only -> AAP moves to Faculty approved; Detailed Syllabus stays AI generated!

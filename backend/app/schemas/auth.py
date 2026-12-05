@@ -44,8 +44,16 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
     full_name: str = Field(min_length=1)   # required — no default, no "User" fallback
-    department: Optional[DepartmentCode] = None
+    department: Optional[str] = None
     program: Optional[str] = None
+
+    @field_validator("full_name")
+    @classmethod
+    def _check_full_name(cls, v: str) -> str:
+        clean = v.strip()
+        if not clean:
+            raise ValueError("Full name is required")
+        return clean
 
     @field_validator("password")
     @classmethod

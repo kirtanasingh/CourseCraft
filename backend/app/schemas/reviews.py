@@ -38,7 +38,8 @@ class ClusterResponse(BaseModel):
 
 class ReviewSubmitRequest(BaseModel):
     course_id: uuid.UUID
-    document_type: str
+    document_type: Optional[str] = None
+    document_types: Optional[List[str]] = None
     cluster_id: uuid.UUID
     mentor_id: uuid.UUID
 

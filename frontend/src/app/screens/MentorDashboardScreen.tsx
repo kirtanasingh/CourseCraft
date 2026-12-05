@@ -238,7 +238,9 @@ export function MentorDashboardScreen() {
                     {sub.course_code ? `${sub.course_code} — ` : ""}{sub.course_name} ({sub.document_label})
                   </h1>
                   <ReviewStatusChip status={sub.status} />
-                  <DocumentLifecycleBadge state={sub.status === "approved" ? "mentor_approved" : "faculty_approved"} />
+                  <DocumentLifecycleBadge
+                    state={sub.status === "approved" ? "mentor_approved" : "ai_generated"}
+                  />
                 </div>
                 <p className="text-xs" style={{ color: T.textSecondary }}>
                   Submitted by {sub.faculty_name} • Cluster: {sub.cluster_name} • Version {sub.version_no}

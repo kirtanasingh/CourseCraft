@@ -3,9 +3,11 @@ import { useNavigate } from "react-router";
 import { useTheme } from "../context/ThemeContext";
 import { Eye, EyeOff, User, Mail, CreditCard, Lock, ArrowLeft, Sun, Moon } from "lucide-react";
 import { authApi, saveSession } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import { KNOWN_DEPARTMENTS } from "../lib/userUtils";
 import { ProfessorIllustration } from "../../imports/ProfessorIllustration";
 
-const DEPARTMENTS = ["INFT", "CMPN", "EXCS", "EXTC", "BIOM"];
+const DEPARTMENTS = KNOWN_DEPARTMENTS;
 
 function HexLogo({ size = 32, bg }: { size?: number; bg?: string }) {
   return (
@@ -28,6 +30,7 @@ function HexLogo({ size = 32, bg }: { size?: number; bg?: string }) {
 export function SignupScreen() {
   const navigate = useNavigate();
   const T = useTheme();
+  const { refreshUser } = useAuth();
   const { isDark, toggleTheme } = T;
   const [form, setForm] = useState({
     fullName: "",
@@ -48,6 +51,11 @@ export function SignupScreen() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanName = form.fullName.trim();
+    if (!cleanName) {
+      setError("Full name is required.");
+      return;
+    }
     if (form.password !== form.confirmPassword) {
       setError("Passwords do not match.");
       return;
@@ -56,13 +64,14 @@ export function SignupScreen() {
     setIsSubmitting(true);
     try {
       const { access_token } = await authApi.register({
-        email: form.email,
+        email: form.email.trim(),
         password: form.password,
-        full_name: form.fullName,
-        employee_id: form.employeeId,
-        department: form.department,
+        full_name: cleanName,
+        employee_id: form.employeeId.trim() || undefined,
+        department: form.department || undefined,
       });
       saveSession(access_token);
+      await refreshUser();
       navigate("/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create the account.");

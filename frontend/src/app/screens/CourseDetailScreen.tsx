@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
+import { getDisplayName } from "../lib/userUtils";
 import { StatusBadge, type StatusVariant } from "../components/ThemeComponents";
 
 type SectionStatus = "approved" | "pending" | "needs_review";
@@ -77,7 +78,7 @@ export function CourseDetailScreen() {
   const { id } = useParams();
   const T = useTheme();
   const { user } = useAuth();
-  const facultyName = user?.full_name ?? "Faculty Member";
+  const facultyName = getDisplayName(user);
 
   const approved   = sections.filter((s) => s.status === "approved").length;
   const needsReview = sections.filter((s) => s.status === "needs_review").length;

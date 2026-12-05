@@ -104,15 +104,7 @@ def test_full_cluster_mentor_cycle_rbac_and_doc_independence():
         })
         assert r_noauth.status_code in (401, 403)
 
-        # 1. Submitting unapproved AAP must fail (400)
-        r_unappr = client.post(
-            "/api/reviews/submit",
-            headers=_auth_header(fac),
-            json={"course_id": str(course.id), "document_type": "aap", "cluster_id": str(c_ml.id), "mentor_id": str(mentor_ml.id)},
-        )
-        assert r_unappr.status_code == 400
-        assert "faculty-approved" in r_unappr.json()["detail"].lower()
-
+        # 1. Submitting unapproved document now succeeds and records lifecycle_state_at_submit='ai_generated'
         # 2. Lecturer Notes explicit mapping has no standalone generator -> 400
         r_notes = client.post(
             "/api/reviews/submit",
@@ -121,12 +113,7 @@ def test_full_cluster_mentor_cycle_rbac_and_doc_independence():
         )
         assert r_notes.status_code == 400
 
-        # 3. Approve AAP sections -> now BOTH AAP and Detailed Syllabus can submit independently
-        db.query(AAPSection).filter(AAPSection.course_id == course.id, AAPSection.document_type == "aap").update(
-            {"status": "approved", "approved": True}
-        )
-        db.commit()
-
+        # 3. Both AAP (unapproved -> ai_generated snapshot) and Detailed Syllabus submit independently
         r_sub_aap = client.post(
             "/api/reviews/submit",
             headers=_auth_header(fac),

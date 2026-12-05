@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
+  AlertTriangle,
   CheckCircle2,
+  CheckSquare,
   ChevronRight,
   Clock,
   ExternalLink,
@@ -10,9 +12,9 @@ import {
   Plus,
   RotateCcw,
   Send,
+  Square,
   Star,
   UserPlus,
-  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -21,6 +23,7 @@ import {
   DocumentLifecycleBadge,
   ReviewStatusChip,
 } from "../components/DocumentLifecycleBadge";
+import { getDisplayName } from "../lib/userUtils";
 import {
   courseApi,
   reviewsApi,
@@ -30,6 +33,8 @@ import {
   type ReviewSubmissionDetail,
   type ReviewSubmissionItem,
 } from "../lib/api";
+
+const LOCKED_REVIEW_STATUSES = new Set(["submitted", "under_review", "resubmitted"]);
 
 export function SendForReviewScreen() {
   const T = useTheme();
@@ -41,7 +46,7 @@ export function SendForReviewScreen() {
   const [courses, setCourses] = useState<CourseListItem[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [lifecycle, setLifecycle] = useState<CourseLifecycleResponse | null>(null);
-  const [selectedDocType, setSelectedDocType] = useState<string>("aap");
+  const [selectedDocTypes, setSelectedDocTypes] = useState<string[]>([]);
 
   const [clusters, setClusters] = useState<ClusterItem[]>([]);
   const [selectedClusterId, setSelectedClusterId] = useState<string>("");
@@ -121,31 +126,78 @@ export function SendForReviewScreen() {
     }
   }, [activeCluster, selectedMentorId]);
 
-  const docEntries = lifecycle ? Object.values(lifecycle.documents) : [];
-  const chosenDocInfo = lifecycle?.documents?.[selectedDocType];
+  const docEntries = lifecycle
+    ? Object.values(lifecycle.documents).filter(
+        (d) => d.document_type !== "lecturer_notes" && d.has_equivalent
+      )
+    : [];
+
+  const isDocLocked = (doc: (typeof docEntries)[number]) =>
+    Boolean(doc.latest_review_status && LOCKED_REVIEW_STATUSES.has(doc.latest_review_status));
+
+  const selectableDocs = docEntries.filter((d) => !isDocLocked(d));
+  const allSelectableChecked =
+    selectableDocs.length > 0 && selectableDocs.every((d) => selectedDocTypes.includes(d.document_type));
+
+  // Clear or prune selected checkboxes when course lifecycle updates
+  useEffect(() => {
+    setSelectedDocTypes((prev) =>
+      prev.filter((dt) => {
+        const d = docEntries.find((item) => item.document_type === dt);
+        return d && !isDocLocked(d);
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lifecycle, selectedCourseId]);
+
+  const toggleDocSelection = (docType: string) => {
+    setSelectedDocTypes((prev) =>
+      prev.includes(docType) ? prev.filter((x) => x !== docType) : [...prev, docType]
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    if (allSelectableChecked) {
+      setSelectedDocTypes([]);
+    } else {
+      setSelectedDocTypes(selectableDocs.map((d) => d.document_type));
+    }
+  };
 
   const handleSubmitForReview = async () => {
     if (!selectedCourseId || !selectedClusterId || !selectedMentorId) {
       toast.error("Select a course, cluster, and mentor first.");
       return;
     }
+    if (selectedDocTypes.length === 0) {
+      toast.error("Select at least one document to submit for review.");
+      return;
+    }
     setSubmitting(true);
     try {
-      const created = await reviewsApi.submit({
+      const res = await reviewsApi.submitBatch({
         course_id: selectedCourseId,
-        document_type: selectedDocType,
+        document_types: selectedDocTypes,
         cluster_id: selectedClusterId,
         mentor_id: selectedMentorId,
       });
-      toast.success(`Submitted ${created.document_label} (v${created.version_no}) to ${created.mentor_name}`);
-      const [mySubs, lc, det] = await Promise.all([
+      const createdList = res.submissions ?? [];
+      toast.success(
+        createdList.length === 1
+          ? `Submitted ${createdList[0].document_label} (v${createdList[0].version_no}) to ${createdList[0].mentor_name}`
+          : `Submitted ${createdList.length} documents independently to ${createdList[0]?.mentor_name ?? "Cluster Mentor"}`
+      );
+      setSelectedDocTypes([]);
+      const [mySubs, lc] = await Promise.all([
         reviewsApi.mine(),
         reviewsApi.getCourseLifecycle(selectedCourseId),
-        reviewsApi.getDetail(created.id),
       ]);
       setSubmissions(mySubs);
       setLifecycle(lc);
-      setSelectedDetail(det);
+      if (createdList.length > 0) {
+        const det = await reviewsApi.getDetail(createdList[0].id);
+        setSelectedDetail(det);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Submission failed");
     } finally {
@@ -243,7 +295,7 @@ export function SendForReviewScreen() {
               Send for Cluster Mentor Review
             </h1>
             <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
-              Submit Faculty-approved documents for peer evaluation, track revision requests, reply to section feedback, and resubmit updated versions.
+              Submit one or more course documents for Cluster Mentor feedback, reply to section comments, and track independent review approvals.
             </p>
           </div>
           <button
@@ -328,7 +380,7 @@ export function SendForReviewScreen() {
         {/* Submission Composer Card */}
         <div className="rounded-xl p-5 border space-y-4" style={{ ...CARD, borderColor: T.border }}>
           <h2 className="text-sm font-semibold" style={{ color: T.textPrimary }}>
-            1. Submit Faculty-Approved Document
+            1. Submit Document(s) for Cluster Review
           </h2>
 
           {loading ? (
@@ -387,7 +439,7 @@ export function SendForReviewScreen() {
                     {activeCluster && activeCluster.mentors.length > 0 ? (
                       activeCluster.mentors.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.full_name} ({m.email})
+                          {getDisplayName(m)} ({m.email})
                         </option>
                       ))
                     ) : (
@@ -397,40 +449,72 @@ export function SendForReviewScreen() {
                 </div>
               </div>
 
-              {/* Per-document picker showing separate 3-state badges */}
+              {/* Multi-select per-document picker */}
               <div>
-                <label className="block text-xs font-medium mb-2" style={{ color: T.textSecondary }}>
-                  Select Document (each document carries an independent review status & approval badge)
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="text-xs font-medium" style={{ color: T.textSecondary }}>
+                    Select Documents (check one or more; each gets an independent submission & status)
+                  </label>
+                  <button
+                    type="button"
+                    disabled={selectableDocs.length === 0}
+                    onClick={handleToggleSelectAll}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-md border disabled:opacity-45"
+                    style={{ borderColor: T.border, background: T.surfaceSunken, color: T.textPrimary }}
+                  >
+                    {allSelectableChecked ? (
+                      <CheckSquare className="w-3.5 h-3.5" style={{ color: T.accent }} />
+                    ) : (
+                      <Square className="w-3.5 h-3.5" style={{ color: T.textSecondary }} />
+                    )}
+                    {allSelectableChecked ? "Deselect all" : "Select all"}
+                  </button>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {docEntries.map((doc) => {
-                    const isSel = selectedDocType === doc.document_type;
+                    const locked = isDocLocked(doc);
+                    const isChecked = selectedDocTypes.includes(doc.document_type);
                     return (
                       <button
                         key={doc.document_type}
                         type="button"
-                        onClick={() => setSelectedDocType(doc.document_type)}
-                        className="text-left p-3 rounded-lg border transition-all"
+                        disabled={locked}
+                        onClick={() => !locked && toggleDocSelection(doc.document_type)}
+                        className="text-left p-3 rounded-lg border transition-all disabled:opacity-65 disabled:cursor-not-allowed"
                         style={{
-                          background: isSel ? T.surfaceSunken : T.pageBg,
-                          borderColor: isSel ? T.accent : T.divider,
-                          outline: isSel ? `1px solid ${T.accent}` : "none",
+                          background: isChecked ? T.surfaceSunken : T.pageBg,
+                          borderColor: isChecked ? T.accent : T.divider,
+                          outline: isChecked ? `1px solid ${T.accent}` : "none",
                         }}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold truncate" style={{ color: T.textPrimary }}>
-                            {doc.label}
-                          </span>
-                          <DocumentLifecycleBadge state={doc.lifecycle_state} compact />
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {locked ? (
+                              <Clock className="w-4 h-4 shrink-0" style={{ color: T.textMuted }} />
+                            ) : isChecked ? (
+                              <CheckSquare className="w-4 h-4 shrink-0" style={{ color: T.accent }} />
+                            ) : (
+                              <Square className="w-4 h-4 shrink-0" style={{ color: T.textSecondary }} />
+                            )}
+                            <span className="text-xs font-semibold truncate" style={{ color: T.textPrimary }}>
+                              {doc.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {doc.latest_review_status && (
+                              <ReviewStatusChip status={doc.latest_review_status} />
+                            )}
+                            <DocumentLifecycleBadge state={doc.lifecycle_state} compact />
+                          </div>
                         </div>
-                        <p className="text-[11px] mt-1 line-clamp-2" style={{ color: T.textMuted }}>
-                          {doc.has_equivalent
-                            ? doc.latest_review_status
-                              ? `Latest review: ${doc.latest_review_status} (v${doc.latest_version_no})`
-                              : doc.faculty_approved
-                              ? "Ready to submit"
-                              : "Approve all sections in Review Hub first"
-                            : "No standalone generator (covered inside Course Handbook / Lecturer Guide)"}
+                        <p className="text-[11px] mt-1.5 pl-6 line-clamp-2" style={{ color: T.textMuted }}>
+                          {locked
+                            ? `In review (${doc.latest_review_status?.replace(/_/g, " ")}, v${doc.latest_version_no}) — cannot duplicate while active`
+                            : doc.latest_review_status === "changes_requested"
+                            ? `Changes requested (v${doc.latest_version_no}) — check to re-submit updated version`
+                            : doc.latest_review_status === "approved"
+                            ? `Mentor approved (v${doc.latest_version_no}) — check to submit a newer revision`
+                            : "Ready to submit"}
                         </p>
                       </button>
                     );
@@ -439,37 +523,35 @@ export function SendForReviewScreen() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                {chosenDocInfo && !chosenDocInfo.faculty_approved && selectedCourseId && (
+                {selectedCourseId && (
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(
-                        `/review?course=${encodeURIComponent(selectedCourseId)}&doc=${encodeURIComponent(
-                          chosenDocInfo.internal_document_type || "aap"
-                        )}`
-                      )
+                      navigate(`/review?course=${encodeURIComponent(selectedCourseId)}&doc=aap`)
                     }
                     className="flex items-center gap-1.5 text-xs underline"
                     style={{ color: T.textAccent }}
                   >
-                    <ExternalLink className="w-3.5 h-3.5" /> Open {chosenDocInfo.label} in Review & Approve Hub
+                    <ExternalLink className="w-3.5 h-3.5" /> Open Review & Approve Hub
                   </button>
                 )}
-                <div className="ml-auto">
+                <div className="ml-auto flex items-center gap-3">
+                  {selectedDocTypes.length > 0 && (
+                    <span className="text-xs font-medium" style={{ color: T.textSecondary }}>
+                      {selectedDocTypes.length} selected
+                    </span>
+                  )}
                   <button
                     type="button"
-                    disabled={
-                      submitting ||
-                      !chosenDocInfo?.has_equivalent ||
-                      !chosenDocInfo?.faculty_approved ||
-                      !selectedMentorId
-                    }
+                    disabled={submitting || selectedDocTypes.length === 0 || !selectedMentorId}
                     onClick={handleSubmitForReview}
                     className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-45"
                     style={{ background: T.accent, color: T.textOnAccent }}
                   >
                     {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    Submit for Cluster Review
+                    {selectedDocTypes.length > 1
+                      ? `Submit for Cluster Review (${selectedDocTypes.length})`
+                      : "Submit for Cluster Review"}
                   </button>
                 </div>
               </div>
@@ -568,11 +650,14 @@ export function SendForReviewScreen() {
                     {selectedDetail.submission.course_name} — {selectedDetail.submission.document_label} (v{selectedDetail.submission.version_no})
                   </h3>
                   <ReviewStatusChip status={selectedDetail.submission.status} />
-                  {selectedDetail.submission.status === "approved" ? (
-                    <DocumentLifecycleBadge state="mentor_approved" />
-                  ) : (
-                    <DocumentLifecycleBadge state="faculty_approved" />
-                  )}
+                  <DocumentLifecycleBadge
+                    state={
+                      selectedDetail.submission.status === "approved"
+                        ? "mentor_approved"
+                        : lifecycle?.documents?.[selectedDetail.submission.document_type]?.lifecycle_state ||
+                          "ai_generated"
+                    }
+                  />
                 </div>
                 <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
                   Cluster: {selectedDetail.submission.cluster_name} • Mentor: {selectedDetail.submission.mentor_name}

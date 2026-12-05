@@ -5,6 +5,7 @@ import { StatusBadge } from "../components/ThemeComponents";
 import { CheckCircle2, AlertCircle, Loader2, RefreshCw, BookOpen } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { courseApi } from "../lib/api";
+import { CANONICAL_BLOOM_ORDER, normalizeBloomLevels } from "../lib/userUtils";
 import { toast } from "sonner";
 
 type CheckStatus = "passed" | "warning" | "pending";
@@ -25,6 +26,7 @@ interface COStatus {
 interface BloomVerb {
   level: string;
   found: boolean;
+  coRef?: string;
 }
 
 // Friendly labels for the backend's actual check keys (see A16 NBAComplianceAgent).
@@ -108,28 +110,57 @@ export function EvaluatorScreen() {
 
       // Real course outcomes, cross-referenced against real CO-PO mapping
       // to determine pass/warn — not a hardcoded pattern.
-      const outcomes: Array<{ co_id: string; statement: string; blooms_level: string | null }> =
+      const outcomes: Array<{ co_id?: string; co_no?: string; statement?: string; blooms_level?: string | null; bloom_level?: string | null }> =
         coSection.content ?? [];
       const mappedCoIds = new Set(
         (mappingSection?.content ?? []).map((m: any) => m.co_id)
       );
       setCOStatuses(
-        outcomes.map((co) => ({
-          co: co.co_id,
-          label: co.statement,
-          status: mappedCoIds.has(co.co_id) ? "pass" : "warn",
-        }))
+        outcomes.map((co) => {
+          const cid = String(co.co_id || co.co_no || "");
+          return {
+            co: cid,
+            label: String(co.statement || ""),
+            status: mappedCoIds.has(cid) ? "pass" : "warn",
+          };
+        })
       );
 
-      // Real Bloom's level coverage — which levels actually appear across
-      // the generated course outcomes.
-      const levelsPresent = new Set(
-        outcomes.map((co) => co.blooms_level?.toLowerCase()).filter(Boolean)
-      );
+      // Real Bloom's level coverage — normalized across L1-L6 (-ing, British Analysing, etc.)
+      const levelsPresent = new Set<string>();
+      const cosByLevel: Record<string, string[]> = {};
+      for (const co of outcomes) {
+        const cid = String(co.co_id || co.co_no || "").trim();
+        const rawBloom = co.blooms_level ?? co.bloom_level;
+        for (const norm of normalizeBloomLevels(rawBloom)) {
+          levelsPresent.add(norm);
+          if (cid) {
+            cosByLevel[norm] = cosByLevel[norm] ?? [];
+            if (!cosByLevel[norm].includes(cid)) cosByLevel[norm].push(cid);
+          }
+        }
+      }
+      const serverCoverage = (nbaSection.content?.bloom_coverage ?? {}) as Record<string, string[] | boolean>;
+      for (const [lvl, listOrBool] of Object.entries(serverCoverage)) {
+        const hasLvl = Array.isArray(listOrBool) ? listOrBool.length > 0 : Boolean(listOrBool);
+        if (hasLvl) {
+          for (const norm of normalizeBloomLevels(lvl)) {
+            levelsPresent.add(norm);
+            if (Array.isArray(listOrBool)) {
+              cosByLevel[norm] = cosByLevel[norm] ?? [];
+              for (const cid of listOrBool) {
+                if (cid && !cosByLevel[norm].includes(cid)) cosByLevel[norm].push(cid);
+              }
+            }
+          }
+        }
+      }
+
       setBloomVerbs(
-        BLOOM_LEVELS.map((level) => ({
+        CANONICAL_BLOOM_ORDER.map((level) => ({
           level: BLOOM_LABELS[level],
           found: levelsPresent.has(level),
+          coRef: (cosByLevel[level] ?? []).join(", "),
         }))
       );
     } catch (err) {
@@ -281,7 +312,15 @@ export function EvaluatorScreen() {
                         <span className="text-xs font-medium" style={{ color: row.found ? T.status.success.text : T.status.warning.text }}>
                           {row.level}
                         </span>
-                        {!row.found && <span className="text-xs ml-auto" style={{ color: T.status.warning.text }}>Not used in any CO</span>}
+                        {row.found ? (
+                          row.coRef ? (
+                            <span className="text-xs ml-auto font-mono" style={{ color: T.status.success.text }}>
+                              {row.coRef}
+                            </span>
+                          ) : null
+                        ) : (
+                          <span className="text-xs ml-auto" style={{ color: T.status.warning.text }}>Not used in any CO</span>
+                        )}
                       </div>
                     ))}
                   </div>
