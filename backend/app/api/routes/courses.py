@@ -185,6 +185,10 @@ def create_course(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    from app.services.review_workflow_service import get_user_roles
+
+    if "faculty" not in get_user_roles(db, user):
+        raise HTTPException(status_code=403, detail="Faculty role required to create courses")
     resolved_faculty = (
         body.faculty_name.strip()
         if body.faculty_name and body.faculty_name.strip()

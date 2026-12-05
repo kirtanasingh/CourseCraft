@@ -90,8 +90,17 @@ def _truncate_all_test_tables() -> None:
             conn.execute(text(f'DELETE FROM "{tname}"'))
 
 
-@pytest.fixture(autouse=True)
-def _cleanup_after_each_test():
-    """Cleans up anything created by a test so tests stay isolated and deterministic."""
+@pytest.fixture(scope="class", autouse=True)
+def _cleanup_after_class(request):
+    """Cleans up class-level setup (e.g. unittest.TestCase.setUpClass) after the class completes."""
     yield
-    _truncate_all_test_tables()
+    if request.cls is not None:
+        _truncate_all_test_tables()
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_after_each_test(request):
+    """Cleans up anything created by standalone pytest functions so tests stay isolated."""
+    yield
+    if request.cls is None:
+        _truncate_all_test_tables()

@@ -1,10 +1,26 @@
 import { Link, useLocation, useNavigate } from "react-router";
-import { LayoutDashboard, Plus, BarChart3, FileQuestion, BookOpenCheck, Settings, LogOut, Sun, Moon, Send, ShieldCheck } from "lucide-react";
+import {
+  LayoutDashboard,
+  Plus,
+  BarChart3,
+  FileQuestion,
+  BookOpenCheck,
+  Settings,
+  LogOut,
+  Sun,
+  Moon,
+  Send,
+  ShieldCheck,
+  ClipboardList,
+  Layers,
+  TrendingUp,
+  History,
+} from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { getDisplayName, getUserInitials } from "../lib/userUtils";
 
-const NAV_MAIN = [
+const NAV_FACULTY = [
   { path: "/dashboard",         label: "Dashboard",         icon: LayoutDashboard },
   { path: "/upload",            label: "New Course",        icon: Plus            },
   { path: "/detailed-syllabus", label: "Detailed Syllabus", icon: BookOpenCheck   },
@@ -14,7 +30,11 @@ const NAV_MAIN = [
 ];
 
 const NAV_MENTOR = [
-  { path: "/mentor-dashboard",  label: "Cluster Mentor",    icon: ShieldCheck     },
+  { path: "/mentor/overview",   label: "Overview",          icon: ShieldCheck     },
+  { path: "/mentor/queue",      label: "Review Queue",      icon: ClipboardList   },
+  { path: "/mentor/clusters",   label: "My Clusters",       icon: Layers          },
+  { path: "/mentor/insights",   label: "Insights",          icon: TrendingUp      },
+  { path: "/mentor/history",    label: "History",           icon: History         },
 ];
 
 const NAV_ACCOUNT = [
@@ -25,15 +45,19 @@ export function Sidebar() {
   const location = useLocation();
   const navigate  = useNavigate();
   const T         = useTheme();
-  const { user, logout } = useAuth();
+  const { user, activeRole, logout } = useAuth();
 
   const handleLogout = () => {
     logout();
     navigate("/");
   };
 
+  const navItems = activeRole === "mentor" ? NAV_MENTOR : NAV_FACULTY;
+
   const NavLink = ({ path, label, icon: Icon }: { path: string; label: string; icon: typeof LayoutDashboard }) => {
-    const isActive = location.pathname === path;
+    const isActive =
+      location.pathname === path ||
+      (path === "/mentor/queue" && location.pathname.startsWith("/mentor/review"));
     return (
       <Link
         to={path}
@@ -76,7 +100,6 @@ export function Sidebar() {
         className="px-5 py-5 flex items-center gap-3"
         style={{ borderBottom: `1px solid ${T.sidebarBorder}` }}
       >
-        {/* Hex logo */}
         <div
           className="flex items-center justify-center flex-shrink-0"
           style={{
@@ -91,19 +114,19 @@ export function Sidebar() {
         </div>
         <div className="min-w-0">
           <p className="text-xs font-bold leading-tight truncate" style={{ color: T.textPrimary }}>Course Craft</p>
-          <p className="text-xs truncate" style={{ color: T.textMuted }}>Course Craft</p>
+          <p className="text-xs truncate" style={{ color: T.textMuted }}>
+            {activeRole === "mentor" ? "Cluster Mentor" : "Faculty Studio"}
+          </p>
         </div>
       </div>
 
       {/* MAIN nav */}
       <nav className="px-3 pt-4 pb-2">
         <p className="text-xs font-semibold px-3 mb-2 tracking-widest uppercase" style={{ color: T.textMuted, letterSpacing: "0.08em" }}>
-          Main
+          {activeRole === "mentor" ? "Mentor Portal" : "Main"}
         </p>
         <div className="space-y-0.5">
-          {NAV_MAIN.map((item) => <NavLink key={item.path} {...item} />)}
-          {user?.roles?.includes("cluster_mentor") &&
-            NAV_MENTOR.map((item) => <NavLink key={item.path} {...item} />)}
+          {navItems.map((item) => <NavLink key={item.path} {...item} />)}
         </div>
       </nav>
 
@@ -166,7 +189,7 @@ export function Sidebar() {
         </button>
       </div>
 
-      {/* Faculty card */}
+      {/* User card */}
       <div
         className="px-4 pb-4 pt-3"
         style={{ borderTop: `1px solid ${T.divider}` }}

@@ -1,4 +1,5 @@
-import { createBrowserRouter } from "react-router";
+import { type ReactNode } from "react";
+import { createBrowserRouter, Navigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LoginScreen } from "./screens/LoginScreen";
 import { HomeScreen } from "./screens/HomeScreen";
@@ -20,21 +21,47 @@ import { QuickEditScreen } from "./screens/QuickEditScreen";
 import { LiveClassScreen } from "./screens/LiveClassScreen";
 import { SendForReviewScreen } from "./screens/SendForReviewScreen";
 import { MentorDashboardScreen } from "./screens/MentorDashboardScreen";
+import { MentorOverviewScreen } from "./screens/MentorOverviewScreen";
+import { MentorQueueScreen } from "./screens/MentorQueueScreen";
+import { MentorClustersScreen } from "./screens/MentorClustersScreen";
+import { MentorInsightsScreen } from "./screens/MentorInsightsScreen";
+import { MentorHistoryScreen } from "./screens/MentorHistoryScreen";
 import { ErrorBoundary, RouteErrorBoundary } from "./components/ErrorBoundary";
+import { useAuth } from "./context/AuthContext";
+
+function FacultyOnlyRoute({ children }: { children: ReactNode }) {
+  const { loading, isMentorOnly } = useAuth();
+  if (!loading && isMentorOnly) {
+    return <Navigate to="/mentor/overview" replace />;
+  }
+  return <>{children}</>;
+}
+
+function MentorOnlyRoute({ children }: { children: ReactNode }) {
+  const { loading, hasMentorRole, user } = useAuth();
+  if (!loading && user && !hasMentorRole) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <>{children}</>;
+}
 
 function QuestionPaperRoute() {
   return (
-    <ErrorBoundary title="Question Paper failed to load">
-      <QuestionPaperScreen />
-    </ErrorBoundary>
+    <FacultyOnlyRoute>
+      <ErrorBoundary title="Question Paper failed to load">
+        <QuestionPaperScreen />
+      </ErrorBoundary>
+    </FacultyOnlyRoute>
   );
 }
 
 function DetailedSyllabusRoute() {
   return (
-    <ErrorBoundary title="Detailed Syllabus Studio failed to load">
-      <DetailedSyllabusStudioScreen />
-    </ErrorBoundary>
+    <FacultyOnlyRoute>
+      <ErrorBoundary title="Detailed Syllabus Studio failed to load">
+        <DetailedSyllabusStudioScreen />
+      </ErrorBoundary>
+    </FacultyOnlyRoute>
   );
 }
 
@@ -59,23 +86,33 @@ export const router = createBrowserRouter([
     Component: Layout,
     errorElement: <RouteErrorBoundary title="CourseCraft failed to load" />,
     children: [
-      { path: "dashboard",       Component: DashboardScreen       },
-      { path: "course/:id",      Component: CourseDetailScreen    },
-      { path: "upload",          Component: UploadScreen          },
-      { path: "processing",      Component: ProcessingScreen       },
-      { path: "agents",          Component: AgentsScreen           },
-      { path: "evaluator",       Component: EvaluatorScreen        },
-      { path: "review",          Component: ReviewScreen           },
-      { path: "assembly",        Component: AssemblyScreen         },
-      { path: "output",          Component: OutputScreen           },
-      { path: "analytics",          Component: AnalyticsScreen         },
-      { path: "detailed-syllabus",  Component: DetailedSyllabusRoute   },
-      { path: "question-paper",     Component: QuestionPaperRoute      },
-      { path: "settings",        Component: SettingsScreen         },
-      { path: "send-for-review",  Component: SendForReviewScreen   },
-      { path: "mentor-dashboard", Component: MentorDashboardScreen },
-      { path: "quick-edit",      Component: QuickEditScreen         },
-      { path: "live-class",      Component: LiveClassScreen          },
+      { path: "dashboard",         element: <FacultyOnlyRoute><DashboardScreen /></FacultyOnlyRoute> },
+      { path: "course/:id",        element: <FacultyOnlyRoute><CourseDetailScreen /></FacultyOnlyRoute> },
+      { path: "upload",            element: <FacultyOnlyRoute><UploadScreen /></FacultyOnlyRoute> },
+      { path: "processing",        element: <FacultyOnlyRoute><ProcessingScreen /></FacultyOnlyRoute> },
+      { path: "agents",            element: <FacultyOnlyRoute><AgentsScreen /></FacultyOnlyRoute> },
+      { path: "evaluator",         element: <FacultyOnlyRoute><EvaluatorScreen /></FacultyOnlyRoute> },
+      { path: "review",            element: <FacultyOnlyRoute><ReviewScreen /></FacultyOnlyRoute> },
+      { path: "assembly",          element: <FacultyOnlyRoute><AssemblyScreen /></FacultyOnlyRoute> },
+      { path: "output",            element: <FacultyOnlyRoute><OutputScreen /></FacultyOnlyRoute> },
+      { path: "analytics",         element: <FacultyOnlyRoute><AnalyticsScreen /></FacultyOnlyRoute> },
+      { path: "detailed-syllabus", Component: DetailedSyllabusRoute },
+      { path: "question-paper",    Component: QuestionPaperRoute },
+      { path: "send-for-review",   element: <FacultyOnlyRoute><SendForReviewScreen /></FacultyOnlyRoute> },
+      { path: "quick-edit",        element: <FacultyOnlyRoute><QuickEditScreen /></FacultyOnlyRoute> },
+      { path: "live-class",        element: <FacultyOnlyRoute><LiveClassScreen /></FacultyOnlyRoute> },
+
+      // Dedicated Cluster Mentor Portal Routes
+      { path: "mentor/overview",              element: <MentorOnlyRoute><MentorOverviewScreen /></MentorOnlyRoute> },
+      { path: "mentor/queue",                 element: <MentorOnlyRoute><MentorQueueScreen /></MentorOnlyRoute> },
+      { path: "mentor/clusters",              element: <MentorOnlyRoute><MentorClustersScreen /></MentorOnlyRoute> },
+      { path: "mentor/insights",              element: <MentorOnlyRoute><MentorInsightsScreen /></MentorOnlyRoute> },
+      { path: "mentor/history",               element: <MentorOnlyRoute><MentorHistoryScreen /></MentorOnlyRoute> },
+      { path: "mentor/review",                element: <MentorOnlyRoute><MentorDashboardScreen /></MentorOnlyRoute> },
+      { path: "mentor/review/:submissionId",  element: <MentorOnlyRoute><MentorDashboardScreen /></MentorOnlyRoute> },
+      { path: "mentor-dashboard",             element: <MentorOnlyRoute><MentorDashboardScreen /></MentorOnlyRoute> },
+
+      { path: "settings",          Component: SettingsScreen },
     ],
   },
 ]);

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   GitCompare,
   Loader2,
   MessageSquarePlus,
   ShieldAlert,
   ShieldCheck,
   Star,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -21,20 +24,39 @@ import {
   formatSnapshotValue,
 } from "../components/DocumentLifecycleBadge";
 import {
+  mentorApi,
   reviewsApi,
+  type PreReviewCheckItem,
   type ReviewDocumentPayload,
   type ReviewSubmissionDetail,
   type ReviewSubmissionItem,
 } from "../lib/api";
 
+const COMMENT_TEMPLATES: string[] = [
+  "Verify textbook/reference edition years and library ISBN details.",
+  "Align CO-PO/PSO mapping justification with Blooms taxonomy levels.",
+  "Confirm total module lecture hours add up accurately to syllabus hours.",
+  "Clarify assessment weightage and continuous evaluation rubric criteria.",
+];
+
+const RUBRIC_CRITERIA: Array<{ key: string; label: string }> = [
+  { key: "syllabus_coverage", label: "Syllabus Coverage" },
+  { key: "co_po_pso_mapping", label: "CO-PO-PSO Mapping" },
+  { key: "assessment_alignment", label: "Assessment Alignment" },
+  { key: "resource_quality", label: "Resource Quality" },
+  { key: "presentation", label: "Presentation" },
+];
+
 export function MentorDashboardScreen() {
   const T = useTheme();
   const CARD = T.cardStyle;
-  const { user } = useAuth();
+  const { user, hasMentorRole } = useAuth();
+  const navigate = useNavigate();
+  const { submissionId: paramSubId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialSubId = searchParams.get("submission");
+  const initialSubId = paramSubId || searchParams.get("submission");
 
-  const isMentor = Boolean(user?.roles?.includes("cluster_mentor"));
+  const isMentor = Boolean(hasMentorRole || user?.roles?.includes("cluster_mentor"));
 
   const [submissions, setSubmissions] = useState<ReviewSubmissionItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
@@ -44,6 +66,8 @@ export function MentorDashboardScreen() {
 
   const [activeDoc, setActiveDoc] = useState<ReviewDocumentPayload | null>(null);
   const [activeDetail, setActiveDetail] = useState<ReviewSubmissionDetail | null>(null);
+  const [preChecks, setPreChecks] = useState<PreReviewCheckItem[]>([]);
+  const [showPreChecks, setShowPreChecks] = useState<boolean>(true);
   const [loadingDoc, setLoadingDoc] = useState(false);
 
   // Per-section comment box state
@@ -51,7 +75,14 @@ export function MentorDashboardScreen() {
   const [commentText, setCommentText] = useState<Record<string, string>>({});
   const [postingSection, setPostingSection] = useState<string | null>(null);
 
-  // Mentor rating & overall verdict form
+  // 5-criterion scoring rubric + editable rating & overall verdict form
+  const [rubricScores, setRubricScores] = useState<Record<string, number>>({
+    syllabus_coverage: 4,
+    co_po_pso_mapping: 4,
+    assessment_alignment: 4,
+    resource_quality: 4,
+    presentation: 4,
+  });
   const [rating, setRating] = useState<number>(4);
   const [overallFeedback, setOverallFeedback] = useState<string>("");
   const [submittingDecision, setSubmittingDecision] = useState(false);
@@ -83,15 +114,29 @@ export function MentorDashboardScreen() {
     async (subId: string) => {
       setLoadingDoc(true);
       try {
-        const [docRes, detRes] = await Promise.all([
+        const [docRes, detRes, checksRes] = await Promise.all([
           reviewsApi.getDocument(subId),
           reviewsApi.getDetail(subId),
+          mentorApi.getPreReviewChecks(subId).catch(() => ({ submission_id: subId, checks: [] })),
         ]);
         setActiveDoc(docRes);
         setActiveDetail(detRes);
+        setPreChecks(checksRes.checks ?? []);
+        const existingRubric = docRes.submission.rubric_scores;
+        if (existingRubric && Object.keys(existingRubric).length > 0) {
+          setRubricScores({
+            syllabus_coverage: existingRubric.syllabus_coverage ?? 4,
+            co_po_pso_mapping: existingRubric.co_po_pso_mapping ?? 4,
+            assessment_alignment: existingRubric.assessment_alignment ?? 4,
+            resource_quality: existingRubric.resource_quality ?? 4,
+            presentation: existingRubric.presentation ?? 4,
+          });
+        }
         setRating(docRes.submission.rating ?? 4);
         setOverallFeedback(docRes.submission.overall_feedback ?? "");
-        setSearchParams({ submission: subId });
+        if (!paramSubId) {
+          setSearchParams({ submission: subId });
+        }
         void loadQueue();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Unable to load submission document");
@@ -99,8 +144,18 @@ export function MentorDashboardScreen() {
         setLoadingDoc(false);
       }
     },
-    [loadQueue, setSearchParams]
+    [loadQueue, paramSubId, setSearchParams]
   );
+
+  const handleRubricChange = (key: string, val: number) => {
+    setRubricScores((prev) => {
+      const next = { ...prev, [key]: val };
+      const vals = RUBRIC_CRITERIA.map((c) => next[c.key] ?? 4);
+      const avg = Math.max(1, Math.min(5, Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)));
+      setRating(avg);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (initialSubId && isMentor && (!activeDoc || activeDoc.submission.id !== initialSubId)) {
@@ -156,9 +211,10 @@ export function MentorDashboardScreen() {
     try {
       await reviewsApi.rate(activeDoc.submission.id, {
         rating,
+        rubric_scores: rubricScores,
         comment: overallFeedback.trim() || undefined,
       });
-      toast.success(`Saved rating: ${rating}/5`);
+      toast.success(`Saved rubric & rating: ${rating}/5`);
       await openSubmission(activeDoc.submission.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save rating");
@@ -176,6 +232,7 @@ export function MentorDashboardScreen() {
       await reviewsApi.requestChanges(activeDoc.submission.id, {
         overall_feedback: overallFeedback.trim(),
         rating,
+        rubric_scores: rubricScores,
       });
       toast.success("Requested changes from faculty and sent notification");
       await openSubmission(activeDoc.submission.id);
@@ -193,6 +250,7 @@ export function MentorDashboardScreen() {
       await reviewsApi.approve(activeDoc.submission.id, {
         overall_feedback: overallFeedback.trim() || undefined,
         rating,
+        rubric_scores: rubricScores,
       });
       toast.success("Document Mentor-approved!");
       await openSubmission(activeDoc.submission.id);
@@ -217,15 +275,20 @@ export function MentorDashboardScreen() {
     return (
       <>
         <Toaster />
-        <div className="p-6 max-w-7xl mx-auto space-y-5">
+        <div className="h-full overflow-y-auto p-6">
+        <div className="max-w-7xl mx-auto space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
-                  setActiveDoc(null);
-                  setActiveDetail(null);
-                  setSearchParams({});
+                  if (paramSubId) {
+                    navigate("/mentor/queue");
+                  } else {
+                    setActiveDoc(null);
+                    setActiveDetail(null);
+                    setSearchParams({});
+                  }
                 }}
                 className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg border"
                 style={{ borderColor: T.border, background: T.surfaceSunken, color: T.textPrimary }}
@@ -272,8 +335,54 @@ export function MentorDashboardScreen() {
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              {/* Left 2 Columns: Section-by-Section Rendered Document */}
+              {/* Left 2 Columns: Pre-Review Checks + Section-by-Section Rendered Document */}
               <div className="lg:col-span-2 space-y-4">
+                {preChecks.length > 0 && (
+                  <div className="rounded-xl p-4 border space-y-3" style={{ ...CARD, borderColor: T.border }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowPreChecks((v) => !v)}
+                      className="w-full flex items-center justify-between text-left"
+                    >
+                      <span className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textPrimary }}>
+                        Automatic Pre-Review Verification Checks
+                      </span>
+                      {showPreChecks ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+                    {showPreChecks && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {preChecks.map((chk) => {
+                          const token =
+                            chk.status === "pass"
+                              ? T.status.success
+                              : chk.status === "warning"
+                                ? T.status.warning
+                                : T.status.danger;
+                          return (
+                            <div
+                              key={chk.key}
+                              className="p-2.5 rounded-lg border flex items-start gap-2"
+                              style={{ background: T.surfaceSunken, borderColor: token.border }}
+                            >
+                              {chk.status === "pass" ? (
+                                <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: token.text }} />
+                              ) : chk.status === "warning" ? (
+                                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: token.text }} />
+                              ) : (
+                                <XCircle className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: token.text }} />
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold" style={{ color: T.textPrimary }}>{chk.label}</p>
+                                <p className="text-[11px]" style={{ color: T.textSecondary }}>{chk.detail}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {sub.version_no > 1 && (
                   <div
                     className="rounded-xl p-4 border space-y-2"
@@ -378,39 +487,54 @@ export function MentorDashboardScreen() {
                         </div>
                       )}
 
-                      {/* Anchored Per-Section Comment Input */}
-                      <div className="flex flex-wrap gap-2 pt-1 border-t" style={{ borderColor: T.divider }}>
-                        <select
-                          value={commentKind[sec.section_key] ?? "suggestion"}
-                          onChange={(e) =>
-                            setCommentKind((p) => ({
-                              ...p,
-                              [sec.section_key]: e.target.value as "suggestion" | "improvement" | "required_change",
-                            }))
-                          }
-                          className="px-2 py-1.5 rounded border text-xs"
-                          style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
-                        >
-                          <option value="suggestion">Suggestion</option>
-                          <option value="improvement">Improvement</option>
-                          <option value="required_change">Required change</option>
-                        </select>
-                        <input
-                          value={commentText[sec.section_key] ?? ""}
-                          onChange={(e) => setCommentText((p) => ({ ...p, [sec.section_key]: e.target.value }))}
-                          placeholder={`Comment on ${sec.title}...`}
-                          className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded border text-xs"
-                          style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
-                        />
-                        <button
-                          type="button"
-                          disabled={postingSection === sec.section_key}
-                          onClick={() => void handleAddSectionComment(sec.section_key)}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded text-xs font-medium"
-                          style={{ background: T.surfaceSunken, color: T.textAccent, border: `1px solid ${T.border}` }}
-                        >
-                          <MessageSquarePlus className="w-3.5 h-3.5" /> Add Comment
-                        </button>
+                      {/* Anchored Per-Section Comment Input + Quick Templates */}
+                      <div className="space-y-2 pt-1 border-t" style={{ borderColor: T.divider }}>
+                        <div className="flex flex-wrap gap-1.5">
+                          {COMMENT_TEMPLATES.map((tpl, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setCommentText((p) => ({ ...p, [sec.section_key]: tpl }))}
+                              className="text-[10px] px-2 py-0.5 rounded border hover:opacity-85"
+                              style={{ borderColor: T.border, background: T.surfaceSunken, color: T.textSecondary }}
+                            >
+                              + {tpl.slice(0, 34)}...
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <select
+                            value={commentKind[sec.section_key] ?? "suggestion"}
+                            onChange={(e) =>
+                              setCommentKind((p) => ({
+                                ...p,
+                                [sec.section_key]: e.target.value as "suggestion" | "improvement" | "required_change",
+                              }))
+                            }
+                            className="px-2 py-1.5 rounded border text-xs"
+                            style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
+                          >
+                            <option value="suggestion">Suggestion</option>
+                            <option value="improvement">Improvement</option>
+                            <option value="required_change">Required change</option>
+                          </select>
+                          <input
+                            value={commentText[sec.section_key] ?? ""}
+                            onChange={(e) => setCommentText((p) => ({ ...p, [sec.section_key]: e.target.value }))}
+                            placeholder={`Comment on ${sec.title}...`}
+                            className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded border text-xs"
+                            style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
+                          />
+                          <button
+                            type="button"
+                            disabled={postingSection === sec.section_key}
+                            onClick={() => void handleAddSectionComment(sec.section_key)}
+                            className="flex items-center gap-1 px-3 py-1.5 rounded text-xs font-medium"
+                            style={{ background: T.surfaceSunken, color: T.textAccent, border: `1px solid ${T.border}` }}
+                          >
+                            <MessageSquarePlus className="w-3.5 h-3.5" /> Add Comment
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -421,12 +545,40 @@ export function MentorDashboardScreen() {
               <div className="space-y-4">
                 <div className="rounded-xl p-5 border space-y-4 sticky top-4" style={{ ...CARD, borderColor: T.border }}>
                   <h2 className="text-sm font-bold" style={{ color: T.textPrimary }}>
-                    Mentor Assessment & Verdict
+                    5-Criterion Rubric & Verdict
                   </h2>
+
+                  <div className="space-y-2.5">
+                    {RUBRIC_CRITERIA.map((crit) => {
+                      const val = rubricScores[crit.key] ?? 4;
+                      return (
+                        <div key={crit.key} className="flex items-center justify-between gap-2 text-xs">
+                          <span style={{ color: T.textSecondary }}>{crit.label}</span>
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() => handleRubricChange(crit.key, n)}
+                                className="w-6 h-6 rounded border text-[11px] font-semibold"
+                                style={{
+                                  borderColor: val === n ? T.accent : T.border,
+                                  background: val === n ? T.accent : T.surfaceSunken,
+                                  color: val === n ? T.textOnAccent : T.textSecondary,
+                                }}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
                   <div>
                     <label className="block text-xs font-medium mb-1.5" style={{ color: T.textSecondary }}>
-                      Quality Rating (1–5)
+                      Overall Rating (editable avg from rubric: 1–5)
                     </label>
                     <div className="flex items-center gap-1.5">
                       {[1, 2, 3, 4, 5].map((n) => (
@@ -504,6 +656,7 @@ export function MentorDashboardScreen() {
               </div>
             </div>
           )}
+        </div>
         </div>
       </>
     );

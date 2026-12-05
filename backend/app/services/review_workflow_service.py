@@ -139,19 +139,53 @@ def normalize_review_document_type(raw_doc_type: str) -> Dict[str, Any]:
     return entry
 
 
+RUBRIC_CRITERIA: Tuple[str, ...] = (
+    "syllabus_coverage",
+    "co_po_pso_mapping",
+    "assessment_alignment",
+    "resource_quality",
+    "presentation",
+)
+
+
+def compute_rubric_rating(
+    rubric_scores: Optional[Dict[str, Any]],
+    explicit_rating: Optional[int] = None,
+) -> Tuple[Optional[Dict[str, int]], Optional[int]]:
+    """
+    Validates 5-criterion rubric scores (1..5 each) and computes rounded average -> rating
+    unless mentor explicitly supplied an edited rating override (also 1..5).
+    """
+    if rubric_scores is None:
+        return None, explicit_rating
+    cleaned: Dict[str, int] = {}
+    for k in RUBRIC_CRITERIA:
+        if k in rubric_scores and rubric_scores[k] is not None:
+            val = int(rubric_scores[k])
+            if val < 1 or val > 5:
+                raise HTTPException(status_code=422, detail=f"Rubric criterion '{k}' must be between 1 and 5")
+            cleaned[k] = val
+    if not cleaned:
+        return None, explicit_rating
+    if explicit_rating is not None:
+        return cleaned, explicit_rating
+    avg_rounded = max(1, min(5, int(round(sum(cleaned.values()) / len(cleaned)))))
+    return cleaned, avg_rounded
+
+
 def get_user_roles(db: Session, user: User) -> List[str]:
-    """Combines explicit `user.roles` column with live ClusterMembership mentor roles."""
-    roles = list(user.roles) if isinstance(getattr(user, "roles", None), list) else ["faculty"]
-    if "faculty" not in roles:
-        roles.insert(0, "faculty")
-    is_mentor_member = (
-        db.query(ClusterMembership.id)
-        .filter(ClusterMembership.user_id == user.id, ClusterMembership.role == "mentor")
-        .first()
-        is not None
-    )
-    if is_mentor_member and "cluster_mentor" not in roles:
+    """Combines explicit `user.roles` column with live ClusterMembership roles without forcing faculty on mentor-only users."""
+    raw = list(user.roles) if isinstance(getattr(user, "roles", None), list) and user.roles else []
+    roles: List[str] = [str(r) for r in raw if r]
+    if not roles:
+        roles = ["faculty"]
+
+    mems = db.query(ClusterMembership.role).filter(ClusterMembership.user_id == user.id).all()
+    mem_roles = {m[0] for m in mems}
+    if "mentor" in mem_roles and "cluster_mentor" not in roles:
         roles.append("cluster_mentor")
+    if "faculty" in mem_roles and "faculty" not in roles:
+        roles.insert(0, "faculty")
     return list(dict.fromkeys(roles))
 
 

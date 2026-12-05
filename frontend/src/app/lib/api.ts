@@ -1814,6 +1814,7 @@ export type ReviewSubmissionItem = {
   mentor_name: string;
   status: "submitted" | "under_review" | "changes_requested" | "resubmitted" | "approved";
   rating?: number | null;
+  rubric_scores?: Record<string, number> | null;
   overall_feedback?: string | null;
   submitted_at: string;
   decided_at?: string | null;
@@ -1963,23 +1964,230 @@ export const reviewsApi = {
       body: JSON.stringify(payload),
     }),
 
-  rate: (submissionId: string, payload: { rating: number; comment?: string }) =>
+  rate: (submissionId: string, payload: { rating?: number; rubric_scores?: Record<string, number>; comment?: string }) =>
     authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/rate`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  requestChanges: (submissionId: string, payload: { overall_feedback: string; rating?: number }) =>
+  requestChanges: (
+    submissionId: string,
+    payload: { overall_feedback: string; rating?: number; rubric_scores?: Record<string, number> }
+  ) =>
     authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/request-changes`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  approve: (submissionId: string, payload?: { overall_feedback?: string; rating?: number }) =>
+  approve: (
+    submissionId: string,
+    payload?: { overall_feedback?: string; rating?: number; rubric_scores?: Record<string, number> }
+  ) =>
     authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/approve`, {
       method: "POST",
       body: JSON.stringify(payload ?? {}),
     }),
+};
+
+export type MentorOverviewResponse = {
+  kpis: {
+    waiting_for_review: number;
+    under_review: number;
+    changes_requested: number;
+    approved_this_month: number;
+    avg_turnaround_days: number | null;
+    avg_rating_given: number | null;
+    total_submissions: number;
+  };
+  needs_attention: Array<{
+    id: string;
+    course_id: string;
+    course_code?: string | null;
+    course_name: string;
+    cluster_name: string;
+    faculty_name: string;
+    document_type: string;
+    document_label: string;
+    version_no: number;
+    status: string;
+    submitted_at: string | null;
+    days_waiting: number;
+    overdue: boolean;
+    priority_reason: string;
+  }>;
+};
+
+export type MentorQueueItem = {
+  id: string;
+  course_id: string;
+  course_code?: string | null;
+  course_name: string;
+  cluster_id: string;
+  cluster_name: string;
+  faculty_id: string;
+  faculty_name: string;
+  document_type: string;
+  document_label: string;
+  version_no: number;
+  status: string;
+  rating?: number | null;
+  rubric_scores?: Record<string, number> | null;
+  submitted_at: string | null;
+  decided_at: string | null;
+  days_waiting: number;
+  overdue: boolean;
+};
+
+export type MentorQueueResponse = {
+  items: MentorQueueItem[];
+  filters: {
+    clusters: Array<{ id: string; name: string }>;
+    courses: Array<{ id: string; code?: string | null; name: string }>;
+    faculty: Array<{ id: string; name: string }>;
+  };
+};
+
+export type MentorClusterMatrix = {
+  id: string;
+  name: string;
+  department?: string | null;
+  description?: string | null;
+  mentors: Array<{ id: string; full_name: string; email: string }>;
+  faculty: Array<{ id: string; full_name: string; email: string }>;
+  courses: Array<{
+    course_id: string;
+    course_code?: string | null;
+    course_name: string;
+    faculty_name: string;
+    documents: Record<
+      string,
+      {
+        document_type: string;
+        label: string;
+        status: string;
+        submission_id: string | null;
+        version_no: number | null;
+        rating: number | null;
+      }
+    >;
+  }>;
+};
+
+export type PreReviewCheckItem = {
+  key: string;
+  label: string;
+  status: "pass" | "warning" | "fail";
+  detail: string;
+  value?: number | null;
+  expected?: number | null;
+  count?: number;
+};
+
+export type MentorInsightsResponse = {
+  has_data: boolean;
+  rating_by_document_type: Array<{ document_type: string; label: string; avg_rating: number; count: number }>;
+  turnaround_over_time: Array<{ period: string; avg_days: number; count: number }>;
+  status_distribution: Array<{ status: string; label: string; count: number }>;
+  frequent_feedback_sections: Array<{ section_key: string; count: number }>;
+};
+
+export type MentorHistoryItem = {
+  id: string;
+  course_id: string;
+  course_code?: string | null;
+  course_name: string;
+  cluster_name: string;
+  faculty_name: string;
+  document_type: string;
+  document_label: string;
+  version_no: number;
+  status: string;
+  rating?: number | null;
+  rubric_scores?: Record<string, number> | null;
+  overall_feedback?: string | null;
+  submitted_at: string | null;
+  decided_at: string | null;
+  turnaround_days: number;
+  comment_count: number;
+  resolved_comment_count: number;
+};
+
+export const mentorApi = {
+  getOverview: () => authorizedRequest<MentorOverviewResponse>("/api/mentor/overview", { method: "GET" }),
+
+  getQueue: (params?: {
+    cluster_id?: string;
+    course_id?: string;
+    document_type?: string;
+    status?: string;
+    faculty_id?: string;
+    search?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.cluster_id) q.set("cluster_id", params.cluster_id);
+    if (params?.course_id) q.set("course_id", params.course_id);
+    if (params?.document_type) q.set("document_type", params.document_type);
+    if (params?.status) q.set("status", params.status);
+    if (params?.faculty_id) q.set("faculty_id", params.faculty_id);
+    if (params?.search) q.set("search", params.search);
+    const qs = q.toString();
+    return authorizedRequest<MentorQueueResponse>(`/api/mentor/queue${qs ? `?${qs}` : ""}`, { method: "GET" });
+  },
+
+  getClustersMatrix: () =>
+    authorizedRequest<MentorClusterMatrix[]>("/api/mentor/clusters-matrix", { method: "GET" }),
+
+  getPreReviewChecks: (submissionId: string) =>
+    authorizedRequest<{ submission_id: string; course_code?: string | null; checks: PreReviewCheckItem[] }>(
+      `/api/mentor/submissions/${encodeURIComponent(submissionId)}/pre-review-checks`,
+      { method: "GET" }
+    ),
+
+  getInsights: () => authorizedRequest<MentorInsightsResponse>("/api/mentor/insights", { method: "GET" }),
+
+  getHistory: () => authorizedRequest<MentorHistoryItem[]>("/api/mentor/history", { method: "GET" }),
+
+  startReportJob: (submissionId: string) =>
+    authorizedRequest<{
+      job_id: string;
+      status: string;
+      progress: number;
+      current_message: string;
+      filename?: string;
+      error?: string;
+    }>(`/api/mentor/reports/job/${encodeURIComponent(submissionId)}`, { method: "POST" }),
+
+  pollReportJob: (jobId: string) =>
+    authorizedRequest<{
+      job_id: string;
+      status: string;
+      progress: number;
+      current_message: string;
+      filename?: string;
+      error?: string;
+    }>(`/api/mentor/reports/jobs/${encodeURIComponent(jobId)}`, { method: "GET" }),
+
+  async downloadReportDocx(submissionId: string, fallbackName = "Mentor_Review_Report.docx"): Promise<void> {
+    const token = localStorage.getItem("coursecraft_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/mentor/submissions/${encodeURIComponent(submissionId)}/report-docx`,
+      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to download review report (${response.status})`);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] ?? fallbackName;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
 };
 
 export const notificationsApi = {

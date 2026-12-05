@@ -32,7 +32,13 @@ const PAGE_TITLES: Record<string, string> = {
   "/analytics":        "Analytics",
   "/question-paper":   "Question Paper Studio",
   "/send-for-review":  "Send for Review",
-  "/mentor-dashboard": "Cluster Mentor Dashboard",
+  "/mentor-dashboard": "Cluster Mentor Review",
+  "/mentor/overview":  "Mentor Overview",
+  "/mentor/queue":     "Review Queue",
+  "/mentor/clusters":  "My Clusters",
+  "/mentor/insights":  "Mentor Insights",
+  "/mentor/history":   "Review History",
+  "/mentor/review":    "Review Workspace",
   "/settings":         "Settings",
 };
 
@@ -61,7 +67,7 @@ export function Header() {
   const location  = useLocation();
   const T         = useTheme();
   const isDashboard = location.pathname === "/dashboard" || location.pathname === "/";
-  const { user, logout } = useAuth();
+  const { user, isDualRole, activeRole, setActiveRole, logout } = useAuth();
   const [showDrop, setShowDrop] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement>(null);
@@ -201,6 +207,45 @@ export function Header() {
                 e.target.style.boxShadow = "none";
               }}
             />
+          </div>
+        )}
+
+        {/* Dual-Role Switcher (Faculty | Mentor) */}
+        {isDualRole && (
+          <div
+            className="flex items-center p-0.5 rounded-lg border"
+            style={{ background: T.surfaceSunken, borderColor: T.border }}
+            role="group"
+            aria-label="Role switcher"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setActiveRole("faculty");
+                navigate("/dashboard");
+              }}
+              className="px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
+              style={{
+                background: activeRole === "faculty" ? T.accent : "transparent",
+                color: activeRole === "faculty" ? T.textOnAccent : T.textSecondary,
+              }}
+            >
+              Faculty
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveRole("mentor");
+                navigate("/mentor/overview");
+              }}
+              className="px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
+              style={{
+                background: activeRole === "mentor" ? T.accent : "transparent",
+                color: activeRole === "mentor" ? T.textOnAccent : T.textSecondary,
+              }}
+            >
+              Mentor
+            </button>
           </div>
         )}
 

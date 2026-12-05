@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -53,6 +54,7 @@ from app.services.review_workflow_service import (
     assert_user_is_cluster_member,
     build_immutable_document_snapshot,
     compute_document_lifecycle_state,
+    compute_rubric_rating,
     compute_snapshot_diff,
     create_cluster_and_assign_member,
     get_user_roles,
@@ -154,6 +156,7 @@ def _serialize_submissions(db: Session, subs: List[ReviewSubmission]) -> List[Re
                 mentor_name=_infer_user_display_name(m, "Cluster Mentor"),
                 status=s.status,
                 rating=s.rating,
+                rubric_scores=s.rubric_scores,
                 overall_feedback=s.overall_feedback,
                 submitted_at=s.submitted_at,
                 decided_at=s.decided_at,
@@ -789,7 +792,12 @@ def rate_submission(
     sub = assert_mentor_submission_access(db, submission_id, current_user)
     if sub.status in ("submitted", "resubmitted"):
         sub.status = "under_review"
-    sub.rating = body.rating
+    cleaned_rubric, final_rating = compute_rubric_rating(body.rubric_scores, body.rating)
+    if final_rating is None:
+        raise HTTPException(status_code=422, detail="Provide either rating (1-5) or rubric_scores.")
+    if cleaned_rubric is not None:
+        sub.rubric_scores = cleaned_rubric
+    sub.rating = final_rating
     if body.comment and body.comment.strip():
         sub.overall_feedback = body.comment.strip()
 
@@ -798,7 +806,7 @@ def rate_submission(
         submission_id=sub.id,
         actor_id=current_user.id,
         event="rated",
-        payload={"rating": body.rating, "comment": body.comment},
+        payload={"rating": sub.rating, "rubric_scores": sub.rubric_scores, "comment": body.comment},
     )
     db.commit()
     db.refresh(sub)
@@ -818,8 +826,11 @@ def request_changes_on_submission(
 
     sub.status = "changes_requested"
     sub.overall_feedback = body.overall_feedback.strip()
-    if body.rating is not None:
-        sub.rating = body.rating
+    cleaned_rubric, final_rating = compute_rubric_rating(body.rubric_scores, body.rating)
+    if cleaned_rubric is not None:
+        sub.rubric_scores = cleaned_rubric
+    if final_rating is not None:
+        sub.rating = final_rating
     sub.decided_at = datetime.now(timezone.utc)
 
     record_review_event(
@@ -827,7 +838,7 @@ def request_changes_on_submission(
         submission_id=sub.id,
         actor_id=current_user.id,
         event="changes_requested",
-        payload={"rating": sub.rating, "overall_feedback": sub.overall_feedback},
+        payload={"rating": sub.rating, "rubric_scores": sub.rubric_scores, "overall_feedback": sub.overall_feedback},
     )
     course = db.get(Course, sub.course_id)
     push_notification(
@@ -855,8 +866,11 @@ def approve_submission(
     sub.status = "approved"
     if body.overall_feedback and body.overall_feedback.strip():
         sub.overall_feedback = body.overall_feedback.strip()
-    if body.rating is not None:
-        sub.rating = body.rating
+    cleaned_rubric, final_rating = compute_rubric_rating(body.rubric_scores, body.rating)
+    if cleaned_rubric is not None:
+        sub.rubric_scores = cleaned_rubric
+    if final_rating is not None:
+        sub.rating = final_rating
     sub.decided_at = datetime.now(timezone.utc)
 
     record_review_event(
@@ -864,7 +878,7 @@ def approve_submission(
         submission_id=sub.id,
         actor_id=current_user.id,
         event="approved",
-        payload={"rating": sub.rating, "overall_feedback": sub.overall_feedback},
+        payload={"rating": sub.rating, "rubric_scores": sub.rubric_scores, "overall_feedback": sub.overall_feedback},
     )
     course = db.get(Course, sub.course_id)
     push_notification(
@@ -934,3 +948,138 @@ def mark_all_notifications_read(
     db.query(Notification).filter(Notification.user_id == current_user.id, Notification.read == False).update({"read": True})  # noqa: E712
     db.commit()
     return {"status": "ok"}
+
+
+# =========================================================================
+# Dedicated Cluster Mentor Portal Endpoints (Strictly Mentor Role Required)
+# =========================================================================
+
+@router.get("/mentor/overview")
+def get_mentor_overview_endpoint(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import compute_mentor_overview
+
+    return compute_mentor_overview(db, current_user)
+
+
+@router.get("/mentor/queue")
+def get_mentor_queue_endpoint(
+    cluster_id: Optional[uuid.UUID] = None,
+    course_id: Optional[uuid.UUID] = None,
+    document_type: Optional[str] = None,
+    status: Optional[str] = None,
+    faculty_id: Optional[uuid.UUID] = None,
+    search: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import compute_mentor_queue
+
+    return compute_mentor_queue(
+        db,
+        current_user,
+        cluster_id=cluster_id,
+        course_id=course_id,
+        document_type=document_type,
+        status=status,
+        faculty_id=faculty_id,
+        search=search,
+    )
+
+
+@router.get("/mentor/clusters-matrix")
+def get_mentor_clusters_matrix_endpoint(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import compute_clusters_matrix
+
+    return compute_clusters_matrix(db, current_user)
+
+
+@router.get("/mentor/submissions/{submission_id}/pre-review-checks")
+def get_mentor_pre_review_checks_endpoint(
+    submission_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import compute_pre_review_checks
+
+    return compute_pre_review_checks(db, submission_id, current_user)
+
+
+@router.get("/mentor/insights")
+def get_mentor_insights_endpoint(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import compute_mentor_insights
+
+    return compute_mentor_insights(db, current_user)
+
+
+@router.get("/mentor/history")
+def get_mentor_history_endpoint(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import compute_mentor_history
+
+    return compute_mentor_history(db, current_user)
+
+
+@router.post("/mentor/reports/job/{submission_id}")
+def start_mentor_report_job_endpoint(
+    submission_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import (
+        assert_is_cluster_mentor,
+        start_report_generation_job,
+    )
+
+    assert_is_cluster_mentor(db, current_user)
+    assert_mentor_submission_access(db, submission_id, current_user)
+    return start_report_generation_job(submission_id, current_user.id).to_dict()
+
+
+@router.get("/mentor/reports/jobs/{job_id}")
+def poll_mentor_report_job_endpoint(
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import (
+        assert_is_cluster_mentor,
+        get_report_generation_job,
+    )
+
+    assert_is_cluster_mentor(db, current_user)
+    job = get_report_generation_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Report job not found")
+    return job.to_dict()
+
+
+@router.get("/mentor/submissions/{submission_id}/report-docx")
+def download_mentor_review_report_endpoint(
+    submission_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.mentor_analytics_service import (
+        assert_is_cluster_mentor,
+        generate_review_report_docx,
+    )
+
+    assert_is_cluster_mentor(db, current_user)
+    path, filename = generate_review_report_docx(db, submission_id, current_user)
+    return FileResponse(
+        str(path),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=filename,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

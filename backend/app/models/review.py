@@ -78,6 +78,7 @@ class ReviewSubmission(Base):
     mentor_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     status = Column(String(32), nullable=False, default="submitted", index=True)
     rating = Column(Integer, nullable=True)
+    rubric_scores = Column(JSON, nullable=True)
     overall_feedback = Column(Text, nullable=True)
     submitted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     decided_at = Column(DateTime(timezone=True), nullable=True)

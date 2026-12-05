@@ -57,18 +57,21 @@ class ReviewCommentCreateRequest(BaseModel):
 
 
 class ReviewRateRequest(BaseModel):
-    rating: int = Field(ge=1, le=5)
+    rating: Optional[int] = Field(default=None, ge=1, le=5)
+    rubric_scores: Optional[Dict[str, int]] = None
     comment: Optional[str] = None
 
 
 class ReviewRequestChangesRequest(BaseModel):
     overall_feedback: str = Field(min_length=3)
     rating: Optional[int] = Field(default=None, ge=1, le=5)
+    rubric_scores: Optional[Dict[str, int]] = None
 
 
 class ReviewApproveRequest(BaseModel):
     overall_feedback: Optional[str] = None
     rating: Optional[int] = Field(default=None, ge=1, le=5)
+    rubric_scores: Optional[Dict[str, int]] = None
 
 
 class ReviewCommentOut(BaseModel):
@@ -111,6 +114,7 @@ class ReviewSubmissionSummaryOut(BaseModel):
     mentor_name: str
     status: str
     rating: Optional[int] = None
+    rubric_scores: Optional[Dict[str, int]] = None
     overall_feedback: Optional[str] = None
     submitted_at: datetime
     decided_at: Optional[datetime] = None

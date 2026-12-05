@@ -42,8 +42,13 @@ export function LoginScreen() {
     try {
       const { access_token } = await authApi.login(email, password);
       saveSession(access_token);
-      await refreshUser();
-      navigate("/dashboard");
+      const profile = await refreshUser();
+      const roles = profile?.roles ?? [];
+      if (roles.includes("cluster_mentor") && !roles.includes("faculty")) {
+        navigate("/mentor/overview");
+      } else {
+        navigate("/dashboard");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
