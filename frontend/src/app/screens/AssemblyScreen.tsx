@@ -1,224 +1,592 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import {
+  AlertTriangle,
+  Archive,
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  FileText,
+  Loader2,
+  Play,
+  RotateCcw,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Toaster } from "../components/ui/sonner";
 import { PipelineStepper } from "../components/PipelineStepper";
-import { CheckCircle2, Loader2, FileText, Table2, Archive } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
-import { StatusBadge, SizeBadge, type StatusVariant } from "../components/ThemeComponents";
+import { SizeBadge, StatusBadge, type StatusVariant } from "../components/ThemeComponents";
+import {
+  courseApi,
+  courseDocumentsApi,
+  type AssemblyPreviewResponse,
+  type AssemblyStepItem,
+  type CourseListItem,
+  type DocumentSummaryItem,
+} from "../lib/api";
 
-type StepStatus = "completed" | "active" | "pending";
-
-interface Step {
-  label: string;
-  sub: string;
-  status: StepStatus;
-}
-
-const INITIAL_STEPS: Step[] = [
-  { label: "Merging all 14 approved sections",          sub: "Combining faculty-approved content",              status: "completed" },
-  { label: "Generating CO-PO mapping tables",           sub: "Building correlation matrices",                  status: "completed" },
-  { label: "Building lesson plan Excel workbook",       sub: "Structuring 30-lecture weekly schedule",         status: "active"    },
-  { label: "Creating NBA annexure document",            sub: "Formatting accreditation annexures A–F",         status: "pending"   },
-  { label: "Compiling full AAP DOCX with formatting",  sub: "Applying institution styles and headers",        status: "pending"   },
-  { label: "Creating final ZIP bundle",                 sub: "Packaging all files for download",               status: "pending"   },
-];
-
-interface FileItem {
-  icon: typeof FileText;
-  name: string;
-  detail: string;
-  size: string;
-  statusLabel: string;
-  variant: StatusVariant;
-}
-
-const FILES: FileItem[] = [
-  {
-    icon: FileText,
-    name: "AAP_SoftComputing_2026.docx",
-    detail: "Full Academic Administration Plan",
-    size: "1.2 MB",
-    statusLabel: "Generating...",
-    variant: "running",
-  },
-  {
-    icon: Table2,
-    name: "LessonPlan_SoftComputing.xlsx",
-    detail: "30-lecture weekly plan with CO mapping",
-    size: "340 KB",
-    statusLabel: "Queued",
-    variant: "queued",
-  },
-  {
-    icon: Archive,
-    name: "PPN_Complete_Bundle.zip",
-    detail: "All documents in one bundle",
-    size: "—",
-    statusLabel: "Queued",
-    variant: "queued",
-  },
+const DEFAULT_STEP_BLUEPRINT: AssemblyStepItem[] = [
+  { key: "aap", label: "Generating Academic Administration Plan (AAP)", sub: "Document 1 of 5", status: "pending" },
+  { key: "handbook", label: "Generating Lecturer Handbook", sub: "Document 2 of 5", status: "pending" },
+  { key: "detailed_syllabus", label: "Generating Detailed Syllabus", sub: "Document 3 of 5", status: "pending" },
+  { key: "audit", label: "Generating Question Paper Audit", sub: "Document 4 of 5", status: "pending" },
+  { key: "question_paper", label: "Generating Question Paper", sub: "Document 5 of 5", status: "pending" },
+  { key: "zip", label: "Packaging course ZIP bundle", sub: "Bundling generated DOCX files for download", status: "pending" },
 ];
 
 export function AssemblyScreen() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const T = useTheme();
-  const [steps, setSteps] = useState<Step[]>(INITIAL_STEPS);
-  const [progress, setProgress] = useState(33);
+
+  const [courses, setCourses] = useState<CourseListItem[]>([]);
+  const [courseId, setCourseId] = useState<string>(searchParams.get("course") ?? "");
+  const [preview, setPreview] = useState<AssemblyPreviewResponse | null>(null);
+  const [steps, setSteps] = useState<AssemblyStepItem[]>(DEFAULT_STEP_BLUEPRINT);
+  const [documents, setDocuments] = useState<DocumentSummaryItem[]>([]);
+  const [zipFilename, setZipFilename] = useState<string>("");
+  const [zipSizeLabel, setZipSizeLabel] = useState<string>("—");
+  const [progress, setProgress] = useState<number>(0);
+  const [statusMessage, setStatusMessage] = useState<string>("Ready to assemble course documents");
+  const [loadingPreview, setLoadingPreview] = useState<boolean>(true);
+  const [assembling, setAssembling] = useState<boolean>(false);
+  const [retryingKey, setRetryingKey] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+
+  const pollTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    let stepIdx = 2; // start from the active one
-    const tick = setInterval(() => {
-      setSteps((prev) => {
-        const next = [...prev];
-        if (stepIdx < next.length) {
-          next[stepIdx] = { ...next[stepIdx], status: "completed" };
-          if (stepIdx + 1 < next.length) {
-            next[stepIdx + 1] = { ...next[stepIdx + 1], status: "active" };
-          }
-          stepIdx++;
-        } else {
-          clearInterval(tick);
-          setTimeout(() => navigate("/output"), 1000);
-        }
-        return next;
-      });
-      setProgress((p) => Math.min(100, p + Math.round(67 / (INITIAL_STEPS.length - 2))));
-    }, 1800);
-    return () => clearInterval(tick);
-  }, [navigate]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
+    };
+  }, []);
 
-  const completed = steps.filter((s) => s.status === "completed").length;
+  // Load user's courses and resolve active courseId cleanly
+  useEffect(() => {
+    let active = true;
+    courseApi
+      .list()
+      .then((list) => {
+        if (!active) return;
+        setCourses(list);
+        if (!courseId && list.length > 0) {
+          setCourseId(list[0].id);
+        }
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : "Failed to load courses");
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
+  const applyPreviewData = useCallback((p: AssemblyPreviewResponse) => {
+    setPreview(p);
+    setDocuments(p.documents);
+    setZipFilename(p.zip_filename);
+    setZipSizeLabel(p.zip_size_label || "—");
+    const derivedSteps: AssemblyStepItem[] = p.documents.map((d) => ({
+      key: d.key,
+      label: `Generating ${d.label}`,
+      sub: d.filename,
+      status:
+        d.status === "generated"
+          ? "completed"
+          : d.status === "failed" || d.status.startsWith("Not created")
+            ? "failed"
+            : "pending",
+      reason: d.reason || "",
+    }));
+    const allDone = p.documents.length > 0 && p.documents.every((d) => d.status === "generated");
+    derivedSteps.push({
+      key: "zip",
+      label: "Packaging course ZIP bundle",
+      sub: p.zip_filename,
+      status: allDone && p.zip_size_bytes > 0 ? "completed" : "pending",
+    });
+    setSteps(derivedSteps);
+    setProgress(allDone ? 100 : 0);
+  }, []);
+
+  const loadPreview = useCallback(async (cid: string) => {
+    if (!cid) return;
+    setLoadingPreview(true);
+    try {
+      const p = await courseDocumentsApi.getAssemblyPreview(cid);
+      if (!mountedRef.current) return;
+      applyPreviewData(p);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load assembly preview");
+    } finally {
+      if (mountedRef.current) setLoadingPreview(false);
+    }
+  }, [applyPreviewData]);
+
+  useEffect(() => {
+    if (courseId) {
+      void loadPreview(courseId);
+    } else {
+      setLoadingPreview(false);
+    }
+  }, [courseId, loadPreview]);
+
+  const pollJobUntilDone = useCallback(
+    async (cid: string, jobId: string) => {
+      while (mountedRef.current) {
+        await new Promise<void>((resolve) => {
+          pollTimerRef.current = window.setTimeout(resolve, 900);
+        });
+        if (!mountedRef.current) return;
+        const job = await courseDocumentsApi.getJobStatus(cid, jobId);
+        if (!mountedRef.current) return;
+
+        if (Array.isArray(job.steps) && job.steps.length > 0) {
+          setSteps(job.steps);
+        }
+        if (Array.isArray(job.documents) && job.documents.length > 0) {
+          setDocuments(job.documents);
+        }
+        if (job.zip_filename) setZipFilename(job.zip_filename);
+        if (job.zip_size_label) setZipSizeLabel(job.zip_size_label);
+        setProgress(job.progress ?? 0);
+        setStatusMessage(job.current_message || "Assembling documents...");
+
+        if (["complete", "success", "partial", "failed"].includes(job.status)) {
+          await loadPreview(cid);
+          if (job.status === "success" || job.status === "complete") {
+            toast.success("All course documents assembled successfully.");
+          } else if (job.status === "partial") {
+            toast.warning(job.current_message || "Assembly finished with one or more incomplete documents.");
+          } else {
+            toast.error(job.current_message || "Assembly job failed.");
+          }
+          return;
+        }
+      }
+    },
+    [loadPreview]
+  );
+
+  const handleStartAssembly = async (onlyKeys?: string[]) => {
+    if (!courseId || assembling) return;
+    setAssembling(true);
+    setProgress(5);
+    setStatusMessage(
+      onlyKeys?.length
+        ? `Retrying ${onlyKeys.join(", ")}...`
+        : "Starting real backend document assembly..."
+    );
+    try {
+      const started = await courseDocumentsApi.startJob(courseId, "all", onlyKeys);
+      if (started.steps?.length) setSteps(started.steps);
+      await pollJobUntilDone(courseId, started.job_id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to start document assembly");
+    } finally {
+      if (mountedRef.current) setAssembling(false);
+    }
+  };
+
+  const handleRetryStep = async (docKey: string) => {
+    if (!courseId || docKey === "zip") {
+      await handleStartAssembly();
+      return;
+    }
+    setRetryingKey(docKey);
+    try {
+      const res = await courseDocumentsApi.generateBundle(courseId, [docKey]);
+      if (res.documents?.length) {
+        setDocuments(res.documents);
+      }
+      if (res.zip_filename) setZipFilename(res.zip_filename);
+      if (res.zip_size_label) setZipSizeLabel(res.zip_size_label);
+      await loadPreview(courseId);
+      const updated = res.documents?.find((d) => d.key === docKey);
+      if (updated?.status === "generated") {
+        toast.success(`Regenerated ${updated.filename}`);
+      } else {
+        toast.error(updated?.reason || `Could not generate ${docKey}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Retry failed");
+    } finally {
+      if (mountedRef.current) setRetryingKey(null);
+    }
+  };
+
+  const handleDownloadDoc = async (doc: DocumentSummaryItem) => {
+    if (!courseId) return;
+    setDownloadingKey(doc.key);
+    try {
+      await courseDocumentsApi.downloadSingleDoc(courseId, doc.key, doc.filename);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to download ${doc.filename}`);
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    if (!courseId) return;
+    setDownloadingKey("zip");
+    try {
+      await courseDocumentsApi.downloadAllZip(courseId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to download course ZIP");
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const docVariant = (status: string): StatusVariant => {
+    if (status === "generated") return "success";
+    if (status === "failed" || status.startsWith("Not created")) return "failed";
+    if (status === "active") return "running";
+    return "pending";
+  };
+
+  const generatedCount = documents.filter((d) => d.status === "generated").length;
+  const anyGenerated = generatedCount > 0;
 
   return (
-    <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
-      <PipelineStepper currentStep={5} />
+    <>
+      <Toaster />
+      <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
+        <PipelineStepper currentStep={5} />
 
-      <div className="flex-1 p-8 overflow-auto">
-        <div className="max-w-6xl mx-auto">
+        <div className="flex-1 p-8 overflow-auto">
+          <div className="max-w-6xl mx-auto space-y-6">
+            {/* Header with Real Course Context & Selector */}
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-semibold" style={{ color: T.text }}>
+                  {preview
+                    ? `Assembling ${preview.course_code} — ${preview.course_name}`
+                    : "Assembling Your Course Documents"}
+                </h1>
+                <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
+                  {preview
+                    ? `${preview.approved_sections_count} of ${preview.total_sections_count} sections approved (${preview.aap_approved_count} of ${preview.aap_total_count} AAP sections approved)`
+                    : "Compiling verified sections into official Word documents and ZIP archive"}
+                </p>
+              </div>
 
-          {/* Header */}
-          <div className="mb-7">
-            <h1 className="text-2xl font-semibold" style={{ color: T.text }}>Assembling Your Documents</h1>
-            <p className="text-sm mt-1" style={{ color: T.textSecondary }}>Compiling all 14 approved sections into final files</p>
-          </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {courses.length > 0 && (
+                  <select
+                    value={courseId}
+                    onChange={(e) => {
+                      setCourseId(e.target.value);
+                      setSearchParams({ course: e.target.value });
+                    }}
+                    className="px-3 py-2 rounded-lg border text-xs font-medium"
+                    style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
+                  >
+                    {courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.course_code ? `${c.course_code} — ${c.course_name}` : c.course_name}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
-          {/* Two column layout */}
-          <div className="grid gap-6 md:grid-cols-5">
+                <button
+                  type="button"
+                  disabled={!courseId || assembling}
+                  onClick={() => void handleStartAssembly()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-50"
+                  style={{ background: T.accent, color: T.textOnAccent }}
+                >
+                  {assembling ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Assembling...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" />
+                      {anyGenerated ? "Re-assemble Bundle" : "Start Assembly"}
+                    </>
+                  )}
+                </button>
 
-            {/* LEFT — Assembly steps */}
-            <div className="md:col-span-3 rounded-2xl p-6" style={{ ...T.cardStyle }}>
-              <h2 className="font-medium mb-5" style={{ color: T.text, fontSize: 15 }}>Assembly Progress</h2>
+                <button
+                  type="button"
+                  disabled={!courseId}
+                  onClick={() => navigate(`/output?course=${encodeURIComponent(courseId)}`)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium disabled:opacity-50"
+                  style={{ borderColor: T.border, background: T.surfaceSunken, color: T.text }}
+                >
+                  Output Screen
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
 
-              <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
-                {steps.map((step, i) => {
-                  const isCompleted = step.status === "completed";
-                  const isActive    = step.status === "active";
-                  return (
-                    <div
-                      key={i}
-                      className="flex items-center gap-4 py-4"
-                      style={{ minHeight: 56 }}
-                    >
-                      {/* Step circle */}
-                      <div className="flex-shrink-0">
-                        {isCompleted && (
-                          <div
-                            className="w-7 h-7 rounded-full flex items-center justify-center"
-                            style={{ background: T.status.success.bg, border: `1px solid ${T.status.success.border}` }}
-                          >
-                            <CheckCircle2 className="w-4 h-4" style={{ color: T.status.success.text }} />
-                          </div>
-                        )}
-                        {isActive && (
-                          <div
-                            className="w-7 h-7 rounded-full flex items-center justify-center"
-                            style={{ background: T.status.running.bg, border: `2px solid ${T.status.running.border}` }}
-                          >
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: T.status.running.text }} />
-                          </div>
-                        )}
-                        {step.status === "pending" && (
-                          <div
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium"
-                            style={{ background: T.surfaceSunken, border: `1px solid ${T.border}`, color: T.textMuted }}
-                          >
-                            {i + 1}
-                          </div>
-                        )}
-                      </div>
+            {loadingPreview && !preview ? (
+              <div className="rounded-2xl p-8 flex items-center gap-3" style={{ ...T.cardStyle }}>
+                <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
+                <span className="text-sm" style={{ color: T.textSecondary }}>
+                  Loading course assembly details...
+                </span>
+              </div>
+            ) : !courseId ? (
+              <div className="rounded-2xl p-8 text-center space-y-2" style={{ ...T.cardStyle }}>
+                <AlertTriangle className="w-6 h-6 mx-auto" style={{ color: T.status.warning.text }} />
+                <p className="text-sm font-medium" style={{ color: T.text }}>
+                  No course selected
+                </p>
+                <p className="text-xs" style={{ color: T.textSecondary }}>
+                  Create or select a course first to assemble official DOCX outputs and the ZIP package.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-6 md:grid-cols-5">
+                {/* LEFT — Real Assembly Progress Steps */}
+                <div className="md:col-span-3 rounded-2xl p-6" style={{ ...T.cardStyle }}>
+                  <div className="flex items-center justify-between mb-4">
+                    <h2 className="font-medium" style={{ color: T.text, fontSize: 15 }}>
+                      Assembly Progress
+                    </h2>
+                    <span className="text-xs" style={{ color: T.textSecondary }}>
+                      {statusMessage}
+                    </span>
+                  </div>
 
-                      {/* Labels */}
-                      <div className="flex-1 min-w-0">
-                        <p
-                          className="text-sm font-medium leading-tight"
-                          style={{ color: isActive || isCompleted ? T.text : T.textMuted }}
+                  <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
+                    {steps.map((step, i) => {
+                      const isCompleted = step.status === "completed";
+                      const isActive = step.status === "active";
+                      const isFailed = step.status === "failed";
+                      return (
+                        <div
+                          key={step.key}
+                          className="flex items-start gap-4 py-4"
+                          style={{ minHeight: 56 }}
                         >
-                          {step.label}
-                        </p>
-                        <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>{step.sub}</p>
-                      </div>
+                          <div className="flex-shrink-0 pt-0.5">
+                            {isCompleted && (
+                              <div
+                                className="w-7 h-7 rounded-full flex items-center justify-center"
+                                style={{ background: T.status.success.bg, border: `1px solid ${T.status.success.border}` }}
+                              >
+                                <CheckCircle2 className="w-4 h-4" style={{ color: T.status.success.text }} />
+                              </div>
+                            )}
+                            {isActive && (
+                              <div
+                                className="w-7 h-7 rounded-full flex items-center justify-center"
+                                style={{ background: T.status.running.bg, border: `2px solid ${T.status.running.border}` }}
+                              >
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: T.status.running.text }} />
+                              </div>
+                            )}
+                            {isFailed && (
+                              <div
+                                className="w-7 h-7 rounded-full flex items-center justify-center"
+                                style={{ background: T.status.failed.bg, border: `1px solid ${T.status.failed.border}` }}
+                              >
+                                <XCircle className="w-4 h-4" style={{ color: T.status.failed.text }} />
+                              </div>
+                            )}
+                            {step.status === "pending" && (
+                              <div
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium"
+                                style={{ background: T.surfaceSunken, border: `1px solid ${T.border}`, color: T.textMuted }}
+                              >
+                                {i + 1}
+                              </div>
+                            )}
+                          </div>
 
-                      {/* Status badge */}
-                      <StatusBadge
-                        variant={isCompleted ? "success" : isActive ? "running" : "pending"}
-                        label={isCompleted ? "Completed" : isActive ? "In Progress" : "Pending"}
+                          <div className="flex-1 min-w-0">
+                            <p
+                              className="text-sm font-medium leading-tight"
+                              style={{ color: isFailed ? T.status.failed.text : isActive || isCompleted ? T.text : T.textMuted }}
+                            >
+                              {step.label}
+                            </p>
+                            <p className="text-xs mt-0.5 truncate" style={{ color: T.textSecondary }}>
+                              {step.sub}
+                            </p>
+                            {isFailed && step.reason && (
+                              <p className="text-xs mt-1" style={{ color: T.status.failed.text }}>
+                                {step.reason}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            {isFailed && step.key !== "zip" && (
+                              <button
+                                type="button"
+                                disabled={retryingKey === step.key || assembling}
+                                onClick={() => void handleRetryStep(step.key)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium disabled:opacity-50"
+                                style={{ borderColor: T.border, background: T.surfaceSunken, color: T.text }}
+                              >
+                                {retryingKey === step.key ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="w-3 h-3" />
+                                )}
+                                Retry
+                              </button>
+                            )}
+                            <StatusBadge
+                              variant={
+                                isCompleted
+                                  ? "success"
+                                  : isActive
+                                    ? "running"
+                                    : isFailed
+                                      ? "failed"
+                                      : "pending"
+                              }
+                              label={
+                                isCompleted
+                                  ? "Completed"
+                                  : isActive
+                                    ? "In Progress"
+                                    : isFailed
+                                      ? "Failed"
+                                      : "Pending"
+                              }
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Real Progress Bar */}
+                  <div className="mt-5">
+                    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${progress}%`, background: T.accent }}
                       />
                     </div>
-                  );
-                })}
-              </div>
-
-              {/* Progress bar */}
-              <div className="mt-5">
-                <div className="h-1.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
-                  <div
-                    className="h-full rounded-full transition-all duration-700"
-                    style={{ width: `${progress}%`, background: T.accent }}
-                  />
-                </div>
-                <div className="flex justify-end mt-1.5">
-                  <span style={{ color: T.textMuted, fontSize: 12 }}>
-                    {completed < INITIAL_STEPS.length ? "Estimated 45 seconds remaining" : "Complete"}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* RIGHT — Output files */}
-            <div className="md:col-span-2 rounded-2xl p-6" style={{ ...T.cardStyle }}>
-              <h2 className="font-medium mb-4" style={{ color: T.text, fontSize: 15 }}>Output Files</h2>
-
-              <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
-                {FILES.map((f, i) => {
-                  const Icon = f.icon;
-                  return (
-                    <div key={i} className="flex items-center gap-3 py-4" style={{ minHeight: 64 }}>
-                      {/* Icon circle */}
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{ background: T.status.info.bg, border: `1px solid ${T.status.info.border}` }}
-                      >
-                        <Icon className="w-5 h-5" style={{ color: T.status.info.text }} />
-                      </div>
-
-                      {/* File info */}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate" style={{ color: T.text }}>{f.name}</p>
-                        <p className="text-xs mt-0.5 truncate" style={{ color: T.textSecondary }}>{f.detail}</p>
-                      </div>
-
-                      {/* Right: size + status */}
-                      <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                        <SizeBadge size={f.size} />
-                        <StatusBadge variant={f.variant} label={f.statusLabel} />
-                      </div>
+                    <div className="flex justify-between mt-1.5 text-xs" style={{ color: T.textMuted }}>
+                      <span>{generatedCount} of {documents.length || 5} documents ready</span>
+                      <span>{progress}%</span>
                     </div>
-                  );
-                })}
+                  </div>
+                </div>
+
+                {/* RIGHT — Real Output Files + Unified ZIP */}
+                <div className="md:col-span-2 rounded-2xl p-6 space-y-2" style={{ ...T.cardStyle }}>
+                  <h2 className="font-medium mb-3" style={{ color: T.text, fontSize: 15 }}>
+                    Output Files
+                  </h2>
+
+                  <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
+                    {documents.map((doc) => {
+                      const variant = docVariant(doc.status);
+                      const canDownload = doc.status === "generated";
+                      return (
+                        <div key={doc.key} className="flex items-center gap-3 py-3.5" style={{ minHeight: 60 }}>
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                            style={{ background: T.status.info.bg, border: `1px solid ${T.status.info.border}` }}
+                          >
+                            <FileText className="w-4 h-4" style={{ color: T.status.info.text }} />
+                          </div>
+
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-medium truncate" style={{ color: T.text }}>
+                              {doc.filename}
+                            </p>
+                            <p className="text-[11px] mt-0.5 truncate" style={{ color: T.textSecondary }}>
+                              {doc.label}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                            <SizeBadge size={doc.size_label || "—"} />
+                            <div className="flex items-center gap-1.5">
+                              <StatusBadge
+                                variant={variant}
+                                label={
+                                  doc.status === "generated"
+                                    ? "Ready"
+                                    : doc.status === "pending"
+                                      ? "Pending"
+                                      : "Missing"
+                                }
+                              />
+                              {canDownload && (
+                                <button
+                                  type="button"
+                                  disabled={downloadingKey === doc.key}
+                                  onClick={() => void handleDownloadDoc(doc)}
+                                  title={`Download ${doc.filename}`}
+                                  className="p-1 rounded border hover:opacity-80"
+                                  style={{ borderColor: T.border, color: T.textAccent }}
+                                >
+                                  {downloadingKey === doc.key ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3 h-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* ZIP Bundle Row */}
+                    {zipFilename && (
+                      <div className="flex items-center gap-3 py-3.5" style={{ minHeight: 60 }}>
+                        <div
+                          className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                          style={{ background: T.surfaceSunken, border: `1px solid ${T.border}` }}
+                        >
+                          <Archive className="w-4 h-4" style={{ color: T.textSecondary }} />
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium truncate" style={{ color: T.text }}>
+                            {zipFilename}
+                          </p>
+                          <p className="text-[11px] mt-0.5 truncate" style={{ color: T.textSecondary }}>
+                            All generated documents in one ZIP archive
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                          <SizeBadge size={zipSizeLabel || "—"} />
+                          <button
+                            type="button"
+                            disabled={!anyGenerated || downloadingKey === "zip"}
+                            onClick={() => void handleDownloadZip()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium disabled:opacity-45"
+                            style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
+                          >
+                            {downloadingKey === "zip" ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
+                            )}
+                            Download ZIP
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

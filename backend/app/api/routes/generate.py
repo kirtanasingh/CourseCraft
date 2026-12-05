@@ -369,16 +369,109 @@ from app.services.document_job_service import start_document_job, get_document_j
 from app.services.docx_validation_service import validate_docx_file
 
 
+@router.get("/{course_id}/documents/assembly-preview")
+def get_assembly_preview(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Returns real course metadata, approved section counts, expected output DOCX/ZIP filenames, and real sizes on disk."""
+    from app.models.question_paper import QuestionPaper
+    from app.services.document_schemas import DOCUMENT_SECTIONS_MAP
+    from app.services.export_service import (
+        DOCUMENT_SPECS,
+        _file_size_info,
+        _load_previous_summary,
+        _safe_code,
+    )
+
+    course = _assert_owns_course(db, course_id, user)
+    sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
+    aap_sections = [s for s in sections if (s.document_type or "aap") == "aap"]
+    total_aap = len(DOCUMENT_SECTIONS_MAP.get("aap", []))
+    approved_aap = sum(
+        1 for s in aap_sections
+        if s.status == "approved" or bool(s.approved)
+    )
+    total_all = sum(len(v) for v in DOCUMENT_SECTIONS_MAP.values())
+    approved_all = sum(
+        1 for s in sections
+        if s.status == "approved" or bool(s.approved)
+    )
+
+    safe_code = _safe_code({"course_code": course.course_code or "course"})
+    paper = (
+        db.query(QuestionPaper)
+        .filter(QuestionPaper.course_id == course_id)
+        .order_by(QuestionPaper.updated_at.desc())
+        .first()
+    )
+    qp_exam = None
+    qp_ver = None
+    if paper:
+        p_details = (paper.structure_settings or {}).get("paper_details") or {}
+        qp_exam = p_details.get("exam_type")
+        qp_ver = paper.version
+
+    prev = _load_previous_summary(safe_code)
+    docs = []
+    for key, number, _suffix, label in DOCUMENT_SPECS:
+        fname = document_filename(safe_code, key, exam_type=qp_exam, version=qp_ver)
+        target = EXPORTS_DIR / fname
+        sz_b, sz_lbl = _file_size_info(target)
+        prev_entry = prev.get(key) or {}
+        status = "generated" if (target.exists() and (not prev_entry or prev_entry.get("status") == "generated")) else (prev_entry.get("status") or "pending")
+        docs.append({
+            "key": key,
+            "number": number,
+            "label": label,
+            "filename": fname,
+            "status": status,
+            "reason": prev_entry.get("reason") or "",
+            "size_bytes": sz_b,
+            "size_label": sz_lbl,
+        })
+
+    zip_filename = f"{safe_code}_VIT_Course_Documents.zip"
+    zip_b, zip_lbl = _file_size_info(EXPORTS_DIR / zip_filename)
+
+    return {
+        "course_id": str(course.id),
+        "course_code": course.course_code or safe_code,
+        "course_name": course.course_name,
+        "semester": course.semester,
+        "department": course.department,
+        "approved_sections_count": approved_all,
+        "total_sections_count": max(total_all, len(sections)),
+        "aap_approved_count": approved_aap,
+        "aap_total_count": total_aap,
+        "documents": docs,
+        "zip_filename": zip_filename,
+        "zip_size_bytes": zip_b or 0,
+        "zip_size_label": zip_lbl,
+    }
+
+
 @router.post("/{course_id}/documents/job")
 def start_document_generation_job_endpoint(
     course_id: uuid.UUID,
     doc_type: str = "all",
+    only: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Starts asynchronous background generation of course document(s). Returns job_id immediately."""
+    from app.services.export_service import DOCUMENT_SPECS
+
     _assert_owns_course(db, course_id, user)
-    job = start_document_job(course_id=course_id, user_id=user.id, doc_type=doc_type)
+    only_keys = None
+    if only:
+        only_keys = [k.strip() for k in only.split(",") if k.strip()]
+        valid = {s[0] for s in DOCUMENT_SPECS}
+        bad = [k for k in only_keys if k not in valid]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Unknown document type(s): {', '.join(bad)}")
+    job = start_document_job(course_id=course_id, user_id=user.id, doc_type=doc_type, only=only_keys)
     return job.to_dict()
 
 

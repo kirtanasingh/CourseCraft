@@ -29,6 +29,7 @@ from app.models.aap_section import AAPSection
 from app.models.question_paper import QuestionPaper
 from app.services.assembly_service import build_context_from_db, build_bundle_inputs
 from app.services.export_service import (
+    DOCUMENT_SPECS,
     generate_aap_docx,
     generate_handbook_docx,
     generate_detailed_syllabus_docx,
@@ -36,6 +37,7 @@ from app.services.export_service import (
     generate_question_paper_docx,
     generate_course_documents_bundle,
     describe_generation_error,
+    format_file_size,
     _safe_code,
 )
 from app.services.analytics_service import log_activity_event
@@ -49,18 +51,46 @@ class DocumentJobInfo:
     course_id: str
     user_id: str
     doc_type: str  # "all" or specific doc_key
-    status: str    # "queued" | "generating" | "complete" | "partial" | "failed"
+    status: str    # "queued" | "generating" | "complete" | "partial" | "success" | "failed"
     progress: int  # 0 to 100
     current_message: str
+    course_code: Optional[str] = None
+    course_name: Optional[str] = None
     files: Dict[str, str] = field(default_factory=dict)
     errors: Dict[str, str] = field(default_factory=dict)
     documents: List[Dict[str, Any]] = field(default_factory=list)
+    steps: List[Dict[str, Any]] = field(default_factory=list)
     zip_filename: Optional[str] = None
+    zip_size_bytes: int = 0
+    zip_size_label: str = "—"
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+def _initial_assembly_steps() -> List[Dict[str, Any]]:
+    steps = [
+        {
+            "key": key,
+            "label": f"Generating {label}",
+            "sub": f"Document {number} of {len(DOCUMENT_SPECS)}",
+            "status": "pending",
+            "reason": "",
+        }
+        for key, number, _suffix, label in DOCUMENT_SPECS
+    ]
+    steps.append(
+        {
+            "key": "zip",
+            "label": "Packaging course ZIP bundle",
+            "sub": "Bundling all generated DOCX files for download",
+            "status": "pending",
+            "reason": "",
+        }
+    )
+    return steps
 
 
 # In-memory registry with lock
@@ -77,12 +107,14 @@ def start_document_job(
     course_id: uuid.UUID,
     user_id: uuid.UUID,
     doc_type: str = "all",
+    only: Optional[List[str]] = None,
 ) -> DocumentJobInfo:
     with _JOBS_LOCK:
         # Check if there is an active job for this course
-        for existing in _JOBS.values():
-            if existing.course_id == str(course_id) and existing.doc_type == doc_type and existing.status in ("queued", "generating"):
-                return existing
+        if not only:
+            for existing in _JOBS.values():
+                if existing.course_id == str(course_id) and existing.doc_type == doc_type and existing.status in ("queued", "generating"):
+                    return existing
 
         job_id = str(uuid.uuid4())
         job = DocumentJobInfo(
@@ -93,13 +125,14 @@ def start_document_job(
             status="queued",
             progress=0,
             current_message="Job queued for processing...",
+            steps=_initial_assembly_steps() if doc_type == "all" else [],
         )
         _JOBS[job_id] = job
 
     # Launch background thread
     thread = threading.Thread(
         target=_run_generation_worker,
-        args=(job_id, course_id, user_id, doc_type),
+        args=(job_id, course_id, user_id, doc_type, only),
         daemon=True,
     )
     thread.start()
@@ -111,6 +144,7 @@ def _run_generation_worker(
     course_id: uuid.UUID,
     user_id: uuid.UUID,
     doc_type: str,
+    only: Optional[List[str]] = None,
 ) -> None:
     db: Session = SessionLocal()
     try:
@@ -130,15 +164,45 @@ def _run_generation_worker(
                 job.completed_at = datetime.now(timezone.utc).isoformat()
             return
 
+        with _JOBS_LOCK:
+            job.course_code = course.course_code or ""
+            job.course_name = course.course_name or ""
+
         context, paper_dict, audit_dict = build_bundle_inputs(db, course)
 
         if doc_type == "all":
             with _JOBS_LOCK:
-                job.progress = 20
-                job.current_message = "Generating the 5 course documents (AAP, Handbook, Detailed Syllabus, Audit, Question Paper)..."
+                job.progress = 10
+                job.current_message = f"Preparing bundle for {course.course_code or course.course_name}..."
 
-            # One pass only: the bundle generates every document, isolates failures and builds the ZIP.
-            bundle_res = generate_course_documents_bundle(context, paper_dict, audit_dict)
+            step_weights = {"aap": 22, "handbook": 38, "detailed_syllabus": 54, "audit": 70, "question_paper": 85, "zip": 96}
+
+            def _on_progress(step_key: str, state: str, payload: Dict[str, Any]) -> None:
+                with _JOBS_LOCK:
+                    j = _JOBS.get(job_id)
+                    if not j:
+                        return
+                    for st in j.steps:
+                        if st["key"] == step_key:
+                            st["status"] = state
+                            if payload.get("reason"):
+                                st["reason"] = payload["reason"]
+                            elif state == "completed":
+                                st["reason"] = ""
+                            if payload.get("filename"):
+                                st["sub"] = payload["filename"]
+                    if state == "active":
+                        j.current_message = f"Running {step_key.replace('_', ' ')}..."
+                    elif step_key in step_weights and state in ("completed", "failed"):
+                        j.progress = max(j.progress, step_weights[step_key])
+
+            bundle_res = generate_course_documents_bundle(
+                context,
+                paper_dict,
+                audit_dict,
+                only=only,
+                progress_callback=_on_progress,
+            )
             zip_filename = Path(bundle_res["zip_path"]).name
 
             with _JOBS_LOCK:
@@ -147,6 +211,8 @@ def _run_generation_worker(
                 job.errors = bundle_res.get("errors", {})
                 job.documents = bundle_res.get("documents", [])
                 job.zip_filename = zip_filename
+                job.zip_size_bytes = int(bundle_res.get("zip_size_bytes") or 0)
+                job.zip_size_label = str(bundle_res.get("zip_size_label") or format_file_size(job.zip_size_bytes))
                 job.status = bundle_res["status"]
                 job.completed_at = datetime.now(timezone.utc).isoformat()
                 if job.status == "success":
@@ -200,6 +266,10 @@ def _run_generation_worker(
             job = _JOBS.get(job_id)
             if job:
                 job.status = "failed"
+                for st in job.steps:
+                    if st.get("status") == "active":
+                        st["status"] = "failed"
+                        st["reason"] = str(e) or type(e).__name__
                 job.current_message = (
                     "The documents could not be generated because of an unexpected problem. "
                     "It has been logged on the server; please try again."

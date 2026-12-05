@@ -288,11 +288,32 @@ def build_generation_notes(course_code: str, course_name: str, documents: List[D
     return "\n".join(lines)
 
 
+def format_file_size(size_bytes: Optional[int]) -> str:
+    if not size_bytes or size_bytes <= 0:
+        return "—"
+    if size_bytes < 1024:
+        return f"{size_bytes} B"
+    if size_bytes < 1024 * 1024:
+        return f"{round(size_bytes / 1024)} KB"
+    return f"{size_bytes / (1024 * 1024):.1f} MB"
+
+
+def _file_size_info(path: Path) -> Tuple[Optional[int], str]:
+    try:
+        if path.exists() and path.is_file():
+            sz = int(path.stat().st_size)
+            return sz, format_file_size(sz)
+    except OSError:
+        pass
+    return None, "—"
+
+
 def generate_course_documents_bundle(
     context: Dict[str, Any],
     paper_data: Optional[Dict[str, Any]] = None,
     audit_data: Optional[Dict[str, Any]] = None,
     only: Optional[List[str]] = None,
+    progress_callback: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Generates the 5 course documents with independent fault-tolerance and packages the
     successful ones into a ZIP (plus GENERATION_NOTES.txt only when something failed).
@@ -373,7 +394,13 @@ def generate_course_documents_bundle(
         entry: Dict[str, Any] = {
             "key": key, "number": number, "label": label, "filename": filename,
             "status": "failed", "reason": "", "error_type": None,
+            "size_bytes": None, "size_label": "—",
         }
+        if progress_callback:
+            try:
+                progress_callback(key, "active", dict(entry))
+            except Exception:
+                pass
 
         if key == "question_paper" and not has_approved_paper:
             entry["status"] = "Not created: create and approve a paper in Question Paper Studio"
@@ -385,6 +412,11 @@ def generate_course_documents_bundle(
                 except OSError:
                     pass
             documents.append(entry)
+            if progress_callback:
+                try:
+                    progress_callback(key, "failed", dict(entry))
+                except Exception:
+                    pass
             continue
 
         if key in selected:
@@ -396,6 +428,9 @@ def generate_course_documents_bundle(
             try:
                 doc_path = runners[key]()
                 entry["status"] = "generated"
+                sz_b, sz_lbl = _file_size_info(Path(doc_path))
+                entry["size_bytes"] = sz_b
+                entry["size_label"] = sz_lbl
                 successful_files[key] = doc_path
             except Exception as e:
                 _log_generation_failure(key, e)
@@ -407,12 +442,26 @@ def generate_course_documents_bundle(
             prev = previous.get(key)
             if target.exists() and (not prev or prev.get("status") == "generated"):
                 entry["status"] = "generated"
+                sz_b, sz_lbl = _file_size_info(target)
+                entry["size_bytes"] = sz_b
+                entry["size_label"] = sz_lbl
                 successful_files[key] = str(target)
             else:
                 entry["reason"] = (prev or {}).get("reason") or f"The {label} has not been generated yet."
                 entry["error_type"] = (prev or {}).get("error_type")
                 errors[key] = entry["reason"]
         documents.append(entry)
+        if progress_callback:
+            try:
+                progress_callback(key, "completed" if entry["status"] == "generated" else "failed", dict(entry))
+            except Exception:
+                pass
+
+    if progress_callback:
+        try:
+            progress_callback("zip", "active", {"filename": f"{code}_VIT_Course_Documents.zip"})
+        except Exception:
+            pass
 
     zip_path = EXPORTS_DIR / f"{code}_VIT_Course_Documents.zip"
     failed_docs = [d for d in documents if d["status"] != "generated"]
@@ -424,11 +473,26 @@ def generate_course_documents_bundle(
         if failed_docs:
             zf.writestr(NOTES_FILENAME, build_generation_notes(code, course_name, documents))
 
+    zip_size_bytes, zip_size_label = _file_size_info(zip_path)
+    if progress_callback:
+        try:
+            progress_callback(
+                "zip",
+                "completed" if successful_files else "failed",
+                {"filename": zip_path.name, "size_bytes": zip_size_bytes, "size_label": zip_size_label},
+            )
+        except Exception:
+            pass
+
     summary = {
         "course_code": code,
+        "course_name": course_name,
         "total_requested": len(documents),
         "total_succeeded": len(successful_files),
         "total_failed": len(failed_docs),
+        "zip_filename": zip_path.name,
+        "zip_size_bytes": zip_size_bytes,
+        "zip_size_label": zip_size_label,
     }
     try:
         _summary_path(code).write_text(json.dumps({"documents": documents, **summary}, indent=2), encoding="utf-8")
@@ -437,6 +501,9 @@ def generate_course_documents_bundle(
 
     return {
         "zip_path": str(zip_path),
+        "zip_filename": zip_path.name,
+        "zip_size_bytes": zip_size_bytes or 0,
+        "zip_size_label": zip_size_label,
         "files": successful_files,
         "successful_files": successful_files,
         "errors": errors,

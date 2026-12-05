@@ -767,21 +767,53 @@ export interface DocumentSummaryItem {
   number: number;
   label: string;
   filename: string;
-  status: "generated" | "failed";
+  status: "generated" | "failed" | "pending" | string;
   reason: string;
   error_type?: string | null;
+  size_bytes?: number | null;
+  size_label?: string;
+}
+
+export interface AssemblyStepItem {
+  key: string;
+  label: string;
+  sub: string;
+  status: "pending" | "active" | "completed" | "failed";
+  reason?: string;
+}
+
+export interface AssemblyPreviewResponse {
+  course_id: string;
+  course_code: string;
+  course_name: string;
+  semester?: string | null;
+  department?: string | null;
+  approved_sections_count: number;
+  total_sections_count: number;
+  aap_approved_count: number;
+  aap_total_count: number;
+  documents: DocumentSummaryItem[];
+  zip_filename: string;
+  zip_size_bytes: number;
+  zip_size_label: string;
 }
 
 export interface DocumentJobResponse {
   job_id: string;
   course_id: string;
+  doc_type?: string;
   status: "queued" | "generating" | "complete" | "success" | "partial" | "failed";
   progress: number;
   current_message: string;
+  course_code?: string | null;
+  course_name?: string | null;
   files: Record<string, string>;
   errors: Record<string, string>;
   documents?: DocumentSummaryItem[];
+  steps?: AssemblyStepItem[];
   zip_filename?: string;
+  zip_size_bytes?: number;
+  zip_size_label?: string;
 }
 
 export interface BundleGenerationResponse {
@@ -792,6 +824,8 @@ export interface BundleGenerationResponse {
   documents: DocumentSummaryItem[];
   summary: { total_requested: number; total_succeeded: number; total_failed: number };
   zip_filename: string;
+  zip_size_bytes?: number;
+  zip_size_label?: string;
 }
 
 export const courseDocumentsApi = {
@@ -800,9 +834,14 @@ export const courseDocumentsApi = {
       method: "GET",
     }),
 
-  startJob: (courseId: string, docType = "all") =>
+  getAssemblyPreview: (courseId: string) =>
+    authorizedRequest<AssemblyPreviewResponse>(`/api/generate/${encodeURIComponent(courseId)}/documents/assembly-preview`, {
+      method: "GET",
+    }),
+
+  startJob: (courseId: string, docType = "all", only?: string[]) =>
     authorizedRequest<DocumentJobResponse>(
-      `/api/generate/${encodeURIComponent(courseId)}/documents/job?doc_type=${encodeURIComponent(docType)}`,
+      `/api/generate/${encodeURIComponent(courseId)}/documents/job?doc_type=${encodeURIComponent(docType)}${only && only.length ? `&only=${encodeURIComponent(only.join(","))}` : ""}`,
       { method: "POST" }
     ),
 

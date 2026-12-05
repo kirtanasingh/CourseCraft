@@ -80,12 +80,14 @@ def _bootstrap_test_tables():
 
 def _truncate_all_test_tables() -> None:
     assert_test_database_guard(engine)
-    table_names = [t.name for t in Base.metadata.sorted_tables if t.name != "alembic_version"]
-    if not table_names:
+    # Delete child-first in reverse topological FK order instead of TRUNCATE
+    # so idle pooler read transactions never block on ACCESS EXCLUSIVE locks.
+    reversed_tables = [t.name for t in reversed(Base.metadata.sorted_tables) if t.name != "alembic_version"]
+    if not reversed_tables:
         return
-    quoted = ", ".join(f'"{t}"' for t in table_names)
     with engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
+        for tname in reversed_tables:
+            conn.execute(text(f'DELETE FROM "{tname}"'))
 
 
 @pytest.fixture(autouse=True)

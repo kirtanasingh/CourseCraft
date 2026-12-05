@@ -67,10 +67,10 @@ const statusLabelMap: Record<SectionStatus, string> = {
 };
 
 const courseData = {
-  name: "Data Structures and Algorithms",
-  code: "CS301",
-  semester: "Semester 5",
-  program: "B.Tech in Computer Engineering",
+  name: "Course Details",
+  code: "COURSE",
+  semester: "Selected Semester",
+  program: "Degree Program",
 };
 
 export function CourseDetailScreen() {
