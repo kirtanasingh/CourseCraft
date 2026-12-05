@@ -98,6 +98,30 @@ def _load_structure_courses(confirmed_structure_facts: Dict[str, Any]) -> Dict[s
         return {}
 
 
+def _expand_domain_keywords(title: str, modules: Optional[List[Dict[str, Any]]] = None) -> set[str]:
+    blob_parts = [str(title or "")]
+    for m in (modules or []):
+        if isinstance(m, dict):
+            blob_parts.append(str(m.get("title") or m.get("module_name") or ""))
+            blob_parts.append(str(m.get("content") or ""))
+            blob_parts.extend(str(t) for t in (m.get("topics") or []))
+    blob = " ".join(blob_parts).lower()
+    words = {w for w in re.findall(r"[a-z]{4,}", blob)}
+
+    # Concept-cluster expansions for curriculum prerequisite/future affinity scoring
+    if any(k in blob for k in ("probabil", "bayesian", "markov", "graphical model", "inference", "hidden markov", "statistical")):
+        words.update({"mathematics", "probability", "machine", "learning", "data", "structure", "analysis", "python", "artificial", "intelligence", "deep", "recommendation", "natural", "language", "computing"})
+    elif any(k in blob for k in ("machine learning", "deep learning", "neural", "natural language", "artificial intelligence")):
+        words.update({"mathematics", "data", "structure", "python", "mining", "analytics", "probabilistic", "graphical"})
+    elif any(k in blob for k in ("security", "hacking", "malware", "forensic", "crypt")):
+        words.update({"network", "networking", "operating", "system", "web", "security", "hardware"})
+    elif any(k in blob for k in ("iot", "embedded", "sensor", "edge")):
+        words.update({"hardware", "microprocessor", "network", "networking", "operating", "system", "logic"})
+    elif any(k in blob for k in ("data", "database", "warehousing", "mining", "analytics", "big data")):
+        words.update({"database", "data", "structure", "python", "algorithm"})
+    return words
+
+
 def resolve_prereq_and_future_rows(
     confirmed_structure_facts: Dict[str, Any],
     approved_ds_content: Dict[str, Any],
@@ -233,22 +257,38 @@ def resolve_prereq_and_future_rows(
         }]
     else:
         prereq_rows = _build_rows("prerequisites", "prerequisites")
-        # If empty for sem > 1, derive relevant earlier-semester courses from structure PDF index
+        # If empty for sem > 1, derive relevant foundational/earlier-semester courses from structure PDF index + DS topics
         if not prereq_rows and struct_courses and sem_num and sem_num > 1:
-            q_words = {w for w in re.findall(r"[a-z]{4,}", c_title.lower())}
-            scored_earlier: List[Tuple[int, int, Dict[str, Any]]] = []
+            q_words = _expand_domain_keywords(c_title, approved_ds_content.get("modules"))
+            scored_earlier: List[Tuple[int, int, int, Dict[str, Any]]] = []
             for sc in struct_courses.values():
                 s_sem = sc.get("preferred_semester")
                 sc_code = str(sc.get("code") or "").upper()
-                if not isinstance(s_sem, int) or s_sem >= sem_num or sc_code.endswith("P"):
+                if not sc_code or sc_code == c_code or sc_code.endswith("P"):
                     continue
-                same_v = 1 if (c_vertical and str(sc.get("vertical") or "").upper() == c_vertical) else 0
+                if not isinstance(s_sem, int):
+                    continue
+                sc_vert = str(sc.get("vertical") or "").upper()
+                # Allow strictly earlier semesters (preferred), OR same-semester foundational PC_PCC core (e.g. PCIT15T ML for Sem 5+ electives)
+                is_strictly_earlier = s_sem < sem_num
+                is_same_sem_core = (s_sem == sem_num and sem_num >= 5 and sc_vert in ("PC_PCC", "PC_PEC") and sc_code != c_code)
+                if not (is_strictly_earlier or is_same_sem_core):
+                    continue
+                same_v = 1 if (c_vertical and sc_vert == c_vertical) else 0
+                is_core = 1 if sc_vert in ("PC_PCC", "BSC", "SC_VSEC") else 0
                 t_words = {w for w in re.findall(r"[a-z]{4,}", str(sc.get("title") or "").lower())}
                 kw_hits = len(q_words & t_words)
-                if same_v or kw_hits > 0:
-                    scored_earlier.append((kw_hits * 3 + same_v, -s_sem, sc))
-            scored_earlier.sort(key=lambda x: (-x[0], x[1], x[2].get("code", "")))
-            for _, _, sc in scored_earlier[:3]:
+                # Prefer courses matching domain keywords or foundational STEM/core courses
+                if kw_hits > 0 or (is_strictly_earlier and same_v):
+                    # High score for exact domain match + earlier/core standing
+                    score = kw_hits * 4 + (2 if is_strictly_earlier else 0) + is_core + same_v
+                    # Bonus for directly named foundational subjects (Machine Learning, Data Structures, Math, Python)
+                    sc_low = str(sc.get("title") or "").lower()
+                    if any(key in sc_low for key in ("machine learning", "data structure", "mathematics", "python", "artificial intelligence")):
+                        score += 3
+                    scored_earlier.append((score, 1 if is_strictly_earlier else 0, -s_sem, sc))
+            scored_earlier.sort(key=lambda x: (-x[0], -x[1], x[2], x[3].get("code", "")))
+            for _, _, _, sc in scored_earlier[:3]:
                 prereq_rows.append({
                     "code": sc["code"],
                     "course_name": f"{sc['code']} ({sc['title']})",
@@ -276,7 +316,7 @@ def resolve_prereq_and_future_rows(
             })
 
     if struct_courses:
-        q_words = {w for w in re.findall(r"[a-z]{4,}", c_title.lower())}
+        q_words = _expand_domain_keywords(c_title, approved_ds_content.get("modules"))
         later_candidates: List[Tuple[int, int, Dict[str, Any]]] = []
         for sc in struct_courses.values():
             sc_code = str(sc.get("code") or "").upper()
@@ -295,11 +335,8 @@ def resolve_prereq_and_future_rows(
                 continue
             t_words = {w for w in re.findall(r"[a-z]{4,}", str(sc.get("title") or "").lower())}
             kw_hits = len(q_words & t_words)
-            if same_vert:
-                score = 10 + kw_hits * 3 + (1 if not sc_code.endswith("P") else 0)
-                later_candidates.append((score, int(sc_sem or 9), sc))
-            elif is_later_sem and kw_hits >= 2:
-                score = kw_hits * 3 + (1 if not sc_code.endswith("P") else 0)
+            if same_vert or (is_later_sem and kw_hits >= 2):
+                score = (10 if same_vert else 0) + kw_hits * 5 + (2 if is_later_sem else 0) + (1 if not sc_code.endswith("P") else 0)
                 later_candidates.append((score, int(sc_sem or 9), sc))
         later_candidates.sort(key=lambda x: (-x[0], x[1], x[2].get("code", "")))
         for _, _, sc in later_candidates[:4]:
@@ -643,15 +680,42 @@ def hydrate_aap_context_deterministically(
     theory_credits = sf_course.get("credits")
     practical_credits = (sf_lab or {}).get("credits") if sf_lab else None
 
-    modules = copy.deepcopy(approved_ds_content.get("modules") or [])
+    from app.services.detailed_syllabus_agents import (
+        ensure_module_topics_and_content,
+        generate_suggested_practicals,
+    )
+    from app.services.detailed_syllabus_parser import validate_and_propose_module_hours
+
+    raw_modules = copy.deepcopy(approved_ds_content.get("modules") or [])
+    modules = ensure_module_topics_and_content(
+        raw_modules,
+        course_name=c_name,
+        course_code=c_code,
+        allow_llm=False,
+    )
+    if theory_hrs > 0 and modules:
+        hrs_check = validate_and_propose_module_hours(modules, theory_hrs)
+        if not hrs_check.get("valid") and hrs_check.get("proposed_modules"):
+            modules = hrs_check["proposed_modules"]
+
     cos = copy.deepcopy(approved_ds_content.get("course_outcomes") or [])
     los = copy.deepcopy(approved_ds_content.get("learning_outcomes") or [])
     annexure = copy.deepcopy(approved_ds_content.get("assessment_criteria") or [])
     objectives = copy.deepcopy(approved_ds_content.get("objectives") or [])
 
-    derived_mappings = build_verbatim_derived_mappings_from_approved_ds(approved_ds_content)
-    prereq_rows, future_rows = resolve_prereq_and_future_rows(confirmed_structure_facts, approved_ds_content)
-    weekly_plan = build_weekly_lecture_and_lab_plan(confirmed_structure_facts, approved_ds_content)
+    hydrated_ds_copy = dict(approved_ds_content)
+    hydrated_ds_copy["modules"] = modules
+    hydrated_ds_copy["practicals"] = generate_suggested_practicals(
+        modules,
+        course_name=c_name,
+        course_code=c_code,
+        existing_practicals=approved_ds_content.get("practicals") or [],
+        allow_llm=False,
+    )
+
+    derived_mappings = build_verbatim_derived_mappings_from_approved_ds(hydrated_ds_copy)
+    prereq_rows, future_rows = resolve_prereq_and_future_rows(confirmed_structure_facts, hydrated_ds_copy)
+    weekly_plan = build_weekly_lecture_and_lab_plan(confirmed_structure_facts, hydrated_ds_copy)
 
     # Faculty details (never invent; missing -> "Faculty to enter: ...")
     faculty_names = fac.get("faculty_names") or fac.get("faculty_name") or ctx.get("faculty_name") or ""
@@ -742,7 +806,7 @@ def hydrate_aap_context_deterministically(
     ctx["weekly_plan"] = weekly_plan
     ctx["lesson_plan"] = weekly_plan["weekly_lectures"]
     ctx["lab_practicals"] = weekly_plan["weekly_labs"]
-    ctx["practicals"] = approved_ds_content.get("practicals") or weekly_plan["weekly_labs"]
+    ctx["practicals"] = hydrated_ds_copy["practicals"] or weekly_plan["weekly_labs"]
     # Merge verified book metadata from existing_context with approved DS books so Detailed Syllabus
     # and AAP display identical, hyperlinked verified books!
     def _merge_books_with_verified(ds_list: List[Any], verified_list: List[Any]) -> List[Any]:
@@ -810,6 +874,7 @@ def hydrate_aap_context_deterministically(
         "online_references": ctx["online_references"],
         "total_hours": ctx["total_hours"],
         "prerequisites": [r["course_name"] for r in prereq_rows],
+        "practicals": ctx["practicals"],
     }
     ctx["parsed_marking_scheme"] = {
         "total_marks": th_a.get("total") or pr_a.get("total"),

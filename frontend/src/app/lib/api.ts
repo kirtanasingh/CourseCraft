@@ -88,6 +88,8 @@ export type SectionResponse = {
   version: number;
   faculty_override: unknown;
   needs_review: boolean;
+  warnings?: string[];
+  faculty_only_warnings?: string[];
   updated_at: string | null;
 };
 
@@ -610,6 +612,7 @@ export interface DocumentSectionItem {
   approved: boolean;
   version: number;
   warnings: string[];
+  faculty_only_warnings?: string[];
   approved_by?: string | null;
   badge?: string | null;
   updated_at: string | null;

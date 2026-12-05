@@ -93,6 +93,255 @@ def _call_groq_json(prompt: str, *, allow_llm: bool = True, max_tokens: int = 18
         return None
 
 
+def _clean_generated_topics(raw_list: Any) -> List[str]:
+    from app.services.detailed_syllabus_parser import is_syllabus_metadata_line
+
+    out: List[str] = []
+    for t in (raw_list or []):
+        s = re.sub(r"^[\-\*\d\.\)\s]+", "", str(t or "")).strip(" .,:;")
+        if len(s) >= 4 and s.upper() != "NA" and not is_syllabus_metadata_line(s) and s not in out:
+            out.append(s)
+    return out
+
+
+def _deterministic_module_topics(module_title: str, course_name: str) -> List[str]:
+    """Generate clean subtopics from module title and course domain when syllabus omits topic lines."""
+    mt = re.sub(r"\s+", " ", (module_title or "").strip())
+    cn = re.sub(r"\s+", " ", (course_name or "").strip())
+    low_m = mt.lower()
+    low_c = cn.lower()
+
+    # Exact, non-generic breakdown keyed by common engineering syllabus phrases & course context
+    topics: List[str] = []
+    if "probability" in low_m and "graph" in low_m:
+        topics = [
+            "Sample space, random variables, joint and conditional probability distributions",
+            "Bayes' theorem, chain rule, marginalization, and conditional independence",
+            "Directed and undirected graph fundamentals: paths, trails, cliques, and DAGs",
+            "Representation of dependencies using graphical structures",
+        ]
+    elif "bayesian network" in low_m:
+        topics = [
+            "Directed acyclic graphs (DAGs) and local Conditional Probability Distributions (CPDs)",
+            "D-separation, Markov blanket, and factorization in Bayesian Networks",
+            "Exact inference via Variable Elimination and Clique Tree Propagation",
+            "Approximate inference using ancestral, rejection, and Gibbs sampling",
+        ]
+    elif "markov network" in low_m or "markov random" in low_m:
+        topics = [
+            "Undirected graphical models, clique potentials, and Gibbs distributions",
+            "Pairwise and factor graph representations and log-linear models",
+            "Global, local, and pairwise Markov properties (Hammersley-Clifford theorem)",
+            "Exact and loopy Belief Propagation for inference on Markov Networks",
+        ]
+    elif "hidden markov" in low_m or "hmm" in low_m:
+        topics = [
+            "Markov chains, hidden states, observation emission and transition probabilities",
+            "Filtering and smoothing with the Forward-Backward algorithm",
+            "Most probable state sequence decoding using the Viterbi algorithm",
+            "Unsupervised parameter estimation via Expectation-Maximization (Baum-Welch)",
+        ]
+    elif ("learning" in low_m and ("action" in low_m or "decision" in low_m)) or "decision" in low_m:
+        topics = [
+            "Maximum Likelihood (MLE) and Bayesian parameter estimation with complete and incomplete data",
+            "Structure learning: score-based search and constraint-based independence tests",
+            "Influence diagrams: chance, decision, and utility nodes and expected utility",
+            "Policy evaluation and Sequential Decision Problems / Markov Decision Processes",
+        ]
+    elif "application" in low_m:
+        domain_hint = f" in {cn}" if cn else ""
+        topics = [
+            f"Computer vision and image segmentation applications{domain_hint}",
+            f"Natural language processing and sequence tagging applications{domain_hint}",
+            f"Bioinformatics and gene regulatory network modeling{domain_hint}",
+            f"Medical diagnosis, risk assessment, and end-to-end case studies{domain_hint}",
+        ]
+    else:
+        # Generic-free combinatorial subtopic breakdown grounded strictly in `module_title` & `course_name`
+        chunks = [
+            re.sub(r"^\b(introduction to|fundamentals of|overview of|advanced)\b\s*", "", p, flags=re.IGNORECASE).strip()
+            for p in re.split(r"\s*(?:&|,|/|\band\b)\s*", mt, flags=re.IGNORECASE)
+            if p.strip()
+        ]
+        head = chunks[0] if chunks else mt
+        tail = chunks[1] if len(chunks) > 1 else head
+        topics = [
+            f"Core principles, formal definitions, and mathematical basis of {head}",
+            f"Models, algorithms, and design techniques for {tail}",
+            f"Analytical comparison, complexity, and trade-offs in {mt}",
+            f"Applied workflows and problem solving with {mt}" + (f" for {cn}" if cn else ""),
+        ]
+    return topics[:6]
+
+
+def ensure_module_topics_and_content(
+    modules: List[Dict[str, Any]],
+    *,
+    course_name: str = "",
+    course_code: str = "",
+    allow_llm: bool = True,
+) -> List[Dict[str, Any]]:
+    """
+    Guarantee every module has non-empty clean topic text:
+    - Always scrubs document headers/footers/course-code banners first.
+    - When a module lacks topic text (uploaded syllabus gave titles/hours only),
+      generates module topics from the module title + course context and marks
+      `topics_status = "generated - review"`.
+    """
+    from app.services.detailed_syllabus_parser import is_syllabus_metadata_line, sanitize_module_text, _split_topics
+
+    cleaned_in: List[Dict[str, Any]] = []
+    need_gen_indices: List[int] = []
+
+    for idx, mod in enumerate(modules or []):
+        mc = dict(mod)
+        m_no = int(mc.get("module_no") or mc.get("module_number") or (idx + 1))
+        mc["module_no"] = m_no
+        title = str(mc.get("title") or mc.get("module_name") or f"Module {m_no}").strip()
+        mc["title"] = title
+
+        raw_c = sanitize_module_text(str(mc.get("content") or ""))
+        raw_topics = [
+            sanitize_module_text(str(t))
+            for t in (mc.get("topics") or [])
+            if str(t or "").strip() and not is_syllabus_metadata_line(str(t))
+        ]
+        clean_topics = [t for t in raw_topics if t and t.upper() != "NA"]
+        if not clean_topics and raw_c and raw_c.upper() != "NA":
+            clean_topics = _split_topics(raw_c)
+
+        if clean_topics:
+            mc["topics"] = clean_topics
+            mc["content"] = "; ".join(clean_topics) if (not raw_c or raw_c.upper() == "NA") else raw_c
+            mc.setdefault("topics_status", "from_syllabus")
+        else:
+            mc["topics"] = []
+            mc["content"] = ""
+            need_gen_indices.append(idx)
+        cleaned_in.append(mc)
+
+    if need_gen_indices:
+        llm_topics_by_no: Dict[int, List[str]] = {}
+        if allow_llm:
+            missing_list = [
+                {
+                    "module_no": cleaned_in[i]["module_no"],
+                    "title": cleaned_in[i]["title"],
+                    "hours": cleaned_in[i].get("hours"),
+                }
+                for i in need_gen_indices
+            ]
+            prompt = (
+                f"Generate 4-5 concise university syllabus subtopics for each module of '{course_name or course_code}'.\n"
+                f"Modules missing topics: {json.dumps(missing_list)}\n"
+                "Rules: subtopics must stay strictly within each module's title and course subject; no headers/course codes/NA.\n"
+                'Return JSON: {"modules": [{"module_no": 1, "topics": ["...", "..."]}]}'
+            )
+            data = _call_groq_json(prompt, allow_llm=True, max_tokens=1400)
+            if isinstance(data, dict):
+                for item in (data.get("modules") or []):
+                    if isinstance(item, dict) and item.get("module_no") is not None:
+                        tlist = _clean_generated_topics(item.get("topics"))
+                        if tlist:
+                            llm_topics_by_no[int(item["module_no"])] = tlist
+
+        for i in need_gen_indices:
+            mc = cleaned_in[i]
+            m_no = int(mc["module_no"])
+            tlist = llm_topics_by_no.get(m_no) or _deterministic_module_topics(mc["title"], course_name)
+            mc["topics"] = tlist
+            mc["content"] = "; ".join(tlist)
+            mc["topics_status"] = "generated - review"
+
+    return cleaned_in
+
+
+def generate_suggested_practicals(
+    modules: List[Dict[str, Any]],
+    *,
+    course_name: str = "",
+    course_code: str = "",
+    existing_practicals: Optional[List[Dict[str, Any]]] = None,
+    allow_llm: bool = True,
+) -> List[Dict[str, Any]]:
+    """
+    If `existing_practicals` has valid non-empty items, normalize & return them.
+    Otherwise generate 6-8 domain-grounded lab practical titles mapped across the modules,
+    marked `status = "suggested"`.
+    """
+    kept: List[Dict[str, Any]] = []
+    for p in (existing_practicals or []):
+        if isinstance(p, dict):
+            title = str(p.get("title") or p.get("experiment_name") or p.get("topic") or "").strip()
+        else:
+            title = str(p or "").strip()
+        if title and title.upper() != "NA":
+            kept.append({
+                "sr_no": len(kept) + 1,
+                "title": title,
+                "topic": title,
+                "module_no": (p.get("module_no") if isinstance(p, dict) else None),
+                "status": (p.get("status") if isinstance(p, dict) and p.get("status") else "from_syllabus"),
+            })
+    if kept:
+        return kept
+
+    mods = modules or []
+    target = max(6, min(8, len(mods) + 1 if mods else 6))
+    generated: List[Dict[str, Any]] = []
+
+    if allow_llm and mods:
+        mod_ctx = [
+            {
+                "module_no": m.get("module_no"),
+                "title": m.get("title"),
+                "topics": (m.get("topics") or [])[:4],
+            }
+            for m in mods
+        ]
+        prompt = (
+            f"Suggest {target} hands-on laboratory practicals for course '{course_code} {course_name}' "
+            f"covering at least one practical per syllabus module.\nModules: {json.dumps(mod_ctx)}\n"
+            'Return JSON: {"practicals": [{"sr_no": 1, "title": "...", "module_no": 1}]}'
+        )
+        data = _call_groq_json(prompt, allow_llm=True, max_tokens=1000)
+        if isinstance(data, dict):
+            for idx, item in enumerate((data.get("practicals") or [])[:8], start=1):
+                if isinstance(item, dict) and str(item.get("title") or "").strip():
+                    t = str(item["title"]).strip()
+                    generated.append({
+                        "sr_no": len(generated) + 1,
+                        "title": t,
+                        "topic": t,
+                        "module_no": item.get("module_no") or ((idx - 1) % max(1, len(mods)) + 1),
+                        "status": "suggested",
+                    })
+
+    if not generated:
+        verbs = ["Implement and test", "Design and simulate", "Model and evaluate", "Build and analyze", "Develop and benchmark", "Apply and validate"]
+        idx = 0
+        # Ensure at least one practical per module, topped up to >= 6
+        base_mods = mods if mods else [{"module_no": i + 1, "title": f"{course_name or 'Core'} Topic {i + 1}", "topics": []} for i in range(6)]
+        while len(generated) < max(6, len(base_mods)) and len(generated) < 8:
+            m = base_mods[idx % len(base_mods)]
+            m_no = int(m.get("module_no") or ((idx % len(base_mods)) + 1))
+            m_title = str(m.get("title") or f"Module {m_no}").strip()
+            t_list = m.get("topics") or []
+            focus = str(t_list[idx // len(base_mods)]).strip() if (idx // len(base_mods)) < len(t_list) else (str(t_list[0]).strip() if t_list else m_title)
+            verb = verbs[idx % len(verbs)]
+            p_title = f"{verb} {focus} ({m_title}) [Suggested]" if course_name else f"{verb} {focus} [Suggested]"
+            generated.append({
+                "sr_no": len(generated) + 1,
+                "title": p_title,
+                "topic": p_title,
+                "module_no": m_no,
+                "status": "suggested",
+            })
+            idx += 1
+
+    return generated[:8]
+
+
 def _module_summary_text(modules: List[Dict[str, Any]]) -> str:
     parts = []
     for m in modules:
@@ -797,12 +1046,19 @@ def run_detailed_syllabus_agents(
         if progress_cb:
             progress_cb(pct, msg)
 
-    _step(10, "Locking confirmed Programme Structure facts and module hours...")
+    _step(10, "Locking confirmed Programme Structure facts, module topics, and hours...")
     header = build_header_from_confirmed_facts(
         confirmed_structure_facts,
         prerequisites_input=prerequisites_input,
         prerequisite_for_input=prerequisite_for_input,
         ksa_mapping=ksa_mapping,
+    )
+    c_info = confirmed_structure_facts.get("course") or {}
+    modules = ensure_module_topics_and_content(
+        modules,
+        course_name=str(c_info.get("title") or header.get("course_name") or ""),
+        course_code=str(c_info.get("code") or header.get("course_code") or ""),
+        allow_llm=allow_llm,
     )
 
     _step(25, "Generating Preamble and 3 Course Objectives...")
@@ -857,6 +1113,13 @@ def run_detailed_syllabus_agents(
         online_references or [],
         allow_network=allow_network,
     )
+    final_practicals = generate_suggested_practicals(
+        enriched_modules,
+        course_name=str(c_info.get("title") or header.get("course_name") or ""),
+        course_code=str(c_info.get("code") or header.get("course_code") or ""),
+        existing_practicals=practicals,
+        allow_llm=allow_llm,
+    )
 
     return {
         "source_type": "generated",
@@ -874,7 +1137,7 @@ def run_detailed_syllabus_agents(
         "reference_books": res_check["reference_books"],
         "online_references": res_check["online_references"],
         "dropped_resources": res_check["dropped"],
-        "practicals": practicals or [],
+        "practicals": final_practicals,
         "section_approvals": {
             "preamble": False,
             "objectives": False,

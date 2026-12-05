@@ -38,6 +38,7 @@ from app.services.document_schemas import DOCUMENT_TYPES, DOCUMENT_DISPLAY_NAMES
 from app.services.document_prefill_service import (
     prefill_document_sections,
     prefill_all_documents_batch,
+    compute_section_diagnostics,
     compute_section_warnings,
 )
 
@@ -69,7 +70,9 @@ def _to_doc_item(course_id: uuid.UUID, doc_type: str, section, meta: Optional[di
     meta = meta or {}
     title = meta.get("title") or section.section_key.replace("_", " ").title()
     desc = meta.get("description")
-    warns = compute_section_warnings(section.content)
+    diag = compute_section_diagnostics(section.content)
+    warns = diag["na_warnings"]
+    fac_warns = diag["faculty_only_warnings"]
     is_appr = (section.status == "approved" or bool(section.approved))
     approved_by = None
     badge = None
@@ -88,6 +91,7 @@ def _to_doc_item(course_id: uuid.UUID, doc_type: str, section, meta: Optional[di
         approved=is_appr,
         version=section.version,
         warnings=warns,
+        faculty_only_warnings=fac_warns,
         approved_by=approved_by,
         badge=badge,
         updated_at=getattr(section, "updated_at", None),

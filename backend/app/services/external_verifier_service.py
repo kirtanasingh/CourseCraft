@@ -871,7 +871,7 @@ def get_or_create_verified_context(
                     AAPSection.section_key == "verification_audit",
                     AAPSection.document_type == "aap",
                 ).first()
-                if sec and sec.content:
+                if sec and sec.content and not (isinstance(sec.content, list) and len(sec.content) == 0):
                     cached_data = sec.content
             except Exception as e:
                 logger.debug("DB cache check skipped: %s", e)
@@ -904,7 +904,21 @@ def get_or_create_verified_context(
 
     if not allow_network and not force_refresh:
         warm_verified_context_async(course_id, context)
-        return {}
+        return {
+            "_pending_verification": True,
+            "audit_trail": [
+                {
+                    "section": "all",
+                    "entity": "External Resource Verifier",
+                    "url": "",
+                    "status": "pending",
+                    "name_found": "no",
+                    "source": "app_pipeline",
+                    "kept": False,
+                    "reason": "Verification queued in background (allow_network=False during fast read); run verification/regenerate if live sources are not yet populated.",
+                }
+            ],
+        }
 
     # Fast deterministic path for automated test suites (course-agnostic — zero hardcoded ML lists)
     if os.environ.get("TESTING") == "1" and not force_refresh:
@@ -952,59 +966,170 @@ def get_or_create_verified_context(
     fac_det = context.get("faculty_details") or {}
 
     # 1 & 2. Strict Journal/Conference Research Papers (4.d, >=2 DS topics) & <=30-word Student Problem Statements (4.e)
-    papers, problem_stmts, paper_audits = fetch_and_verify_papers_strict(
-        course_name=course_name or course_code,
-        modules=can_mods,
-        existing_papers=context.get("research_papers") or [],
-        count=5,
-        allow_network=allow_network,
-        allow_llm=allow_llm,
-        fetch_fn=fetch_url,
-    )
-    all_audits.extend(paper_audits)
+    try:
+        papers, problem_stmts, paper_audits = fetch_and_verify_papers_strict(
+            course_name=course_name or course_code,
+            modules=can_mods,
+            existing_papers=context.get("research_papers") or [],
+            count=5,
+            allow_network=allow_network,
+            allow_llm=allow_llm,
+            fetch_fn=fetch_url,
+        )
+        all_audits.extend(paper_audits)
+        if not papers:
+            all_audits.append({
+                "section": "4.d/4.e",
+                "entity": "Research Papers & Problem Statements",
+                "url": "",
+                "status": "no candidates" if allow_network else "network_disabled",
+                "name_found": "no",
+                "source": "arxiv/crossref/semanticscholar",
+                "kept": False,
+                "reason": "No verified research papers passed strict course/topic checks" if allow_network else "Network verification disabled during generation",
+            })
+    except Exception as exc:
+        logger.warning("4.d/4.e paper verification failed for %s: %s", course_code, exc)
+        papers, problem_stmts = [], []
+        all_audits.append({
+            "section": "4.d/4.e",
+            "entity": "Research Papers & Problem Statements",
+            "url": "",
+            "status": "error",
+            "name_found": "no",
+            "source": "arxiv/crossref/semanticscholar",
+            "kept": False,
+            "reason": f"Verification error/timeout: {exc}",
+        })
 
     # 3. Books (4.a Textbooks, 4.b Reference Books, 4.c E-books) via OpenLibrary / GoogleBooks / Crossref
     raw_tbs = context.get("textbooks") or parsed_syl.get("textbooks") or []
     raw_refs = parsed_syl.get("references") or context.get("reference_books") or context.get("references") or []
     raw_ebs = context.get("ebooks") or context.get("e_books") or []
-    verified_tbs, verified_refs, verified_ebs, book_logs = verify_and_enrich_books(
-        raw_tbs,
-        raw_refs,
-        raw_ebs,
-        course_name=course_name or course_code,
-        modules=can_mods,
-        allow_network=allow_network,
-        allow_llm=allow_llm,
-        fetch_fn=fetch_url,
-    )
-    all_audits.extend(book_logs)
+    try:
+        verified_tbs, verified_refs, verified_ebs, book_logs = verify_and_enrich_books(
+            raw_tbs,
+            raw_refs,
+            raw_ebs,
+            course_name=course_name or course_code,
+            modules=can_mods,
+            allow_network=allow_network,
+            allow_llm=allow_llm,
+            fetch_fn=fetch_url,
+        )
+        all_audits.extend(book_logs)
+    except Exception as exc:
+        logger.warning("4.a-4.c book verification failed for %s: %s", course_code, exc)
+        verified_tbs, verified_refs, verified_ebs = [], [], []
+        all_audits.append({
+            "section": "4.a-4.c",
+            "entity": "Textbooks / Reference Books / E-books",
+            "url": "",
+            "status": "error",
+            "name_found": "no",
+            "source": "openlibrary/googlebooks/crossref",
+            "kept": False,
+            "reason": f"Book verification error/timeout: {exc}",
+        })
 
-    # 4. Course-grounded external discovery & HTTP 200 verification for 4.f – 4.p
-    sec4 = discover_and_verify_section4_entities(
-        course_name=course_name or course_code,
-        course_code=course_code,
-        modules=can_mods,
-        semester_duration=sem_dur,
-        faculty_details=fac_det,
-        allow_network=allow_network,
-        allow_llm=allow_llm,
-        fetch_fn=fetch_url,
-    )
-    all_audits.extend(sec4.get("logs") or [])
+    # 4. Course-grounded external discovery & HTTP 200 verification for 4.f - 4.p
+    try:
+        sec4 = discover_and_verify_section4_entities(
+            course_name=course_name or course_code,
+            course_code=course_code,
+            modules=can_mods,
+            semester_duration=sem_dur,
+            faculty_details=fac_det,
+            allow_network=allow_network,
+            allow_llm=allow_llm,
+            fetch_fn=fetch_url,
+        )
+        all_audits.extend(sec4.get("logs") or [])
+    except Exception as exc:
+        logger.warning("Section 4 entity discovery failed for %s: %s", course_code, exc)
+        sec4 = {}
+        all_audits.append({
+            "section": "4.f-4.p",
+            "entity": "Section 4 Web Discovery",
+            "url": "",
+            "status": "error",
+            "name_found": "no",
+            "source": "section4_verifier",
+            "kept": False,
+            "reason": f"Section 4 discovery error/timeout: {exc}",
+        })
 
     # 4b. Section 10.A University Teaching/Learning Activity Comparison (grounded + evidence-backed)
-    act_rows, act_logs = discover_and_verify_section10_comparisons(
-        course_name=course_name or course_code,
-        modules=can_mods,
-        existing_4k=sec4.get("top_university_courses") or [],
-        assignments=context.get("assignments") or parsed_syl.get("assignments") or [],
-        practicals=context.get("practicals") or context.get("practicals_list") or parsed_syl.get("practicals") or [],
-        pedagogical_activities=context.get("pedagogical_activities") or [],
-        allow_network=allow_network,
-        allow_llm=allow_llm,
-        fetch_fn=fetch_url,
-    )
-    all_audits.extend(act_logs)
+    try:
+        act_rows, act_logs = discover_and_verify_section10_comparisons(
+            course_name=course_name or course_code,
+            modules=can_mods,
+            existing_4k=sec4.get("top_university_courses") or [],
+            assignments=context.get("assignments") or parsed_syl.get("assignments") or [],
+            practicals=context.get("practicals") or context.get("practicals_list") or parsed_syl.get("practicals") or [],
+            pedagogical_activities=context.get("pedagogical_activities") or [],
+            allow_network=allow_network,
+            allow_llm=allow_llm,
+            fetch_fn=fetch_url,
+        )
+        all_audits.extend(act_logs)
+        if not act_rows:
+            all_audits.append({
+                "section": "10.A",
+                "entity": "University Activity Comparisons",
+                "url": "",
+                "status": "no candidates" if allow_network else "network_disabled",
+                "name_found": "no",
+                "source": "university_crawler",
+                "kept": False,
+                "reason": "No verified university activity comparisons matched evidence threshold" if allow_network else "Network verification disabled during generation",
+            })
+        elif not sec4.get("top_university_courses"):
+            seen_u: set[str] = set()
+            derived_4k: List[Dict[str, Any]] = []
+            for ar in act_rows:
+                u_url = str(ar.get("course_url") or ar.get("url") or "").strip()
+                u_name = str(ar.get("university") or "").strip()
+                c_title = str(ar.get("course_name") or "").strip()
+                if u_url and u_name and c_title and u_url not in seen_u:
+                    seen_u.add(u_url)
+                    derived_4k.append({
+                        "university": u_name,
+                        "course_name": c_title,
+                        "faculty": "--",
+                        "date_of_delivery": "--",
+                        "remarks": f"Verified via Section 10.A ({ar.get('activity', 'Course page')})",
+                        "url": u_url,
+                        "verified": True,
+                    })
+            if derived_4k:
+                sec4["top_university_courses"] = derived_4k
+    except Exception as exc:
+        logger.warning("Section 10.A discovery failed for %s: %s", course_code, exc)
+        act_rows, act_logs = [], []
+        all_audits.append({
+            "section": "10.A",
+            "entity": "University Activity Comparisons",
+            "url": "",
+            "status": "error",
+            "name_found": "no",
+            "source": "university_crawler",
+            "kept": False,
+            "reason": f"Section 10.A error/timeout: {exc}",
+        })
+
+    # Guarantee at least one explicit audit log entry (never bare empty [])
+    if not all_audits:
+        all_audits.append({
+            "section": "all",
+            "entity": course_name or course_code or "Verification Run",
+            "url": "",
+            "status": "no candidates" if allow_network else "network_disabled",
+            "name_found": "no",
+            "source": "external_verifier",
+            "kept": False,
+            "reason": "No external verification candidates matched" if allow_network else "Network verification disabled",
+        })
 
     # 9. Prerequisites & 2-sentence course/module-specific Scenarios
     prereqs = context.get("prerequisites") or get_verified_prerequisites(context)
@@ -1047,39 +1172,125 @@ def get_or_create_verified_context(
     except Exception as e:
         logger.warning("Could not write file cache: %s", e)
 
-    # Save to DB AAPSection if session provided
+    # Save verified results into DB (Course snapshot + AAPSection rows for 4, 10.A, and Sources)
     if db_session:
-        try:
-            from app.models.aap_section import AAPSection
-            sec = db_session.query(AAPSection).filter(
-                AAPSection.course_id == course_id,
-                AAPSection.section_key == "verification_audit",
-                AAPSection.document_type == "aap",
-            ).first()
-            if not sec:
-                sec = AAPSection(
-                    course_id=course_id,
-                    section_key="verification_audit",
-                    document_type="aap",
-                    content=verified_data,
-                    status="approved",
-                )
-                db_session.add(sec)
-            else:
-                sec.content = verified_data
-                sec.status = "approved"
-            db_session.commit()
-            logger.info("Saved verification audit to database AAPSection for course %s", course_id)
-        except Exception as e:
-            logger.warning("Could not persist verification audit to DB: %s", e)
-            db_session.rollback()
+        persist_verified_context_to_db(db_session, course_id, verified_data)
 
     return verified_data
 
 
+def persist_verified_context_to_db(db_session: Any, course_id: str, verified_data: Dict[str, Any]) -> None:
+    """Persist verified Section 4, Section 10.A, textbooks, and verification audit trail to Postgres."""
+    if not db_session or not verified_data:
+        return
+    try:
+        import uuid as _uuid
+        from app.models.aap_section import AAPSection
+        from app.models.course import Course
+        from app.services.generators.base_generator import get_canonical_course_books
+
+        cid_uuid = _uuid.UUID(str(course_id))
+        course = db_session.get(Course, cid_uuid)
+        if course:
+            snap = dict(course.context_snapshot or {})
+            for vk in (
+                "textbooks", "research_papers", "problem_statements", "reference_books",
+                "ebooks", "companies", "guest_speakers", "technical_competitions",
+                "faculty_top_schools", "top_university_courses", "overlap_audit_table",
+                "certifications", "refresher_training", "best_practices", "web_links",
+                "mooc_courses", "activity_comparisons", "activity_comparison_logs",
+            ):
+                val = verified_data.get(vk)
+                if val:
+                    snap[vk] = val
+                    if vk == "reference_books":
+                        snap["references"] = val
+            if verified_data.get("audit_trail"):
+                snap["verification_audit"] = verified_data["audit_trail"]
+            course.context_snapshot = snap
+
+        def _upsert_aap(doc_type: str, sec_key: str, content: Any, force_if_empty_only: bool = True) -> None:
+            sec = (
+                db_session.query(AAPSection)
+                .filter(
+                    AAPSection.course_id == cid_uuid,
+                    AAPSection.section_key == sec_key,
+                    AAPSection.document_type == doc_type,
+                )
+                .first()
+            )
+            if not sec:
+                db_session.add(AAPSection(
+                    id=_uuid.uuid4(),
+                    course_id=cid_uuid,
+                    section_key=sec_key,
+                    document_type=doc_type,
+                    content=content,
+                    status="approved" if sec_key == "verification_audit" else "pending",
+                    approved=(sec_key == "verification_audit"),
+                    version=1,
+                ))
+            elif not getattr(sec, "faculty_override", False):
+                if force_if_empty_only and sec.content and not (isinstance(sec.content, list) and len(sec.content) == 0):
+                    if isinstance(sec.content, dict) and isinstance(content, dict):
+                        merged = dict(sec.content)
+                        changed = False
+                        for bk, bv in content.items():
+                            cur_v = merged.get(bk)
+                            if (not cur_v or (isinstance(cur_v, list) and len(cur_v) == 0)) and bv:
+                                merged[bk] = bv
+                                changed = True
+                        if changed:
+                            sec.content = merged
+                else:
+                    sec.content = content
+
+        audit_rows = verified_data.get("audit_trail") or []
+        _upsert_aap("aap", "verification_audit", audit_rows, force_if_empty_only=False)
+
+        can_books = get_canonical_course_books({
+            "textbooks": verified_data.get("textbooks") or [],
+            "reference_books": verified_data.get("reference_books") or [],
+            "references": verified_data.get("reference_books") or [],
+        })
+        sec4_payload = {
+            "textbooks": can_books.get("textbooks") or [],
+            "reference_books": can_books.get("reference_books") or [],
+            "ebooks": verified_data.get("ebooks") or [],
+            "research_papers": verified_data.get("research_papers") or [],
+            "problem_statements": verified_data.get("problem_statements") or [],
+            "companies": verified_data.get("companies") or [],
+            "guest_speakers": verified_data.get("guest_speakers") or [],
+            "technical_competitions": verified_data.get("technical_competitions") or [],
+            "faculty_top_schools": verified_data.get("faculty_top_schools") or [],
+            "top_university_courses": verified_data.get("top_university_courses") or [],
+            "certifications": verified_data.get("certifications") or [],
+            "refresher_training": verified_data.get("refresher_training") or [],
+            "best_practices": verified_data.get("best_practices") or [],
+            "web_links": verified_data.get("web_links") or [],
+            "mooc_courses": verified_data.get("mooc_courses") or [],
+        }
+        _upsert_aap("aap", "section_4_resources", sec4_payload, force_if_empty_only=True)
+
+        sec10_payload = {
+            "note": "Suggested teaching/learning comparisons derived from verified public university course pages for faculty review (not commitments).",
+            "activity_comparisons": verified_data.get("activity_comparisons") or [],
+        }
+        _upsert_aap("aap", "section_10_activity_comparison", sec10_payload, force_if_empty_only=True)
+
+        db_session.commit()
+        logger.info("Persisted verification audit, Section 4, and Section 10.A to DB for course %s", course_id)
+    except Exception as e:
+        logger.warning("Could not persist verification data to DB for %s: %s", course_id, e)
+        try:
+            db_session.rollback()
+        except Exception:
+            pass
+
+
 def warm_verified_context_async(course_id: str, context: Dict[str, Any]) -> None:
     """Kick off external verification in a background daemon thread (deduplicated per course)
-    so HTTP endpoints never block on live external URL checks."""
+    and persist results back into Postgres + cache file so HTTP endpoints never block."""
     with _WARMING_LOCK:
         if course_id in _WARMING_COURSES:
             return
@@ -1088,11 +1299,22 @@ def warm_verified_context_async(course_id: str, context: Dict[str, Any]) -> None
     ctx_copy = dict(context)
 
     def _worker():
+        db_worker = None
         try:
-            get_or_create_verified_context(course_id, ctx_copy, allow_network=True)
+            from app.core.database import SessionLocal
+            db_worker = SessionLocal()
+        except Exception:
+            db_worker = None
+        try:
+            get_or_create_verified_context(course_id, ctx_copy, allow_network=True, db_session=db_worker)
         except Exception as exc:
             logger.warning("Background external verification failed for %s: %s", course_id, exc)
         finally:
+            if db_worker is not None:
+                try:
+                    db_worker.close()
+                except Exception:
+                    pass
             with _WARMING_LOCK:
                 _WARMING_COURSES.discard(course_id)
 

@@ -523,12 +523,41 @@ def run_pipeline(
 
     course.context_snapshot = snapshot
 
-    # Pre-warm external verification asynchronously so Review Hub opens immediately
+    # Run external verification (Section 4, Section 10.A, Sources and Verification) directly in the
+    # generation pipeline so Review Hub opens with verified sources and explicit failure/skip logs.
     try:
-        from app.services.external_verifier_service import warm_verified_context_async
-        warm_verified_context_async(str(course_uuid), snapshot)
-    except Exception as warm_err:
-        logger.debug("Verification warm-up skipped: %s", warm_err)
+        from app.services.external_verifier_service import (
+            get_or_create_verified_context,
+            persist_verified_context_to_db,
+        )
+        job.current_agent = "Section4_10A_Verifier"
+        job.progress = {**(job.progress or {}), "Section4_10A_Verifier": "running"}
+        db.commit()
+        verified_data = get_or_create_verified_context(
+            str(course_uuid),
+            snapshot,
+            force_refresh=True,
+            allow_network=True,
+            allow_llm=True,
+            db_session=db,
+        )
+        if verified_data:
+            persist_verified_context_to_db(db, str(course_uuid), verified_data)
+            job.progress = {**(job.progress or {}), "Section4_10A_Verifier": "complete"}
+    except Exception as ver_err:
+        logger.warning("Pipeline verification failed for %s: %s", course_uuid, ver_err)
+        snapshot["verification_audit"] = [{
+            "section": "all",
+            "entity": course_meta.course_name or course_meta.course_code,
+            "url": "",
+            "status": "error",
+            "name_found": "no",
+            "source": "app_pipeline",
+            "kept": False,
+            "reason": f"Verification step failed: {ver_err}",
+        }]
+        course.context_snapshot = snapshot
+        job.progress = {**(job.progress or {}), "Section4_10A_Verifier": f"warning: {ver_err}"}
 
     job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "complete"}
     job.status = "complete"

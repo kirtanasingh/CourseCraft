@@ -67,9 +67,52 @@ def _split_topics(content: str) -> List[str]:
     topics: List[str] = []
     for part in raw_parts:
         t = re.sub(r"^[\-\*\d\.\)\s]+", "", part).strip(" .,:;")
-        if len(t) >= 3:
+        if len(t) >= 3 and not is_syllabus_metadata_line(t):
             topics.append(t)
     return topics
+
+
+_METADATA_OR_FOOTER_PATTERNS = [
+    re.compile(r"\bcourse\s*code\s*:", re.IGNORECASE),
+    re.compile(r"\bcourse\s*name\s*:", re.IGNORECASE),
+    re.compile(r"\bcredits?\b.*\|\s*(?:theory|practical|tutorial)", re.IGNORECASE),
+    re.compile(r"\|\s*(?:theory|practical|tutorial)\s*\|", re.IGNORECASE),
+    re.compile(r"\bsource\s*:\s*vit\b", re.IGNORECASE),
+    re.compile(r"\bvit\s+official\b.*\bsyllabus\b", re.IGNORECASE),
+    re.compile(r"^(?:first|second|third|fourth)\s+year\s+b\.?tech\b", re.IGNORECASE),
+    re.compile(r"^\s*detailed\s+syllabus\s*$", re.IGNORECASE),
+    re.compile(r"^\s*programme\s+structure\b", re.IGNORECASE),
+    re.compile(r"^\s*page\s+\d+(?:\s+of\s+\d+)?\s*$", re.IGNORECASE),
+    re.compile(r"^\s*[A-Z]{2,6}\d{2,4}[A-Z]?\s*$"),
+]
+
+
+def is_syllabus_metadata_line(line: str) -> bool:
+    """True when a line is a document header, course metadata bar, or page footer rather than module content."""
+    s = _clean_line(line)
+    if not s:
+        return False
+    # Handle merged inline header+source strings such as "Course Code: PEIT29T | Theory | 2 Credits Source: VIT..."
+    if any(p.search(s) for p in _METADATA_OR_FOOTER_PATTERNS):
+        return True
+    if "|" in s and ("credit" in s.lower() or "theory" in s.lower() or "code" in s.lower()):
+        return True
+    return False
+
+
+def sanitize_module_text(raw_content: str) -> str:
+    """Strip document headers/footers/course-code banners from module content strings."""
+    if not raw_content:
+        return ""
+    kept: List[str] = []
+    # Split on newlines and before inline metadata banners like "Course Code: ..."
+    normalized = re.sub(r"(?i)\s+(?=Course\s+Code\s*:|Source\s*:\s*VIT)", "\n", str(raw_content))
+    for seg in normalized.splitlines():
+        s = _clean_line(seg)
+        if not s or is_syllabus_metadata_line(s):
+            continue
+        kept.append(s)
+    return "\n".join(kept).strip()
 
 
 def _extract_self_learning(content: str) -> str:
@@ -285,10 +328,12 @@ def _parse_modules_from_plain_text(text: str) -> Dict[str, Any]:
         nonlocal current_mod
         if current_mod:
             raw_content = "\n".join(current_mod.pop("_lines", [])).strip()
+            raw_content = sanitize_module_text(raw_content)
             sl = _extract_self_learning(raw_content)
             clean_content = _strip_self_learning_and_los(raw_content)
+            clean_content = sanitize_module_text(clean_content)
             current_mod["content"] = clean_content
-            current_mod["topics"] = _split_topics(clean_content)
+            current_mod["topics"] = [t for t in _split_topics(clean_content) if not is_syllabus_metadata_line(t)]
             if sl and not current_mod.get("self_learning_topics"):
                 current_mod["self_learning_topics"] = sl
             modules.append(current_mod)
@@ -297,6 +342,8 @@ def _parse_modules_from_plain_text(text: str) -> Dict[str, Any]:
     for raw_ln in lines:
         ln = raw_ln.strip()
         if not ln:
+            continue
+        if is_syllabus_metadata_line(ln):
             continue
         low = ln.lower().rstrip(":")
 
@@ -421,12 +468,13 @@ def _extract_modules_from_docx_tables(doc: docx.Document) -> List[Dict[str, Any]
                 mapped_cos = re.findall(r"CO\s*\d+", mapped_cos_raw.upper())
                 mapped_cos = [c.replace(" ", "") for c in mapped_cos]
                 sl = _extract_self_learning(raw_content)
-                clean_content = _strip_self_learning_and_los(raw_content)
+                clean_content = _strip_self_learning_and_los(sanitize_module_text(raw_content))
+                topics = [t for t in _split_topics(clean_content) if not is_syllabus_metadata_line(t)]
                 modules.append({
                     "module_no": mod_no,
                     "title": title,
                     "content": clean_content,
-                    "topics": _split_topics(clean_content),
+                    "topics": topics,
                     "hours": hrs,
                     "self_learning_topics": sl,
                     "mapped_cos": mapped_cos,
@@ -436,17 +484,56 @@ def _extract_modules_from_docx_tables(doc: docx.Document) -> List[Dict[str, Any]
     return []
 
 
+def _finalize_parsed_modules_and_practicals(
+    parsed: Dict[str, Any],
+    *,
+    course_name: str = "",
+    course_code: str = "",
+    allow_llm: bool = False,
+) -> Dict[str, Any]:
+    """Scrub header/footer leakage from parsed modules and synthesize missing topics marked 'generated - review'."""
+    from app.services.detailed_syllabus_agents import ensure_module_topics_and_content
+
+    mods = parsed.get("modules") or []
+    if mods:
+        parsed["modules"] = ensure_module_topics_and_content(
+            mods,
+            course_name=course_name,
+            course_code=course_code,
+            allow_llm=allow_llm,
+        )
+    return parsed
+
+
 def parse_syllabus_input(
     *,
     file_bytes: Optional[bytes] = None,
     filename: Optional[str] = None,
     raw_text: Optional[str] = None,
+    course_name: Optional[str] = None,
+    course_code: Optional[str] = None,
+    allow_llm: bool = False,
 ) -> Dict[str, Any]:
     """
     Parse syllabus input from uploaded .docx / .pdf / .txt or pasted text into
     modules, textbooks, reference_books, online_references, and practicals.
     """
     ext = Path(filename or "").suffix.lower() if filename else ""
+    c_name = str(course_name or "").strip()
+    c_code = str(course_code or "").strip()
+    # Extract course name/code hint from header text if not supplied explicitly
+    hint_text = raw_text or ""
+    if not hint_text and file_bytes and ext not in (".docx", ".pdf"):
+        hint_text = file_bytes.decode("utf-8", errors="replace")
+    if not c_code and hint_text:
+        mc = re.search(r"Course\s*Code\s*:\s*([A-Z0-9]+)", hint_text, re.IGNORECASE)
+        if mc:
+            c_code = mc.group(1).strip()
+    if not c_name and hint_text:
+        mn = re.search(r"Course\s*Name\s*:\s*([^\n\|]+)", hint_text, re.IGNORECASE)
+        if mn:
+            c_name = mn.group(1).strip()
+
     parsed: Dict[str, Any] = {
         "modules": [],
         "textbooks": [],
@@ -477,7 +564,7 @@ def parse_syllabus_input(
                             parsed["practicals"].append({"sr_no": len(parsed["practicals"]) + 1, "title": txt})
                     break
         parsed["raw_text_preview"] = full_text[:1500]
-        return parsed
+        return _finalize_parsed_modules_and_practicals(parsed, course_name=c_name, course_code=c_code, allow_llm=allow_llm)
 
     if file_bytes and ext == ".pdf":
         pdf_text_parts: List[str] = []
@@ -501,12 +588,12 @@ def parse_syllabus_input(
                             m_raw = cells[2] if len(cells) > 2 else ""
                             m_hrs = _parse_int(cells[3]) if len(cells) > 3 else None
                             sl = _extract_self_learning(m_raw)
-                            clean_c = _strip_self_learning_and_los(m_raw)
+                            clean_c = _strip_self_learning_and_los(sanitize_module_text(m_raw))
                             pdf_table_mods.append({
                                 "module_no": m_no,
                                 "title": m_title,
                                 "content": clean_c,
-                                "topics": _split_topics(clean_c),
+                                "topics": [t for t in _split_topics(clean_c) if not is_syllabus_metadata_line(t)],
                                 "hours": m_hrs,
                                 "self_learning_topics": sl,
                             })
@@ -518,7 +605,7 @@ def parse_syllabus_input(
         parsed["online_references"] = text_parsed["online_references"]
         parsed["practicals"] = text_parsed["practicals"]
         parsed["raw_text_preview"] = full_text[:1500]
-        return parsed
+        return _finalize_parsed_modules_and_practicals(parsed, course_name=c_name, course_code=c_code, allow_llm=allow_llm)
 
     # TXT file or pasted text
     text_source = raw_text or ""
@@ -527,7 +614,7 @@ def parse_syllabus_input(
     text_parsed = _parse_modules_from_plain_text(text_source)
     parsed.update(text_parsed)
     parsed["raw_text_preview"] = text_source[:1500]
-    return parsed
+    return _finalize_parsed_modules_and_practicals(parsed, course_name=c_name, course_code=c_code, allow_llm=allow_llm)
 
 
 # ---------------------------------------------------------------------------

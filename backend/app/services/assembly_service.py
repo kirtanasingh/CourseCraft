@@ -63,12 +63,15 @@ def build_context_from_db(
         ctx["course"]["office_hours"] = existing_oh
 
     per_doc: dict[str, dict[str, Any]] = {k: {} for k in _DOC_SECTION_CONTEXT_KEYS}
+    aap_override_keys: set[str] = set()
 
     for section in sections:
         value = _effective_content(section)
         if value is None:
             continue
         doc_type = getattr(section, "document_type", None) or "aap"
+        if doc_type == "aap" and getattr(section, "faculty_override", False):
+            aap_override_keys.add(section.section_key)
 
         # Sections of the other documents (handbook, detailed syllabus, ...) share
         # section keys such as "textbooks" with the AAP but have a different shape.
@@ -216,25 +219,29 @@ def build_context_from_db(
                 ctx["course"][link_k] = str(v).strip()
     found_sec = ctx.get("course_foundations")
     if isinstance(found_sec, dict):
+        is_f_ov = "course_foundations" in aap_override_keys
         for fk in ("prerequisites", "future_courses", "real_life_scenarios"):
-            if fk in found_sec and isinstance(found_sec[fk], list):
+            if fk in found_sec and isinstance(found_sec[fk], list) and (is_f_ov or found_sec[fk]):
                 ctx[fk] = found_sec[fk]
     sec4_ed = ctx.get("section_4_resources")
     if isinstance(sec4_ed, dict):
+        is_s4_ov = "section_4_resources" in aap_override_keys
         for sk in (
             "textbooks", "reference_books", "ebooks", "research_papers", "problem_statements",
             "companies", "guest_speakers", "technical_competitions", "faculty_top_schools",
             "top_university_courses", "certifications", "refresher_training",
             "best_practices", "web_links", "mooc_courses",
         ):
-            if sk in sec4_ed and isinstance(sec4_ed[sk], list):
+            if sk in sec4_ed and isinstance(sec4_ed[sk], list) and (is_s4_ov or sec4_ed[sk]):
                 ctx[sk] = sec4_ed[sk]
                 if sk == "reference_books":
                     ctx["references"] = sec4_ed[sk]
     sec10_ed = ctx.get("section_10_activity_comparison")
+    is_s10_ov = "section_10_activity_comparison" in aap_override_keys
     if isinstance(sec10_ed, dict) and isinstance(sec10_ed.get("activity_comparisons"), list):
-        ctx["activity_comparisons"] = sec10_ed["activity_comparisons"]
-    elif isinstance(sec10_ed, list):
+        if is_s10_ov or sec10_ed["activity_comparisons"]:
+            ctx["activity_comparisons"] = sec10_ed["activity_comparisons"]
+    elif isinstance(sec10_ed, list) and (is_s10_ov or sec10_ed):
         ctx["activity_comparisons"] = sec10_ed
 
     from app.services.catalogue_service import get_catalogue

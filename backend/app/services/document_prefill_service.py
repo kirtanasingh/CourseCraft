@@ -6,6 +6,7 @@ and database artifacts. Missing items are left empty or "NA" with warnings.
 """
 
 from typing import Any, Dict, List, Optional, Tuple
+import json
 import re
 import uuid
 from sqlalchemy.orm import Session
@@ -43,13 +44,26 @@ FORBIDDEN_SAMPLE_STRINGS = [
 
 
 def clean_leak_text(val: Any, course_name: str, course_code: str) -> Any:
-    """Ensures no hardcoded sample text leaks into generated/prefilled content."""
+    """Ensures no hardcoded sample text leaks into other courses, while never clobbering a course's own domain terms."""
+    cn_low = (course_name or "").lower()
+    cc_up = (course_code or "").upper()
+    is_pgm_course = ("graphical model" in cn_low or "probabilistic" in cn_low or cc_up == "PEIT29T")
+    is_twsm_course = ("text, web" in cn_low or "social media analytics" in cn_low or cc_up == "PEIT42T")
     if isinstance(val, str):
         res = val
         for s in FORBIDDEN_SAMPLE_STRINGS:
-            if s.lower() in res.lower():
-                # Replace with course name/code or NA
-                res = re.sub(re.escape(s), course_name if "text" in s.lower() or "probabilistic" in s.lower() else "NA", res, flags=re.IGNORECASE)
+            sl = s.lower()
+            if is_pgm_course and any(tok in sl for tok in ("probabilistic graphical", "markov random fields", "factor graphs")):
+                continue
+            if is_twsm_course and "text, web" in sl or (is_twsm_course and "text web" in sl):
+                continue
+            if sl in res.lower():
+                res = re.sub(
+                    re.escape(s),
+                    course_name if ("text" in sl or "probabilistic" in sl) else "--",
+                    res,
+                    flags=re.IGNORECASE,
+                )
         return res
     elif isinstance(val, list):
         return [clean_leak_text(x, course_name, course_code) for x in val]
@@ -67,34 +81,74 @@ OPTIONAL_OR_AUTO_FIELDS = {
     "assessment_criteria", "modified_question", "criteria", "po_justifications", "justification",
     "comments", "notes", "badge", "approved_by", "hours_based_rule", "flag_reason", "regenerate_error",
     "subtopic", "archetype", "category", "source_file", "source_page", "model_answer_outline",
-    "marking_rubric", "solution_outline", "author", "authors", "publisher"
+    "marking_rubric", "solution_outline", "author", "authors", "publisher", "topics_status", "status",
+    "url", "course_url", "reference_url", "evidence_quote", "name_found", "source", "timestamp",
 }
+
+FACULTY_ONLY_FIELD_KEYS = {
+    "available_in_library", "vrefer_link", "teams_link", "topics", "prerequisites_for", "prerequisite_for",
+    "done_on", "proposed_on", "date_of_delivery", "student_internship", "student_placement", "faculty_internship",
+    "cluster_mentor", "office_hours", "v_refer_link", "microsite_link",
+}
+
+FACULTY_ONLY_TEXT_PREFIXES = (
+    "faculty to enter",
+    "faculty to confirm",
+    "faculty to add",
+    "not found in marking scheme",
+)
+
+
+def _is_faculty_only_str(s: str) -> bool:
+    s_clean = s.strip().lower()
+    return s_clean in ("--", "-") or s_clean.startswith(FACULTY_ONLY_TEXT_PREFIXES)
 
 
 def _is_acceptable_str(s: str) -> bool:
     s_clean = s.strip().lower()
     return (
-        s_clean in ("auto", "not found in marking scheme", "-", "none")
+        s_clean in ("auto", "not found in marking scheme", "-", "--", "none")
         or s_clean.startswith(("na:", "na (", "na -", "n/a:", "n/a (", "n/a -", "no pis available", "auto-generated"))
+        or _is_faculty_only_str(s)
     )
 
 
-def compute_section_warnings(content: Any) -> List[str]:
-    """Finds missing/NA fields in section content to flag with UI warning badges.
-    Auto-computed fields (e.g. page_no='auto') and optional fields are excluded from warnings."""
-    warnings: List[str] = []
+def compute_section_diagnostics(content: Any, section_key: Optional[str] = None) -> Dict[str, List[str]]:
+    """
+    Separate real missing/NA issues (`na_warnings`) from faculty-only/unverifiable markers (`faculty_only_warnings`):
+    - '--', 'Faculty to enter/confirm/add...', 'not found in marking scheme' -> faculty_only_warnings
+    - '', None, 'NA', or empty generated tables -> na_warnings
+    """
+    na_warnings: List[str] = []
+    faculty_only_warnings: List[str] = []
+
     if content is None:
-        return ["Content is empty"]
+        return {"na_warnings": ["Content is empty"], "faculty_only_warnings": []}
+
+    def _classify_scalar(key_name: str, val: Any, label: str) -> None:
+        if isinstance(val, str):
+            s_val = val.strip()
+            if _is_faculty_only_str(s_val):
+                faculty_only_warnings.append(f"{label} is faculty-only ({s_val})")
+                return
+            if _is_acceptable_str(s_val):
+                return
+            if not s_val or s_val.upper() == "NA":
+                if key_name in FACULTY_ONLY_FIELD_KEYS:
+                    faculty_only_warnings.append(f"{label} awaits faculty input")
+                else:
+                    na_warnings.append(f"{label} is empty or NA")
+        elif val is None:
+            if key_name in FACULTY_ONLY_FIELD_KEYS:
+                faculty_only_warnings.append(f"{label} awaits faculty input")
+            else:
+                na_warnings.append(f"{label} is empty or NA")
 
     if isinstance(content, str):
-        s_val = content.strip()
-        if _is_acceptable_str(s_val):
-            return []
-        if not s_val or s_val == "NA":
-            warnings.append("Missing required text (NA)")
+        _classify_scalar(section_key or "text", content, "Section text")
     elif isinstance(content, list):
         if len(content) == 0:
-            warnings.append("Table / list has no rows")
+            na_warnings.append("Table / list has no rows")
         else:
             for i, row in enumerate(content):
                 if isinstance(row, dict):
@@ -103,44 +157,80 @@ def compute_section_warnings(content: Any) -> List[str]:
                     for k, v in row.items():
                         if k in OPTIONAL_OR_AUTO_FIELDS:
                             continue
-                        if isinstance(v, str) and _is_acceptable_str(v):
-                            continue
-                        if v is None or v == "" or v == "NA":
-                            warnings.append(f"Row {i+1} field '{k}' is empty or NA")
+                        _classify_scalar(k, v, f"Row {i+1} field '{k}'")
                 elif isinstance(row, str):
-                    s_row = row.strip()
-                    if _is_acceptable_str(s_row):
-                        continue
-                    if not s_row or s_row == "NA":
-                        warnings.append(f"Item {i+1} is empty or NA")
+                    _classify_scalar(section_key or "item", row, f"Item {i+1}")
     elif isinstance(content, dict):
         if content.get("na_intended"):
-            return []
+            return {"na_warnings": [], "faculty_only_warnings": []}
+        # For section_4_resources, check whether overall Section 4 has core verified content;
+        # empty minor buckets (e.g. ebooks) count as faculty-optional rather than blocking entire section as NA.
+        is_sec4 = section_key == "section_4_resources" or ("textbooks" in content and "research_papers" in content and "mooc_courses" in content)
         for k, v in content.items():
             if k in OPTIONAL_OR_AUTO_FIELDS:
                 continue
-            if isinstance(v, str) and _is_acceptable_str(v):
-                continue
-            if v is None or v == "" or v == "NA":
-                warnings.append(f"Field '{k}' is empty or NA")
-            elif isinstance(v, list) and len(v) == 0:
-                warnings.append(f"Table '{k}' has 0 rows")
-    return warnings[:5]  # Cap top warnings
+            if isinstance(v, list) and len(v) == 0:
+                if is_sec4 and k in ("ebooks", "problem_statements", "refresher_training", "certifications", "best_practices", "faculty_top_schools"):
+                    faculty_only_warnings.append(f"Optional bucket '{k}' has 0 verified items")
+                elif k in FACULTY_ONLY_FIELD_KEYS:
+                    faculty_only_warnings.append(f"Field '{k}' awaits faculty input")
+                else:
+                    na_warnings.append(f"Table '{k}' has 0 rows")
+            elif isinstance(v, (str, type(None))):
+                _classify_scalar(k, v, f"Field '{k}'")
+
+    return {
+        "na_warnings": na_warnings[:5],
+        "faculty_only_warnings": faculty_only_warnings[:5],
+    }
+
+
+def compute_section_warnings(content: Any, section_key: Optional[str] = None) -> List[str]:
+    """Returns ONLY real NA/empty warnings (excluding '--' and faculty-only placeholders)."""
+    return compute_section_diagnostics(content, section_key=section_key)["na_warnings"]
+
+
+def compute_section_faculty_only(content: Any, section_key: Optional[str] = None) -> List[str]:
+    """Returns faculty-only / '--' placeholder markers separately from NA warnings."""
+    return compute_section_diagnostics(content, section_key=section_key)["faculty_only_warnings"]
 
 
 def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
+    from app.services.detailed_syllabus_agents import ensure_module_topics_and_content, generate_suggested_practicals
+    from app.services.detailed_syllabus_parser import validate_and_propose_module_hours
     from app.services.generators.base_generator import (
+        get_canonical_course_books,
         get_canonical_modules,
         parse_textbook_citation,
     )
 
     c_name = course.course_name or ""
     c_code = course.course_code or ""
-    modules = get_canonical_modules(context)
+    raw_modules = get_canonical_modules(context)
+    modules = ensure_module_topics_and_content(
+        raw_modules,
+        course_name=c_name,
+        course_code=c_code,
+        allow_llm=False,
+    )
+    sf_c = (context.get("confirmed_structure_facts") or {}).get("course") or {}
+    t_hrs_wk = sf_c.get("theory_hours") or (context.get("course") or {}).get("theory_hours") or 2
+    if t_hrs_wk and modules:
+        chk = validate_and_propose_module_hours(modules, t_hrs_wk)
+        if not chk.get("valid") and chk.get("proposed_modules"):
+            modules = chk["proposed_modules"]
+
     cos = context.get("course_outcomes") or []
-    practicals = context.get("lab_practicals") or context.get("practicals") or []
-    textbooks = context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
-    references = context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+    practicals = generate_suggested_practicals(
+        modules,
+        course_name=c_name,
+        course_code=c_code,
+        existing_practicals=context.get("practicals") or context.get("lab_practicals") or [],
+        allow_llm=False,
+    )
+    cb = get_canonical_course_books(context)
+    textbooks = cb.get("textbooks") or context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
+    references = cb.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
 
     # 1. Cover
     cover = {
@@ -194,22 +284,27 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
     elif derived_loc:
         lo_criteria = derived_loc
     else:
+        cos_list = [x for x in cos if isinstance(x, dict)] if isinstance(cos, list) else []
         annexure_data = context.get("annexure") or context.get("learning_outcomes_criteria") or []
-        target_len = len(cos) if cos else (len(modules) if modules else 4)
+        target_len = len(cos_list) if cos_list else (len(modules) if modules else 4)
         for idx in range(target_len):
-            co_stmt = cos[idx].get("statement") if idx < len(cos) else ""
-            an_item = annexure_data[idx] if idx < len(annexure_data) else None
+            co_stmt = cos_list[idx].get("statement", "") if idx < len(cos_list) else ""
+            an_item = annexure_data[idx] if isinstance(annexure_data, list) and idx < len(annexure_data) else None
             lo_text = (an_item.get("lo") if isinstance(an_item, dict) else "") or (f"CO{idx+1}: {co_stmt}" if co_stmt else f"LO {idx+1}")
             crit_text = (an_item.get("criteria") if isinstance(an_item, dict) else None) or "NA"
             lo_criteria.append({"learning_outcome": lo_text, "assessment_criteria": crit_text})
 
-    # 5. Syllabus Table
+    # 5. Syllabus Table (proportion strictly equals hours / total_hours)
+    tot_lect = sum(int(m.get("hours") or m.get("teaching_hrs") or 6) for m in modules) or 30
     syllabus_table = []
     for idx, m in enumerate(modules):
         m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
-        m_hrs = str(m.get("hours") or m.get("teaching_hrs") or 6)
-        pct = round(100.0 / max(len(modules), 1))
-        m_content = m.get("content") or (", ".join(m.get("topics", [])) if m.get("topics") else "NA")
+        m_hrs = int(m.get("hours") or m.get("teaching_hrs") or 6)
+        pct = round(100.0 * m_hrs / max(tot_lect, 1))
+        m_topics = m.get("topics") if isinstance(m.get("topics"), list) else []
+        m_content = m.get("content") or ("; ".join(str(t) for t in m_topics if t) if m_topics else "")
+        if not m_content or m_content.strip().upper() == "NA":
+            m_content = m_title
         syllabus_table.append({
             "topic_no": idx + 1,
             "title": m_title,
@@ -226,7 +321,6 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
     }
 
     # 7. Pedagogic approach & learning hours table
-    tot_lect = sum(int(m.get("hours") or m.get("teaching_hrs") or 6) for m in modules) or 36
     tot_lab = len(practicals) * 2 if practicals else 24
     hours_table = [
         {"head": "Lectures", "hours": tot_lect},
@@ -273,14 +367,23 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
     # 9. Further Reading (Citations parsed into title, author, publisher, year, edition)
     further_reading = []
     for b in (textbooks + references):
-        parsed = parse_textbook_citation(b)
-        further_reading.append({
-            "title": parsed.get("title") or "NA",
-            "author": parsed.get("authors") or parsed.get("author") or "NA",
-            "publisher": parsed.get("publisher") or "NA",
-            "year": parsed.get("year") or "NA",
-            "edition": parsed.get("edition") or "NA",
-        })
+        if isinstance(b, dict):
+            further_reading.append({
+                "title": str(b.get("title") or "--"),
+                "author": str(b.get("authors") or b.get("author") or "--"),
+                "publisher": str(b.get("publisher") or "--"),
+                "year": str(b.get("year") or "--"),
+                "edition": str(b.get("edition") or "--"),
+            })
+        else:
+            parsed = parse_textbook_citation(b)
+            further_reading.append({
+                "title": parsed.get("title") or "--",
+                "author": parsed.get("authors") or parsed.get("author") or "--",
+                "publisher": parsed.get("publisher") or "--",
+                "year": parsed.get("year") or "--",
+                "edition": parsed.get("edition") or "--",
+            })
 
     # 10. Module Topic Blocks (1.1 - 1.6)
     topic_blocks = []
@@ -288,8 +391,12 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
         k = idx + 1
         m_title = m.get("title") or m.get("module_name") or f"Module {k}"
         m_hrs = int(m.get("hours") or m.get("teaching_hrs") or 6)
-        m_content = m.get("content") or m.get("topics") or ""
-        raw_topics = [t.strip() for t in re.split(r"[,;]\s*", m_content) if t.strip()]
+        raw_t = m.get("topics")
+        if isinstance(raw_t, list) and raw_t:
+            raw_topics = [str(t).strip() for t in raw_t if str(t or "").strip()]
+        else:
+            m_content = str(m.get("content") or m_title)
+            raw_topics = [t.strip() for t in re.split(r"[,;\n]+", m_content) if t.strip()]
 
         subtopics = []
         for s_idx, st in enumerate(raw_topics[:4]):
@@ -357,26 +464,16 @@ def prefill_handbook_sections(course: Course, context: Dict[str, Any]) -> Dict[s
 
 
 def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) -> Dict[str, Any]:
+    from app.services.detailed_syllabus_agents import ensure_module_topics_and_content, generate_suggested_practicals
+    from app.services.detailed_syllabus_parser import validate_and_propose_module_hours
+    from app.services.generators.base_generator import get_canonical_course_books, generate_annexure_lo_data
+
     c_name = course.course_name or ""
     c_code = course.course_code or ""
     sem = course.semester or "VI"
-    modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
-    cos = context.get("course_outcomes") or []
-    practicals = context.get("lab_practicals") or context.get("practicals") or []
+    raw_modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
+    modules = ensure_module_topics_and_content(raw_modules, course_name=c_name, course_code=c_code, allow_llm=False)
 
-    from app.services.generators.base_generator import get_canonical_course_books, generate_annexure_lo_data
-    cb = get_canonical_course_books(context)
-    textbooks = cb.get("textbooks") or context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
-    references = cb.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
-    online_res = cb.get("online_references") or []
-
-    objectives = context.get("course_objectives") or [
-        f"To introduce foundational concepts, theoretical models, and practical applications of {c_name}.",
-        f"To develop analytical skills for designing, implementing, and optimizing solutions in {c_name}.",
-        f"To enable students to evaluate complex trade-offs, architecture patterns, and real-world system deployments in {c_name}.",
-    ]
-
-    # 1. Course Info (prefer confirmed structure facts when present)
     sf = context.get("confirmed_structure_facts") if isinstance(context.get("confirmed_structure_facts"), dict) else {}
     sf_course = sf.get("course") if isinstance(sf.get("course"), dict) else {}
     sf_lab = sf.get("paired_lab_course") if isinstance(sf.get("paired_lab_course"), dict) else {}
@@ -384,20 +481,53 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
     sf_theory_a = sf_assess.get("theory") if isinstance(sf_assess.get("theory"), dict) else {}
     sf_lab_a = sf_assess.get("practical") if isinstance(sf_assess.get("practical"), dict) else {}
 
-    t_hrs = sf_course.get("theory_hrs")
-    tut_hrs = sf_course.get("tutorial_hrs") or 0
+    t_hrs = sf_course.get("theory_hours") if sf_course.get("theory_hours") is not None else sf_course.get("theory_hrs")
+    if t_hrs and modules:
+        chk = validate_and_propose_module_hours(modules, t_hrs)
+        if not chk.get("valid") and chk.get("proposed_modules"):
+            modules = chk["proposed_modules"]
+
+    cos = context.get("course_outcomes") or []
+    practicals = generate_suggested_practicals(
+        modules,
+        course_name=c_name,
+        course_code=c_code,
+        existing_practicals=context.get("practicals") or context.get("lab_practicals") or [],
+        allow_llm=False,
+    )
+
+    cb = get_canonical_course_books(context)
+    textbooks = cb.get("textbooks") or context.get("textbooks") or (context.get("parsed_syllabus") or {}).get("textbooks") or []
+    references = cb.get("reference_books") or context.get("references") or (context.get("parsed_syllabus") or {}).get("references") or []
+    online_res = cb.get("online_references") or []
+
+    raw_objs = context.get("course_objectives")
+    if isinstance(raw_objs, dict):
+        objectives = [str(v) for v in raw_objs.values() if v]
+    elif isinstance(raw_objs, list) and raw_objs:
+        objectives = [str(o) for o in raw_objs if o]
+    else:
+        objectives = [
+            f"To introduce foundational concepts, theoretical models, and practical applications of {c_name}.",
+            f"To develop analytical skills for designing, implementing, and optimizing solutions in {c_name}.",
+            f"To enable students to evaluate complex trade-offs, architecture patterns, and real-world system deployments in {c_name}.",
+        ]
+
+    tut_hrs = (sf_course.get("tutorial_hours") if sf_course.get("tutorial_hours") is not None else sf_course.get("tutorial_hrs")) or 0
     t_cred = sf_course.get("credits")
     p_code = sf_lab.get("code") or (f"{c_code[:-1]}P" if c_code.upper().endswith("T") else f"{c_code}P")
-    p_hrs = sf_lab.get("practical_hrs")
+    p_hrs = sf_lab.get("practical_hours") if sf_lab.get("practical_hours") is not None else sf_lab.get("practical_hrs")
     p_cred = sf_lab.get("credits")
 
+    prereq_list = [r.get("course_name") for r in (context.get("prerequisites") or []) if isinstance(r, dict) and r.get("course_name")]
+    future_list = [r.get("course_name") for r in (context.get("future_courses") or []) if isinstance(r, dict) and r.get("course_name")]
     course_info = {
         "course_name": sf_course.get("title") or c_name,
         "course_code": sf_course.get("code") or c_code,
         "vertical": str(sf_course.get("vertical") or course.program or "Program Core"),
         "ksa_mapping": "Knowledge & Skill",
-        "prerequisites": course.prerequisites or "Faculty to enter: Prerequisite",
-        "prerequisites_for": "Faculty to enter: Prerequisite for",
+        "prerequisites": course.prerequisites or (", ".join(prereq_list) if prereq_list else "--"),
+        "prerequisites_for": ", ".join(future_list) if future_list else "--",
         "recommended_semester": str(sf_course.get("preferred_semester") or sem),
     }
 
@@ -483,7 +613,10 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
     for idx, m in enumerate(modules):
         m_title = m.get("title") or m.get("module_name") or f"Module {idx+1}"
         m_hrs = int(m.get("hours") or m.get("teaching_hrs") or 6)
-        m_content = m.get("content") or m.get("topics") or "NA"
+        m_topics = m.get("topics") if isinstance(m.get("topics"), list) else []
+        m_content = m.get("content") or ("; ".join(str(t) for t in m_topics if t) if m_topics else "")
+        if not m_content or m_content.strip().upper() == "NA":
+            m_content = m_title
         detailed_syllabus_table.append({
             "module_no": idx + 1,
             "module_name": m_title,
@@ -494,8 +627,17 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
     # 8. Practicals
     practicals_table = []
     for idx, p in enumerate(practicals[:12]):
-        p_title = p.get("title") or p.get("experiment_name") if isinstance(p, dict) else str(p)
-        practicals_table.append({"sr_no": idx + 1, "topic": p_title})
+        p_title = (
+            p.get("title") or p.get("experiment_name") or p.get("topic")
+            if isinstance(p, dict)
+            else str(p)
+        )
+        if p_title and str(p_title).strip().upper() != "NA":
+            practicals_table.append({
+                "sr_no": len(practicals_table) + 1,
+                "topic": str(p_title).strip(),
+                "status": (p.get("status") if isinstance(p, dict) else None) or "suggested",
+            })
 
     # Derived curriculum mappings — single source of truth shared with AAP
     from app.services.generators.base_generator import get_shared_mapping_data
@@ -952,6 +1094,106 @@ def _compute_prefill_data_for_doc(
     return clean_leak_text(data_by_key, c_name, c_code)
 
 
+def _has_corrupted_or_empty_module_rows(rows: Any) -> bool:
+    if not isinstance(rows, list) or not rows:
+        return True
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        c = str(r.get("content") or "").strip()
+        if not c or c.upper() == "NA" or "course code:" in c.lower() or "source: vit" in c.lower():
+            return True
+        prop = str(r.get("proportion") or "")
+        # Detect legacy uniform percentage mismatch (e.g. "17% (10 hours...")
+        m_p = re.search(r"(\d+)%\s*\((\d+)\s*hours", prop, re.IGNORECASE)
+        if m_p:
+            pct = int(m_p.group(1))
+            hrs = int(m_p.group(2))
+            tot_h = sum(int(re.search(r"\((\d+)\s*hours", str(x.get("proportion") or ""), re.IGNORECASE).group(1)) if re.search(r"\((\d+)\s*hours", str(x.get("proportion") or ""), re.IGNORECASE) else 0 for x in rows if isinstance(x, dict))
+            if tot_h > 0 and abs(pct - round(100.0 * hrs / tot_h)) >= 3:
+                return True
+    return False
+
+
+def _refresh_stale_doc_sections_if_needed(
+    db: Session,
+    course: Course,
+    doc_type: str,
+    existing_dict: Dict[str, AAPSection],
+    ctx_getter,
+) -> bool:
+    """Self-heal non-faculty-overridden sections that were previously saved empty, NA-polluted,
+    or before background verification cache finished writing."""
+    changed = False
+    recompute_keys: set[str] = set()
+
+    if doc_type == "handbook":
+        st = existing_dict.get("syllabus_table")
+        if st and not getattr(st, "faculty_override", False) and _has_corrupted_or_empty_module_rows(st.content):
+            recompute_keys.update({"syllabus_table", "toc_items", "module_topic_blocks", "pedagogic_approach_learning_hours"})
+        mtb = existing_dict.get("module_topic_blocks")
+        if mtb and not getattr(mtb, "faculty_override", False) and '"NA"' in json.dumps(mtb.content or []):
+            recompute_keys.update({"module_topic_blocks", "syllabus_table"})
+        fr = existing_dict.get("further_reading")
+        if fr and not getattr(fr, "faculty_override", False) and (not fr.content or '"NA"' in json.dumps(fr.content or [])):
+            recompute_keys.add("further_reading")
+
+    elif doc_type == "detailed_syllabus":
+        dst = existing_dict.get("detailed_syllabus_table")
+        if dst and not getattr(dst, "faculty_override", False) and _has_corrupted_or_empty_module_rows(dst.content):
+            recompute_keys.add("detailed_syllabus_table")
+        pr = existing_dict.get("practicals")
+        if pr and not getattr(pr, "faculty_override", False):
+            rows = pr.content if isinstance(pr.content, list) else []
+            if not rows or any(not (isinstance(x, dict) and (x.get("topic") or x.get("title"))) for x in rows):
+                recompute_keys.add("practicals")
+        ci = existing_dict.get("course_info")
+        if ci and not getattr(ci, "faculty_override", False) and "faculty to enter" in json.dumps(ci.content or {}).lower():
+            recompute_keys.add("course_info")
+        ob = existing_dict.get("objectives")
+        if ob and not getattr(ob, "faculty_override", False) and '"NA"' in json.dumps(ob.content or []):
+            recompute_keys.add("objectives")
+        tb = existing_dict.get("textbooks")
+        if tb and not getattr(tb, "faculty_override", False):
+            tb_c = tb.content if isinstance(tb.content, dict) else {}
+            if not (tb_c.get("textbooks") or []):
+                recompute_keys.add("textbooks")
+
+    elif doc_type == "aap":
+        va = existing_dict.get("verification_audit")
+        if va and not getattr(va, "faculty_override", False) and (not va.content or (isinstance(va.content, list) and len(va.content) == 0)):
+            recompute_keys.add("verification_audit")
+        s10 = existing_dict.get("section_10_activity_comparison")
+        if s10 and not getattr(s10, "faculty_override", False):
+            ac = (s10.content or {}).get("activity_comparisons") if isinstance(s10.content, dict) else []
+            if not ac:
+                recompute_keys.add("section_10_activity_comparison")
+        s4 = existing_dict.get("section_4_resources")
+        if s4 and not getattr(s4, "faculty_override", False) and isinstance(s4.content, dict):
+            if any(not (s4.content.get(bk) or []) for bk in ("textbooks", "companies", "web_links", "mooc_courses", "top_university_courses")):
+                recompute_keys.add("section_4_resources")
+        cf = existing_dict.get("course_foundations")
+        if cf and not getattr(cf, "faculty_override", False) and isinstance(cf.content, dict):
+            if not (cf.content.get("prerequisites") or []):
+                recompute_keys.add("course_foundations")
+
+    if not recompute_keys:
+        return False
+
+    ctx = ctx_getter()
+    fresh = _compute_prefill_data_for_doc(db, course, doc_type, ctx, None)
+
+    for k in recompute_keys:
+        sec = existing_dict.get(k)
+        new_val = fresh.get(k)
+        if sec is None or new_val is None or getattr(sec, "faculty_override", False):
+            continue
+        if json.dumps(sec.content, sort_keys=True, default=str) != json.dumps(new_val, sort_keys=True, default=str):
+            sec.content = new_val
+            changed = True
+    return changed
+
+
 def prefill_all_documents_batch(
     db: Session,
     course: Course,
@@ -1025,6 +1267,9 @@ def prefill_all_documents_batch(
                         existing_dict["blueprint"].content = bp
                     if "model_answers" in existing_dict and not existing_dict["model_answers"].content:
                         existing_dict["model_answers"].content = ma
+                    dirty = True
+            else:
+                if _refresh_stale_doc_sections_if_needed(db, course, doc_type, existing_dict, _get_ctx):
                     dirty = True
             results[doc_type] = [existing_dict[d["key"]] for d in canonical_defs if d["key"] in existing_dict]
             continue
@@ -1133,6 +1378,11 @@ def prefill_document_sections(db: Session, course: Course, doc_type: str) -> Lis
                     existing_dict["blueprint"].content = bp
                 if "model_answers" in existing_dict and not existing_dict["model_answers"].content:
                     existing_dict["model_answers"].content = ma
+                updated = True
+        else:
+            if _refresh_stale_doc_sections_if_needed(
+                db, course, doc_type, existing_dict, lambda: build_context_from_db(course, aap_sec_rows, allow_external_network=False, db=db)
+            ):
                 updated = True
 
         if updated:

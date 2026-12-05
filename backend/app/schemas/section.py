@@ -15,6 +15,7 @@ class SectionResponse(BaseModel):
     document_type: Optional[str] = "aap"
     title: Optional[str] = None
     warnings: list[str] = []
+    faculty_only_warnings: list[str] = []
     updated_at: Optional[datetime] = None
 
 
@@ -32,6 +33,7 @@ class DocumentSectionItem(BaseModel):
     badge: Optional[str] = None
     version: int
     warnings: list[str] = []
+    faculty_only_warnings: list[str] = []
     updated_at: Optional[datetime] = None
 
 

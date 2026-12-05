@@ -1640,6 +1640,9 @@ def check_bloom_alignment(
     """
     co_bloom_map = {}
     for i, co in enumerate(raw_cos):
+        if not isinstance(co, dict):
+            co_bloom_map[f"CO{i+1}"] = "apply"
+            continue
         cid = co.get("co_id") or f"CO{i+1}"
         b = str(co.get("blooms_level") or co.get("bloom_level") or "apply").lower()
         co_bloom_map[cid] = b
@@ -1802,7 +1805,11 @@ def compute_mapping_gaps(
     2. PO with only one weak LO: PO with only 1 mapped LO or <= 1 point.
     3. LO with no PI: Learning Outcome missing PI tags.
     """
-    co_keys = [c.get("co_id") or f"CO{i+1}" for i, c in enumerate(raw_cos)] if raw_cos else list(co_po_matrix.keys())
+    co_keys = (
+        [c.get("co_id") or f"CO{i+1}" if isinstance(c, dict) else f"CO{i+1}" for i, c in enumerate(raw_cos)]
+        if raw_cos
+        else list(co_po_matrix.keys())
+    )
 
     # 1. CO with no PO
     cos_with_no_po = []
@@ -1822,7 +1829,7 @@ def compute_mapping_gaps(
         if not has_po:
             cos_with_no_po.append({
                 "co_id": co,
-                "statement": next((c.get("statement") for c in raw_cos if c.get("co_id") == co), ""),
+                "statement": next((c.get("statement") for c in raw_cos if isinstance(c, dict) and c.get("co_id") == co), ""),
                 "reason": f"{co} has no mapped Programme Outcome (all PO cells are empty).",
             })
 
@@ -2820,8 +2827,11 @@ def drop_unverified_suggestions(
     raw_cos = course_context.get("course_outcomes") or []
     co_stmt_map = {}
     for i, co in enumerate(raw_cos):
-        co_id = co.get("co_id") or f"CO{i+1}"
-        co_stmt_map[co_id] = str(co.get("statement") or co.get("text") or "")
+        if isinstance(co, dict):
+            co_id = co.get("co_id") or f"CO{i+1}"
+            co_stmt_map[co_id] = str(co.get("statement") or co.get("text") or "")
+        else:
+            co_stmt_map[f"CO{i+1}"] = str(co or "")
 
     pis_by_code: Dict[str, List[str]] = {}
     for p in catalogue.get("pis", []):

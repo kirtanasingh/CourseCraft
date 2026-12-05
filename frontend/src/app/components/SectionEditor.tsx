@@ -51,9 +51,25 @@ function isPlainObject(v: unknown): v is Record<string, any> {
 function humanize(key: string): string {
   return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
+function isFacultyOnly(v: unknown): boolean {
+  if (typeof v !== "string") return false;
+  const s = v.trim().toLowerCase();
+  return (
+    s === "--" ||
+    s === "-" ||
+    s.startsWith("faculty to enter") ||
+    s.startsWith("faculty to confirm") ||
+    s.startsWith("faculty to add") ||
+    s === "not found in marking scheme"
+  );
+}
+
 function isMissing(v: unknown): boolean {
   if (v === null || v === undefined) return true;
-  if (typeof v === "string") return !v.trim() || v.trim().toUpperCase() === "NA";
+  if (typeof v === "string") {
+    if (isFacultyOnly(v)) return false;
+    return !v.trim() || v.trim().toUpperCase() === "NA";
+  }
   return false;
 }
 
@@ -155,6 +171,19 @@ function MissingBadge() {
       title="Value is missing or NA"
     >
       <AlertTriangle className="w-2.5 h-2.5" /> NA
+    </span>
+  );
+}
+
+function FacultyOnlyBadge() {
+  const T = useTheme();
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded ml-1 border"
+      style={{ background: T.status.info.bg, color: T.textAccent, borderColor: T.accentBorder }}
+      title="Faculty-only or unverifiable placeholder (--)"
+    >
+      Faculty-only
     </span>
   );
 }
@@ -509,6 +538,7 @@ export function SectionEditor({
                 {keys.map((k) => {
                   const val = row[k];
                   const missing = isMissing(val);
+                  const facOnly = isFacultyOnly(val);
                   return (
                     <td key={k} style={tdStyle}>
                       <div className="relative">
@@ -531,6 +561,11 @@ export function SectionEditor({
                         {missing && (
                           <div className="absolute top-1 right-1">
                             <MissingBadge />
+                          </div>
+                        )}
+                        {!missing && facOnly && (
+                          <div className="absolute top-1 right-1">
+                            <FacultyOnlyBadge />
                           </div>
                         )}
                       </div>
@@ -701,12 +736,14 @@ export function SectionEditor({
             }
 
             const missing = isMissing(v);
+            const facOnly = isFacultyOnly(v);
             return (
               <div key={k} className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-medium" style={{ color: T.textPrimary }}>
                     {humanize(k)}
                     {missing && <MissingBadge />}
+                    {!missing && facOnly && <FacultyOnlyBadge />}
                   </label>
                 </div>
                 {typeof v === "string" && v.length > 80 ? (

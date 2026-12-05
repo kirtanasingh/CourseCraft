@@ -396,6 +396,7 @@ export function ReviewScreen() {
                     const isActive = s.section_key === selectedKey;
                     const isAppr = s.status === "approved" || s.approved;
                     const hasWarns = s.warnings && s.warnings.length > 0;
+                    const hasFacOnly = s.faculty_only_warnings && s.faculty_only_warnings.length > 0;
                     return (
                       <button
                         key={s.section_key}
@@ -418,6 +419,15 @@ export function ReviewScreen() {
                               title={s.warnings.join("\n")}
                             >
                               NA
+                            </span>
+                          )}
+                          {hasFacOnly && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.2 rounded font-medium border"
+                              style={{ background: T.status.info.bg, color: T.textAccent, borderColor: T.accentBorder }}
+                              title={(s.faculty_only_warnings ?? []).join("\n")}
+                            >
+                              Faculty-only
                             </span>
                           )}
                           {isAppr ? (
