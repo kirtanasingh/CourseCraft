@@ -24,6 +24,11 @@ storage/extraction_cache/
 backend/storage/
 runtime_data/
 debug_outputs/
+*.db
+*.sqlite
+*.sqlite3
+server*.log
+backend/*.log
 *.zip
 scratch/
 tests/*_ml/
