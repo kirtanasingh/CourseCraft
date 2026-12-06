@@ -958,7 +958,7 @@ export function DetailedSyllabusStudioScreen() {
                     Step 3 — Optional Books, Online Resources &amp; Practicals
                   </h2>
                   <p className="text-xs" style={{ color: T.textSecondary }}>
-                    Books are verified against Open Library / Crossref and online links against HTTP 200. Unverifiable entries are dropped and marked &ldquo;Faculty to add&rdquo;.
+                    Books are verified against Open Library / Crossref and online links against HTTP 200. Unverifiable entries are dropped so you can review or add them manually.
                   </p>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1868,7 +1868,7 @@ export function DetailedSyllabusStudioScreen() {
                           }}
                         >
                           <p className="font-semibold">
-                            Dropped unverifiable resources (Faculty to add):
+                            Dropped unverifiable resources (optional manual review):
                           </p>
                           <ul className="list-disc pl-5">
                             {activeRecord.content.dropped_resources.map((d: any, i: number) => (
@@ -1883,26 +1883,26 @@ export function DetailedSyllabusStudioScreen() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <Label className="mb-1 block" style={LABEL_STYLE}>
-                            Textbooks {draftTextbooks.trim() ? "" : "(Faculty to add)"}
+                            Textbooks
                           </Label>
                           <textarea
                             rows={4}
                             value={draftTextbooks}
                             onChange={(e) => setDraftTextbooks(e.target.value)}
-                            placeholder="Faculty to add: Textbooks"
+                            placeholder="Optional: Textbooks (one per line)"
                             className="w-full rounded-lg border p-2.5 text-xs outline-none"
                             style={INPUT_STYLE}
                           />
                         </div>
                         <div>
                           <Label className="mb-1 block" style={LABEL_STYLE}>
-                            Reference Books {draftRefBooks.trim() ? "" : "(Faculty to add)"}
+                            Reference Books
                           </Label>
                           <textarea
                             rows={4}
                             value={draftRefBooks}
                             onChange={(e) => setDraftRefBooks(e.target.value)}
-                            placeholder="Faculty to add: Reference Books"
+                            placeholder="Optional: Reference Books (one per line)"
                             className="w-full rounded-lg border p-2.5 text-xs outline-none"
                             style={INPUT_STYLE}
                           />
@@ -1912,7 +1912,7 @@ export function DetailedSyllabusStudioScreen() {
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <Label style={LABEL_STYLE}>
-                            Online Reference Material {draftOnlineRefs.length ? "" : "(Faculty to add)"}
+                            Online Reference Material
                           </Label>
                           <button
                             type="button"

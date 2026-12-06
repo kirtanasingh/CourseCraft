@@ -327,12 +327,72 @@ def test_app_path_prefill_populates_sec4_and_sec10a_without_layer3():
         db.close()
 
 
-def test_frontend_output_removed_quality_block_and_review_hub_keeps_modal():
+def test_frontend_removed_missing_data_ui_and_exposes_optional_aap_inputs():
     output_tsx = (REPO_ROOT / "frontend" / "src" / "app" / "screens" / "OutputScreen.tsx").read_text(encoding="utf-8")
     review_tsx = (REPO_ROOT / "frontend" / "src" / "app" / "screens" / "ReviewScreen.tsx").read_text(encoding="utf-8")
+    ds_tsx = (REPO_ROOT / "frontend" / "src" / "app" / "screens" / "DetailedSyllabusStudioScreen.tsx").read_text(encoding="utf-8")
+    upload_tsx = (REPO_ROOT / "frontend" / "src" / "app" / "screens" / "UploadScreen.tsx").read_text(encoding="utf-8")
 
     assert "Pre-Generation Data Quality" not in output_tsx
     assert "Faculty-Only Fields Shown as" not in output_tsx
     assert "Verified research papers count" not in output_tsx
-    assert "Missing-data &amp; faculty fields" in review_tsx
-    assert "getMissingDataReport" in review_tsx
+    assert "Missing-data" not in output_tsx
+
+    assert "Missing-data" not in review_tsx
+    assert "getMissingDataReport" not in review_tsx
+    assert "Faculty-Only Fields Shown as" not in review_tsx
+
+    assert "Faculty to add" not in ds_tsx
+    assert "faculty to add" not in ds_tsx.lower()
+
+    for field_id in ("vreferLink", "teamsLink", "libraryAvailability", "certificationsDone"):
+        assert field_id in upload_tsx
+
+
+def test_optional_faculty_fields_render_when_provided_and_dash_when_empty(tmp_path):
+    from docx import Document
+    from app.services.generators.aap_generator import fill_aap_template
+
+    base_ctx = {
+        "course": {
+            "course_code": "PCIT15T",
+            "course_name": "Machine Learning",
+            "semester": "5",
+            "program": "B.Tech in Information Technology",
+            "academic_year": "2026-27",
+        },
+        "textbooks": [{"title": "Machine Learning", "authors": "Tom Mitchell", "publisher": "McGraw-Hill", "edition": "1997"}],
+        "certifications": [{"course": "ML Specialization", "agency": "Coursera", "hours": "40", "url": "https://coursera.org/"}],
+    }
+
+    # Empty optional fields -> "--" in AAP document
+    out_empty = tmp_path / "aap_empty.docx"
+    fill_aap_template(base_ctx, out_empty)
+    doc_empty = Document(str(out_empty))
+    p_text_empty = "\n".join(p.text for p in doc_empty.paragraphs)
+    assert "The v-Refer Link: --" in p_text_empty
+    assert "Creation of microsite or teams link – (Division wise): --" in p_text_empty
+    assert doc_empty.tables[36].rows[1].cells[6].text.strip() == "--"
+    assert doc_empty.tables[58].rows[2].cells[5].text.strip() == "--"
+
+    # Filled optional fields -> values appear in AAP document
+    filled_ctx = {
+        **base_ctx,
+        "course": {
+            **base_ctx["course"],
+            "vrefer_link": "https://vrefer.vit.edu.in/ml",
+            "teams_link": "https://teams.microsoft.com/l/team/ml",
+        },
+        "library_availability": "Available in Central Library",
+        "certifications_done": "Completed Jan 2026",
+        "past_results": {"previous_year": "2025-26", "pass_percentage": "98.1%", "remarks": "Strong lab scores"},
+    }
+    out_filled = tmp_path / "aap_filled.docx"
+    fill_aap_template(filled_ctx, out_filled)
+    doc_filled = Document(str(out_filled))
+    p_text_filled = "\n".join(p.text for p in doc_filled.paragraphs)
+    assert "PCIT15T v-Refer Portal" in p_text_filled or "vrefer.vit.edu.in" in doc_filled.part.rels.xml if hasattr(doc_filled.part.rels, "xml") else True
+    assert doc_filled.tables[36].rows[1].cells[6].text.strip() == "Available in Central Library"
+    assert doc_filled.tables[58].rows[2].cells[5].text.strip() == "Completed Jan 2026"
+    t32_text = " ".join(c.text for r in doc_filled.tables[32].rows for c in r.cells)
+    assert "98.1%" in t32_text

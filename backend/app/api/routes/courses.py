@@ -251,6 +251,17 @@ def create_course(
             }
         if body.faculty_details.get("past_results"):
             initial_snapshot["past_results"] = body.faculty_details["past_results"]
+        for opt_k, sub_keys in (
+            ("vrefer_link", ("vrefer_link", "v_refer_link")),
+            ("teams_link", ("teams_link", "microsite_link")),
+            ("library_availability", ("library_availability",)),
+            ("certifications_done", ("certifications_done",)),
+        ):
+            opt_val = str(body.faculty_details.get(opt_k) or "").strip()
+            if opt_val:
+                initial_snapshot[opt_k] = opt_val
+                for sk in sub_keys:
+                    initial_snapshot["course"][sk] = opt_val
     course = Course(
         user_id=user.id,
         course_name=body.course_name,
@@ -493,6 +504,21 @@ def update_course(
                 }
             if fac_details_update.get("past_results"):
                 snap["past_results"] = fac_details_update["past_results"]
+            for opt_k, sub_keys in (
+                ("vrefer_link", ("vrefer_link", "v_refer_link")),
+                ("teams_link", ("teams_link", "microsite_link")),
+                ("library_availability", ("library_availability",)),
+                ("certifications_done", ("certifications_done",)),
+            ):
+                opt_val = str(fac_details_update.get(opt_k) or "").strip()
+                if opt_val:
+                    snap[opt_k] = opt_val
+                    for sk in sub_keys:
+                        c_sub[sk] = opt_val
+                else:
+                    snap.pop(opt_k, None)
+                    for sk in sub_keys:
+                        c_sub.pop(sk, None)
         snap["course"] = c_sub
         course.context_snapshot = snap
 

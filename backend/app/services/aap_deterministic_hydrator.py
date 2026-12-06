@@ -1023,6 +1023,10 @@ def hydrate_aap_context_deterministically(
     sem_start = str(fac.get("semester_start_date") or "").strip()
     sem_end = str(fac.get("semester_end_date") or "").strip()
     past_results = fac.get("past_results") or {}
+    vrefer_link = str(fac.get("vrefer_link") or ctx.get("vrefer_link") or (ctx.get("course") or {}).get("vrefer_link") or "").strip()
+    teams_link = str(fac.get("teams_link") or ctx.get("teams_link") or (ctx.get("course") or {}).get("teams_link") or "").strip()
+    library_availability = str(fac.get("library_availability") or ctx.get("library_availability") or (ctx.get("course") or {}).get("library_availability") or "").strip()
+    certifications_done = str(fac.get("certifications_done") or ctx.get("certifications_done") or (ctx.get("course") or {}).get("certifications_done") or "").strip()
 
     # Course sub-dict
     course_dict = dict(ctx.get("course") or {})
@@ -1054,6 +1058,12 @@ def hydrate_aap_context_deterministically(
         "office_hours": office_hours,
         "cluster_mentor": cluster_mentor,
         "past_results": past_results,
+        "vrefer_link": vrefer_link,
+        "v_refer_link": vrefer_link,
+        "teams_link": teams_link,
+        "microsite_link": teams_link,
+        "library_availability": library_availability,
+        "certifications_done": certifications_done,
     })
 
     # Parsed syllabus & marking scheme built deterministically (so legacy consumers agree 100%)
@@ -1079,6 +1089,10 @@ def hydrate_aap_context_deterministically(
     ctx["office_hours"] = office_hours
     ctx["cluster_mentor"] = cluster_mentor
     ctx["past_results"] = past_results
+    ctx["vrefer_link"] = vrefer_link
+    ctx["teams_link"] = teams_link
+    ctx["library_availability"] = library_availability
+    ctx["certifications_done"] = certifications_done
     ctx["semester_duration"] = {
         "from_date": sem_start or "--",
         "to_date": sem_end or "--",
@@ -1119,9 +1133,11 @@ def hydrate_aap_context_deterministically(
                     combined = dict(hit)
                     combined.update({k: v for k, v in item.items() if v not in (None, "", "NA")})
                     combined.setdefault("url", hit.get("url", ""))
-                    combined["available_in_library"] = "--"
+                    combined["available_in_library"] = library_availability or combined.get("available_in_library") or "--"
                     merged.append(combined)
                 else:
+                    if library_availability and not str(item.get("available_in_library") or "").strip():
+                        item = {**item, "available_in_library": library_availability}
                     merged.append(item)
             else:
                 s = str(item or "").strip()

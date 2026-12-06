@@ -916,16 +916,30 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     def _strip_suggested(s: str) -> str:
         return re.sub(r"\s*\(suggested\)\s*$", "", str(s or ""), flags=re.IGNORECASE).strip()
 
-    def _lib_dash(val: Any) -> str:
-        s = str(val or "").strip()
-        if not s or s.lower() in ("na", "none", "no", "-") or s.lower().startswith("faculty to"):
-            return "--"
-        return s
-
     def _clean_book_val(val: Any, fallback: str = "--") -> str:
         s = str(val or "").strip()
         if not s or s.lower() in ("na", "none", "n/a") or s.lower().startswith("faculty to"):
             return fallback
+        return s
+
+    default_lib_avail = _clean_book_val(
+        context.get("library_availability")
+        or course.get("library_availability")
+        or (context.get("faculty_details") or {}).get("library_availability"),
+        "--",
+    )
+    default_vrefer_avail = "Yes" if is_valid_http_url(v_refer) else (v_refer if (v_refer and not v_refer.lower().startswith("faculty to")) else "--")
+    default_cert_done = _clean_book_val(
+        context.get("certifications_done")
+        or course.get("certifications_done")
+        or (context.get("faculty_details") or {}).get("certifications_done"),
+        "--",
+    )
+
+    def _lib_dash(val: Any) -> str:
+        s = str(val or "").strip()
+        if not s or s.lower() in ("na", "none", "no", "-") or s.lower().startswith("faculty to"):
+            return default_lib_avail
         return s
 
     # Build clean unique textbooks list (deduplicate by parsed book title too)
@@ -984,7 +998,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], map_text_to_module_numbers(t_clean, modules))
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], "--")
+                    set_cell_text(r.cells[6], default_lib_avail)
     else:
         r = t36.rows[1]
         set_cell_text(r.cells[0], "T1")
@@ -1050,7 +1064,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 if len(r.cells) > 5:
                     set_cell_text(r.cells[5], map_text_to_module_numbers(t_clean, modules))
                 if len(r.cells) > 6:
-                    set_cell_text(r.cells[6], "--")
+                    set_cell_text(r.cells[6], default_lib_avail)
     else:
         r = t38.rows[1]
         set_cell_text(r.cells[0], "R1")
@@ -1092,7 +1106,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 set_cell_text(r.cells[0], str(b_idx + 1))
                 set_cell_hyperlink(r.cells[1], eb_str, eb_url, default=eb_str)
                 for c_i in range(2, len(r.cells)):
-                    set_cell_text(r.cells[c_i], "--")
+                    set_cell_text(r.cells[c_i], default_lib_avail if c_i == 6 else "--")
     else:
         r = t40.rows[1]
         set_cell_text(r.cells[0], "1")
@@ -1363,8 +1377,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             if len(r.cells) > 4: set_cell_text(r.cells[4], str(mbr.get("ebooks") or "--"))
             if len(r.cells) > 5: set_cell_text(r.cells[5], str(mbr.get("journal") or "--"))
             if len(r.cells) > 6: set_cell_text(r.cells[6], str(mbr.get("e_journal") or "--"))
-            if len(r.cells) > 7: set_cell_text(r.cells[7], str(mbr.get("library") or "--"))
-            if len(r.cells) > 8: set_cell_text(r.cells[8], str(mbr.get("v_refer") or "--"))
+            if len(r.cells) > 7: set_cell_text(r.cells[7], _lib_dash(mbr.get("library")))
+            if len(r.cells) > 8:
+                v_ref_cell = str(mbr.get("v_refer") or "").strip()
+                set_cell_text(r.cells[8], v_ref_cell if (v_ref_cell and v_ref_cell != "--") else default_vrefer_avail)
     else:
         for cell in t54.rows[2].cells:
             set_cell_text(cell, "--")
@@ -1427,7 +1443,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             if len(r.cells) > 2: set_cell_text(r.cells[2], _clean_dash(cr.get("hours"), "--"))
             if len(r.cells) > 3: set_cell_text(r.cells[3], _clean_book_val(cr.get("introductory"), "--"))
             if len(r.cells) > 4: set_cell_text(r.cells[4], _clean_book_val(cr.get("advanced"), "--"))
-            if len(r.cells) > 5: set_cell_text(r.cells[5], _clean_book_val(cr.get("done_on"), "--"))
+            if len(r.cells) > 5: set_cell_text(r.cells[5], _clean_book_val(cr.get("done_on"), default_cert_done))
             if len(r.cells) > 6: set_cell_text(r.cells[6], _clean_book_val(cr.get("proposed_on"), "--"))
             if len(r.cells) > 7: set_cell_text(r.cells[7], _clean_dash(cr.get("remarks"), "--"))
     else:
@@ -1451,7 +1467,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             rt_url = strip_tracking_params(rt.get("url") or "")
             set_cell_hyperlink(r.cells[0], str(rt.get("course") or "--"), rt_url, default=str(rt.get("course") or "--"))
             if len(r.cells) > 1: set_cell_text(r.cells[1], _clean_dash(rt.get("agency"), "--"))
-            if len(r.cells) > 2: set_cell_text(r.cells[2], _clean_book_val(rt.get("done_on"), "--"))
+            if len(r.cells) > 2: set_cell_text(r.cells[2], _clean_book_val(rt.get("done_on"), default_cert_done))
             if len(r.cells) > 3: set_cell_text(r.cells[3], _clean_book_val(rt.get("proposed_on"), "--"))
             if len(r.cells) > 4: set_cell_text(r.cells[4], _clean_dash(rt.get("remarks"), "--"))
     else:

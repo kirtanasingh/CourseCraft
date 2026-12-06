@@ -161,6 +161,10 @@ export function UploadScreen() {
   const [pastResultYear, setPastResultYear] = useState("");
   const [pastPassPercent, setPastPassPercent] = useState("");
   const [pastRemarks, setPastRemarks] = useState("");
+  const [vreferLink, setVreferLink] = useState("");
+  const [teamsLink, setTeamsLink] = useState("");
+  const [libraryAvailability, setLibraryAvailability] = useState("");
+  const [certificationsDone, setCertificationsDone] = useState("");
   const [officeHours, setOfficeHours] = useState<OfficeHourFormRow[]>([
     { division: "", day: "", fromTime: "04:00 PM", toTime: "05:00 PM", venue: "" },
   ]);
@@ -252,6 +256,10 @@ export function UploadScreen() {
             if (fd.past_results?.previous_year) setPastResultYear(fd.past_results.previous_year);
             if (fd.past_results?.pass_percentage) setPastPassPercent(fd.past_results.pass_percentage);
             if (fd.past_results?.remarks) setPastRemarks(fd.past_results.remarks);
+            if (fd.vrefer_link) setVreferLink(fd.vrefer_link);
+            if (fd.teams_link) setTeamsLink(fd.teams_link);
+            if (fd.library_availability) setLibraryAvailability(fd.library_availability);
+            if (fd.certifications_done) setCertificationsDone(fd.certifications_done);
           }
           if (fetched.syllabus_path) setSyllabusStatus("valid");
           if (fetched.marking_scheme_path) setMarkingStatus("valid");
@@ -349,6 +357,10 @@ export function UploadScreen() {
       semester_start_date: semesterStartDate.trim(),
       semester_end_date: semesterEndDate.trim(),
       cluster_mentor: clusterMentor.trim(),
+      vrefer_link: vreferLink.trim() || undefined,
+      teams_link: teamsLink.trim() || undefined,
+      library_availability: libraryAvailability.trim() || undefined,
+      certifications_done: certificationsDone.trim() || undefined,
       past_results: {
         previous_year: pastResultYear.trim() || undefined,
         pass_percentage: pastPassPercent.trim() || undefined,
@@ -791,9 +803,9 @@ export function UploadScreen() {
                       />
                     </div>
 
-                    {/* Past Results */}
+                    {/* Past Results & Optional Faculty Links */}
                     <div className="md:col-span-2 rounded-xl border p-4 space-y-3" style={{ background: T.subCardBg, borderColor: T.divider }}>
-                      <Label style={LABEL_STYLE}>Past Results (Optional — AAP Section 3 / Review)</Label>
+                      <Label style={LABEL_STYLE}>Past Results (Optional — shown as &ldquo;--&rdquo; if blank)</Label>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <Input
                           placeholder="Previous Academic Year (e.g. 2025-26)"
@@ -813,6 +825,60 @@ export function UploadScreen() {
                           onChange={(e) => setPastRemarks(e.target.value)}
                           style={INPUT_STYLE}
                         />
+                      </div>
+                    </div>
+
+                    <div className="md:col-span-2 rounded-xl border p-4 space-y-3" style={{ background: T.subCardBg, borderColor: T.divider }}>
+                      <Label style={LABEL_STYLE}>Optional Links, Library &amp; Certifications (shown as &ldquo;--&rdquo; if blank)</Label>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <Label htmlFor="vreferLink" className="mb-1 block text-xs" style={{ color: T.textSecondary }}>
+                            v-Refer Link (Optional)
+                          </Label>
+                          <Input
+                            id="vreferLink"
+                            placeholder="https://vrefer.vit.edu.in/..."
+                            value={vreferLink}
+                            onChange={(e) => setVreferLink(e.target.value)}
+                            style={INPUT_STYLE}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="teamsLink" className="mb-1 block text-xs" style={{ color: T.textSecondary }}>
+                            Microsoft Teams / Microsite Link (Optional)
+                          </Label>
+                          <Input
+                            id="teamsLink"
+                            placeholder="https://teams.microsoft.com/..."
+                            value={teamsLink}
+                            onChange={(e) => setTeamsLink(e.target.value)}
+                            style={INPUT_STYLE}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="libraryAvailability" className="mb-1 block text-xs" style={{ color: T.textSecondary }}>
+                            Library Availability (Optional)
+                          </Label>
+                          <Input
+                            id="libraryAvailability"
+                            placeholder="e.g., Available in VIT Central Library"
+                            value={libraryAvailability}
+                            onChange={(e) => setLibraryAvailability(e.target.value)}
+                            style={INPUT_STYLE}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="certificationsDone" className="mb-1 block text-xs" style={{ color: T.textSecondary }}>
+                            Certifications Completed (Optional)
+                          </Label>
+                          <Input
+                            id="certificationsDone"
+                            placeholder="e.g., Completed Oct 2025"
+                            value={certificationsDone}
+                            onChange={(e) => setCertificationsDone(e.target.value)}
+                            style={INPUT_STYLE}
+                          />
+                        </div>
                       </div>
                     </div>
 

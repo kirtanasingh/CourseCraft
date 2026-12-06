@@ -595,6 +595,10 @@ def run_pipeline(
             "semester_duration",
             "cluster_mentor",
             "past_results",
+            "vrefer_link",
+            "teams_link",
+            "library_availability",
+            "certifications_done",
         ):
             if fixed_k in hydrated_fixed:
                 snapshot[fixed_k] = hydrated_fixed[fixed_k]

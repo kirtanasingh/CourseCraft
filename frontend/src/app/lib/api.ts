@@ -52,6 +52,10 @@ export type FacultyDetailsPayload = {
   semester_start_date: string;
   semester_end_date: string;
   cluster_mentor: string;
+  vrefer_link?: string;
+  teams_link?: string;
+  library_availability?: string;
+  certifications_done?: string;
   past_results: {
     previous_year?: string;
     pass_percentage?: string;
