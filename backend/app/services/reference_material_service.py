@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import time
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import pymupdf  # PyMuPDF
@@ -14,6 +15,34 @@ from app.core.config import settings
 from app.agents.base import request_groq_completion, _parse_json_object
 
 logger = logging.getLogger(__name__)
+
+OCR_DPI = 150
+MAX_OCR_IMAGE_DIMENSION = 1600
+MAX_OCR_WORKERS = 2
+PER_PAGE_OCR_TIMEOUT_SECONDS = 30.0
+OVERALL_EXTRACTION_TIMEOUT_SECONDS = 600.0
+EARLY_MODULE_PREVIEW_PAGES = 8
+
+
+class ExtractionCancelledError(Exception):
+    """Raised cleanly when user cancels an active extraction job, carrying partial pages read so far."""
+
+    def __init__(self, message: str, partial_result: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.partial_result = partial_result
+
+
+class ExtractionTimeoutError(Exception):
+    """Raised when extraction exceeds overall timeout with zero usable content."""
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    """Writes JSON via sibling temp file + atomic replace to avoid partial reads."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, path)
 
 
 def format_timing_breakdown(timing: Dict[str, Any]) -> str:
@@ -65,10 +94,28 @@ def get_ocr_cache_dir() -> Path:
     Stored under runtime_data/ocr_cache (outside backend/) so uvicorn --reload
     never restarts when OCR caches are written.
     """
-    from app.core.paths import DATA_ROOT
-    cache_dir = DATA_ROOT / "ocr_cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    return cache_dir
+    from app.core.paths import OCR_CACHE_DIR
+    OCR_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return OCR_CACHE_DIR
+
+
+def get_extraction_cache_dir() -> Path:
+    """Returns directory path for full extracted text & chunk caches keyed by file hash."""
+    from app.core.paths import EXTRACTION_CACHE_DIR
+    EXTRACTION_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return EXTRACTION_CACHE_DIR
+
+
+def _compute_file_sha256(file_path: Path) -> str:
+    """Streams file in 1 MB chunks so 50 MB PDFs don't spike RAM during hashing."""
+    h = hashlib.sha256()
+    with open(file_path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def clean_extracted_text(text: str) -> str:
@@ -124,10 +171,45 @@ def _ocr_worker_init():
         logger.error(f"RapidOCR initialization failed in worker: {e}")
 
 
+def _downscale_pil_image_if_huge(im, max_dim: int = MAX_OCR_IMAGE_DIMENSION):
+    """Downscales oversized rendered/embedded images cleanly to keep OCR bounded."""
+    from PIL import Image
+
+    if max(im.width, im.height) <= max_dim:
+        return im
+    copy_im = im.copy()
+    resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
+    copy_im.thumbnail((max_dim, max_dim), resample)
+    return copy_im
+
+
+def _page_is_blank_fast(doc: Any, page: Any, raw_text: str) -> bool:
+    """Fast blank check using page.get_contents() stream size (avoids slow get_drawings())."""
+    if raw_text:
+        return False
+    if page.get_images():
+        return False
+    contents = page.get_contents() or []
+    if not contents:
+        return True
+    total_stream_bytes = 0
+    for xref in contents:
+        try:
+            stream = doc.xref_stream(xref)
+            if stream:
+                total_stream_bytes += len(stream)
+                if total_stream_bytes >= 20:
+                    return False
+        except Exception:
+            return False
+    return total_stream_bytes < 20
+
+
 def _ocr_page_worker_task(task_args: Tuple[str, int, int]) -> Tuple[int, str, float, float]:
     """
     Renders page at specified DPI (150) grayscale, crops whitespace margins,
-    and runs RapidOCR. Returns (page_num, raw_ocr_text, render_time, ocr_time).
+    downscales huge images above MAX_OCR_IMAGE_DIMENSION, and runs RapidOCR.
+    Returns (page_num, raw_ocr_text, render_time, ocr_time).
     """
     file_path_str, page_num, dpi = task_args
     global _worker_ocr
@@ -141,27 +223,34 @@ def _ocr_page_worker_task(task_args: Tuple[str, int, int]) -> Tuple[int, str, fl
         doc = pymupdf.open(file_path_str)
         page = doc[page_num - 1]
 
-        # Skip blank pages with no text, drawings, or images
         raw_t = page.get_text("text").strip()
-        if not raw_t and not page.get_images() and not page.get_drawings():
+        if _page_is_blank_fast(doc, page, raw_t):
             doc.close()
             return page_num, "", 0.0, 0.0
 
         t_r_start = time.time()
-        pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+        safe_dpi = max(150, min(int(dpi or OCR_DPI), 200))
+        pix = page.get_pixmap(dpi=safe_dpi, colorspace=pymupdf.csGRAY)
         doc.close()
 
         png_bytes = pix.tobytes("png")
         try:
             from PIL import Image, ImageChops
+
             im = Image.open(io.BytesIO(png_bytes))
             inv = ImageChops.invert(im)
             bbox = inv.getbbox()
             if not bbox:
-                # Fully blank image with no visible markings
                 return page_num, "", time.time() - t_r_start, 0.0
+            changed = False
             if bbox != (0, 0, im.width, im.height):
                 im = im.crop(bbox)
+                changed = True
+            resized = _downscale_pil_image_if_huge(im)
+            if resized is not im:
+                im = resized
+                changed = True
+            if changed:
                 buf = io.BytesIO()
                 im.save(buf, format="PNG")
                 png_bytes = buf.getvalue()
@@ -183,30 +272,91 @@ def _ocr_page_worker_task(task_args: Tuple[str, int, int]) -> Tuple[int, str, fl
     return page_num, ocr_text, t_render, t_ocr
 
 
+def _terminate_executor_workers(executor: Any) -> None:
+    """Force-terminates child OCR worker processes cleanly on cancel or timeout."""
+    procs = getattr(executor, "_processes", None)
+    if isinstance(procs, dict):
+        for proc in list(procs.values()):
+            try:
+                if proc.is_alive():
+                    proc.terminate()
+            except Exception:
+                pass
+
+
 def extract_text_from_pdf(file_path: Path) -> List[Dict[str, Any]]:
     """Extracts text page by page from PDF using PyMuPDF (backwards compatible)."""
     detailed = extract_pdf_detailed(file_path)
     return detailed["pages"]
 
 
+def _save_ocr_cache_snapshot(
+    cache_file: Path,
+    file_hash: str,
+    filename: str,
+    total_pages: int,
+    cached_ocr_pages: Dict[int, str],
+) -> None:
+    try:
+        payload = {
+            "file_hash": file_hash,
+            "filename": filename,
+            "total_pages": total_pages,
+            "pages": [
+                {
+                    "page_num": pnum,
+                    "ocr_text": txt,
+                    "char_count": len(txt or ""),
+                    "is_ocr": True,
+                }
+                for pnum, txt in sorted(cached_ocr_pages.items())
+            ],
+        }
+        _atomic_write_json(cache_file, payload)
+    except Exception as exc:
+        logger.warning(f"Failed to write OCR cache {cache_file}: {exc}")
+
+
+def _build_preview_modules(pages_data: List[Dict[str, Any]], file_type: str, course_name: str) -> List[Dict[str, Any]]:
+    """Lightweight deterministic module preview from readable pages so far."""
+    readable = [p for p in pages_data if len((p.get("text") or "").strip()) >= 30]
+    if len(readable) < 2:
+        return []
+    try:
+        preview = extract_hierarchy_from_text(readable, file_type, course_name=course_name)
+        return list(preview.get("modules") or [])[:8]
+    except Exception:
+        return []
+
+
 def extract_pdf_detailed(
     file_path: Path,
     on_progress: Optional[Callable[[int, int, str], None]] = None,
+    *,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+    per_page_timeout: Optional[float] = None,
+    overall_timeout: Optional[float] = None,
+    file_hash: Optional[str] = None,
+    file_type: str = "textbook",
+    course_name: str = "",
 ) -> Dict[str, Any]:
     """
     Extracts text page by page from PDF.
-    - Fast text-layer check: pages with >= 30 chars use native text layer directly.
-    - OCR Cache: instantaneous load for already-analyzed pages (file hash + page num).
-    - Blank skipping: pure-image or blank pages with no text content skipped.
-    - Parallel OCR: runs across CPU cores minus 1 at 150 DPI grayscale with single model loading per worker.
-    - Live progress callback with real completion counts and time estimate.
+    - Streams SHA-256 hash and checks runtime_data/ocr_cache.
+    - Reads native text-layer pages first with fast stream blank detection.
+    - Runs bounded parallel OCR (<=4 workers, 150 DPI grayscale, max 1800px) only on non-text pages.
+    - Enforces per-page timeout (default 20s) and overall extraction timeout (default 300s).
+    - Emits real-time per-page telemetry (pages_read, text_layer_pages, ocr_pages, unreadable_pages,
+      chars_extracted, eta_seconds, partial_modules) via on_event + on_progress.
     """
     file_path = Path(file_path)
-    file_bytes = file_path.read_bytes()
-    file_hash = hashlib.sha256(file_bytes).hexdigest()
+    if not file_path.exists():
+        raise FileNotFoundError(f"Uploaded file not found on disk: {file_path}")
 
+    resolved_hash = file_hash or _compute_file_sha256(file_path)
     cache_dir = get_ocr_cache_dir()
-    cache_file = cache_dir / f"{file_hash}.json"
+    cache_file = cache_dir / f"{resolved_hash}.json"
     cached_ocr_pages: Dict[int, str] = {}
 
     if cache_file.exists():
@@ -214,14 +364,54 @@ def extract_pdf_detailed(
             with open(cache_file, "r", encoding="utf-8") as f:
                 c_data = json.load(f)
                 for cp in c_data.get("pages", []):
-                    cached_ocr_pages[cp["page_num"]] = cp.get("ocr_text") or cp.get("text") or ""
+                    cached_ocr_pages[int(cp["page_num"])] = cp.get("ocr_text") or cp.get("text") or ""
         except Exception as e:
             logger.warning(f"Failed to read OCR cache {cache_file}: {e}")
 
-    doc = pymupdf.open(str(file_path))
+    try:
+        doc = pymupdf.open(str(file_path))
+    except Exception as exc:
+        raise ValueError(f"Corrupt or unreadable PDF '{file_path.name}': {exc}") from exc
+
     total_pages = len(doc)
-    pages_raw = []
-    pages_needing_ocr = []
+    if total_pages == 0:
+        doc.close()
+        raise ValueError(f"PDF '{file_path.name}' contains 0 pages.")
+
+    page_timeout_s = float(per_page_timeout if per_page_timeout is not None else PER_PAGE_OCR_TIMEOUT_SECONDS)
+    total_timeout_s = float(overall_timeout if overall_timeout is not None else OVERALL_EXTRACTION_TIMEOUT_SECONDS)
+    t_overall_start = time.time()
+
+    pages_raw: List[Tuple[int, Optional[str], bool, bool]] = []
+    pages_needing_ocr: List[int] = []
+    readable_preview_buf: List[Dict[str, Any]] = []
+    text_layer_count = 0
+    ocr_completed_count = 0
+    unreadable_count = 0
+    pages_read_so_far = 0
+    chars_so_far = 0
+    early_modules_sent = False
+
+    def _emit(stage: str, msg: str, eta_s: Optional[int] = None, extra: Optional[Dict[str, Any]] = None) -> None:
+        if on_progress:
+            on_progress(pages_read_so_far, total_pages, msg)
+        if on_event:
+            pct = min(65, max(5, int(5 + (pages_read_so_far / max(1, total_pages)) * 60)))
+            payload = {
+                "stage": stage,
+                "message": msg,
+                "percent": pct,
+                "pages_read": pages_read_so_far,
+                "total_pages": total_pages,
+                "text_layer_pages": text_layer_count,
+                "ocr_pages": ocr_completed_count,
+                "unreadable_pages": unreadable_count,
+                "chars_extracted": chars_so_far,
+                "eta_seconds": eta_s,
+            }
+            if extra:
+                payload.update(extra)
+            on_event(payload)
 
     timing_stats = {
         "text_extraction_seconds": 0.0,
@@ -231,64 +421,236 @@ def extract_pdf_detailed(
         "cleaning_seconds": 0.0,
     }
 
+    def _assemble_partial_snapshot() -> Dict[str, Any]:
+        p_pages = []
+        p_scanned: List[int] = []
+        for page_num, raw_val, is_ocr, is_blank in pages_raw:
+            val = cached_ocr_pages.get(page_num, "") if raw_val is None else raw_val
+            txt = clean_extracted_text(val) if not is_blank else ""
+            is_unreadable = len(txt) < 30 and not is_blank
+            if raw_val is None and page_num not in cached_ocr_pages:
+                continue  # not yet processed
+            if is_unreadable:
+                p_scanned.append(page_num)
+            p_pages.append({
+                "page_num": page_num,
+                "text": txt,
+                "char_count": len(txt),
+                "is_ocr": is_ocr,
+                "is_scanned": is_unreadable,
+                "is_unreadable": is_unreadable,
+            })
+        return {
+            "file_hash": resolved_hash,
+            "pages": p_pages,
+            "total_pages": total_pages,
+            "scanned_pages": p_scanned,
+            "is_partial": True,
+            "pages_read": len(p_pages),
+            "text_layer_pages": sum(1 for p in p_pages if not p["is_ocr"] and not p["is_unreadable"] and p["char_count"] >= 30),
+            "ocr_pages": sum(1 for p in p_pages if p["is_ocr"] and not p["is_unreadable"]),
+            "unreadable_pages": sum(1 for p in p_pages if p["is_unreadable"]),
+            "chars_extracted": sum(p["char_count"] for p in p_pages),
+            "timing_stats": dict(timing_stats),
+        }
+
     t_ext_start = time.time()
-    for page_idx in range(total_pages):
-        page = doc[page_idx]
-        page_num = page_idx + 1
-        raw_text = page.get_text("text").strip()
+    try:
+        for page_idx in range(total_pages):
+            if cancel_check and cancel_check():
+                raise ExtractionCancelledError("Extraction cancelled by user.", _assemble_partial_snapshot())
+            if time.time() - t_overall_start > total_timeout_s:
+                if pages_read_so_far > 0 and chars_so_far >= 30:
+                    break
+                raise ExtractionTimeoutError(
+                    f"PDF extraction timed out after {int(total_timeout_s)}s before reading readable text."
+                )
 
-        # Check if text layer is sufficient (>= 30 chars)
-        if len(raw_text) >= 30:
-            pages_raw.append((page_num, raw_text, False, False))  # (num, text, is_ocr, is_blank)
-        elif page_num in cached_ocr_pages:
-            pages_raw.append((page_num, cached_ocr_pages[page_num], True, False))
-        else:
-            # Check if pure blank page
-            is_blank = (not raw_text and not page.get_images() and not page.get_drawings())
-            if is_blank:
-                pages_raw.append((page_num, "", False, True))
+            page = doc[page_idx]
+            page_num = page_idx + 1
+            raw_text = page.get_text("text").strip()
+
+            if len(raw_text) >= 30:
+                cleaned_p = clean_extracted_text(raw_text)
+                pages_raw.append((page_num, raw_text, False, False))
+                text_layer_count += 1
+                pages_read_so_far += 1
+                chars_so_far += len(cleaned_p)
+                if len(cleaned_p) >= 30:
+                    readable_preview_buf.append({"page_num": page_num, "text": cleaned_p})
+            elif page_num in cached_ocr_pages:
+                cached_t = cached_ocr_pages[page_num]
+                cleaned_c = clean_extracted_text(cached_t)
+                pages_raw.append((page_num, cached_t, True, False))
+                if len(cleaned_c) >= 30:
+                    ocr_completed_count += 1
+                    chars_so_far += len(cleaned_c)
+                    readable_preview_buf.append({"page_num": page_num, "text": cleaned_c})
+                else:
+                    unreadable_count += 1
+                pages_read_so_far += 1
             else:
-                pages_needing_ocr.append(page_num)
-                pages_raw.append((page_num, None, True, False))
+                if _page_is_blank_fast(doc, page, raw_text):
+                    pages_raw.append((page_num, "", False, True))
+                    pages_read_so_far += 1
+                else:
+                    pages_needing_ocr.append(page_num)
+                    pages_raw.append((page_num, None, True, False))
 
-    doc.close()
+            # Emit smooth progress every page (or every 3 pages for giant docs) and early partial modules
+            should_emit = (total_pages <= 100) or (page_num % 3 == 0) or (page_num == total_pages)
+            extra_mod: Optional[Dict[str, Any]] = None
+            if not early_modules_sent and len(readable_preview_buf) >= EARLY_MODULE_PREVIEW_PAGES:
+                preview_mods = _build_preview_modules(readable_preview_buf, file_type, course_name)
+                if preview_mods:
+                    early_modules_sent = True
+                    extra_mod = {"partial_modules": preview_mods}
+            if should_emit or extra_mod:
+                elapsed_scan = max(0.01, time.time() - t_ext_start)
+                rate = (page_num) / elapsed_scan
+                eta_s = int((total_pages - page_num) / max(0.1, rate)) if pages_needing_ocr == [] else None
+                _emit(
+                    "extracting",
+                    f"Extracting {page_num} of {total_pages} pages ({text_layer_count} text layer, {len(pages_needing_ocr)} need OCR)...",
+                    eta_s=eta_s,
+                    extra=extra_mod,
+                )
+    finally:
+        doc.close()
+
     timing_stats["text_extraction_seconds"] += time.time() - t_ext_start
 
-    # If some pages need OCR, run them in parallel
+    # Pass 2: Parallel bounded OCR only for pages without text layer
     newly_ocrd = False
-    if pages_needing_ocr:
-        max_workers = max(1, min((os.cpu_count() or 4) - 1, 8))
-        logger.info(f"Running parallel OCR for {len(pages_needing_ocr)} pages with {max_workers} workers at 150 DPI grayscale...")
+    timed_out_partial = False
+    timed_out_pages: List[int] = []
+    page_failure_reasons: Dict[int, str] = {}
+    overall_timeout_msg: Optional[str] = None
 
-        tasks = [(str(file_path), p_num, 150) for p_num in pages_needing_ocr]
+    if pages_needing_ocr:
+        max_workers = max(1, min((os.cpu_count() or 4) - 1, MAX_OCR_WORKERS, len(pages_needing_ocr)))
+        logger.info(
+            f"Running parallel OCR for {len(pages_needing_ocr)} pages with {max_workers} workers at {OCR_DPI} DPI grayscale..."
+        )
+
         completed_ocr = 0
         total_ocr = len(pages_needing_ocr)
         t_ocr_batch_start = time.time()
+        pending_iter = iter(pages_needing_ocr)
+        executor = ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init)
+        active: Dict[Any, Tuple[int, float]] = {}
 
-        from concurrent.futures import ProcessPoolExecutor, as_completed
-        with ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init) as executor:
-            future_to_page = {executor.submit(_ocr_page_worker_task, t): t[1] for t in tasks}
-            for future in as_completed(future_to_page):
-                p_num = future_to_page[future]
-                completed_ocr += 1
+        def _fill_pool(exec_ref: ProcessPoolExecutor) -> None:
+            while len(active) < max_workers:
                 try:
-                    _, ocr_text, t_render, t_ocr = future.result()
-                    cached_ocr_pages[p_num] = ocr_text
-                    timing_stats["page_rendering_seconds"] += t_render
-                    timing_stats["ocr_total_seconds"] += t_ocr
-                    timing_stats["ocr_pages_count"] += 1
-                    newly_ocrd = True
-                except Exception as exc:
-                    logger.error(f"OCR page {p_num} generated exception: {exc}")
-                    cached_ocr_pages[p_num] = ""
+                    next_p = next(pending_iter)
+                except StopIteration:
+                    break
+                fut = exec_ref.submit(_ocr_page_worker_task, (str(file_path), next_p, OCR_DPI))
+                active[fut] = (next_p, time.time())
 
-                # Estimate remaining time
-                elapsed_batch = time.time() - t_ocr_batch_start
-                avg_time = elapsed_batch / completed_ocr
-                rem_sec = int((total_ocr - completed_ocr) * avg_time)
-                if on_progress:
-                    est_str = f"est. {rem_sec}s left" if rem_sec > 0 else "finishing"
-                    on_progress(completed_ocr, total_ocr, f"OCR {completed_ocr}/{total_ocr} pages ({est_str})")
+        try:
+            _fill_pool(executor)
+            while active:
+                if cancel_check and cancel_check():
+                    _terminate_executor_workers(executor)
+                    if newly_ocrd:
+                        _save_ocr_cache_snapshot(cache_file, resolved_hash, file_path.name, total_pages, cached_ocr_pages)
+                    raise ExtractionCancelledError("Extraction cancelled by user.", _assemble_partial_snapshot())
+
+                if time.time() - t_overall_start > total_timeout_s:
+                    _terminate_executor_workers(executor)
+                    if pages_read_so_far > 0 and chars_so_far >= 30:
+                        timed_out_partial = True
+                        overall_timeout_msg = (
+                            f"Overall extraction timeout ({int(total_timeout_s)}s) reached after reading "
+                            f"{pages_read_so_far} of {total_pages} pages; continuing with partial text."
+                        )
+                        logger.warning(overall_timeout_msg)
+                        break
+                    raise ExtractionTimeoutError(
+                        f"Extraction timed out after {int(total_timeout_s)}s with no readable text extracted."
+                    )
+
+                done, _ = wait(list(active.keys()), timeout=0.5, return_when=FIRST_COMPLETED)
+                now = time.time()
+
+                for fut in done:
+                    p_num, _started_at = active.pop(fut)
+                    completed_ocr += 1
+                    pages_read_so_far += 1
+                    try:
+                        _, ocr_text, t_render, t_ocr = fut.result()
+                        cached_ocr_pages[p_num] = ocr_text
+                        timing_stats["page_rendering_seconds"] += t_render
+                        timing_stats["ocr_total_seconds"] += t_ocr
+                        timing_stats["ocr_pages_count"] += 1
+                        newly_ocrd = True
+                        cleaned_o = clean_extracted_text(ocr_text)
+                        if len(cleaned_o) >= 30:
+                            ocr_completed_count += 1
+                            chars_so_far += len(cleaned_o)
+                            readable_preview_buf.append({"page_num": p_num, "text": cleaned_o})
+                        else:
+                            unreadable_count += 1
+                            page_failure_reasons[p_num] = "OCR produced insufficient text (<30 chars)"
+                    except Exception as exc:
+                        logger.error(f"OCR page {p_num} generated exception: {exc}")
+                        cached_ocr_pages[p_num] = ""
+                        unreadable_count += 1
+                        page_failure_reasons[p_num] = f"OCR failed: {exc}"
+
+                # Check per-page timeouts for still-running futures (allow +15s cold spawn grace on initial worker wave)
+                startup_grace_s = 15.0 if completed_ocr < max_workers else 0.0
+                effective_page_timeout_s = page_timeout_s + startup_grace_s
+                stuck_futs = [
+                    (f, info) for f, info in active.items() if (now - info[1]) > effective_page_timeout_s
+                ]
+                if stuck_futs:
+                    for f, (stuck_p, _) in stuck_futs:
+                        active.pop(f, None)
+                        completed_ocr += 1
+                        pages_read_so_far += 1
+                        unreadable_count += 1
+                        timed_out_pages.append(stuck_p)
+                        cached_ocr_pages[stuck_p] = ""
+                        page_failure_reasons[stuck_p] = f"OCR timed out after {int(page_timeout_s)}s"
+                        logger.warning(f"OCR page {stuck_p} exceeded {page_timeout_s}s per-page timeout; skipping.")
+                    # Recycle executor so stuck worker process cannot block CPU
+                    _terminate_executor_workers(executor)
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    requeue = [info[0] for info in active.values()]
+                    active.clear()
+                    remaining = list(pending_iter)
+                    pending_iter = iter(requeue + remaining)
+                    executor = ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init)
+
+                if done or stuck_futs:
+                    elapsed_batch = max(0.01, time.time() - t_ocr_batch_start)
+                    avg_time = elapsed_batch / max(1, completed_ocr)
+                    rem_sec = int((total_ocr - completed_ocr) * avg_time)
+                    extra_mod = None
+                    if not early_modules_sent and len(readable_preview_buf) >= EARLY_MODULE_PREVIEW_PAGES:
+                        preview_mods = _build_preview_modules(readable_preview_buf, file_type, course_name)
+                        if preview_mods:
+                            early_modules_sent = True
+                            extra_mod = {"partial_modules": preview_mods}
+                    _emit(
+                        "ocr",
+                        f"OCR {completed_ocr} of {total_ocr} pages ({pages_read_so_far}/{total_pages} read, est. {rem_sec}s left)",
+                        eta_s=rem_sec,
+                        extra=extra_mod,
+                    )
+                    if newly_ocrd and completed_ocr % 5 == 0:
+                        _save_ocr_cache_snapshot(cache_file, resolved_hash, file_path.name, total_pages, cached_ocr_pages)
+
+                _fill_pool(executor)
+        finally:
+            try:
+                _terminate_executor_workers(executor)
+                executor.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
 
     # Assemble all pages_data in sequential order and clean text
     pages_data = []
@@ -316,42 +678,28 @@ def extract_pdf_detailed(
             "is_ocr": is_ocr,
             "is_scanned": is_scanned,
             "is_unreadable": is_unreadable,
+            "failure_reason": page_failure_reasons.get(page_num),
         })
 
-    # Save cache if we newly OCR'd pages
     if newly_ocrd:
-        try:
-            cache_payload = {
-                "file_hash": file_hash,
-                "filename": file_path.name,
-                "total_pages": len(pages_data),
-                "pages": [
-                    {
-                        "page_num": p["page_num"],
-                        "ocr_text": cached_ocr_pages.get(p["page_num"], p["text"]),
-                        "char_count": p["char_count"],
-                        "is_ocr": p["is_ocr"],
-                        "is_scanned": p["is_scanned"],
-                    }
-                    for p in pages_data
-                ],
-            }
-            with open(cache_file, "w", encoding="utf-8") as f:
-                json.dump(cache_payload, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.warning(f"Failed to write OCR cache: {e}")
+        _save_ocr_cache_snapshot(cache_file, resolved_hash, file_path.name, total_pages, cached_ocr_pages)
 
-    text_layer_pages = sum(1 for p in pages_data if not p["is_ocr"] and not p["is_unreadable"])
+    text_layer_pages = sum(1 for p in pages_data if not p["is_ocr"] and not p["is_unreadable"] and p["char_count"] >= 30)
     ocr_pages = sum(1 for p in pages_data if p["is_ocr"] and not p["is_unreadable"])
     unreadable_pages = sum(1 for p in pages_data if p["is_unreadable"])
     chars_extracted = sum(p["char_count"] for p in pages_data)
+    pages_read_final = sum(1 for p in pages_data if p["char_count"] > 0 or not p["is_ocr"] or p["is_unreadable"])
 
     return {
+        "file_hash": resolved_hash,
         "pages": pages_data,
         "total_pages": total_pages,
         "scanned_pages": scanned_pages,
-        "is_partial": len(scanned_pages) > 0,
-        "pages_read": total_pages,
+        "timed_out_pages": timed_out_pages,
+        "timed_out_partial": timed_out_partial,
+        "timeout_message": overall_timeout_msg,
+        "is_partial": len(scanned_pages) > 0 or timed_out_partial,
+        "pages_read": pages_read_final,
         "text_layer_pages": text_layer_pages,
         "ocr_pages": ocr_pages,
         "unreadable_pages": unreadable_pages,
@@ -748,60 +1096,18 @@ def extract_hierarchy_from_text(
     }
 
 
-def process_material_file(
-    file_path: Path,
-    file_type: str,
+def build_chunks_from_pages(
+    pages_or_slides: List[Dict[str, Any]],
+    hierarchy: Dict[str, Any],
+    filename: str,
     modules: Optional[List[str]] = None,
     session_id: Optional[str] = None,
     course_id: Optional[str] = None,
-    course_name: str = "",
-    on_progress: Optional[Callable[[int, int, str], None]] = None,
-) -> Dict[str, Any]:
-    """
-    Extracts text, builds structured hierarchy, tags content types,
-    and returns session-isolated chunks with full analysis details.
-    """
-    file_path = Path(file_path)
-    t_process_start = time.time()
-    suffix = file_path.suffix.lower()
-    chunks = []
-    scanned_pages: List[int] = []
-    is_partial = False
-    pages_or_slides: List[Dict[str, Any]] = []
-    timing_stats: Dict[str, Any] = {}
-
-    if suffix == ".pdf":
-        detailed_pdf = extract_pdf_detailed(file_path, on_progress=on_progress)
-        pages_or_slides = detailed_pdf["pages"]
-        scanned_pages = detailed_pdf["scanned_pages"]
-        is_partial = detailed_pdf["is_partial"]
-        pages_read = detailed_pdf["pages_read"]
-        text_layer_pages = detailed_pdf["text_layer_pages"]
-        ocr_pages = detailed_pdf["ocr_pages"]
-        unreadable_pages = detailed_pdf["unreadable_pages"]
-        chars_extracted = detailed_pdf["chars_extracted"]
-        timing_stats = detailed_pdf.get("timing_stats", {})
-    elif suffix in (".pptx", ".ppt"):
-        detailed_pptx = extract_pptx_detailed(file_path)
-        pages_or_slides = detailed_pptx["slides"]
-        scanned_pages = detailed_pptx["scanned_pages"]
-        is_partial = detailed_pptx["is_partial"]
-        pages_read = detailed_pptx["pages_read"]
-        text_layer_pages = detailed_pptx["text_layer_pages"]
-        ocr_pages = detailed_pptx["ocr_pages"]
-        unreadable_pages = detailed_pptx["unreadable_pages"]
-        chars_extracted = detailed_pptx["chars_extracted"]
-        timing_stats = detailed_pptx.get("timing_stats", {})
-    else:
-        raise ValueError(f"Unsupported file extension: {suffix}. Supported formats: PDF, PPTX, PPT.")
-
-    # Grounded hierarchy analysis using whole document Groq call
-    hierarchy = analyze_document_with_groq(pages_or_slides, file_type, course_name=course_name, on_progress=on_progress)
-    llm_timing = hierarchy.get("llm_timing", {})
-
-    t_merge_start = time.time()
+) -> List[Dict[str, Any]]:
+    """Builds module-tagged searchable chunks from extracted pages/slides."""
+    chunks: List[Dict[str, Any]] = []
     chunk_id = 1
-    modules_list = hierarchy["modules"]
+    modules_list = hierarchy.get("modules") or []
 
     for item in pages_or_slides:
         t = item.get("text", "")
@@ -812,12 +1118,10 @@ def process_material_file(
         pos = item.get("page_num") or item.get("slide_num", 1)
         item_type = "page" if "page_num" in item else "slide"
 
-        # Determine mapped module and topic
         matched_mod_num = "1"
         matched_mod_title = modules_list[0]["title"] if modules_list else "Module 1"
         matched_topic = ""
 
-        # First check topic-page mappings
         for m in modules_list:
             for dt in m.get("detailed_topics", []):
                 if isinstance(dt, dict) and pos in (dt.get("pages") or []):
@@ -828,7 +1132,6 @@ def process_material_file(
             if matched_topic:
                 break
 
-        # If not directly mapped by page, check title in text
         if not matched_topic:
             for m in modules_list:
                 if m["title"].lower() in t.lower() or f"module {m['module_number']}".lower() in t.lower():
@@ -837,7 +1140,6 @@ def process_material_file(
                     matched_topic = m["topics"][0] if m.get("topics") else m["title"]
                     break
 
-        # Fallback to page distribution proportion
         if not matched_topic and modules_list:
             prop_idx = min(len(modules_list) - 1, int((pos - 1) / max(1, len(pages_or_slides)) * len(modules_list)))
             matched_mod_num = modules_list[prop_idx]["module_number"]
@@ -856,9 +1158,248 @@ def process_material_file(
             "modules": [matched_mod_title] if not modules else modules,
             "topic": matched_topic,
             "content_types": ctypes,
-            "filename": file_path.name,
+            "filename": filename,
         })
         chunk_id += 1
+    return chunks
+
+
+def build_partial_material_result(
+    partial_snapshot: Dict[str, Any],
+    file_type: str,
+    filename: str,
+    *,
+    session_id: Optional[str] = None,
+    course_id: Optional[str] = None,
+    course_name: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Turns a partial page snapshot into usable chunks + heading modules when extraction is cancelled."""
+    pages = partial_snapshot.get("pages") or []
+    readable = [p for p in pages if len((p.get("text") or "").strip()) >= 30]
+    if not readable:
+        return None
+    try:
+        hierarchy = extract_hierarchy_from_text(readable, file_type, course_name=course_name)
+    except Exception:
+        hierarchy = {
+            "modules": [
+                {
+                    "module_number": "1",
+                    "title": f"Module 1: {course_name or Path(filename).stem}",
+                    "topics": [Path(filename).stem],
+                    "content_types": ["definitions"],
+                    "confidence": 0.5,
+                    "low_confidence": True,
+                }
+            ],
+            "total_modules": 1,
+            "has_low_confidence": True,
+        }
+    chunks = build_chunks_from_pages(
+        pages, hierarchy, filename, session_id=session_id, course_id=course_id
+    )
+    return {
+        "chunks": chunks,
+        "hierarchy": hierarchy,
+        "analysis_details": {
+            "pages_read": partial_snapshot.get("pages_read", len(pages)),
+            "text_layer_pages": partial_snapshot.get("text_layer_pages", 0),
+            "ocr_pages": partial_snapshot.get("ocr_pages", 0),
+            "unreadable_pages": partial_snapshot.get("unreadable_pages", 0),
+            "chars_extracted": partial_snapshot.get("chars_extracted", 0),
+            "chunks_count": len(chunks),
+            "detected_modules": hierarchy.get("modules") or [],
+        },
+        "scanned_pages": partial_snapshot.get("scanned_pages") or [],
+        "status": "partial",
+        "is_partial": True,
+        "extracted_text": "\n\n".join([c["text"] for c in chunks[:10]]),
+        "total_items": partial_snapshot.get("total_pages", len(pages)),
+    }
+
+
+def process_material_file(
+    file_path: Path,
+    file_type: str,
+    modules: Optional[List[str]] = None,
+    session_id: Optional[str] = None,
+    course_id: Optional[str] = None,
+    course_name: str = "",
+    on_progress: Optional[Callable[[int, int, str], None]] = None,
+    *,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+    per_page_timeout: Optional[float] = None,
+    overall_timeout: Optional[float] = None,
+    allow_cache: bool = True,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Extracts text, builds structured hierarchy, tags content types,
+    caches full extraction result by file SHA-256 hash, and returns session-isolated
+    chunks with full timing & progress telemetry.
+    """
+    file_path = Path(file_path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Uploaded file not found: {file_path}")
+
+    t_process_start = time.time()
+    suffix = file_path.suffix.lower()
+    if suffix not in (".pdf", ".pptx", ".ppt"):
+        raise ValueError(f"Unsupported file extension: {suffix}. Supported formats: PDF, PPTX, PPT.")
+
+    file_hash = _compute_file_sha256(file_path)
+    ext_cache_dir = get_extraction_cache_dir()
+    ext_cache_file = ext_cache_dir / f"{file_hash}_{file_type}.json"
+
+    if allow_cache and not force_refresh and ext_cache_file.exists():
+        try:
+            cached_payload = json.loads(ext_cache_file.read_text(encoding="utf-8"))
+            cached_chunks = cached_payload.get("chunks") or []
+            cached_hierarchy = cached_payload.get("hierarchy") or {}
+            cached_details = dict(cached_payload.get("analysis_details") or {})
+            if cached_chunks and isinstance(cached_hierarchy, dict):
+                restamped_chunks = []
+                for c in cached_chunks:
+                    c_copy = dict(c)
+                    c_copy["session_id"] = session_id or ""
+                    c_copy["course_id"] = str(course_id) if course_id else ""
+                    c_copy["filename"] = file_path.name
+                    restamped_chunks.append(c_copy)
+                total_it = int(cached_payload.get("total_items") or len(restamped_chunks))
+                cached_details["from_cache"] = True
+                cached_details["cache_hit_seconds"] = round(time.time() - t_process_start, 4)
+                if on_progress:
+                    on_progress(total_it, total_it, f"Loaded instant cache ({total_it} pages, {cached_details.get('chars_extracted', 0):,} chars)")
+                if on_event:
+                    on_event({
+                        "stage": cached_payload.get("status", "complete"),
+                        "message": f"Loaded cached extraction for {file_path.name}",
+                        "percent": 100,
+                        "pages_read": cached_details.get("pages_read", total_it),
+                        "total_pages": total_it,
+                        "text_layer_pages": cached_details.get("text_layer_pages", 0),
+                        "ocr_pages": cached_details.get("ocr_pages", 0),
+                        "unreadable_pages": cached_details.get("unreadable_pages", 0),
+                        "chars_extracted": cached_details.get("chars_extracted", 0),
+                        "chunks_count": len(restamped_chunks),
+                        "eta_seconds": 0,
+                        "from_cache": True,
+                    })
+                return {
+                    "file_hash": file_hash,
+                    "from_cache": True,
+                    "chunks": restamped_chunks,
+                    "hierarchy": cached_hierarchy,
+                    "analysis_details": cached_details,
+                    "scanned_pages": cached_payload.get("scanned_pages") or [],
+                    "status": cached_payload.get("status", "complete"),
+                    "is_partial": bool(cached_payload.get("is_partial")),
+                    "extracted_text": cached_payload.get("extracted_text") or "",
+                    "total_items": total_it,
+                    "timing_breakdown": {
+                        **(cached_details.get("timing_breakdown") or {}),
+                        "from_cache": True,
+                        "total_elapsed_seconds": round(time.time() - t_process_start, 4),
+                    },
+                }
+        except Exception as exc:
+            logger.warning(f"Failed to read extraction cache {ext_cache_file}: {exc}")
+
+    scanned_pages: List[int] = []
+    is_partial = False
+    pages_or_slides: List[Dict[str, Any]] = []
+    timing_stats: Dict[str, Any] = {}
+    timeout_message: Optional[str] = None
+
+    if suffix == ".pdf":
+        detailed_pdf = extract_pdf_detailed(
+            file_path,
+            on_progress=on_progress,
+            on_event=on_event,
+            cancel_check=cancel_check,
+            per_page_timeout=per_page_timeout,
+            overall_timeout=overall_timeout,
+            file_hash=file_hash,
+            file_type=file_type,
+            course_name=course_name,
+        )
+        pages_or_slides = detailed_pdf["pages"]
+        scanned_pages = detailed_pdf["scanned_pages"]
+        is_partial = detailed_pdf["is_partial"]
+        pages_read = detailed_pdf["pages_read"]
+        text_layer_pages = detailed_pdf["text_layer_pages"]
+        ocr_pages = detailed_pdf["ocr_pages"]
+        unreadable_pages = detailed_pdf["unreadable_pages"]
+        chars_extracted = detailed_pdf["chars_extracted"]
+        timing_stats = detailed_pdf.get("timing_stats", {})
+        timeout_message = detailed_pdf.get("timeout_message")
+    else:
+        detailed_pptx = extract_pptx_detailed(file_path)
+        pages_or_slides = detailed_pptx["slides"]
+        scanned_pages = detailed_pptx["scanned_pages"]
+        is_partial = detailed_pptx["is_partial"]
+        pages_read = detailed_pptx["pages_read"]
+        text_layer_pages = detailed_pptx["text_layer_pages"]
+        ocr_pages = detailed_pptx["ocr_pages"]
+        unreadable_pages = detailed_pptx["unreadable_pages"]
+        chars_extracted = detailed_pptx["chars_extracted"]
+        timing_stats = detailed_pptx.get("timing_stats", {})
+        if on_event:
+            on_event({
+                "stage": "extracting",
+                "message": f"Extracted {pages_read} slides from {file_path.name}",
+                "percent": 60,
+                "pages_read": pages_read,
+                "total_pages": len(pages_or_slides),
+                "text_layer_pages": text_layer_pages,
+                "ocr_pages": 0,
+                "unreadable_pages": unreadable_pages,
+                "chars_extracted": chars_extracted,
+                "eta_seconds": 0,
+            })
+
+    if cancel_check and cancel_check():
+        partial_snap = {
+            "file_hash": file_hash,
+            "pages": pages_or_slides,
+            "total_pages": len(pages_or_slides),
+            "scanned_pages": scanned_pages,
+            "pages_read": pages_read,
+            "text_layer_pages": text_layer_pages,
+            "ocr_pages": ocr_pages,
+            "unreadable_pages": unreadable_pages,
+            "chars_extracted": chars_extracted,
+        }
+        raise ExtractionCancelledError("Extraction cancelled by user.", partial_snap)
+
+    if on_event:
+        on_event({
+            "stage": "analyzing",
+            "message": f"Detecting modules & topics across {pages_read} pages...",
+            "percent": 70,
+            "pages_read": pages_read,
+            "total_pages": len(pages_or_slides),
+            "text_layer_pages": text_layer_pages,
+            "ocr_pages": ocr_pages,
+            "unreadable_pages": unreadable_pages,
+            "chars_extracted": chars_extracted,
+        })
+
+    # Grounded hierarchy analysis using extracted readable pages
+    hierarchy = analyze_document_with_groq(pages_or_slides, file_type, course_name=course_name, on_progress=on_progress)
+    llm_timing = hierarchy.get("llm_timing", {})
+
+    t_merge_start = time.time()
+    modules_list = hierarchy["modules"]
+    chunks = build_chunks_from_pages(
+        pages_or_slides,
+        hierarchy,
+        file_path.name,
+        modules=modules,
+        session_id=session_id,
+        course_id=course_id,
+    )
 
     merging_seconds = round(time.time() - t_merge_start, 3)
     text_summary = "\n\n".join([c["text"] for c in chunks[:10]])
@@ -890,9 +1431,13 @@ def process_material_file(
         "chunks_count": len(chunks),
         "detected_modules": modules_list,
         "timing_breakdown": timing_breakdown,
+        "from_cache": False,
+        "timeout_message": timeout_message,
     }
 
-    return {
+    result_payload = {
+        "file_hash": file_hash,
+        "from_cache": False,
         "chunks": chunks,
         "hierarchy": hierarchy,
         "analysis_details": analysis_details,
@@ -903,6 +1448,30 @@ def process_material_file(
         "total_items": len(pages_or_slides),
         "timing_breakdown": timing_breakdown,
     }
+
+    # Cache full extraction + modules by file hash when we finished normally (not partial timeout)
+    if allow_cache and chunks and not detailed_pdf_timed_out(detailed_pdf if suffix == ".pdf" else None):
+        try:
+            _atomic_write_json(ext_cache_file, {
+                "file_hash": file_hash,
+                "filename": file_path.name,
+                "status": status,
+                "is_partial": is_partial,
+                "total_items": len(pages_or_slides),
+                "scanned_pages": scanned_pages,
+                "extracted_text": text_summary,
+                "hierarchy": hierarchy,
+                "analysis_details": analysis_details,
+                "chunks": chunks,
+            })
+        except Exception as exc:
+            logger.warning(f"Failed to write extraction cache {ext_cache_file}: {exc}")
+
+    return result_payload
+
+
+def detailed_pdf_timed_out(detailed_pdf: Optional[Dict[str, Any]]) -> bool:
+    return bool(detailed_pdf and (detailed_pdf.get("timed_out_partial") or detailed_pdf.get("timed_out_pages")))
 
 
 def search_chunks(

@@ -59,7 +59,13 @@ from app.services.question_paper_service import (
 from app.services.question_types_service import get_question_types_for_module
 from app.services.question_generation_job_service import start_question_generation_job, get_generation_job
 from app.services.reference_material_service import process_material_file
-from app.services.question_paper_job_service import start_material_analysis_job, get_question_paper_job
+from app.services.question_paper_job_service import (
+    cancel_material_analysis_job,
+    get_question_paper_job,
+    retry_material_analysis_job,
+    retry_single_material_job,
+    start_material_analysis_job,
+)
 from app.services.analytics_service import log_activity_event
 
 router = APIRouter(prefix="/question-paper", tags=["question-paper"])
@@ -276,6 +282,7 @@ async def analyze_materials(
         dest_path = UPLOAD_DIR / dest_filename
 
         def _persist_material_row():
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             with open(dest_path, "wb") as buffer:
                 buffer.write(contents)
             mat = ReferenceMaterial(
@@ -329,6 +336,98 @@ def get_job_status(
     if not job:
         raise HTTPException(status_code=404, detail="Analysis job not found")
     return job.to_dict()
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_analysis_job_endpoint(
+    job_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Cancels an active or stalled material analysis job while preserving any partial pages read."""
+    job = get_question_paper_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if job.user_id != str(user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this analysis job")
+    updated = cancel_material_analysis_job(job_id, db)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    return updated.to_dict()
+
+
+@router.post("/jobs/{job_id}/continue-partial")
+def continue_partial_analysis_job_endpoint(
+    job_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Stops remaining extraction cleanly and waits briefly for partial pages/modules to finalize."""
+    import time as _t
+
+    job = get_question_paper_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if job.user_id != str(user.id):
+        raise HTTPException(status_code=403, detail="Not authorized")
+    if job.status in ("queued", "extracting", "ocr", "analyzing", "stalled"):
+        cancel_material_analysis_job(job_id, db)
+        deadline = _t.time() + 4.0
+        while _t.time() < deadline:
+            cur = get_question_paper_job(job_id)
+            if cur and cur.analysis_summary and (cur.analysis_summary.get("modules") or []):
+                return cur.to_dict()
+            _t.sleep(0.2)
+    cur = get_question_paper_job(job_id)
+    return cur.to_dict() if cur else job.to_dict()
+
+
+@router.post("/jobs/{job_id}/retry")
+def retry_analysis_job_endpoint(
+    job_id: str,
+    force_refresh: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Retries a failed, stalled, or cancelled material analysis job without re-uploading."""
+    job = get_question_paper_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if job.user_id != str(user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to retry this analysis job")
+    try:
+        new_job = retry_material_analysis_job(job_id, db, force_refresh=force_refresh)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "job_id": new_job.job_id,
+        "session_id": new_job.session_id,
+        "status": new_job.status,
+        "files_count": len(new_job.files),
+        "message": f"Retried background analysis of {len(new_job.files)} files.",
+    }
+
+
+@router.post("/materials/{material_id}/retry")
+def retry_single_material_endpoint(
+    material_id: uuid.UUID,
+    force_refresh: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Retries extraction for a single failed/stalled ReferenceMaterial row."""
+    mat = db.get(ReferenceMaterial, material_id)
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found")
+    course = _assert_course_owner(db, mat.course_id, user)
+    new_job = retry_single_material_job(mat, user.id, course.course_name, db, force_refresh=force_refresh)
+    return {
+        "job_id": new_job.job_id,
+        "session_id": new_job.session_id,
+        "status": new_job.status,
+        "files_count": 1,
+        "message": f"Retried extraction for {mat.filename}.",
+    }
 
 
 @router.get("/generation-jobs/{job_id}")

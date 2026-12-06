@@ -987,14 +987,19 @@ export interface AnalysisJobFile {
   filename: string;
   file_type: string;
   file_size: number;
-  status: "queued" | "extracting" | "analyzing" | "complete" | "partial" | "error";
+  status: "queued" | "extracting" | "ocr" | "analyzing" | "complete" | "ready" | "partial" | "failed" | "error" | "stalled" | "cancelled";
   progress: number;
   total_items?: number;
   processed_items?: number;
   scanned_pages?: number[];
   chunks_count?: number;
   hierarchy?: any;
+  analysis_details?: any;
+  partial_modules?: any[];
+  eta_seconds?: number | null;
+  stage_message?: string | null;
   error_message?: string;
+  last_progress_at?: string;
 }
 
 export interface AnalysisSummaryModule {
@@ -1022,11 +1027,16 @@ export interface AnalysisJobResponse {
   course_id: string;
   session_id: string;
   user_id: string;
-  status: "queued" | "analyzing" | "complete" | "partial" | "failed";
+  status: "queued" | "extracting" | "ocr" | "analyzing" | "complete" | "partial" | "failed" | "stalled" | "cancelled";
   progress: number;
   current_message: string;
   files: AnalysisJobFile[];
   analysis_summary?: AnalysisSummary;
+  partial_modules?: any[];
+  can_continue_partial?: boolean;
+  eta_seconds?: number | null;
+  stalled?: boolean;
+  last_progress_at?: string;
   error?: string;
 }
 
@@ -1085,6 +1095,28 @@ export const questionPaperApi = {
     authorizedRequest<AnalysisJobResponse>(`/api/question-paper/jobs/${encodeURIComponent(jobId)}`, {
       method: "GET",
     }),
+
+  cancelAnalysisJob: (jobId: string) =>
+    authorizedRequest<AnalysisJobResponse>(`/api/question-paper/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: "POST",
+    }),
+
+  continuePartialAnalysisJob: (jobId: string) =>
+    authorizedRequest<AnalysisJobResponse>(`/api/question-paper/jobs/${encodeURIComponent(jobId)}/continue-partial`, {
+      method: "POST",
+    }),
+
+  retryAnalysisJob: (jobId: string) =>
+    authorizedRequest<{ job_id: string; session_id: string; status: string; files_count: number; message: string }>(
+      `/api/question-paper/jobs/${encodeURIComponent(jobId)}/retry`,
+      { method: "POST" }
+    ),
+
+  retryMaterial: (materialId: string) =>
+    authorizedRequest<{ job_id: string; session_id: string; status: string; files_count: number; message: string }>(
+      `/api/question-paper/materials/${encodeURIComponent(materialId)}/retry`,
+      { method: "POST" }
+    ),
 
   getWorkflowDraft: (courseId: string) =>
     authorizedRequest<QuestionPaperWorkflowDraftResponse>(`/api/question-paper/${encodeURIComponent(courseId)}/workflow-draft`, {

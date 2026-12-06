@@ -52,15 +52,20 @@ type WorkflowStage = "upload" | "details" | "weightage" | "skeleton" | "question
 
 interface UploadedFileItem {
   id: string;
+  material_id?: string;
   file?: File;
   name: string;
   size: number;
   type: string;
-  status: "queued" | "extracting" | "analyzing" | "complete" | "ready" | "partial" | "error";
+  status: "queued" | "extracting" | "ocr" | "analyzing" | "complete" | "ready" | "partial" | "failed" | "error" | "stalled" | "cancelled";
   progress: number;
   scanned_pages?: number[];
   error_message?: string;
   total_items?: number;
+  processed_items?: number;
+  eta_seconds?: number | null;
+  stage_message?: string | null;
+  partial_modules?: any[];
   analysis_details?: {
     pages_read?: number;
     text_layer_pages?: number;
@@ -143,6 +148,10 @@ export function QuestionPaperScreen() {
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [analysisMessage, setAnalysisMessage] = useState("");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [jobStalled, setJobStalled] = useState(false);
+  const [jobCancelled, setJobCancelled] = useState(false);
+  const [canContinuePartial, setCanContinuePartial] = useState(false);
+  const [jobEtaSeconds, setJobEtaSeconds] = useState<number | null>(null);
   const pollingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Stage 1 Analysis Results
@@ -696,7 +705,11 @@ export function QuestionPaperScreen() {
 
     setModulesConfirmed(false);
     setAnalyzing(true);
-    setAnalysisProgress(5);
+    setJobStalled(false);
+    setJobCancelled(false);
+    setCanContinuePartial(false);
+    setJobEtaSeconds(null);
+    setAnalysisProgress(2);
     setAnalysisMessage("Uploading reference materials to analysis queue...");
     setUploadError(null);
 
@@ -707,8 +720,123 @@ export function QuestionPaperScreen() {
       startPollingJob(res.job_id);
     } catch (err: any) {
       setAnalyzing(false);
-      setUploadError(err.message || "Failed to initiate background analysis.");
-      toast.error("Analysis initiation failed", { description: err.message });
+      const errMsg = err?.message || "Failed to initiate background analysis.";
+      setUploadError(errMsg);
+      setFileList((prev) => prev.map((pf) => ({ ...pf, status: "failed", error_message: errMsg })));
+      toast.error("Analysis initiation failed", { description: errMsg });
+    }
+  };
+
+  const applyCompletedSummary = (summary?: AnalysisSummary | null) => {
+    if (!summary) return;
+    setAnalysisSummary(summary);
+    if (summary.modules?.length > 0) {
+      const detectedMods: ModuleConfigItem[] = summary.modules.map((m, idx) => ({
+        id: String(m.module_number || idx + 1),
+        name: m.title || `Module ${m.module_number || idx + 1}`,
+        target_marks: 0,
+        topics: m.topics || [],
+      }));
+      const count = detectedMods.length;
+      const base = Math.floor(paperDetails.total_marks / count);
+      const rem = paperDetails.total_marks % count;
+      detectedMods.forEach((dm, i) => {
+        dm.target_marks = base + (i < rem ? 1 : 0);
+      });
+      setModulesConfig(detectedMods);
+    }
+    persistDraft("upload", summary);
+  };
+
+  const handleCancelAnalysis = async () => {
+    if (!activeJobId) return;
+    try {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+      const job = await questionPaperApi.cancelAnalysisJob(activeJobId);
+      setAnalyzing(false);
+      setJobStalled(false);
+      setJobCancelled(true);
+      setCanContinuePartial(Boolean(job.can_continue_partial));
+      setAnalysisMessage(job.current_message || "Extraction cancelled.");
+      setFileList((prev) =>
+        prev.map((pf) => {
+          const matched = job.files?.find((jf) => jf.filename === pf.name);
+          return matched ? { ...pf, status: matched.status, stage_message: matched.stage_message } : { ...pf, status: "cancelled" };
+        })
+      );
+      toast.info("Extraction cancelled.");
+    } catch (err: any) {
+      toast.error("Could not cancel job", { description: err?.message });
+    }
+  };
+
+  const handleContinueWithPartial = async () => {
+    if (!activeJobId) return;
+    try {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+      const job = await questionPaperApi.continuePartialAnalysisJob(activeJobId);
+      setAnalyzing(false);
+      setJobStalled(false);
+      setJobCancelled(false);
+      applyCompletedSummary(job.analysis_summary);
+      setFileList((prev) =>
+        prev.map((pf) => {
+          const matched = job.files?.find((jf) => jf.filename === pf.name);
+          if (!matched) return pf;
+          return {
+            ...pf,
+            status: matched.status,
+            progress: 100,
+            scanned_pages: matched.scanned_pages,
+            error_message: matched.error_message,
+            total_items: matched.total_items,
+            processed_items: matched.processed_items,
+            analysis_details: matched.analysis_details || pf.analysis_details,
+          };
+        })
+      );
+      toast.success("Continuing with extracted pages.");
+    } catch (err: any) {
+      toast.error("Could not finalize partial pages", { description: err?.message });
+    }
+  };
+
+  const handleRetryAnalysis = async (materialId?: string) => {
+    setUploadError(null);
+    setJobStalled(false);
+    setJobCancelled(false);
+    try {
+      if (materialId) {
+        const res = await questionPaperApi.retryMaterial(materialId);
+        setModulesConfirmed(false);
+        setAnalyzing(true);
+        setActiveJobId(res.job_id);
+        setAnalysisProgress(2);
+        setAnalysisMessage("Retrying extraction...");
+        toast.info("Retrying file extraction...");
+        startPollingJob(res.job_id);
+        return;
+      }
+      if (activeJobId) {
+        const res = await questionPaperApi.retryAnalysisJob(activeJobId);
+        setModulesConfirmed(false);
+        setAnalyzing(true);
+        setActiveJobId(res.job_id);
+        setAnalysisProgress(2);
+        setAnalysisMessage("Retrying extraction job...");
+        toast.info("Retrying extraction job...");
+        startPollingJob(res.job_id);
+        return;
+      }
+      await handleStartAnalysis();
+    } catch (err: any) {
+      if (fileList.some((f) => f.file)) {
+        await handleStartAnalysis();
+        return;
+      }
+      const msg = err?.message || "Retry failed.";
+      setUploadError(msg);
+      toast.error("Retry failed", { description: msg });
     }
   };
 
@@ -720,24 +848,30 @@ export function QuestionPaperScreen() {
         const job = await questionPaperApi.getJobStatus(jobId);
         setAnalysisProgress(job.progress);
         setAnalysisMessage(job.current_message || "Analyzing documents...");
+        setJobEtaSeconds(job.eta_seconds ?? null);
+        setCanContinuePartial(Boolean(job.can_continue_partial));
+        setJobStalled(job.status === "stalled" || Boolean(job.stalled));
 
-        // Update file statuses
         if (job.files && job.files.length > 0) {
           setFileList((prev) =>
             prev.map((pf) => {
-              const matched = job.files.find((jf) => jf.filename === pf.name);
+              const matched = job.files.find((jf) => jf.filename === pf.name || jf.file_id === pf.material_id);
               if (matched) {
-                  return {
-                    ...pf,
-                    id: (matched as any).file_id || (matched as any).id || pf.id,
-                    material_id: (matched as any).file_id || (matched as any).id,
-                    status: matched.status,
-                    progress: matched.progress,
-                    scanned_pages: matched.scanned_pages,
-                    error_message: matched.error_message,
-                    total_items: matched.total_items,
-                    analysis_details: (matched as any).analysis_details,
-                  };
+                return {
+                  ...pf,
+                  id: matched.file_id || pf.id,
+                  material_id: matched.file_id,
+                  status: matched.status,
+                  progress: matched.progress,
+                  scanned_pages: matched.scanned_pages,
+                  error_message: matched.error_message,
+                  total_items: matched.total_items,
+                  processed_items: matched.processed_items,
+                  eta_seconds: matched.eta_seconds,
+                  stage_message: matched.stage_message,
+                  partial_modules: matched.partial_modules,
+                  analysis_details: matched.analysis_details || pf.analysis_details,
+                };
               }
               return pf;
             })
@@ -747,36 +881,27 @@ export function QuestionPaperScreen() {
         if (job.status === "complete" || job.status === "partial" || (job.status as string) === "completed") {
           clearInterval(pollingRef.current!);
           setAnalyzing(false);
-
-          if (job.analysis_summary) {
-            setAnalysisSummary(job.analysis_summary);
-            // Prepopulate module configuration if detected from analysis
-            if (job.analysis_summary.modules?.length > 0) {
-              const detectedMods: ModuleConfigItem[] = job.analysis_summary.modules.map((m, idx) => ({
-                id: String(m.module_number || idx + 1),
-                name: m.title || `Module ${m.module_number || idx + 1}`,
-                target_marks: 0,
-                topics: m.topics || [],
-              }));
-              // Distribute total marks
-              const count = detectedMods.length;
-              const base = Math.floor(paperDetails.total_marks / count);
-              const rem = paperDetails.total_marks % count;
-              detectedMods.forEach((dm, i) => {
-                dm.target_marks = base + (i < rem ? 1 : 0);
-              });
-              setModulesConfig(detectedMods);
-            }
-            persistDraft("upload", job.analysis_summary);
-          }
+          setJobStalled(false);
+          applyCompletedSummary(job.analysis_summary);
 
           if (job.status === "partial") {
             toast.warning("Analysis complete with warnings", {
-              description: job.current_message || "Some pages are scanned images and could not be analyzed.",
+              description: job.current_message || "Some pages could not be fully analyzed.",
             });
           } else {
             toast.success(job.current_message || "All reference materials analyzed successfully!");
           }
+        } else if (job.status === "stalled") {
+          clearInterval(pollingRef.current!);
+          setAnalyzing(false);
+          setJobStalled(true);
+          const stallMsg = job.current_message || "No progress for 60s — extraction stalled. You can Retry or Cancel.";
+          setUploadError(stallMsg);
+          toast.warning("Extraction stalled", { description: stallMsg });
+        } else if (job.status === "cancelled") {
+          clearInterval(pollingRef.current!);
+          setAnalyzing(false);
+          setJobCancelled(true);
         } else if (job.status === "failed") {
           clearInterval(pollingRef.current!);
           setAnalyzing(false);
@@ -812,7 +937,8 @@ export function QuestionPaperScreen() {
   const getDisabledReason = () => {
     if (fileList.length === 0) return "upload at least one question paper or syllabus file";
     if (analyzing) return `material analysis to complete (${analysisProgress}%)`;
-    if (fileList.some((f) => f.status === "error")) return "resolve document extraction errors";
+    if (jobStalled) return "retry or cancel the stalled extraction job";
+    if (fileList.some((f) => f.status === "failed" || f.status === "error")) return "retry or remove failed document extraction";
     if (fileList.some((f) => f.status !== "complete" && f.status !== "ready" && f.status !== "partial")) return "all files to finish extraction";
     if (hasDetectedModules && !modulesConfirmed) return "confirm detected modules";
     return "complete material analysis before proceeding";
@@ -1980,31 +2106,70 @@ export function QuestionPaperScreen() {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-3 shrink-0">
+                            <div className="flex items-center gap-2.5 shrink-0 flex-wrap justify-end">
                               {item.status === "queued" && (
                                 <span className="px-2.5 py-1 rounded-full text-xs font-medium border" style={{ background: T.surface, color: T.textMuted, borderColor: T.border }}>
-                                  Ready to analyze
+                                  Queued
                                 </span>
                               )}
                               {item.status === "extracting" && (
                                 <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5" style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}>
-                                  <Loader2 className="w-3 h-3 animate-spin" /> Extracting...
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  {item.total_items
+                                    ? `Extracting ${item.processed_items ?? 0} of ${item.total_items} pages`
+                                    : "Extracting..."}
+                                  {item.eta_seconds && item.eta_seconds > 0 ? ` (${item.eta_seconds}s ETA)` : ""}
+                                </span>
+                              )}
+                              {item.status === "ocr" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5" style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}>
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  {item.total_items
+                                    ? `OCR ${item.processed_items ?? 0} of ${item.total_items} pages`
+                                    : "OCR..."}
+                                  {item.eta_seconds && item.eta_seconds > 0 ? ` (${item.eta_seconds}s ETA)` : ""}
+                                </span>
+                              )}
+                              {item.status === "analyzing" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5" style={{ background: T.status.info.bg, color: T.status.info.text, borderColor: T.status.info.border }}>
+                                  <Loader2 className="w-3 h-3 animate-spin" /> Analyzing modules...
                                 </span>
                               )}
                               {(item.status === "complete" || item.status === "ready") && (
                                 <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}>
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Analyzed
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Done
                                 </span>
                               )}
                               {item.status === "partial" && (
                                 <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
-                                  <AlertTriangle className="w-3.5 h-3.5" /> Partial ({item.scanned_pages?.length} scanned pgs)
+                                  <AlertTriangle className="w-3.5 h-3.5" /> Partial ({item.scanned_pages?.length ?? 0} unreadable pgs)
                                 </span>
                               )}
-                              {item.status === "error" && (
-                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.danger.bg, color: T.status.danger.text, borderColor: T.status.danger.border }}>
-                                  <AlertCircle className="w-3.5 h-3.5" /> {item.error_message || "Error"}
+                              {item.status === "stalled" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}>
+                                  <AlertTriangle className="w-3.5 h-3.5" /> Stalled
                                 </span>
+                              )}
+                              {item.status === "cancelled" && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border" style={{ background: T.surface, color: T.textMuted, borderColor: T.border }}>
+                                  Cancelled
+                                </span>
+                              )}
+                              {(item.status === "failed" || item.status === "error") && (
+                                <span className="px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1" style={{ background: T.status.danger.bg, color: T.status.danger.text, borderColor: T.status.danger.border }}>
+                                  <AlertCircle className="w-3.5 h-3.5" /> Failed
+                                </span>
+                              )}
+
+                              {(item.status === "failed" || item.status === "error" || item.status === "stalled" || item.status === "cancelled") && !analyzing && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRetryAnalysis(item.material_id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer hover:opacity-90"
+                                  style={{ background: T.surface, color: T.text, borderColor: T.border }}
+                                >
+                                  <RefreshCw className="w-3 h-3" /> Retry
+                                </button>
                               )}
 
                               <button
@@ -2019,12 +2184,37 @@ export function QuestionPaperScreen() {
                             </div>
                           </div>
 
-                          {/* Analysis details panel */}
-                          {(item.status === "complete" || item.status === "ready" || item.status === "partial" || item.analysis_details) && (
+                          {(item.status === "failed" || item.status === "error" || item.status === "stalled") && item.error_message && (
+                            <div className="p-2.5 rounded-lg border text-xs flex items-start gap-2" style={{ background: T.status.danger.bg, borderColor: T.status.danger.border, color: T.status.danger.text }}>
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                              <span>{item.error_message}</span>
+                            </div>
+                          )}
+
+                          {(item.status === "extracting" || item.status === "ocr" || item.status === "analyzing") && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[11px]" style={{ color: T.textMuted }}>
+                                <span>{item.stage_message || "Processing pages..."}</span>
+                                <span className="font-mono">{item.progress}%</span>
+                              </div>
+                              <div className="w-full bg-slate-700/20 rounded-full h-1.5 overflow-hidden">
+                                <div className="bg-indigo-500 h-1.5 rounded-full transition-all duration-300" style={{ width: `${item.progress}%` }} />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Live / final analysis details panel */}
+                          {(item.status === "complete" ||
+                            item.status === "ready" ||
+                            item.status === "partial" ||
+                            item.status === "ocr" ||
+                            item.status === "extracting" ||
+                            item.status === "analyzing" ||
+                            (item.analysis_details?.pages_read ?? 0) > 0) && (
                             <div className="pt-3 border-t text-xs space-y-3" style={{ borderColor: T.border }}>
                               <div className="flex items-center justify-between font-semibold" style={{ color: T.textSecondary }}>
                                 <span className="flex items-center gap-1.5 text-indigo-500 font-bold">
-                                  <Sparkles className="w-3.5 h-3.5" /> Analysis Details
+                                  <Sparkles className="w-3.5 h-3.5" /> Extraction & Analysis Details
                                 </span>
                                 <span className="font-mono" style={{ color: T.textMuted }}>
                                   {(item.analysis_details?.chars_extracted ?? 0).toLocaleString()} characters extracted
@@ -2034,7 +2224,10 @@ export function QuestionPaperScreen() {
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                 <div className="p-2 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
                                   <div className="text-[10px] uppercase font-medium" style={{ color: T.textMuted }}>Pages Read</div>
-                                  <div className="text-sm font-bold mt-0.5" style={{ color: T.text }}>{item.analysis_details?.pages_read ?? item.total_items ?? 0}</div>
+                                  <div className="text-sm font-bold mt-0.5" style={{ color: T.text }}>
+                                    {item.analysis_details?.pages_read ?? item.processed_items ?? 0}
+                                    {item.total_items ? ` / ${item.total_items}` : ""}
+                                  </div>
                                 </div>
                                 <div className="p-2 rounded-lg border" style={{ background: T.surface, borderColor: T.border }}>
                                   <div className="text-[10px] uppercase font-medium" style={{ color: T.status.success.text }}>Text Layer</div>
@@ -2055,31 +2248,37 @@ export function QuestionPaperScreen() {
                                 <span><strong style={{ color: T.textSecondary }}>Format:</strong> {item.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Presentation'}</span>
                               </div>
 
-                              {/* Detected modules & grounded topics with page numbers */}
-                              {((item.analysis_details?.detected_modules || analysisSummary?.modules)?.length ?? 0) > 0 && (
+                              {/* Detected modules & grounded topics — Confirm Modules strictly hidden while extraction/analysis runs */}
+                              {((item.analysis_details?.detected_modules || item.partial_modules || analysisSummary?.modules)?.length ?? 0) > 0 && (
                                 <div className="space-y-2 pt-1">
                                   <div className="flex items-center justify-between text-[11px] font-semibold" style={{ color: T.textSecondary }}>
-                                    <span>Detected Modules & Topics with Source Pages:</span>
-                                    {!modulesConfirmed ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setModulesConfirmed(true);
-                                          toast.success("Detected modules confirmed!");
-                                        }}
-                                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold border transition-all cursor-pointer"
-                                        style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
-                                      >
-                                        <Check className="w-3.5 h-3.5" /> Confirm Modules
-                                      </button>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{ color: T.status.success.text }}>
-                                        <CheckCircle2 className="w-3.5 h-3.5" /> Confirmed
-                                      </span>
+                                    <span>
+                                      {!analyzing && (item.status === "complete" || item.status === "ready" || item.status === "partial")
+                                        ? "Detected Modules & Topics with Source Pages:"
+                                        : "Detected Modules Preview (extraction running):"}
+                                    </span>
+                                    {!analyzing && (item.status === "complete" || item.status === "ready" || item.status === "partial") && (
+                                      !modulesConfirmed ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setModulesConfirmed(true);
+                                            toast.success("Detected modules confirmed!");
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold border transition-all cursor-pointer"
+                                          style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
+                                        >
+                                          <Check className="w-3.5 h-3.5" /> Confirm Modules
+                                        </button>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{ color: T.status.success.text }}>
+                                          <CheckCircle2 className="w-3.5 h-3.5" /> Confirmed
+                                        </span>
+                                      )
                                     )}
                                   </div>
                                   <div className="space-y-2">
-                                    {(item.analysis_details?.detected_modules || analysisSummary?.modules || []).map((m: any, mIdx: number) => (
+                                    {(item.analysis_details?.detected_modules || item.partial_modules || analysisSummary?.modules || []).map((m: any, mIdx: number) => (
                                       <div key={mIdx} className="p-2.5 rounded-lg border space-y-1.5" style={{ background: T.surface, borderColor: T.border }}>
                                         <div className="flex items-center justify-between text-xs font-semibold" style={{ color: T.text }}>
                                           <span>{m.title || `Module ${m.module_number || mIdx + 1}`}</span>
@@ -2120,12 +2319,17 @@ export function QuestionPaperScreen() {
 
                 {analyzing && (
                   <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-medium">
-                      <span className="flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
-                        {analysisMessage}
+                    <div className="flex items-center justify-between gap-3 text-xs font-medium">
+                      <span className="flex items-center gap-2 min-w-0 truncate">
+                        <Loader2 className="w-4 h-4 animate-spin text-indigo-500 shrink-0" />
+                        <span className="truncate">{analysisMessage}</span>
                       </span>
-                      <span className="font-mono text-indigo-400">{analysisProgress}%</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {jobEtaSeconds !== null && jobEtaSeconds > 0 && (
+                          <span className="text-[11px]" style={{ color: T.textMuted }}>ETA ~{jobEtaSeconds}s</span>
+                        )}
+                        <span className="font-mono text-indigo-400">{analysisProgress}%</span>
+                      </div>
                     </div>
                     <div className="w-full bg-slate-700/30 rounded-full h-2 overflow-hidden">
                       <div
@@ -2133,22 +2337,64 @@ export function QuestionPaperScreen() {
                         style={{ width: `${analysisProgress}%` }}
                       />
                     </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      {canContinuePartial && (
+                        <button
+                          type="button"
+                          onClick={() => void handleContinueWithPartial()}
+                          className="px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer"
+                          style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
+                        >
+                          Continue with Pages Read
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleCancelAnalysis()}
+                        className="px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer"
+                        style={{ background: T.surface, color: T.textSecondary, borderColor: T.border }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
 
                 <div className="flex flex-col gap-2 pt-4 border-t" style={{ borderColor: T.divider }}>
-                  <div className="flex items-center justify-between">
-                    <button
-                      onClick={handleStartAnalysis}
-                      disabled={analyzing || fileList.length === 0}
-                      className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                      {analyzing ? "Analyzing Documents..." : "Start Material Analysis"}
-                    </button>
+                  <div className="flex items-center justify-between flex-wrap gap-3">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleStartAnalysis}
+                        disabled={analyzing || fileList.length === 0}
+                        className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-sm transition-all"
+                      >
+                        {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                        {analyzing ? "Analyzing Documents..." : "Start Material Analysis"}
+                      </button>
+                      {!analyzing && (jobStalled || jobCancelled || fileList.some((f) => f.status === "failed" || f.status === "error")) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRetryAnalysis()}
+                          className="px-4 py-2.5 rounded-xl text-sm font-semibold border flex items-center gap-2 cursor-pointer"
+                          style={{ background: T.surface, color: T.text, borderColor: T.border }}
+                        >
+                          <RefreshCw className="w-4 h-4" /> Retry
+                        </button>
+                      )}
+                      {!analyzing && (jobStalled || jobCancelled) && canContinuePartial && !allFilesAnalyzed && (
+                        <button
+                          type="button"
+                          onClick={() => void handleContinueWithPartial()}
+                          className="px-4 py-2.5 rounded-xl text-sm font-semibold border flex items-center gap-2 cursor-pointer"
+                          style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
+                        >
+                          Continue with Read Pages
+                        </button>
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-3">
-                      {allFilesAnalyzed && hasDetectedModules && !modulesConfirmed && (
+                      {!analyzing && allFilesAnalyzed && hasDetectedModules && !modulesConfirmed && (
                         <button
                           type="button"
                           onClick={() => {

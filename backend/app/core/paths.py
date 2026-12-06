@@ -28,6 +28,7 @@ EXTRACTION_CACHE_DIR = Path(
 ).resolve()
 VERIFICATION_CACHE_DIR = DATA_ROOT / "verification_cache"
 SEARCH_CACHE_DIR = DATA_ROOT / "search_cache"
+OCR_CACHE_DIR = DATA_ROOT / "ocr_cache"
 REFERENCE_MATERIALS_DIR = DATA_ROOT / "reference_materials"
 PROGRAM_CATALOGUES_DIR = DATA_ROOT / "program_catalogues"
 STRUCTURE_CACHE_DIR = DATA_ROOT / "structure_cache"
@@ -47,6 +48,7 @@ def ensure_runtime_dirs() -> None:
         EXTRACTION_CACHE_DIR,
         VERIFICATION_CACHE_DIR,
         SEARCH_CACHE_DIR,
+        OCR_CACHE_DIR,
         REFERENCE_MATERIALS_DIR,
         PROGRAM_CATALOGUES_DIR,
         STRUCTURE_CACHE_DIR,
