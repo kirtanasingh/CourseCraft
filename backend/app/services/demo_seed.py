@@ -32,25 +32,18 @@ from app.models.review import (
 from app.models.user import User
 from app.services.document_schemas import DOCUMENT_SECTIONS_MAP
 from app.services.review_workflow_service import (
+    DEFAULT_CLUSTERS,
     build_immutable_document_snapshot,
     create_cluster_and_assign_member,
     push_notification,
     record_review_event,
+    seed_default_clusters,
 )
 
 DEMO_PASSWORD = "CourseCraftDemo@2026"
 DEMO_DEPARTMENT = "Information Technology"
 
-DEMO_CLUSTERS: List[Dict[str, str]] = [
-    {"name": "Computer Networks", "department": DEMO_DEPARTMENT, "description": "Computer Networks, Protocols, Distributed Systems cluster"},
-    {"name": "Cyber Security", "department": DEMO_DEPARTMENT, "description": "Information Security, Cryptography, Network Defense cluster"},
-    {"name": "Data Visualisation", "department": DEMO_DEPARTMENT, "description": "Data Analytics, Visualisation, and Business Intelligence cluster"},
-    {"name": "Database Systems", "department": DEMO_DEPARTMENT, "description": "Database Management Systems, Data Warehousing, NoSQL cluster"},
-    {"name": "Machine Learning", "department": DEMO_DEPARTMENT, "description": "AI, Machine Learning, Deep Learning, and Pattern Recognition cluster"},
-    {"name": "Natural Language Processing", "department": DEMO_DEPARTMENT, "description": "Natural Language Processing, Text Mining, and Computational Linguistics cluster"},
-    {"name": "Operating Systems", "department": DEMO_DEPARTMENT, "description": "Operating Systems, System Programming, Virtualization cluster"},
-    {"name": "Software Engineering", "department": DEMO_DEPARTMENT, "description": "Software Engineering, DevOps, Architecture, Testing cluster"},
-]
+DEMO_CLUSTERS: List[Dict[str, str]] = DEFAULT_CLUSTERS
 
 
 def _upsert_demo_user(
@@ -157,17 +150,8 @@ def seed_demo_data(db: Session) -> Dict[str, Any]:
     Idempotently seeds realistic VIT Information Technology demo clusters, faculty/mentor
     accounts, and clean demo courses (`is_demo=True`).
     """
-    clusters_by_name: Dict[str, Cluster] = {}
-    for spec in DEMO_CLUSTERS:
-        cl = create_cluster_and_assign_member(
-            db,
-            cluster_name=spec["name"],
-            department=spec["department"],
-            description=spec["description"],
-        )
-        cl.is_demo = True
-        db.add(cl)
-        clusters_by_name[cl.name] = cl
+    seeded = seed_default_clusters(db, is_demo=True)
+    clusters_by_name: Dict[str, Cluster] = {cl.name: cl for cl in seeded}
     db.flush()
 
     meera = _upsert_demo_user(
@@ -192,22 +176,26 @@ def seed_demo_data(db: Session) -> Dict[str, Any]:
         employee_id="VIT-IT-208",
     )
 
-    # Assign faculty & mentor memberships cleanly across the 8 IT clusters
+    # Assign faculty & mentor memberships cleanly across the 9 IT clusters
     for cname in clusters_by_name:
         create_cluster_and_assign_member(
             db, cluster_name=cname, department=DEMO_DEPARTMENT, user=meera, member_role="faculty"
         )
-    for cname in ("Machine Learning", "Data Visualisation"):
+    for cname in (
+        "Artificial Intelligence & Machine Learning",
+        "Data Science & Analytics",
+        "IoT & Embedded Systems",
+        "Computing Foundations",
+    ):
         create_cluster_and_assign_member(
             db, cluster_name=cname, department=DEMO_DEPARTMENT, user=anil, member_role="mentor"
         )
     for cname in (
-        "Natural Language Processing",
         "Cyber Security",
-        "Computer Networks",
-        "Operating Systems",
-        "Database Systems",
-        "Software Engineering",
+        "Systems, Networks & Cloud",
+        "Databases",
+        "Software Engineering & Development",
+        "Communication & Humanities",
     ):
         create_cluster_and_assign_member(
             db, cluster_name=cname, department=DEMO_DEPARTMENT, user=kavita, member_role="mentor"
@@ -219,7 +207,7 @@ def seed_demo_data(db: Session) -> Dict[str, Any]:
     db.flush()
 
     # Demo course 1: PCIT15T - Machine Learning (clean name, no hash suffix)
-    ml_cluster = clusters_by_name["Machine Learning"]
+    ml_cluster = clusters_by_name["Artificial Intelligence & Machine Learning"]
     pcit = (
         db.query(Course)
         .filter(Course.user_id == meera.id, Course.course_code == "PCIT15T", Course.is_demo.is_(True))
@@ -245,19 +233,19 @@ def seed_demo_data(db: Session) -> Dict[str, Any]:
         db.flush()
     _ensure_pcit15t_syllabus_and_sections(db, pcit, meera)
 
-    # Demo course 2: PCIT18T - Data Visualisation
-    dv_cluster = clusters_by_name["Data Visualisation"]
+    # Demo course 2: PCIT10T - Data Warehousing & Mining (Data Science & Analytics)
+    dv_cluster = clusters_by_name["Data Science & Analytics"]
     pcit_dv = (
         db.query(Course)
-        .filter(Course.user_id == meera.id, Course.course_code == "PCIT18T", Course.is_demo.is_(True))
+        .filter(Course.user_id == meera.id, Course.course_code == "PCIT10T", Course.is_demo.is_(True))
         .first()
     )
     if not pcit_dv:
         pcit_dv = Course(
             id=uuid.uuid4(),
             user_id=meera.id,
-            course_name="Data Visualisation",
-            course_code="PCIT18T",
+            course_name="Data Warehousing & Mining",
+            course_code="PCIT10T",
             semester="6",
             academic_year="2026-27",
             program="B.Tech Information Technology",
@@ -364,8 +352,8 @@ def seed_demo_data(db: Session) -> Dict[str, Any]:
         push_notification(
             db,
             user_id=anil.id,
-            title="New AAP review assigned (PCIT18T)",
-            description="Prof. Meera Iyer submitted Data Visualisation AAP v1.",
+            title=f"New AAP review assigned ({pcit_dv.course_code})",
+            description=f"Prof. Meera Iyer submitted {pcit_dv.course_name} AAP v1.",
             variant="info",
             submission_id=sub_dv.id,
             link=f"/mentor/review/{sub_dv.id}",

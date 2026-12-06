@@ -68,7 +68,11 @@ def test_phase_a_document_mapping_and_cluster_seeding():
     try:
         seeded = seed_default_clusters(db)
         names = {c.name for c in seeded}
-        assert {"Machine Learning", "Data Visualisation", "Natural Language Processing"}.issubset(names)
+        assert {
+            "Artificial Intelligence & Machine Learning",
+            "Data Science & Analytics",
+            "Systems, Networks & Cloud",
+        }.issubset(names)
     finally:
         db.close()
 

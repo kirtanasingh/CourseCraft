@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   AlertTriangle,
@@ -9,16 +9,17 @@ import {
   ExternalLink,
   Loader2,
   MessageSquare,
-  Plus,
   RotateCcw,
   Send,
   Square,
   Star,
   UserPlus,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
 import {
   DocumentLifecycleBadge,
   ReviewStatusChip,
@@ -40,9 +41,11 @@ const LOCKED_REVIEW_STATUSES = new Set(["submitted", "under_review", "resubmitte
 export function SendForReviewScreen() {
   const T = useTheme();
   const CARD = T.cardStyle;
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSubId = searchParams.get("submission");
+  const detailRef = useRef<HTMLDivElement | null>(null);
 
   const [courses, setCourses] = useState<CourseListItem[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
@@ -52,22 +55,18 @@ export function SendForReviewScreen() {
   const [clusters, setClusters] = useState<ClusterItem[]>([]);
   const [selectedClusterId, setSelectedClusterId] = useState<string>("");
   const [selectedMentorId, setSelectedMentorId] = useState<string>("");
+  const [courseIsUnassigned, setCourseIsUnassigned] = useState<boolean>(false);
 
   const [submissions, setSubmissions] = useState<ReviewSubmissionItem[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<ReviewSubmissionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [resubmitting, setResubmitting] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   // Comment reply drafts keyed by commentId
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingId, setReplyingId] = useState<string | null>(null);
-
-  // Simple inline cluster admin / seed helper
-  const [showAdmin, setShowAdmin] = useState(false);
-  const [assignEmail, setAssignEmail] = useState("");
-  const [assignRole, setAssignRole] = useState<"mentor" | "faculty">("mentor");
-  const [newClusterName, setNewClusterName] = useState("");
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -83,12 +82,6 @@ export function SendForReviewScreen() {
       if (cList.length > 0 && !selectedCourseId) {
         setSelectedCourseId(cList[0].id);
       }
-      if (clList.length > 0 && !selectedClusterId) {
-        setSelectedClusterId(clList[0].id);
-        if (clList[0].mentors.length > 0) {
-          setSelectedMentorId(clList[0].mentors[0].id);
-        }
-      }
       if (initialSubId) {
         const det = await reviewsApi.getDetail(initialSubId);
         setSelectedDetail(det);
@@ -98,7 +91,7 @@ export function SendForReviewScreen() {
     } finally {
       setLoading(false);
     }
-  }, [initialSubId, selectedClusterId, selectedCourseId]);
+  }, [initialSubId, selectedCourseId]);
 
   useEffect(() => {
     void loadAll();
@@ -119,26 +112,48 @@ export function SendForReviewScreen() {
 
   useEffect(() => {
     if (!activeCourse || clusters.length === 0) return;
-    // Auto-select cluster linked to course OR unique subject match
-    if (activeCourse.cluster_id && clusters.some((c) => c.id === activeCourse.cluster_id)) {
-      setSelectedClusterId(activeCourse.cluster_id);
-      return;
-    }
-    const cname = (activeCourse.course_name || "").trim().toLowerCase();
-    if (!cname) return;
-    const exactMatches = clusters.filter((cl) => cl.name.trim().toLowerCase() === cname);
-    if (exactMatches.length === 1) {
-      setSelectedClusterId(exactMatches[0].id);
-      return;
-    }
-    const partialMatches = clusters.filter((cl) => {
-      const clLow = cl.name.trim().toLowerCase();
-      return cname.includes(clLow) || clLow.includes(cname);
-    });
-    if (partialMatches.length === 1) {
-      setSelectedClusterId(partialMatches[0].id);
-    }
-  }, [activeCourse, clusters]);
+    let cancelled = false;
+
+    const applyResolution = async () => {
+      // 1. Try deterministic prefix resolution on backend first (reflects any subject moves in Manage Clusters)
+      try {
+        const res = await reviewsApi.resolveCluster({
+          course_code: activeCourse.course_code,
+          course_name: activeCourse.course_name,
+          department: activeCourse.department,
+        });
+        if (cancelled) return;
+        if (res.cluster_id && clusters.some((c) => c.id === res.cluster_id)) {
+          setSelectedClusterId(res.cluster_id);
+          setCourseIsUnassigned(false);
+          return;
+        }
+      } catch {
+        // Fallback cleanly to course.cluster_id / lifecycle below
+      }
+      if (cancelled) return;
+
+      if (activeCourse.cluster_id && clusters.some((c) => c.id === activeCourse.cluster_id)) {
+        setSelectedClusterId(activeCourse.cluster_id);
+        setCourseIsUnassigned(false);
+        return;
+      }
+      if (lifecycle?.course_id === activeCourse.id && lifecycle.cluster_id && clusters.some((c) => c.id === lifecycle.cluster_id)) {
+        setSelectedClusterId(lifecycle.cluster_id);
+        setCourseIsUnassigned(false);
+        return;
+      }
+
+      // Unknown subject code -> "Unassigned" with prompt to choose a cluster (never blindly pick clusters[0])
+      setSelectedClusterId("");
+      setCourseIsUnassigned(true);
+    };
+
+    void applyResolution();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCourse, clusters, lifecycle]);
 
   const activeCluster = clusters.find((c) => c.id === selectedClusterId) ?? null;
 
@@ -236,8 +251,32 @@ export function SendForReviewScreen() {
       const det = await reviewsApi.getDetail(subId);
       setSelectedDetail(det);
       setSearchParams({ submission: subId });
+      setTimeout(() => {
+        detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load submission detail");
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!selectedDetail) return;
+    setWithdrawing(true);
+    try {
+      const updated = await reviewsApi.withdraw(selectedDetail.submission.id);
+      toast.success(`Withdrew ${updated.document_label} (v${updated.version_no}) — you can select and submit it again.`);
+      const [mySubs, lc, det] = await Promise.all([
+        reviewsApi.mine(),
+        selectedCourseId ? reviewsApi.getCourseLifecycle(selectedCourseId) : Promise.resolve(null),
+        reviewsApi.getDetail(updated.id),
+      ]);
+      setSubmissions(mySubs);
+      if (lc) setLifecycle(lc);
+      setSelectedDetail(det);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Withdraw failed");
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -285,32 +324,6 @@ export function SendForReviewScreen() {
     }
   };
 
-  const handleAssignMember = async () => {
-    if (!selectedClusterId || !assignEmail.trim()) return;
-    try {
-      await reviewsApi.assignMember(selectedClusterId, { email: assignEmail.trim(), role: assignRole });
-      toast.success(`Assigned ${assignEmail} as ${assignRole}`);
-      setAssignEmail("");
-      setClusters(await reviewsApi.listClusters());
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Member assignment failed");
-    }
-  };
-
-  const handleCreateCluster = async () => {
-    if (!newClusterName.trim()) return;
-    try {
-      const cl = await reviewsApi.createCluster({ name: newClusterName.trim() });
-      toast.success(`Cluster '${cl.name}' created`);
-      setNewClusterName("");
-      const updated = await reviewsApi.listClusters();
-      setClusters(updated);
-      setSelectedClusterId(cl.id);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create cluster");
-    }
-  };
-
   return (
     <>
       <Toaster />
@@ -326,82 +339,14 @@ export function SendForReviewScreen() {
           </div>
           <button
             type="button"
-            onClick={() => setShowAdmin((v) => !v)}
+            onClick={() => navigate("/clusters/manage")}
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border font-medium"
             style={{ borderColor: T.border, background: T.surfaceSunken, color: T.textSecondary }}
           >
             <UserPlus className="w-3.5 h-3.5" />
-            Manage Clusters & Mentors
+            Manage Clusters &amp; Mentors
           </button>
         </div>
-
-        {/* Optional Cluster & Mentor Admin Panel */}
-        {showAdmin && (
-          <div className="rounded-xl p-4 border space-y-3" style={{ ...CARD, borderColor: T.border }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textSecondary }}>
-                Cluster & Membership Administration
-              </span>
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await reviewsApi.seedClusters();
-                  setClusters(res);
-                  toast.success("Default IT subject clusters seeded");
-                }}
-                className="text-xs px-2.5 py-1 rounded border"
-                style={{ borderColor: T.border, color: T.textAccent, background: T.surfaceSunken }}
-              >
-                Seed Default Clusters
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="flex gap-2">
-                <input
-                  value={newClusterName}
-                  onChange={(e) => setNewClusterName(e.target.value)}
-                  placeholder="New cluster name (e.g. Cloud Computing)"
-                  className="flex-1 px-3 py-1.5 rounded-lg border text-xs"
-                  style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
-                />
-                <button
-                  type="button"
-                  onClick={handleCreateCluster}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1"
-                  style={{ background: T.accent, color: T.textOnAccent }}
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add
-                </button>
-              </div>
-              <div className="flex gap-2">
-                <input
-                  value={assignEmail}
-                  onChange={(e) => setAssignEmail(e.target.value)}
-                  placeholder="User email to assign to selected cluster"
-                  className="flex-1 px-3 py-1.5 rounded-lg border text-xs"
-                  style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
-                />
-                <select
-                  value={assignRole}
-                  onChange={(e) => setAssignRole(e.target.value as "mentor" | "faculty")}
-                  className="px-2 py-1.5 rounded-lg border text-xs"
-                  style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
-                >
-                  <option value="mentor">Mentor</option>
-                  <option value="faculty">Faculty</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={handleAssignMember}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium"
-                  style={{ background: T.accent, color: T.textOnAccent }}
-                >
-                  Assign
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Submission Composer Card */}
         <div className="rounded-xl p-5 border space-y-4" style={{ ...CARD, borderColor: T.border }}>
@@ -443,14 +388,19 @@ export function SendForReviewScreen() {
 
                 <div>
                   <label className="block text-xs font-medium mb-1" style={{ color: T.textSecondary }}>
-                    Cluster
+                    Cluster {courseIsUnassigned && !selectedClusterId ? "(Unassigned)" : ""}
                   </label>
                   <select
                     value={selectedClusterId}
                     onChange={(e) => setSelectedClusterId(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border text-xs"
-                    style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.inputColor }}
+                    style={{
+                      background: T.inputBg,
+                      borderColor: !selectedClusterId && courseIsUnassigned ? T.status.warning.border : T.inputBorder,
+                      color: T.inputColor,
+                    }}
                   >
+                    <option value="">Unassigned — choose a cluster</option>
                     {[...clusters]
                       .sort((a, b) => a.name.localeCompare(b.name))
                       .map((cl) => (
@@ -459,11 +409,17 @@ export function SendForReviewScreen() {
                         </option>
                       ))}
                   </select>
-                  {activeCluster && (
+                  {selectedClusterId && activeCluster ? (
                     <p className="text-[11px] mt-1" style={{ color: T.textMuted }}>
                       {activeCluster.mentors.length > 0
                         ? `Mentor${activeCluster.mentors.length > 1 ? "s" : ""}: ${activeCluster.mentors.map((m) => getDisplayName(m)).join(", ")}`
                         : "No mentor assigned to this cluster yet"}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] mt-1 font-medium" style={{ color: T.status.warning.text }}>
+                      {activeCourse?.course_code
+                        ? `"${activeCourse.course_code}" is not mapped yet (Unassigned). Choose a cluster above.`
+                        : "Course is unassigned — please choose a cluster above."}
                     </p>
                   )}
                 </div>
@@ -493,9 +449,9 @@ export function SendForReviewScreen() {
 
               {/* Multi-select per-document picker */}
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                   <label className="text-xs font-medium" style={{ color: T.textSecondary }}>
-                    Select Documents (check one or more; each gets an independent submission & status)
+                    Select Documents (check one or more; each gets an independent submission &amp; status)
                   </label>
                   <button
                     type="button"
@@ -512,17 +468,39 @@ export function SendForReviewScreen() {
                     {allSelectableChecked ? "Deselect all" : "Select all"}
                   </button>
                 </div>
+                <p className="text-[11px] mb-2.5" style={{ color: T.textMuted }}>
+                  Greyed cards are already in review. Open them to see feedback or withdraw.
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {docEntries.map((doc) => {
                     const locked = isDocLocked(doc);
-                    const isChecked = selectedDocTypes.includes(doc.document_type);
+                    const isChecked = !locked && selectedDocTypes.includes(doc.document_type);
+                    const matchedSub =
+                      (doc.latest_submission_id
+                        ? submissions.find((s) => s.id === doc.latest_submission_id)
+                        : undefined) ?? undefined;
+                    const reviewerName = doc.latest_mentor_name || matchedSub?.mentor_name || "Cluster Mentor";
+                    const sinceIso = doc.latest_submitted_at || matchedSub?.submitted_at || null;
+                    const sinceText = sinceIso
+                      ? new Date(sinceIso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+                      : null;
                     return (
                       <button
                         key={doc.document_type}
                         type="button"
-                        disabled={locked}
-                        onClick={() => !locked && toggleDocSelection(doc.document_type)}
-                        className="text-left p-3 rounded-lg border transition-all disabled:opacity-65 disabled:cursor-not-allowed"
+                        aria-disabled={locked}
+                        onClick={() => {
+                          if (locked) {
+                            if (doc.latest_submission_id) {
+                              void openRow(doc.latest_submission_id);
+                            }
+                          } else {
+                            toggleDocSelection(doc.document_type);
+                          }
+                        }}
+                        className={`text-left p-3 rounded-lg border transition-all ${
+                          locked ? "opacity-75 cursor-pointer hover:opacity-95" : "cursor-pointer"
+                        }`}
                         style={{
                           background: isChecked ? T.surfaceSunken : T.pageBg,
                           borderColor: isChecked ? T.accent : T.divider,
@@ -551,9 +529,11 @@ export function SendForReviewScreen() {
                         </div>
                         <p className="text-[11px] mt-1.5 pl-6 line-clamp-2" style={{ color: T.textMuted }}>
                           {locked
-                            ? `In review (${doc.latest_review_status?.replace(/_/g, " ")}, v${doc.latest_version_no}) — cannot duplicate while active`
+                            ? `Reviewing: ${reviewerName}${sinceText ? ` (since ${sinceText})` : ""} • Click to view status or withdraw`
                             : doc.latest_review_status === "changes_requested"
                             ? `Changes requested (v${doc.latest_version_no}) — check to re-submit updated version`
+                            : doc.latest_review_status === "withdrawn"
+                            ? `Withdrawn (v${doc.latest_version_no}) — check to submit again`
                             : doc.latest_review_status === "approved"
                             ? `Mentor approved (v${doc.latest_version_no}) — check to submit a newer revision`
                             : "Ready to submit"}
@@ -684,7 +664,7 @@ export function SendForReviewScreen() {
 
         {/* Submission Feedback & History Drawer/Panel */}
         {selectedDetail && (
-          <div className="rounded-xl p-5 border space-y-5" style={{ ...CARD, borderColor: T.accentBorder }}>
+          <div ref={detailRef} className="rounded-xl p-5 border space-y-5" style={{ ...CARD, borderColor: T.accentBorder }}>
             <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: T.divider }}>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -702,10 +682,28 @@ export function SendForReviewScreen() {
                   />
                 </div>
                 <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
-                  Cluster: {selectedDetail.submission.cluster_name} • Mentor: {selectedDetail.submission.mentor_name}
+                  Cluster: {selectedDetail.submission.cluster_name} • Mentor: {selectedDetail.submission.mentor_name} • Submitted{" "}
+                  {new Date(selectedDetail.submission.submitted_at).toLocaleString()}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {LOCKED_REVIEW_STATUSES.has(selectedDetail.submission.status) &&
+                  (selectedDetail.viewer_role === "faculty" || user?.id === selectedDetail.submission.faculty_id) && (
+                    <button
+                      type="button"
+                      disabled={withdrawing}
+                      onClick={() => void handleWithdraw()}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold disabled:opacity-45"
+                      style={{
+                        borderColor: T.status.danger.border,
+                        color: T.status.danger.text,
+                        background: T.status.danger.bg,
+                      }}
+                    >
+                      {withdrawing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <XCircle className="w-3.5 h-3.5" />}
+                      Withdraw submission
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() =>

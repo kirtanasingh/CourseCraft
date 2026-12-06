@@ -24,6 +24,7 @@ from app.models.course import Course
 from app.models.review import (
     Cluster,
     ClusterMembership,
+    ClusterSubject,
     Notification,
     ReviewComment,
     ReviewEvent,
@@ -33,7 +34,10 @@ from app.models.user import User
 from app.schemas.reviews import (
     ClusterCreateRequest,
     ClusterMemberInput,
+    ClusterResolveResponse,
     ClusterResponse,
+    ClusterSubjectMoveRequest,
+    ClusterSubjectOut,
     NotificationOut,
     ReviewApproveRequest,
     ReviewCommentCreateRequest,
@@ -48,6 +52,7 @@ from app.schemas.reviews import (
 )
 from app.services.review_workflow_service import (
     REVIEW_DOCUMENT_MAP,
+    assert_can_manage_clusters,
     assert_faculty_submission_access,
     assert_mentor_submission_access,
     assert_submission_participant_access,
@@ -59,10 +64,13 @@ from app.services.review_workflow_service import (
     create_cluster_and_assign_member,
     get_user_roles,
     is_document_faculty_approved,
+    migrate_legacy_it_clusters,
+    move_subject_to_cluster,
     normalize_department,
     normalize_review_document_type,
     push_notification,
     record_review_event,
+    resolve_cluster_for_course,
     seed_default_clusters,
 )
 
@@ -106,6 +114,22 @@ def _serialize_cluster(db: Session, c: Cluster) -> ClusterResponse:
             mentors.append(mini)
         else:
             faculty.append(mini)
+    subj_rows = (
+        db.query(ClusterSubject)
+        .filter(ClusterSubject.cluster_id == c.id)
+        .order_by(ClusterSubject.subject_prefix.asc())
+        .all()
+    )
+    subjects = [
+        ClusterSubjectOut(
+            id=s.id,
+            department=s.department,
+            subject_prefix=s.subject_prefix,
+            subject_title=s.subject_title,
+            cluster_id=s.cluster_id,
+        )
+        for s in subj_rows
+    ]
     return ClusterResponse(
         id=c.id,
         name=c.name,
@@ -113,6 +137,7 @@ def _serialize_cluster(db: Session, c: Cluster) -> ClusterResponse:
         description=c.description,
         mentors=mentors,
         faculty=faculty,
+        subjects=subjects,
     )
 
 
@@ -218,6 +243,14 @@ def list_clusters(
     rows = db.query(Cluster).order_by(Cluster.name.asc()).all()
     if not rows:
         rows = seed_default_clusters(db)
+    elif any(
+        normalize_department(c.department) == "Information Technology"
+        and (c.name or "").strip().lower() == "machine learning"
+        for c in rows
+    ):
+        # Legacy DB with unmigrated "Machine Learning" cluster -> upgrade cleanly in-place
+        rows = seed_default_clusters(db)
+
     if not all_departments:
         target_dept = normalize_department(department or getattr(current_user, "department", None))
         if target_dept:
@@ -225,8 +258,6 @@ def list_clusters(
                 c for c in rows
                 if normalize_department(c.department) == target_dept or not (c.department or "").strip()
             ]
-            # Only apply strict filter when at least one cluster matches user's department,
-            # or always keep department isolation when departments are configured.
             if dept_rows:
                 rows = dept_rows
             else:
@@ -235,11 +266,37 @@ def list_clusters(
     return [_serialize_cluster(db, c) for c in rows]
 
 
+@router.get("/clusters/resolve", response_model=ClusterResolveResponse)
+def resolve_cluster_endpoint(
+    course_code: Optional[str] = Query(default=None),
+    course_name: Optional[str] = Query(default=None),
+    department: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    norm_dept = normalize_department(department or getattr(current_user, "department", None)) or "Information Technology"
+    cl, prefix, is_unassigned = resolve_cluster_for_course(
+        db,
+        course_code=course_code,
+        course_name=course_name,
+        department=norm_dept,
+    )
+    return ClusterResolveResponse(
+        cluster_id=cl.id if cl else None,
+        cluster_name=cl.name if cl else "Unassigned",
+        assigned=cl is not None,
+        is_unassigned=is_unassigned,
+        subject_prefix=prefix,
+        department=norm_dept,
+    )
+
+
 @router.post("/clusters/seed", response_model=List[ClusterResponse])
 def seed_clusters_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    assert_can_manage_clusters(db, current_user)
     rows = seed_default_clusters(db)
     return [_serialize_cluster(db, c) for c in rows]
 
@@ -250,15 +307,38 @@ def create_cluster_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    assert_can_manage_clusters(db, current_user)
+    dept = normalize_department(body.department) if body.department else (normalize_department(getattr(current_user, "department", None)) or "Information Technology")
     c = create_cluster_and_assign_member(
         db,
         cluster_name=body.name.strip(),
-        department=body.department.strip() if body.department else None,
+        department=dept,
         description=body.description,
     )
     db.commit()
     db.refresh(c)
     return _serialize_cluster(db, c)
+
+
+@router.post("/clusters/subjects/move", response_model=ClusterResponse)
+def move_cluster_subject_endpoint(
+    body: ClusterSubjectMoveRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assert_can_manage_clusters(db, current_user)
+    move_subject_to_cluster(
+        db,
+        subject_prefix=body.subject_prefix,
+        target_cluster_id=body.target_cluster_id,
+        subject_title=body.subject_title,
+        department=body.department or getattr(current_user, "department", None),
+    )
+    db.commit()
+    target = db.get(Cluster, body.target_cluster_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Target cluster not found")
+    return _serialize_cluster(db, target)
 
 
 @router.post("/clusters/{cluster_id}/members", response_model=ClusterResponse)
@@ -268,6 +348,7 @@ def assign_cluster_member(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    assert_can_manage_clusters(db, current_user)
     cluster = db.get(Cluster, cluster_id)
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found")
@@ -286,6 +367,32 @@ def assign_cluster_member(
         user=target_user,
         member_role=body.role,
     )
+    db.commit()
+    return _serialize_cluster(db, cluster)
+
+
+@router.delete("/clusters/{cluster_id}/members/{user_id}", response_model=ClusterResponse)
+def remove_cluster_member(
+    cluster_id: uuid.UUID,
+    user_id: uuid.UUID,
+    role: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assert_can_manage_clusters(db, current_user)
+    cluster = db.get(Cluster, cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail="Cluster not found")
+    q = db.query(ClusterMembership).filter(
+        ClusterMembership.cluster_id == cluster_id,
+        ClusterMembership.user_id == user_id,
+    )
+    if role:
+        norm_role = "mentor" if role in ("mentor", "cluster_mentor") else "faculty"
+        q = q.filter(ClusterMembership.role == norm_role)
+    deleted = q.delete(synchronize_session=False)
+    if deleted == 0:
+        raise HTTPException(status_code=404, detail="Cluster membership not found")
     db.commit()
     return _serialize_cluster(db, cluster)
 
@@ -319,11 +426,24 @@ def get_course_documents_lifecycle(
 
     doc_types = ["aap", "detailed_syllabus", "question_paper", "question_paper_audit", "lecturer_guide"]
     statuses = {dt: compute_document_lifecycle_state(db, course, dt) for dt in doc_types}
+
+    # Resolve cluster dynamically from department + course code prefix unless course already explicitly assigned
+    norm_dept = normalize_department(getattr(course, "department", None) or getattr(current_user, "department", None)) or "Information Technology"
+    resolved_cl, resolved_prefix, is_unassigned = resolve_cluster_for_course(
+        db,
+        course_code=course.course_code,
+        course_name=course.course_name,
+        department=norm_dept,
+    )
     return {
         "course_id": str(course.id),
         "course_name": course.course_name,
         "course_code": course.course_code,
-        "cluster_id": str(course.cluster_id) if course.cluster_id else None,
+        "cluster_id": str(course.cluster_id) if course.cluster_id else (str(resolved_cl.id) if resolved_cl else None),
+        "suggested_cluster_id": str(resolved_cl.id) if resolved_cl else None,
+        "suggested_cluster_name": resolved_cl.name if resolved_cl else "Unassigned",
+        "is_unassigned": bool(is_unassigned and not course.cluster_id),
+        "subject_prefix": resolved_prefix,
         "documents": statuses,
     }
 
@@ -491,7 +611,10 @@ def list_assigned_submissions(
     if not mentor_cluster_ids:
         return []
 
-    q = db.query(ReviewSubmission).filter(ReviewSubmission.cluster_id.in_(mentor_cluster_ids))
+    q = db.query(ReviewSubmission).filter(
+        ReviewSubmission.cluster_id.in_(mentor_cluster_ids),
+        ReviewSubmission.status != "withdrawn",
+    )
     if status:
         q = q.filter(ReviewSubmission.status == status)
     if course_id:
@@ -501,6 +624,48 @@ def list_assigned_submissions(
         q = q.filter(ReviewSubmission.document_type == canon)
     subs = q.order_by(ReviewSubmission.submitted_at.desc()).all()
     return _serialize_submissions(db, subs)
+
+
+@router.post("/reviews/{submission_id}/withdraw", response_model=ReviewSubmissionSummaryOut)
+def withdraw_submission(
+    submission_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Allows the owning faculty member to withdraw an active pending/submitted/under-review submission."""
+    sub = assert_faculty_submission_access(db, submission_id, current_user)
+    if sub.status not in ("submitted", "under_review", "resubmitted"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot withdraw submission in status '{sub.status}'. Only submitted, under review, or resubmitted submissions can be withdrawn.",
+        )
+
+    prev_status = sub.status
+    sub.status = "withdrawn"
+    sub.decided_at = datetime.now(timezone.utc)
+    db.add(sub)
+
+    record_review_event(
+        db,
+        submission_id=sub.id,
+        actor_id=current_user.id,
+        event="withdrawn",
+        payload={"previous_status": prev_status, "version_no": sub.version_no},
+    )
+
+    course = db.get(Course, sub.course_id)
+    doc_label = REVIEW_DOCUMENT_MAP.get(sub.document_type, {}).get("label") or sub.document_type
+    push_notification(
+        db,
+        user_id=sub.mentor_id,
+        submission_id=sub.id,
+        title=f"Submission Withdrawn: {course.course_code or course.course_name if course else 'Course'}",
+        description=f"{_infer_user_display_name(current_user)} withdrew {doc_label} (v{sub.version_no}).",
+        variant="info",
+    )
+    db.commit()
+    db.refresh(sub)
+    return _serialize_submissions(db, [sub])[0]
 
 
 @router.get("/reviews/{submission_id}")

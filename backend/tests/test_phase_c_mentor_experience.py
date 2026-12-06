@@ -107,7 +107,7 @@ def test_overview_counts_match_db_and_pre_review_checks_on_pcit15t():
         r_m = client.get("/api/mentor/clusters-matrix", headers=h)
         assert r_m.status_code == 200
         cluster_names = [cl["name"] for cl in r_m.json()]
-        assert "Machine Learning" in cluster_names and "Data Visualisation" in cluster_names
+        assert "Artificial Intelligence & Machine Learning" in cluster_names and "Data Science & Analytics" in cluster_names
 
         r_ins = client.get("/api/mentor/insights", headers=h)
         assert r_ins.status_code == 200

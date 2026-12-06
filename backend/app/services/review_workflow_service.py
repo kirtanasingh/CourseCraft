@@ -14,11 +14,13 @@ from __future__ import annotations
 import copy
 import json
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.paths import STRUCTURE_CACHE_DIR
 from app.models.aap_section import AAPSection
 from app.models.course import Course
 from app.models.detailed_syllabus import DetailedSyllabus
@@ -26,6 +28,7 @@ from app.models.question_paper import QuestionPaper
 from app.models.review import (
     Cluster,
     ClusterMembership,
+    ClusterSubject,
     Notification,
     ReviewComment,
     ReviewEvent,
@@ -33,6 +36,7 @@ from app.models.review import (
 )
 from app.models.user import User
 from app.services.document_schemas import DOCUMENT_DISPLAY_NAMES, DOCUMENT_SECTIONS_MAP
+from app.services.programme_structure_scanner import clean_course_code, strip_tp_suffix
 
 # Canonical document type mapping between review workflow names and existing CourseCraft generators/schemas.
 # Notably:
@@ -99,16 +103,289 @@ REVIEW_DOCUMENT_MAP: Dict[str, Dict[str, Any]] = {
     },
 }
 
+IT_DEPARTMENT = "Information Technology"
+
 DEFAULT_CLUSTERS: List[Dict[str, str]] = [
-    {"name": "Computer Networks", "department": "Information Technology", "description": "Computer Networks, Protocols, Distributed Systems cluster"},
-    {"name": "Cyber Security", "department": "Information Technology", "description": "Information Security, Cryptography, Network Defense cluster"},
-    {"name": "Data Visualisation", "department": "Information Technology", "description": "Data Analytics, Visualisation, and Business Intelligence cluster"},
-    {"name": "Database Systems", "department": "Information Technology", "description": "Database Management Systems, Data Warehousing, NoSQL cluster"},
-    {"name": "Machine Learning", "department": "Information Technology", "description": "AI, Machine Learning, Deep Learning, and Pattern Recognition cluster"},
-    {"name": "Natural Language Processing", "department": "Information Technology", "description": "Natural Language Processing, Text Mining, and Computational Linguistics cluster"},
-    {"name": "Operating Systems", "department": "Information Technology", "description": "Operating Systems, System Programming, Virtualization cluster"},
-    {"name": "Software Engineering", "department": "Information Technology", "description": "Software Engineering, DevOps, Architecture, Testing cluster"},
+    {
+        "name": "Artificial Intelligence & Machine Learning",
+        "department": IT_DEPARTMENT,
+        "description": "AI, Machine Learning, Deep Learning, NLP, Graphical Models, and Recommendation Systems",
+    },
+    {
+        "name": "Data Science & Analytics",
+        "department": IT_DEPARTMENT,
+        "description": "Data Warehousing, Mining, Big Data, Feature Engineering, and Visualisation",
+    },
+    {
+        "name": "Systems, Networks & Cloud",
+        "department": IT_DEPARTMENT,
+        "description": "Operating Systems, Computer Networks, Distributed & Cloud Computing, Mobile Systems",
+    },
+    {
+        "name": "Cyber Security",
+        "department": IT_DEPARTMENT,
+        "description": "Network & System Security, Ethical Hacking, Digital Forensics, Malware & Web Security",
+    },
+    {
+        "name": "IoT & Embedded Systems",
+        "department": IT_DEPARTMENT,
+        "description": "Microprocessors, Modern Sensors, Embedded Systems, Edge & Industrial IoT",
+    },
+    {
+        "name": "Software Engineering & Development",
+        "department": IT_DEPARTMENT,
+        "description": "Data Structures, Programming, Java, Software Engineering, Testing & DevOps",
+    },
+    {
+        "name": "Databases",
+        "department": IT_DEPARTMENT,
+        "description": "Database Management Systems and Advanced Databases",
+    },
+    {
+        "name": "Computing Foundations",
+        "department": IT_DEPARTMENT,
+        "description": "Computer Graphics, Automata Theory, Computer Organization, Mathematics & Basic Sciences",
+    },
+    {
+        "name": "Communication & Humanities",
+        "department": IT_DEPARTMENT,
+        "description": "Ability Enhancement, Humanities, Design Thinking, IKS, Value Education & Liberal Learning",
+    },
 ]
+
+LEGACY_IT_CLUSTER_RENAMES: Dict[str, str] = {
+    "machine learning": "Artificial Intelligence & Machine Learning",
+    "natural language processing": "Artificial Intelligence & Machine Learning",
+    "data visualisation": "Data Science & Analytics",
+    "computer networks": "Systems, Networks & Cloud",
+    "operating systems": "Systems, Networks & Cloud",
+    "database systems": "Databases",
+    "software engineering": "Software Engineering & Development",
+}
+
+EXACT_PREFIX_CLUSTER_MAP: Dict[str, str] = {
+    # Artificial Intelligence & Machine Learning
+    "PCIT15": "Artificial Intelligence & Machine Learning",
+    "PEIT21": "Artificial Intelligence & Machine Learning",
+    "PEIT37": "Artificial Intelligence & Machine Learning",
+    "PEIT29": "Artificial Intelligence & Machine Learning",
+    "PEIT41": "Artificial Intelligence & Machine Learning",
+    "PEIT25": "Artificial Intelligence & Machine Learning",
+    "PEIT38": "Artificial Intelligence & Machine Learning",
+    "PEIT42": "Artificial Intelligence & Machine Learning",
+    # Data Science & Analytics
+    "PCIT10": "Data Science & Analytics",
+    "PEIT34": "Data Science & Analytics",
+    "PEIT26": "Data Science & Analytics",
+    "PEIT33": "Data Science & Analytics",
+    # Systems, Networks & Cloud
+    "PCIT05": "Systems, Networks & Cloud",
+    "PCIT06": "Systems, Networks & Cloud",
+    "PCIT53": "Systems, Networks & Cloud",
+    "PCIT13": "Systems, Networks & Cloud",
+    "PCIT30": "Systems, Networks & Cloud",
+    # Cyber Security
+    "PEIT24": "Cyber Security",
+    "PEIT28": "Cyber Security",
+    "PEIT32": "Cyber Security",
+    "PEIT40": "Cyber Security",
+    "PEIT44": "Cyber Security",
+    "PEIT36": "Cyber Security",
+    "PEIT39": "Cyber Security",
+    # IoT & Embedded Systems
+    "PEIT23": "IoT & Embedded Systems",
+    "PEIT27": "IoT & Embedded Systems",
+    "PEIT35": "IoT & Embedded Systems",
+    "PEIT43": "IoT & Embedded Systems",
+    "PEIT31": "IoT & Embedded Systems",
+    "PCIT17": "IoT & Embedded Systems",
+    # Software Engineering & Development
+    "PCIT12": "Software Engineering & Development",
+    "PCIT14": "Software Engineering & Development",
+    "PCIT16": "Software Engineering & Development",
+    "PCIT02": "Software Engineering & Development",
+    "PCIT01": "Software Engineering & Development",
+    # Databases
+    "PCIT07": "Databases",
+    "PEIT22": "Databases",
+    # Computing Foundations
+    "PCIT03": "Computing Foundations",
+    "PCIT09": "Computing Foundations",
+    "ESC08": "Computing Foundations",
+}
+
+FAMILY_PREFIX_CLUSTER_RULES: List[Tuple[Tuple[str, ...], str]] = [
+    (("VSEC",), "Software Engineering & Development"),
+    (("BSC",), "Computing Foundations"),
+    (("AEC", "EEMC", "IKS", "VEC", "CEP", "CC"), "Communication & Humanities"),
+]
+
+INFT_SUBJECT_TITLES_FALLBACK: Dict[str, str] = {
+    "PCIT15": "Machine Learning",
+    "PEIT21": "Artificial Intelligence",
+    "PEIT37": "Deep Learning",
+    "PEIT29": "Probabilistic Graphical Model",
+    "PEIT41": "Natural Language Processing",
+    "PEIT25": "Soft Computing",
+    "PEIT38": "Recommendation System",
+    "PEIT42": "Text, Web & Social Media Analytics",
+    "PCIT10": "Data Warehousing & Mining",
+    "PEIT34": "Big Data Analytics",
+    "PEIT26": "Data & Feature Engineering",
+    "PEIT33": "Data Analytics & Visualization",
+    "PCIT05": "Operating Systems",
+    "PCIT06": "Computer Networks",
+    "PCIT53": "Distributed Computing",
+    "PCIT13": "Cloud Computing",
+    "PCIT30": "Mobile Communication & Computing",
+    "PEIT24": "Computer & Network Security",
+    "PEIT28": "System Security & Ethical Hacking",
+    "PEIT32": "Digital Forensic",
+    "PEIT40": "Malware Analysis",
+    "PEIT44": "Web Application Security",
+    "PEIT36": "Mobile and Wireless Security",
+    "PEIT39": "IoT Security & Trust",
+    "PEIT23": "Modern Sensors for IoT",
+    "PEIT27": "Principles of IoT",
+    "PEIT35": "IoT Network & Protocols & Edge Computing",
+    "PEIT43": "Industrial IoT",
+    "PEIT31": "Embedded System Design with Tiny OS",
+    "PCIT17": "Microprocessor",
+    "PCIT12": "Software Engineering with WDL",
+    "PCIT14": "Software Testing & Quality Assurance",
+    "PCIT16": "DevOps Lab",
+    "PCIT02": "Advanced Java",
+    "PCIT01": "Data Structure & Analysis",
+    "VSEC01": "Structured Programming",
+    "VSEC02": "Object-Oriented Programming",
+    "VSEC03": "Python Programming",
+    "PCIT07": "Database Management Systems",
+    "PEIT22": "Advanced Database System",
+    "PCIT03": "Computer Graphics",
+    "PCIT09": "Automata Theory",
+    "ESC08": "Computer Organization and Architecture",
+    "BSC01": "Engineering Mathematics-I",
+    "BSC02": "Engineering Mathematics-II",
+    "BSC03": "Engineering Mathematics-II",
+    "BSC05": "Engineering Mathematics-III",
+    "BSC07": "Engineering Mathematics-IV",
+    "BSC09": "Physics",
+    "AEC01": "Effective Communication",
+    "AEC02": "Technical and Business Writing",
+    "AEC03": "Presentation Skills",
+    "AEC04": "Voice Culture for Professional Speaking",
+    "EEMC01": "Design Thinking",
+    "EEMC02": "Principles of Economics and Management",
+    "EEMC03": "Engineering Economics",
+    "IKS01": "Indian Traditional Knowledge System",
+    "IKS02": "Indian Constitution",
+    "IKS03": "Exploring Indian Art",
+    "VEC01": "Professional Skills",
+    "VEC02": "E-waste and Environmental Management",
+    "VEC03": "Universal Human Values",
+    "VEC04": "Responsibility towards sustainable environment",
+    "VEC05": "Four Pillars of Democratic Nation",
+    "CEP01": "Social Service Internship/ Project",
+    "CC01": "Various Dance Forms",
+    "CC02": "Corporate and Social Etiquettes",
+    "CC03": "Global Citizenship Education",
+    "CC04": "Wellness – Body, Mind & Spirit",
+    "CC05": "IQ vs EQ",
+    "CC06": "Nutrition and Physical Wellness",
+    "CC07": "Facets of Astronomy",
+    "CC08": "Railways - Wonders of Infrastructure",
+    "CC09": "Financial Literacy for Engineers",
+    "CC10": "Mastering Advanced Excel",
+    "CC11": "Personal Grooming Essentials",
+    "CC12": "Various Music Forms",
+}
+
+
+def normalize_subject_prefix(course_code: Optional[str]) -> str:
+    """Normalizes a course code by stripping whitespace/markers and trailing T/P suffix."""
+    cleaned = clean_course_code(course_code)
+    if not cleaned:
+        return ""
+    return strip_tp_suffix(cleaned)
+
+
+def map_code_prefix_to_cluster_name(course_code: Optional[str]) -> Optional[str]:
+    """Maps a course code (ignoring T/P suffix) deterministically to its INFT cluster name or None."""
+    prefix = normalize_subject_prefix(course_code)
+    if not prefix:
+        return None
+    if prefix in EXACT_PREFIX_CLUSTER_MAP:
+        return EXACT_PREFIX_CLUSTER_MAP[prefix]
+    for prefixes, cluster_name in FAMILY_PREFIX_CLUSTER_RULES:
+        if any(prefix.startswith(p) for p in prefixes):
+            return cluster_name
+    return None
+
+
+def load_inft_programme_structure_subjects() -> Dict[str, Dict[str, Any]]:
+    """
+    Loads INFT subject prefixes + titles from cached programme_structure_scanner JSON(s)
+    combined with canonical fallbacks so every mapped INFT subject has a clean title.
+    """
+    subjects: Dict[str, Dict[str, Any]] = {}
+    cache_dir = Path(STRUCTURE_CACHE_DIR)
+    if cache_dir.exists():
+        for cache_file in sorted(cache_dir.glob("*.json")):
+            try:
+                data = json.loads(cache_file.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            courses = data.get("courses")
+            items = list(courses.values()) if isinstance(courses, dict) else (list(courses) if isinstance(courses, list) else [])
+            if not any(
+                "IT" in str((it.get("code") or it.get("course_code") or "")).upper()
+                for it in items if isinstance(it, dict)
+            ):
+                continue
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                raw_code = str(it.get("code") or it.get("course_code") or "").strip()
+                prefix = normalize_subject_prefix(raw_code)
+                if not prefix:
+                    continue
+                title = str(it.get("title") or it.get("course_name") or "").strip()
+                is_lab = clean_course_code(raw_code).endswith("P")
+                # Prefer theory course title over "X Lab" when both T and P entries appear
+                if prefix not in subjects or (not is_lab and subjects[prefix].get("_is_lab")):
+                    clean_title = title[:-4].strip() if (is_lab and title.lower().endswith(" lab")) else title
+                    subjects[prefix] = {
+                        "subject_prefix": prefix,
+                        "subject_title": clean_title or title,
+                        "vertical": str(it.get("vertical") or ""),
+                        "_is_lab": is_lab,
+                    }
+
+    for prefix, title in INFT_SUBJECT_TITLES_FALLBACK.items():
+        if prefix not in subjects:
+            subjects[prefix] = {
+                "subject_prefix": prefix,
+                "subject_title": title,
+                "vertical": "",
+                "_is_lab": False,
+            }
+    return subjects
+
+
+def get_inft_subject_mapping_report() -> Dict[str, Any]:
+    """Returns full INFT subject -> cluster mapping report plus any unassigned INFT codes."""
+    catalogue = load_inft_programme_structure_subjects()
+    by_cluster: Dict[str, List[Dict[str, str]]] = {c["name"]: [] for c in DEFAULT_CLUSTERS}
+    unassigned: List[Dict[str, str]] = []
+    for prefix in sorted(catalogue.keys()):
+        entry = catalogue[prefix]
+        cname = map_code_prefix_to_cluster_name(prefix)
+        row = {"subject_prefix": prefix, "subject_title": entry.get("subject_title") or ""}
+        if cname and cname in by_cluster:
+            by_cluster[cname].append(row)
+        else:
+            unassigned.append(row)
+    return {"by_cluster": by_cluster, "unassigned": unassigned}
 
 
 def normalize_department(department: Optional[str]) -> str:
@@ -246,9 +523,103 @@ def create_cluster_and_assign_member(
     return cluster
 
 
+def _merge_cluster_into(db: Session, src: Cluster, dst: Cluster) -> None:
+    """Moves all memberships, courses, review submissions, and subjects from `src` into `dst`, then deletes `src`."""
+    if src.id == dst.id:
+        return
+    src_mems = db.query(ClusterMembership).filter(ClusterMembership.cluster_id == src.id).all()
+    for mem in src_mems:
+        exists = (
+            db.query(ClusterMembership)
+            .filter(
+                ClusterMembership.user_id == mem.user_id,
+                ClusterMembership.cluster_id == dst.id,
+                ClusterMembership.role == mem.role,
+            )
+            .first()
+        )
+        if not exists:
+            mem.cluster_id = dst.id
+            db.add(mem)
+        else:
+            db.delete(mem)
+    db.flush()
+
+    db.query(Course).filter(Course.cluster_id == src.id).update({"cluster_id": dst.id}, synchronize_session=False)
+    db.query(ReviewSubmission).filter(ReviewSubmission.cluster_id == src.id).update({"cluster_id": dst.id}, synchronize_session=False)
+    db.query(ClusterSubject).filter(ClusterSubject.cluster_id == src.id).update({"cluster_id": dst.id}, synchronize_session=False)
+    db.flush()
+    db.delete(src)
+    db.flush()
+
+
+def migrate_legacy_it_clusters(db: Session) -> bool:
+    """
+    Renames legacy 'Machine Learning' -> 'Artificial Intelligence & Machine Learning' (preserving
+    memberships & history) and consolidates older single-subject IT demo clusters cleanly.
+    Returns True if any cluster rows changed.
+    """
+    all_clusters = db.query(Cluster).all()
+    it_clusters = [c for c in all_clusters if normalize_department(c.department) == IT_DEPARTMENT or not (c.department or "").strip()]
+    if not it_clusters:
+        return False
+
+    changed = False
+    by_low: Dict[str, Cluster] = {(c.name or "").strip().lower(): c for c in it_clusters}
+
+    # Step 1: Rename/merge Machine Learning -> Artificial Intelligence & Machine Learning first
+    # so existing ML cluster UUID + history stays as the canonical AI & ML cluster.
+    legacy_ml = by_low.get("machine learning")
+    aiml_target_name = "Artificial Intelligence & Machine Learning"
+    aiml_cluster = by_low.get(aiml_target_name.lower())
+    if legacy_ml:
+        if not aiml_cluster:
+            legacy_ml.name = aiml_target_name
+            legacy_ml.department = IT_DEPARTMENT
+            legacy_ml.description = next(d["description"] for d in DEFAULT_CLUSTERS if d["name"] == aiml_target_name)
+            db.add(legacy_ml)
+            db.flush()
+            by_low[aiml_target_name.lower()] = legacy_ml
+            changed = True
+        else:
+            _merge_cluster_into(db, legacy_ml, aiml_cluster)
+            changed = True
+        by_low.pop("machine learning", None)
+
+    # Step 2: Consolidate remaining legacy IT clusters into the 9 canonical subject-area clusters
+    for legacy_low, canonical_name in LEGACY_IT_CLUSTER_RENAMES.items():
+        if legacy_low == "machine learning":
+            continue
+        legacy_row = by_low.get(legacy_low)
+        if not legacy_row:
+            continue
+        dst_row = by_low.get(canonical_name.lower())
+        if not dst_row:
+            spec_desc = next((d["description"] for d in DEFAULT_CLUSTERS if d["name"] == canonical_name), legacy_row.description)
+            legacy_row.name = canonical_name
+            legacy_row.department = IT_DEPARTMENT
+            legacy_row.description = spec_desc
+            db.add(legacy_row)
+            db.flush()
+            by_low[canonical_name.lower()] = legacy_row
+            by_low.pop(legacy_low, None)
+            changed = True
+        elif dst_row.id != legacy_row.id:
+            _merge_cluster_into(db, legacy_row, dst_row)
+            by_low.pop(legacy_low, None)
+            changed = True
+    return changed
+
+
 def seed_default_clusters(db: Session, *, is_demo: bool = False) -> List[Cluster]:
-    """Seeds standard IT clusters alphabetically cleanly and idempotently."""
-    created: List[Cluster] = []
+    """
+    Migrates legacy cluster names (e.g. Machine Learning -> Artificial Intelligence & Machine Learning),
+    seeds the 9 IT subject-area clusters alphabetically, and seeds default ClusterSubject mappings
+    from the INFT programme structure index without overwriting existing manual moves.
+    """
+    migrate_legacy_it_clusters(db)
+
+    created_by_name: Dict[str, Cluster] = {}
     for item in DEFAULT_CLUSTERS:
         c = create_cluster_and_assign_member(
             db,
@@ -259,9 +630,141 @@ def seed_default_clusters(db: Session, *, is_demo: bool = False) -> List[Cluster
         if is_demo and not getattr(c, "is_demo", False):
             c.is_demo = True
             db.add(c)
-        created.append(c)
+        created_by_name[c.name] = c
+    db.flush()
+
+    # Seed INFT subject prefixes without overwriting faculty/mentor-customised moves
+    existing_prefixes = {
+        row.subject_prefix
+        for row in db.query(ClusterSubject).filter(ClusterSubject.department == IT_DEPARTMENT).all()
+    }
+    inft_subjects = load_inft_programme_structure_subjects()
+    for prefix, info in sorted(inft_subjects.items()):
+        if prefix in existing_prefixes:
+            continue
+        cluster_name = map_code_prefix_to_cluster_name(prefix)
+        if not cluster_name:
+            continue
+        target_cluster = created_by_name.get(cluster_name)
+        if not target_cluster:
+            continue
+        db.add(
+            ClusterSubject(
+                id=uuid.uuid4(),
+                department=IT_DEPARTMENT,
+                subject_prefix=prefix,
+                subject_title=info.get("subject_title") or prefix,
+                cluster_id=target_cluster.id,
+            )
+        )
+        existing_prefixes.add(prefix)
+
     db.commit()
-    return sorted(created, key=lambda x: x.name.lower())
+    return sorted(created_by_name.values(), key=lambda x: x.name.lower())
+
+
+def resolve_cluster_for_course(
+    db: Session,
+    *,
+    course_code: Optional[str],
+    course_name: Optional[str] = None,
+    department: Optional[str] = IT_DEPARTMENT,
+) -> Tuple[Optional[Cluster], str, bool]:
+    """
+    Resolves a course code (ignoring T/P suffix) to ONE primary Cluster for its department.
+    Returns (cluster_or_none, subject_prefix, is_unassigned).
+    Unknown codes return (None, subject_prefix, True) -> 'Unassigned'.
+    """
+    norm_dept = normalize_department(department) or IT_DEPARTMENT
+    prefix = normalize_subject_prefix(course_code)
+    if prefix:
+        mapped = (
+            db.query(ClusterSubject)
+            .filter(ClusterSubject.department == norm_dept, ClusterSubject.subject_prefix == prefix)
+            .first()
+        )
+        if mapped:
+            cl = db.get(Cluster, mapped.cluster_id)
+            if cl:
+                return cl, prefix, False
+
+        rule_name = map_code_prefix_to_cluster_name(prefix)
+        if rule_name:
+            cl = (
+                db.query(Cluster)
+                .filter(Cluster.name == rule_name, Cluster.department == norm_dept)
+                .first()
+            )
+            if cl:
+                return cl, prefix, False
+
+    return None, prefix, True
+
+
+def move_subject_to_cluster(
+    db: Session,
+    *,
+    subject_prefix: str,
+    target_cluster_id: uuid.UUID,
+    subject_title: Optional[str] = None,
+    department: Optional[str] = None,
+) -> ClusterSubject:
+    """Moves `subject_prefix` to ONE primary `target_cluster_id` and syncs matching courses."""
+    target = db.get(Cluster, target_cluster_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Target cluster not found")
+    norm_dept = normalize_department(department or target.department) or IT_DEPARTMENT
+    prefix = normalize_subject_prefix(subject_prefix)
+    if not prefix:
+        raise HTTPException(status_code=400, detail="Valid subject code/prefix is required")
+
+    row = (
+        db.query(ClusterSubject)
+        .filter(ClusterSubject.department == norm_dept, ClusterSubject.subject_prefix == prefix)
+        .first()
+    )
+    if row:
+        row.cluster_id = target.id
+        if subject_title and subject_title.strip():
+            row.subject_title = subject_title.strip()
+        db.add(row)
+    else:
+        fallback_title = INFT_SUBJECT_TITLES_FALLBACK.get(prefix, prefix)
+        row = ClusterSubject(
+            id=uuid.uuid4(),
+            department=norm_dept,
+            subject_prefix=prefix,
+            subject_title=(subject_title or "").strip() or fallback_title,
+            cluster_id=target.id,
+        )
+        db.add(row)
+
+    # Sync Courses in this department whose code (ignoring T/P) matches this prefix
+    all_courses = db.query(Course).all()
+    for c in all_courses:
+        c_dept = normalize_department(c.department) or IT_DEPARTMENT
+        if c_dept == norm_dept and normalize_subject_prefix(c.course_code) == prefix:
+            c.cluster_id = target.id
+            db.add(c)
+
+    db.flush()
+    return row
+
+
+def assert_can_manage_clusters(db: Session, user: User) -> List[str]:
+    """Enforces that only Cluster Mentors or Admins may create/edit clusters, memberships, or subject mappings."""
+    roles = get_user_roles(db, user)
+    if any(r in ("admin", "cluster_mentor") for r in roles):
+        return roles
+    has_mentor_mem = (
+        db.query(ClusterMembership.id)
+        .filter(ClusterMembership.user_id == user.id, ClusterMembership.role == "mentor")
+        .first()
+        is not None
+    )
+    if has_mentor_mem:
+        return roles
+    raise HTTPException(status_code=403, detail="Only Cluster Mentors or Admins can manage clusters and subject mappings")
 
 
 def assert_user_is_cluster_member(
@@ -419,6 +922,12 @@ def compute_document_lifecycle_state(db: Session, course: Course, raw_doc_type: 
         state = "ai_generated"
         badge = ""
 
+    mentor_user = db.get(User, latest_sub.mentor_id) if latest_sub else None
+    mentor_name = None
+    if mentor_user:
+        fn = str(getattr(mentor_user, "full_name", "") or "").strip()
+        mentor_name = fn if fn else mentor_user.email
+
     return {
         "document_type": canon,
         "internal_document_type": meta["internal_type"],
@@ -433,6 +942,12 @@ def compute_document_lifecycle_state(db: Session, course: Course, raw_doc_type: 
         "latest_review_status": latest_sub.status if latest_sub else None,
         "latest_version_no": latest_sub.version_no if latest_sub else None,
         "latest_rating": latest_sub.rating if latest_sub else None,
+        "latest_mentor_id": str(latest_sub.mentor_id) if latest_sub else None,
+        "latest_mentor_name": mentor_name,
+        "latest_submitted_at": latest_sub.submitted_at.isoformat() if (latest_sub and latest_sub.submitted_at) else None,
+        "latest_updated_at": (latest_sub.updated_at or latest_sub.submitted_at).isoformat()
+        if (latest_sub and (latest_sub.updated_at or latest_sub.submitted_at))
+        else None,
     }
 
 

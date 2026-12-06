@@ -43,6 +43,23 @@ class Cluster(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+class ClusterSubject(Base):
+    """Maps a department course subject code prefix (without T/P suffix) to ONE primary Cluster."""
+
+    __tablename__ = "cluster_subjects"
+    __table_args__ = (
+        UniqueConstraint("department", "subject_prefix", name="uq_cluster_subjects_dept_prefix"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    department = Column(String(120), nullable=False, default="Information Technology", index=True)
+    subject_prefix = Column(String(40), nullable=False, index=True)
+    subject_title = Column(String(200), nullable=True)
+    cluster_id = Column(UUID(as_uuid=True), ForeignKey("clusters.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
 class ClusterMembership(Base):
     __tablename__ = "cluster_memberships"
     __table_args__ = (
@@ -62,7 +79,7 @@ class ReviewSubmission(Base):
     __table_args__ = (
         UniqueConstraint("course_id", "document_type", "version_no", name="uq_review_sub_course_doc_ver"),
         CheckConstraint(
-            "status IN ('submitted', 'under_review', 'changes_requested', 'resubmitted', 'approved')",
+            "status IN ('submitted', 'under_review', 'changes_requested', 'resubmitted', 'approved', 'withdrawn')",
             name="ck_review_submission_status",
         ),
         CheckConstraint("rating IS NULL OR (rating >= 1 AND rating <= 5)", name="ck_review_submission_rating"),
@@ -108,7 +125,7 @@ class ReviewEvent(Base):
     __tablename__ = "review_events"
     __table_args__ = (
         CheckConstraint(
-            "event IN ('submitted', 'opened', 'commented', 'rated', 'changes_requested', 'resubmitted', 'approved', 'replied')",
+            "event IN ('submitted', 'opened', 'commented', 'rated', 'changes_requested', 'resubmitted', 'approved', 'replied', 'withdrawn')",
             name="ck_review_event_type",
         ),
     )

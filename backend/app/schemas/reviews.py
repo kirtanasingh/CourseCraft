@@ -27,6 +27,30 @@ class UserMini(BaseModel):
     email: str
 
 
+class ClusterSubjectOut(BaseModel):
+    id: uuid.UUID
+    department: str
+    subject_prefix: str
+    subject_title: Optional[str] = None
+    cluster_id: uuid.UUID
+
+
+class ClusterSubjectMoveRequest(BaseModel):
+    subject_prefix: str = Field(min_length=2, max_length=40)
+    target_cluster_id: uuid.UUID
+    subject_title: Optional[str] = None
+    department: Optional[str] = None
+
+
+class ClusterResolveResponse(BaseModel):
+    cluster_id: Optional[uuid.UUID] = None
+    cluster_name: str = "Unassigned"
+    assigned: bool = False
+    is_unassigned: bool = True
+    subject_prefix: str = ""
+    department: str = "Information Technology"
+
+
 class ClusterResponse(BaseModel):
     id: uuid.UUID
     name: str
@@ -34,6 +58,7 @@ class ClusterResponse(BaseModel):
     description: Optional[str] = None
     mentors: List[UserMini] = Field(default_factory=list)
     faculty: List[UserMini] = Field(default_factory=list)
+    subjects: List[ClusterSubjectOut] = Field(default_factory=list)
 
 
 class ReviewSubmitRequest(BaseModel):

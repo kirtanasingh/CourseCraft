@@ -1940,6 +1940,23 @@ export const detailedSyllabusApi = {
 // =========================================================================
 
 export type ClusterMemberMini = { id: string; full_name: string; email: string };
+export type ClusterSubjectItem = {
+  id: string;
+  department: string;
+  subject_prefix: string;
+  subject_title?: string | null;
+  cluster_id: string;
+};
+
+export type ClusterResolveResponse = {
+  cluster_id?: string | null;
+  cluster_name: string;
+  assigned: boolean;
+  is_unassigned: boolean;
+  subject_prefix: string;
+  department: string;
+};
+
 export type ClusterItem = {
   id: string;
   name: string;
@@ -1947,6 +1964,7 @@ export type ClusterItem = {
   description?: string | null;
   mentors: ClusterMemberMini[];
   faculty: ClusterMemberMini[];
+  subjects?: ClusterSubjectItem[];
 };
 
 export type CourseDocLifecycleItem = {
@@ -1963,6 +1981,10 @@ export type CourseDocLifecycleItem = {
   latest_review_status: string | null;
   latest_version_no: number | null;
   latest_rating: number | null;
+  latest_mentor_id?: string | null;
+  latest_mentor_name?: string | null;
+  latest_submitted_at?: string | null;
+  latest_updated_at?: string | null;
 };
 
 export type CourseLifecycleResponse = {
@@ -1970,6 +1992,10 @@ export type CourseLifecycleResponse = {
   course_name: string;
   course_code?: string | null;
   cluster_id?: string | null;
+  suggested_cluster_id?: string | null;
+  suggested_cluster_name?: string | null;
+  is_unassigned?: boolean;
+  subject_prefix?: string | null;
   documents: Record<string, CourseDocLifecycleItem>;
 };
 
@@ -1987,7 +2013,7 @@ export type ReviewSubmissionItem = {
   faculty_name: string;
   mentor_id: string;
   mentor_name: string;
-  status: "submitted" | "under_review" | "changes_requested" | "resubmitted" | "approved";
+  status: "submitted" | "under_review" | "changes_requested" | "resubmitted" | "approved" | "withdrawn";
   rating?: number | null;
   rubric_scores?: Record<string, number> | null;
   overall_feedback?: string | null;
@@ -2074,14 +2100,32 @@ export type NotificationRecord = {
 
 export const reviewsApi = {
   listClusters: () => authorizedRequest<ClusterItem[]>("/api/clusters", { method: "GET" }),
+  resolveCluster: (params: { course_code?: string | null; course_name?: string | null; department?: string | null }) => {
+    const q = new URLSearchParams();
+    if (params.course_code) q.set("course_code", params.course_code);
+    if (params.course_name) q.set("course_name", params.course_name);
+    if (params.department) q.set("department", params.department);
+    const qs = q.toString();
+    return authorizedRequest<ClusterResolveResponse>(`/api/clusters/resolve${qs ? `?${qs}` : ""}`, { method: "GET" });
+  },
   seedClusters: () => authorizedRequest<ClusterItem[]>("/api/clusters/seed", { method: "POST" }),
   createCluster: (payload: { name: string; department?: string; description?: string }) =>
     authorizedRequest<ClusterItem>("/api/clusters", { method: "POST", body: JSON.stringify(payload) }),
+  moveSubject: (payload: { subject_prefix: string; target_cluster_id: string; subject_title?: string; department?: string }) =>
+    authorizedRequest<ClusterItem>("/api/clusters/subjects/move", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   assignMember: (clusterId: string, payload: { email?: string; user_id?: string; role: "faculty" | "mentor" }) =>
     authorizedRequest<ClusterItem>(`/api/clusters/${encodeURIComponent(clusterId)}/members`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  removeMember: (clusterId: string, userId: string, role?: "faculty" | "mentor") =>
+    authorizedRequest<ClusterItem>(
+      `/api/clusters/${encodeURIComponent(clusterId)}/members/${encodeURIComponent(userId)}${role ? `?role=${role}` : ""}`,
+      { method: "DELETE" }
+    ),
 
   getCourseLifecycle: (courseId: string) =>
     authorizedRequest<CourseLifecycleResponse>(`/api/reviews/course-status/${encodeURIComponent(courseId)}`, {
@@ -2098,6 +2142,11 @@ export const reviewsApi = {
     authorizedRequest<{ submissions: ReviewSubmissionItem[]; count: number }>("/api/reviews/submit", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  withdraw: (submissionId: string) =>
+    authorizedRequest<ReviewSubmissionItem>(`/api/reviews/${encodeURIComponent(submissionId)}/withdraw`, {
+      method: "POST",
     }),
 
   mine: () => authorizedRequest<ReviewSubmissionItem[]>("/api/reviews/mine", { method: "GET" }),

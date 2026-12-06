@@ -33,7 +33,7 @@ const NAV_FACULTY = [
 const NAV_MENTOR = [
   { path: "/mentor/overview",   label: "Overview",          icon: ShieldCheck     },
   { path: "/mentor/queue",      label: "Review Queue",      icon: ClipboardList   },
-  { path: "/mentor/clusters",   label: "My Clusters",       icon: Layers          },
+  { path: "/mentor/clusters",   label: "Manage Clusters",   icon: Layers          },
   { path: "/mentor/insights",   label: "Insights",          icon: TrendingUp      },
   { path: "/mentor/history",    label: "History",           icon: History         },
 ];

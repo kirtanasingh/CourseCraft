@@ -52,8 +52,8 @@ def test_demo_seed_idempotent_and_removable():
     db = SessionLocal()
     try:
         res1 = seed_demo_data(db)
-        assert res1["clusters"] == 8
-        assert db.query(Cluster).filter(Cluster.is_demo.is_(True)).count() == 8
+        assert res1["clusters"] == 9
+        assert db.query(Cluster).filter(Cluster.is_demo.is_(True)).count() == 9
         assert db.query(User).filter(User.is_demo.is_(True)).count() == 3
         pcit = db.query(Course).filter(Course.course_code == "PCIT15T", Course.is_demo.is_(True)).first()
         assert pcit is not None
@@ -61,11 +61,11 @@ def test_demo_seed_idempotent_and_removable():
 
         # Running seed a second time is idempotent
         seed_demo_data(db)
-        assert db.query(Cluster).filter(Cluster.is_demo.is_(True)).count() == 8
+        assert db.query(Cluster).filter(Cluster.is_demo.is_(True)).count() == 9
         assert db.query(User).filter(User.is_demo.is_(True)).count() == 3
 
         removed = remove_demo_data(db)
-        assert removed["clusters"] == 8
+        assert removed["clusters"] == 9
         assert removed["users"] == 3
         assert db.query(Cluster).filter(Cluster.is_demo.is_(True)).count() == 0
         assert db.query(User).filter(User.is_demo.is_(True)).count() == 0

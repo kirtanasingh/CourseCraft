@@ -85,6 +85,13 @@ const STATUS_MAP: Record<string, { label: string; bg: string; fg: string; border
     border: "#34D399",
     Icon: ShieldCheck,
   },
+  withdrawn: {
+    label: "Withdrawn",
+    bg: "#F1F5F9",
+    fg: "#475569",
+    border: "#CBD5E1",
+    Icon: RotateCcw,
+  },
 };
 
 export function ReviewStatusChip({ status }: { status: string }) {

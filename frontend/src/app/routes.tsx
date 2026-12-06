@@ -99,6 +99,7 @@ export const router = createBrowserRouter([
       { path: "detailed-syllabus", Component: DetailedSyllabusRoute },
       { path: "question-paper",    Component: QuestionPaperRoute },
       { path: "send-for-review",   element: <FacultyOnlyRoute><SendForReviewScreen /></FacultyOnlyRoute> },
+      { path: "clusters/manage",   element: <MentorClustersScreen manageOnly /> },
       { path: "quick-edit",        element: <FacultyOnlyRoute><QuickEditScreen /></FacultyOnlyRoute> },
       { path: "live-class",        element: <FacultyOnlyRoute><LiveClassScreen /></FacultyOnlyRoute> },
 

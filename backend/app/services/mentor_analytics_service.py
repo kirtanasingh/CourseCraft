@@ -76,7 +76,10 @@ def _mentor_scoped_submissions(db: Session, user: User) -> Tuple[List[uuid.UUID]
         return [], []
     subs = (
         db.query(ReviewSubmission)
-        .filter(ReviewSubmission.cluster_id.in_(cluster_ids))
+        .filter(
+            ReviewSubmission.cluster_id.in_(cluster_ids),
+            ReviewSubmission.status != "withdrawn",
+        )
         .order_by(ReviewSubmission.submitted_at.desc())
         .all()
     )
