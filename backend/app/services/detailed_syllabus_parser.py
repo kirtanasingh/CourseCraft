@@ -350,9 +350,9 @@ def _strip_trailing_hours(text: str) -> Tuple[str, Optional[int]]:
         if m:
             hrs = int(m.group(1))
             if 0 < hrs <= 60:
-                cleaned = s[: m.start()].strip(" \t\-\u2013\u2014:.,;")
+                cleaned = s[: m.start()].strip(" \t-\u2013\u2014:.,;")
                 return cleaned, hrs
-    return s.strip(" \t\-\u2013\u2014:."), None
+    return s.strip(" \t-\u2013\u2014:."), None
 
 
 def _split_inline_title_and_topics(raw_title: str) -> Tuple[str, Optional[str]]:
