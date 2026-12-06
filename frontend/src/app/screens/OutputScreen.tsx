@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
-import { exportApi, courseDocumentsApi, reviewsApi, MissingDataReport, DocumentSummaryItem, CourseLifecycleResponse } from "../lib/api";
+import { exportApi, courseDocumentsApi, reviewsApi, DocumentSummaryItem, CourseLifecycleResponse } from "../lib/api";
 import { DocumentLifecycleBadge } from "../components/DocumentLifecycleBadge";
 import { SkeletonCard } from "../components/ui/skeleton";
 
@@ -37,7 +37,6 @@ export function OutputScreen() {
   const [docStatuses, setDocStatuses] = useState<
     Record<string, { status: "downloaded" | "not_available" | "error"; message?: string }>
   >({});
-  const [missingReport, setMissingReport] = useState<MissingDataReport | null>(null);
   const [generatingBundle, setGeneratingBundle] = useState(false);
   const [bundleReady, setBundleReady] = useState(false);
   const [summary, setSummary] = useState<DocumentSummaryItem[] | null>(null);
@@ -52,18 +51,13 @@ export function OutputScreen() {
     }
     let active = true;
     setLoadingMeta(true);
-    Promise.all([
-      courseDocumentsApi
-        .getMissingDataReport(courseId)
-        .then((res) => active && setMissingReport(res))
-        .catch(console.error),
-      reviewsApi
-        .getCourseLifecycle(courseId)
-        .then((res) => active && setLifecycle(res))
-        .catch(() => active && setLifecycle(null)),
-    ]).finally(() => {
-      if (active) setLoadingMeta(false);
-    });
+    reviewsApi
+      .getCourseLifecycle(courseId)
+      .then((res) => active && setLifecycle(res))
+      .catch(() => active && setLifecycle(null))
+      .finally(() => {
+        if (active) setLoadingMeta(false);
+      });
     return () => {
       active = false;
     };
@@ -369,59 +363,19 @@ export function OutputScreen() {
                       </ul>
                     </div>
                   )}
-                </div>
 
-                {/* Missing Data Checklist Banner */}
-                {missingReport && (
-                  <div
-                    className="rounded-2xl p-5 border"
-                    style={{
-                      background: missingReport.ready ? T.status.success.bg : T.status.warning.bg,
-                      borderColor: missingReport.ready ? T.status.success.border : T.status.warning.border,
-                    }}
-                  >
-                    <div className="flex items-start gap-3">
-                      {missingReport.ready ? (
-                        <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.success.text }} />
-                      ) : (
-                        <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.warning.text }} />
-                      )}
-                      <div className="flex-1 text-sm">
-                        <p className="font-semibold" style={{ color: T.textPrimary }}>
-                          Pre-Generation Data Quality: {missingReport.summary}
-                        </p>
-                        {missingReport.missing_critical.length > 0 && (
-                          <p className="text-xs mt-1" style={{ color: T.status.danger.text }}>
-                            Missing fields: {missingReport.missing_critical.join(", ")}
-                          </p>
-                        )}
-                        {missingReport.warnings.length > 0 && (
-                          <ul className="text-xs mt-1.5 list-disc list-inside space-y-0.5" style={{ color: T.textSecondary }}>
-                            {missingReport.warnings.map((w, idx) => (
-                              <li key={idx}>{w}</li>
-                            ))}
-                          </ul>
-                        )}
-                        {missingReport.faculty_fields && missingReport.faculty_fields.length > 0 && (
-                          <div className="mt-2.5 pt-2 border-t text-xs" style={{ borderColor: T.divider }}>
-                            <p className="font-semibold mb-1" style={{ color: T.textPrimary }}>
-                              Faculty-Only Fields Shown as &quot;--&quot; in Documents:
-                            </p>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
-                              {missingReport.faculty_fields.map((ff, idx) => (
-                                <div key={idx} className="p-1.5 rounded border" style={{ borderColor: T.divider, background: T.surfaceSunken }}>
-                                  <div className="font-medium" style={{ color: T.textPrimary }}>{ff.field}</div>
-                                  <div style={{ color: T.textMuted }}>Section: {ff.section}</div>
-                                  <div style={{ color: T.textAccent }}>Edit in: {ff.ui_location}</div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                  {summary && summary.some((d) => d.status !== "generated") && (
+                    <div
+                      className="w-full max-w-2xl mt-4 p-3.5 rounded-xl border text-left flex items-start gap-2.5"
+                      style={{ background: T.status.warning.bg, borderColor: T.status.warning.border }}
+                    >
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: T.status.warning.text }} />
+                      <p className="text-xs leading-relaxed" style={{ color: T.status.warning.text }}>
+                        One or more documents did not finish generating. Use Retry above or inspect the section statuses in Review Hub.
+                      </p>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Document Downloads List */}
                 <div className="space-y-3">

@@ -12,6 +12,7 @@ import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import {
+  courseDocumentsApi,
   reviewsApi,
   sectionsApi,
   structureApi,
@@ -21,6 +22,7 @@ import {
   type DocumentSectionItem,
   type DocumentSectionsResponse,
   type AllDocumentsApprovalStatusResponse,
+  type MissingDataReport,
 } from "../lib/api";
 
 const DOC_TABS = [
@@ -73,6 +75,8 @@ export function ReviewScreen() {
   const [confirmedStructureFacts, setConfirmedStructureFacts] = useState<ConfirmedStructureFacts | null>(null);
   const [showStudioFacts, setShowStudioFacts] = useState(true);
   const [lifecycle, setLifecycle] = useState<CourseLifecycleResponse | null>(null);
+  const [missingReport, setMissingReport] = useState<MissingDataReport | null>(null);
+  const [showMissingModal, setShowMissingModal] = useState(false);
 
   // Per-tab response cache keyed by `${courseId}:${docType}` so switching tabs
   // never re-fetches already-loaded tabs unless mutated or explicitly refreshed.
@@ -167,8 +171,13 @@ export function ReviewScreen() {
         .catch(() => {
           setConfirmedStructureFacts(null);
         });
+      courseDocumentsApi
+        .getMissingDataReport(courseId)
+        .then((res) => setMissingReport(res))
+        .catch(() => setMissingReport(null));
     } else {
       setConfirmedStructureFacts(null);
+      setMissingReport(null);
     }
   }, [courseId, loadSummary]);
 
@@ -309,6 +318,18 @@ export function ReviewScreen() {
                 <DocumentLifecycleBadge state={allDocApproved ? "faculty_approved" : "ai_generated"} />
               );
             })()}
+            {missingReport && (
+              <button
+                type="button"
+                onClick={() => setShowMissingModal(true)}
+                className="text-xs font-medium underline underline-offset-2 ml-1 cursor-pointer hover:opacity-80"
+                style={{ color: T.textAccent }}
+                data-testid="review-missing-data-link"
+              >
+                Missing-data &amp; faculty fields
+                {missingReport.faculty_fields?.length ? ` (${missingReport.faculty_fields.length})` : ""}
+              </button>
+            )}
           </div>
         </div>
 
@@ -617,6 +638,63 @@ export function ReviewScreen() {
               style={{ background: T.accent, color: T.textOnAccent }}
             >
               Proceed to Assembly
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showMissingModal} onOpenChange={setShowMissingModal}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto" style={{ ...T.cardStyle, color: T.textPrimary }}>
+          <DialogHeader>
+            <DialogTitle style={{ color: T.textPrimary }}>Missing Data &amp; Faculty-Only Fields</DialogTitle>
+            <DialogDescription style={{ color: T.textSecondary }}>
+              {missingReport?.summary || "Fields shown as '--' require manual faculty entry in Course Details or Section editors."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {missingReport && (
+            <div className="space-y-4 text-xs py-1">
+              {missingReport.missing_critical.length > 0 && (
+                <div className="p-3 rounded-xl border" style={{ background: T.status.danger.bg, borderColor: T.status.danger.border }}>
+                  <p className="font-semibold" style={{ color: T.status.danger.text }}>
+                    Missing critical fields: {missingReport.missing_critical.join(", ")}
+                  </p>
+                </div>
+              )}
+
+              {missingReport.warnings.length > 0 && (
+                <div className="space-y-1">
+                  <p className="font-semibold" style={{ color: T.textPrimary }}>Notices:</p>
+                  <ul className="list-disc list-inside space-y-1" style={{ color: T.textSecondary }}>
+                    {missingReport.warnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {missingReport.faculty_fields && missingReport.faculty_fields.length > 0 && (
+                <div className="space-y-2">
+                  <p className="font-semibold" style={{ color: T.textPrimary }}>
+                    Faculty-Only Fields Shown as &quot;--&quot; in Documents:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {missingReport.faculty_fields.map((ff, idx) => (
+                      <div key={idx} className="p-2.5 rounded-xl border" style={{ borderColor: T.divider, background: T.surfaceSunken }}>
+                        <div className="font-semibold" style={{ color: T.textPrimary }}>{ff.field}</div>
+                        <div style={{ color: T.textMuted }}>Section: {ff.section}</div>
+                        <div style={{ color: T.textAccent }}>Edit in: {ff.ui_location}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowMissingModal(false)} style={{ borderColor: T.inputBorder, color: T.textSecondary }}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>
