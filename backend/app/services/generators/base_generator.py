@@ -2842,3 +2842,304 @@ def sanitize_document_text(doc: docx.Document) -> None:
         pass
 
 
+_ROMAN_SEMS = {
+    "1": "I", "2": "II", "3": "III", "4": "IV",
+    "5": "V", "6": "VI", "7": "VII", "8": "VIII",
+}
+
+_PROGRAM_ABBREV = {
+    "b.tech in information technology": "B.Tech IT",
+    "information technology": "IT",
+    "b.tech in computer engineering": "B.Tech CE",
+    "computer engineering": "CE",
+    "b.tech in electronics and computer science": "B.Tech ECS",
+    "b.tech in electronics and telecommunication": "B.Tech EXTC",
+    "b.tech in biomedical engineering": "B.Tech BioMed",
+}
+
+
+def to_roman_semester(sem: Any) -> str:
+    s = str(sem or "").strip()
+    return _ROMAN_SEMS.get(s, s or "I")
+
+
+def shorten_program_name(program: Any, max_len: int = 24) -> str:
+    raw = str(program or "").strip()
+    if not raw:
+        return "B.Tech"
+    mapped = _PROGRAM_ABBREV.get(raw.lower())
+    if mapped:
+        return mapped
+    short = re.sub(r"\bB\.Tech\.?\s+in\s+", "B.Tech ", raw, flags=re.IGNORECASE).strip()
+    return short if len(short) <= max_len else (short[: max_len - 1].rstrip() + "…")
+
+
+def append_word_field(
+    paragraph: Paragraph,
+    field_name: str,
+    *,
+    font_name: str = "Calibri",
+    font_size_pt: float = 8.5,
+    color_hex: str = "475569",
+    default_display: str = "1",
+) -> None:
+    """Appends a real dynamic Word OOXML field (e.g., PAGE, NUMPAGES) to a paragraph."""
+    sz_half_pt = str(int(round(font_size_pt * 2)))
+
+    def _styled_run() -> OxmlElement:
+        r = OxmlElement("w:r")
+        rPr = OxmlElement("w:rPr")
+        rFonts = OxmlElement("w:rFonts")
+        rFonts.set(qn("w:ascii"), font_name)
+        rFonts.set(qn("w:hAnsi"), font_name)
+        rFonts.set(qn("w:cs"), font_name)
+        sz = OxmlElement("w:sz")
+        sz.set(qn("w:val"), sz_half_pt)
+        szCs = OxmlElement("w:szCs")
+        szCs.set(qn("w:val"), sz_half_pt)
+        rPr.append(rFonts)
+        rPr.append(sz)
+        rPr.append(szCs)
+        if color_hex:
+            c = OxmlElement("w:color")
+            c.set(qn("w:val"), color_hex)
+            rPr.append(c)
+        r.append(rPr)
+        return r
+
+    r_begin = _styled_run()
+    fc_begin = OxmlElement("w:fldChar")
+    fc_begin.set(qn("w:fldCharType"), "begin")
+    r_begin.append(fc_begin)
+
+    r_instr = _styled_run()
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = f" {field_name} "
+    r_instr.append(instr)
+
+    r_sep = _styled_run()
+    fc_sep = OxmlElement("w:fldChar")
+    fc_sep.set(qn("w:fldCharType"), "separate")
+    r_sep.append(fc_sep)
+
+    r_val = _styled_run()
+    t = OxmlElement("w:t")
+    t.text = default_display
+    r_val.append(t)
+
+    r_end = _styled_run()
+    fc_end = OxmlElement("w:fldChar")
+    fc_end.set(qn("w:fldCharType"), "end")
+    r_end.append(fc_end)
+
+    for r in (r_begin, r_instr, r_sep, r_val, r_end):
+        paragraph._p.append(r)
+
+
+def _clear_header_footer_contents(part) -> None:
+    if part is None:
+        return
+    try:
+        for p in list(part.paragraphs):
+            for child in list(p._p):
+                if child.tag != qn("w:pPr"):
+                    p._p.remove(child)
+        for p in list(part.paragraphs[1:]):
+            p._p.getparent().remove(p._p)
+        for tbl in list(part.tables):
+            tbl._tbl.getparent().remove(tbl._tbl)
+    except Exception:
+        pass
+
+
+def apply_standard_footer(
+    doc: docx.Document,
+    left_text: str,
+    *,
+    include_numpages: bool = False,
+    respect_template_first_page: bool = True,
+    font_name: str = "Calibri",
+    font_size_pt: float = 8.5,
+    color_hex: str = "475569",
+    max_left_chars: int = 84,
+) -> None:
+    """Applies a clean single-line right-tab-aligned footer with real Word PAGE fields
+    across every section (sections > 0 linked to previous; continuous page numbering).
+    """
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+    from docx.shared import Pt, RGBColor
+
+    sections = list(doc.sections)
+    if not sections:
+        return
+
+    clean_left = " ".join(str(left_text or "").split()).strip()
+    if len(clean_left) > max_left_chars:
+        clean_left = clean_left[: max_left_chars - 1].rstrip(" –-,") + "…"
+
+    # Ensure odd/even footers never split page numbering across parity
+    try:
+        doc.settings.odd_and_even_pages_header_footer = False
+    except Exception:
+        pass
+
+    # Remove mid-document pgNumType restarts (e.g. w:start="0" or w:start="1") so numbering is 1..N
+    for sp in doc.element.xpath(".//w:sectPr"):
+        pg_num = sp.find(qn("w:pgNumType"))
+        if pg_num is not None:
+            pg_num.attrib.pop(qn("w:start"), None)
+            if not pg_num.attrib:
+                sp.remove(pg_num)
+
+    first_sec_title_pg = bool(sections[0].different_first_page_header_footer)
+    keep_first_empty = bool(respect_template_first_page and first_sec_title_pg)
+
+    rgb = RGBColor(int(color_hex[0:2], 16), int(color_hex[2:4], 16), int(color_hex[4:6], 16))
+
+    for sec_idx, sec in enumerate(sections):
+        if sec_idx > 0:
+            sec.different_first_page_header_footer = False
+            _clear_header_footer_contents(sec.footer)
+            sec.footer.is_linked_to_previous = True
+            if getattr(sec, "first_page_footer", None) is not None:
+                _clear_header_footer_contents(sec.first_page_footer)
+                sec.first_page_footer.is_linked_to_previous = True
+            if getattr(sec, "even_page_footer", None) is not None:
+                _clear_header_footer_contents(sec.even_page_footer)
+                sec.even_page_footer.is_linked_to_previous = True
+            continue
+
+        sec.different_first_page_header_footer = keep_first_empty
+        if keep_first_empty and getattr(sec, "first_page_footer", None) is not None:
+            _clear_header_footer_contents(sec.first_page_footer)
+
+        sec.footer.is_linked_to_previous = False
+        for tbl in list(sec.footer.tables):
+            tbl._tbl.getparent().remove(tbl._tbl)
+        paras = list(sec.footer.paragraphs)
+        p = paras[0] if paras else sec.footer.add_paragraph()
+        for extra in paras[1:]:
+            extra._p.getparent().remove(extra._p)
+        for child in list(p._p):
+            if child.tag != qn("w:pPr"):
+                p._p.remove(child)
+
+        pPr = p._p.get_or_add_pPr()
+        old_tabs = pPr.find(qn("w:tabs"))
+        if old_tabs is not None:
+            pPr.remove(old_tabs)
+        # Detach from built-in Footer style (which carries a mid-page center tab stop at 3.1")
+        try:
+            if "Normal" in doc.styles:
+                p.style = doc.styles["Normal"]
+        except Exception:
+            pass
+
+        try:
+            usable_emu = int(sec.page_width) - int(sec.left_margin) - int(sec.right_margin)
+            if usable_emu <= 0:
+                usable_emu = 5700000
+        except Exception:
+            usable_emu = 5700000
+
+        p.paragraph_format.tab_stops.clear_all()
+        p.paragraph_format.tab_stops.add_tab_stop(usable_emu, WD_TAB_ALIGNMENT.RIGHT)
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+        def _style(run) -> None:
+            run.font.name = font_name
+            run.font.size = Pt(font_size_pt)
+            run.font.color.rgb = rgb
+
+        if clean_left:
+            _style(p.add_run(clean_left))
+        _style(p.add_run("\tPage | "))
+        append_word_field(p, "PAGE", font_name=font_name, font_size_pt=font_size_pt, color_hex=color_hex)
+        if include_numpages:
+            _style(p.add_run(" of "))
+            append_word_field(p, "NUMPAGES", font_name=font_name, font_size_pt=font_size_pt, color_hex=color_hex)
+
+
+def render_docx_to_pdf(docx_path: Union[str, Path], pdf_path: Optional[Union[str, Path]] = None, timeout_s: int = 60) -> Optional[Path]:
+    """Renders a DOCX to PDF using LibreOffice `soffice` (when available) or Microsoft Word COM on Windows.
+    Returns the rendered PDF path on success, or None if no renderer is available.
+    """
+    import subprocess
+
+    src = Path(docx_path).resolve()
+    if not src.exists():
+        return None
+    out_pdf = Path(pdf_path).resolve() if pdf_path else src.with_suffix(".pdf")
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Try LibreOffice headless first (Linux/macOS/Windows when installed)
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice and os.name == "nt":
+        for cand in (
+            r"C:\Program Files\LibreOffice\program\soffice.exe",
+            r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+        ):
+            if os.path.exists(cand):
+                soffice = cand
+                break
+    if soffice:
+        try:
+            subprocess.run(
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out_pdf.parent), str(src)],
+                check=True,
+                timeout=timeout_s,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            generated = out_pdf.parent / f"{src.stem}.pdf"
+            if generated.exists():
+                if generated != out_pdf:
+                    shutil.move(str(generated), str(out_pdf))
+                return out_pdf
+        except Exception:
+            pass
+
+    # 2. Fallback to Microsoft Word COM automation on Windows when available
+    if os.name == "nt":
+        winword_candidates = (
+            r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE",
+            r"C:\Program Files (x86)\Microsoft Office\root\Office16\WINWORD.EXE",
+        )
+        if shutil.which("winword") or any(os.path.exists(p) for p in winword_candidates):
+            src_esc = str(src).replace("'", "''")
+            out_esc = str(out_pdf).replace("'", "''")
+            ps_script = (
+                "$ErrorActionPreference = 'Stop'\n"
+                "$word = $null\n"
+                "$doc = $null\n"
+                "try {\n"
+                "  $word = New-Object -ComObject Word.Application\n"
+                "  $word.Visible = $false\n"
+                "  $word.DisplayAlerts = 0\n"
+                f"  $doc = $word.Documents.Open('{src_esc}', $false, $true)\n"
+                f"  $doc.ExportAsFixedFormat('{out_esc}', 17)\n"
+                "} finally {\n"
+                "  if ($doc -ne $null) { try { $doc.Close([ref]$false) } catch {} }\n"
+                "  if ($word -ne $null) { try { $word.Quit([ref]$false) } catch {} }\n"
+                "}\n"
+            )
+            try:
+                subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", ps_script],
+                    check=True,
+                    timeout=timeout_s,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if out_pdf.exists() and out_pdf.stat().st_size > 0:
+                    return out_pdf
+            except Exception:
+                pass
+
+    return None
+
+
+

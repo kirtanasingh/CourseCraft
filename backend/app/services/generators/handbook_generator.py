@@ -17,6 +17,10 @@ from app.services.generators.base_generator import (
     is_uploaded_notes_or_test_file,
     deduplicate_course_code,
     sanitize_document_text,
+    apply_standard_footer,
+    render_docx_to_pdf,
+    shorten_program_name,
+    to_roman_semester,
 )
 
 
@@ -334,30 +338,17 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[2], m_title)
             set_cell_text(r.cells[3], str(start_page))
 
-        # Get real topics for this module if available
-        real_topics = [
-            it.get("title") for it in hb_secs.get("toc_items", [])
-            if isinstance(it, dict) and it.get("topic_no") in (f"Module {k}", f"Topic {k}") and it.get("sub_num") != str(k)
+        # Populate exact Topic k body sub-sections so every TOC row matches its real heading in the document
+        sub_items = [
+            (f"{k}.1", "Learning Objectives", str(start_page)),
+            (f"{k}.2", "Pedagogic Approach", str(start_page)),
+            (f"{k}.3", "Timings", str(start_page)),
+            (f"{k}.4", "Lecture Notes", str(start_page)),
+            ("", f"{k}.4.1 Guidance on Lecture Plan", str(start_page + 1)),
+            (f"{k}.5", "Laboratory Sessions", str(start_page + 1)),
+            ("", f"{k}.5.1 Task Guidance", str(start_page + 2)),
+            (f"{k}.6", "Private Study Activities", str(start_page + 2)),
         ]
-        if not real_topics and m.get("topics"):
-            real_topics = m.get("topics")
-
-        sub_items = []
-        if real_topics:
-            for s_idx, t_name in enumerate(real_topics[:8]):
-                sub_page = start_page + (s_idx // 3)
-                sub_items.append((f"{k}.{s_idx+1}", t_name, str(sub_page)))
-        else:
-            sub_items = [
-                (f"{k}.1", "Learning Objectives", str(start_page)),
-                (f"{k}.2", "Pedagogic Approach", str(start_page)),
-                (f"{k}.3", "Timings", str(start_page)),
-                (f"{k}.4", "Lecture Notes", str(start_page)),
-                ("", f"{k}.4.1 Guidance on the Lecture plan", str(start_page + 1)),
-                (f"{k}.5", "Laboratory Sessions", str(start_page + 1)),
-                ("", f"{k}.5.1 Task Guidance", str(start_page + 2)),
-                (f"{k}.6", "Private Study Activities", str(start_page + 2)),
-            ]
 
         for sub_i, item_data in enumerate(sub_items):
             sub_row_idx = title_row_idx + 1 + sub_i
@@ -628,7 +619,7 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Optional Groq narrative batch call
     llm_modules = _generate_module_narratives_llm(course_name, course_code, modules)
-    llm_map = {m.get("module_number", i+1): m for i, m in enumerate(llm_modules)} if llm_modules else {}
+    llm_map = {m.get("module_number", i+1): m for i, m in enumerate(llm_modules) if isinstance(m, dict)} if llm_modules else {}
 
     # Prepare module datasets for only num_mods
     mod_data = [
@@ -698,7 +689,163 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
     # Universal anti-leak sanitizer
     sanitize_document_text(doc)
 
+    sem_roman = to_roman_semester(course.get("semester"))
+    prog_short = shorten_program_name(course.get("program") or course.get("department") or "")
+    apply_standard_footer(
+        doc,
+        f"Course Handbook – {course_name} – Semester {sem_roman} – {prog_short}",
+        respect_template_first_page=False,
+    )
+
     doc.save(str(output_path))
+    _update_handbook_toc_from_rendered_pdf(doc, output_path, num_mods)
     return output_path
+
+
+def _norm_page_text(s: str) -> str:
+    return re.sub(r"\s+", " ", str(s or "")).strip().lower()
+
+
+def _update_handbook_toc_from_rendered_pdf(doc: docx.Document, output_path: Path, num_mods: int) -> None:
+    """Renders the Handbook DOCX to a temporary PDF and writes exact 1-based page numbers
+    for every Table 0 TOC row by locating its real heading inside body pages.
+    """
+    import tempfile
+    try:
+        import pymupdf as fitz
+    except Exception:
+        try:
+            import fitz
+        except Exception:
+            return
+
+    if not doc.tables:
+        return
+    t0 = doc.tables[0]
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_pdf = Path(tmpdir) / f"{output_path.stem}.pdf"
+        rendered = render_docx_to_pdf(output_path, tmp_pdf, timeout_s=60)
+        if not rendered or not rendered.exists():
+            return
+        pdf = fitz.open(str(rendered))
+        try:
+            raw_pages = [_norm_page_text(p.get_text("text")) for p in pdf]
+        finally:
+            pdf.close()
+
+    if not raw_pages:
+        return
+
+    # Locate first body page ("1. module overview") skipping cover + TOC pages
+    body_start_0 = next((i for i, txt in enumerate(raw_pages) if i > 0 and "1. module overview" in txt), None)
+    if body_start_0 is None:
+        body_start_0 = next((i for i, txt in enumerate(raw_pages) if i > 1 and "overview" in txt), 2 if len(raw_pages) > 2 else 0)
+
+    def _find_1based(needles: List[str], min_0: int, max_0: Optional[int] = None) -> Optional[int]:
+        hi = len(raw_pages) if max_0 is None else min(len(raw_pages), max_0 + 1)
+        for p0 in range(max(body_start_0, min_0), hi):
+            txt = raw_pages[p0]
+            for nd in needles:
+                if nd and nd.lower() in txt:
+                    return p0 + 1
+        return None
+
+    # First pass: locate major Topic k boundaries so sub-rows stay scoped within their Topic
+    topic_start_pages: Dict[int, int] = {}
+    cursor_0 = body_start_0
+    for k in range(1, num_mods + 1):
+        p_t = _find_1based([f"topic {k} :", f"topic {k}:"], cursor_0)
+        if p_t is not None:
+            topic_start_pages[k] = p_t
+            cursor_0 = p_t - 1
+
+    # Section-level anchors in pages [body_start_0 .. first_topic_0]
+    p_s1 = _find_1based(["1. module overview"], body_start_0) or (body_start_0 + 1)
+    p_s2 = _find_1based(["learning outcomes:"], p_s1 - 1) or p_s1
+    p_s3 = _find_1based(["proportion", "syllabus"], p_s2 - 1) or p_s2
+    p_s4 = _find_1based(["lecturer guide:", "4. resources"], p_s3 - 1) or p_s3
+    p_s5 = _find_1based(["5. pedagogic approach", "suggested learning hours"], p_s4 - 1) or p_s4
+    p_s6 = _find_1based(["theory marks", "practical marks", "6. assessment"], p_s5 - 1) or p_s5
+    p_s7 = _find_1based(["7. further reading list", "further reading list"], p_s6 - 1) or p_s6
+
+    # Update Section 1..7 rows (rows 1..10)
+    fixed_map = {
+        "1": p_s1,
+        "2": p_s2,
+        "3": p_s3,
+        "4": p_s4,
+        "5": p_s5,
+        "5.1": _find_1based(["lectures", "during these sessions"], p_s5 - 1, p_s6 - 1) or p_s5,
+        "laboratory session": _find_1based(["during these sessions", "laboratory methodology"], p_s5 - 1, p_s6 - 1) or p_s5,
+        "private study": _find_1based(["private study", "end-semester"], p_s5 - 1, p_s6 - 1) or p_s5,
+        "6": p_s6,
+        "7": p_s7,
+    }
+    for r in t0.rows[1 : min(12, len(t0.rows))]:
+        c0 = _norm_page_text(r.cells[0].text)
+        c1 = _norm_page_text(r.cells[1].text)
+        c2 = _norm_page_text(r.cells[2].text)
+        pg = fixed_map.get(c0) or fixed_map.get(c1) or fixed_map.get(c2)
+        if pg is not None and len(r.cells) > 3:
+            set_cell_text(r.cells[3], str(pg))
+
+    # Update Topic 1..num_mods rows and their sub-rows
+    current_k = 0
+    sub_min_0 = body_start_0
+    sub_max_0: Optional[int] = None
+    sub_idx_in_topic = 0
+    for r in t0.rows[12:]:
+        c0 = r.cells[0].text.strip()
+        c1 = r.cells[1].text.strip()
+        c2 = r.cells[2].text.strip()
+        m_top = re.match(r"Topic\s+(\d+)", c0 or c1, flags=re.IGNORECASE)
+        if m_top:
+            current_k = int(m_top.group(1))
+            t_pg = topic_start_pages.get(current_k) or (sub_min_0 + 1)
+            sub_min_0 = max(body_start_0, t_pg - 1)
+            next_t_pg = topic_start_pages.get(current_k + 1)
+            sub_max_0 = (next_t_pg - 1) if next_t_pg else None
+            sub_idx_in_topic = 0
+            if len(r.cells) > 3:
+                set_cell_text(r.cells[3], str(t_pg))
+            continue
+
+        if current_k <= 0 or not (c1 or c2):
+            continue
+        sub_idx_in_topic += 1
+        c2_low = _norm_page_text(c2)
+        needles: List[str] = []
+        if "learning objective" in c2_low:
+            needles.append(f"{current_k}.1 learning objectives")
+        elif "pedagogic approach" in c2_low:
+            needles.append(f"{current_k}.2 pedagogic approach")
+        elif "timing" in c2_low:
+            needles.append(f"{current_k}.3 timings")
+        elif "lecture notes" in c2_low:
+            needles.append(f"{current_k}.4 lecture notes")
+        elif "guidance" in c2_low and "lecture" in c2_low:
+            needles.append(f"{current_k}.4.1 guidance on lecture")
+        elif "laboratory session" in c2_low:
+            needles.append(f"{current_k}.5 laboratory sessions")
+        elif "task guidance" in c2_low:
+            needles.append(f"{current_k}.5.1 task guidance")
+        elif "private study" in c2_low:
+            needles.append(f"{current_k}.6 private study")
+        else:
+            needles.extend([
+                f"{current_k}.4.{sub_idx_in_topic} {c2_low[:20]}",
+                c2_low[:32],
+                c2_low[:18],
+                f"{current_k}.4.{sub_idx_in_topic}",
+            ])
+        pg = _find_1based(needles, sub_min_0, sub_max_0)
+        if pg is None:
+            pg = sub_min_0 + 1
+        sub_min_0 = max(sub_min_0, pg - 1)
+        if len(r.cells) > 3:
+            set_cell_text(r.cells[3], str(pg))
+
+    doc.save(str(output_path))
 
 

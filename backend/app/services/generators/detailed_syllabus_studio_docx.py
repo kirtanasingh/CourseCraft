@@ -35,7 +35,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Pt, RGBColor
 
-from app.services.generators.base_generator import add_hyperlink, classify_bloom_from_verb, format_book_citation, strip_tracking_params
+from app.services.generators.base_generator import add_hyperlink, apply_standard_footer, classify_bloom_from_verb, format_book_citation, strip_tracking_params
 
 VIT_NAVY = RGBColor(0x1B, 0x36, 0x5D)
 HEADER_FILL_HEX = "D9E2F3"
@@ -555,6 +555,10 @@ def build_studio_detailed_syllabus_docx(
         _write_cell(t7.cell(1, 0), "--")
         _write_cell(t7.cell(1, 1), "--")
         _write_cell(t7.cell(1, 2), "ISA/MSE/ESE", align=WD_ALIGN_PARAGRAPH.CENTER)
+
+    hdr_code = str(sf_course.get("code") or (content.get("header") or {}).get("course_code") or "").strip()
+    footer_label = f"Vidyalankar Institute of Technology – Detailed Syllabus ({hdr_code})" if hdr_code else "Vidyalankar Institute of Technology – Detailed Syllabus"
+    apply_standard_footer(doc, footer_label, respect_template_first_page=False)
 
     doc.save(str(out_path))
     return out_path

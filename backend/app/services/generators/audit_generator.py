@@ -14,6 +14,8 @@ from app.services.generators.base_generator import (
     unique_cells,
     scrub_template_residuals,
     sanitize_document_text,
+    apply_standard_footer,
+    to_roman_semester,
 )
 
 
@@ -555,6 +557,15 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Union[Path, io.
 
     # Universal anti-leak sanitizer
     sanitize_document_text(doc)
+
+    sem_roman = to_roman_semester(semester) if semester else ""
+    code_prefix = f"{course_code} – " if course_code else ""
+    sem_suffix = f" – Sem {sem_roman}" if sem_roman else ""
+    apply_standard_footer(
+        doc,
+        f"Question Paper Audit – {code_prefix}{course_name}{sem_suffix}",
+        respect_template_first_page=False,
+    )
 
     if isinstance(output_path, io.BytesIO):
         output_path.seek(0)

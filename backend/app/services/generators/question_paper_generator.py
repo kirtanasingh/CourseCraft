@@ -18,6 +18,7 @@ from app.services.generators.base_generator import (
     scrub_template_residuals,
     set_cell_text,
     unique_cells,
+    apply_standard_footer,
 )
 from app.services.question_blocks import normalize_question_blocks
 
@@ -496,6 +497,13 @@ def fill_question_paper_template(
         for r in t0.rows[0].cells[0].paragraphs[0].runs:
             _style_run(r, bold=r.bold or False, size=_BODY_FONT_SIZE)
     sanitize_document_text(doc)
+
+    qp_title_code = f"{course_code} – " if course_code else ""
+    apply_standard_footer(
+        doc,
+        f"{qp_title_code}{course_name} – {exam_name}",
+        respect_template_first_page=False,
+    )
 
     if isinstance(output_path, io.BytesIO):
         output_path.seek(0)

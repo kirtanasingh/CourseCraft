@@ -30,6 +30,7 @@ from app.services.generators.base_generator import (
     classify_bloom_from_verb,
     normalize_vertical_subvertical,
     format_course_code_name_list,
+    apply_standard_footer,
 )
 
 
@@ -574,6 +575,12 @@ def fill_detailed_syllabus_template(context: Dict[str, Any], output_path: Path) 
 
     # Universal anti-leak sanitizer
     sanitize_document_text(doc)
+
+    apply_standard_footer(
+        doc,
+        f"Vidyalankar Institute of Technology – Detailed Syllabus ({course_code})",
+        respect_template_first_page=True,
+    )
 
     doc.save(str(output_path))
     return output_path

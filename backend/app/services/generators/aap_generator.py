@@ -45,6 +45,8 @@ from app.services.generators.base_generator import (
     generate_pedagogical_activities_data,
     generate_module_real_life_scenarios,
     format_course_code_name_list,
+    shorten_program_name,
+    apply_standard_footer,
 )
 from app.services.external_verifier_service import enrich_research_paper
 from app.services.aap_section4_verifier import (
@@ -224,16 +226,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     has_theory = scheme["has_theory"]
     has_practicals = scheme["has_practical"]
 
-    # ==========================================
-    # Header & Footer update
-    # ==========================================
-    footer_text = f"Course Academic Administration Plan – Course {course_name} – Semester {sem_roman}- Program {program}\tPage | 3"
-    for sec in doc.sections:
-        for f in [sec.footer, getattr(sec, 'first_page_footer', None), getattr(sec, 'even_page_footer', None)]:
-            if f:
-                for p in f.paragraphs:
-                    if p.text.strip():
-                        p.text = footer_text
+    # Footers updated uniformly with real Word PAGE fields after scrubbing right before save.
 
     # ==========================================
     # Paragraph 6 (v-Refer Link) & Paragraph 7 (Teams Link) — clickable when valid URL supplied
@@ -1882,6 +1875,13 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
 
     # Universal anti-leak sanitizer (hyperlink-safe)
     sanitize_document_text(doc)
+
+    # Single-line right-tab-aligned footer with real dynamic PAGE field on every page
+    apply_standard_footer(
+        doc,
+        f"Course Academic Administration Plan – {course_name} – Semester {sem_roman} – {shorten_program_name(program)}",
+        respect_template_first_page=False,
+    )
 
     doc.save(str(output_path))
     return output_path
