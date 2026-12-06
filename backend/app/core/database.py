@@ -56,6 +56,15 @@ if IS_TESTING:
             cur.execute(f"SET search_path TO {TEST_SCHEMA}, extensions")
             cur.close()
 
+        from pgvector.sqlalchemy import Vector
+        from sqlalchemy.ext.compiler import compiles
+
+        @compiles(Vector, "postgresql")
+        def _compile_pgvector_for_test_schema(element, compiler, **kw):
+            if element.dim is None:
+                return "public.vector"
+            return f"public.vector({int(element.dim)})"
+
 
 def assert_test_database_guard(target_engine: Engine = engine) -> tuple[str, str]:
     """

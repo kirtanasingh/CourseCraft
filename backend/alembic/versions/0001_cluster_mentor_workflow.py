@@ -21,6 +21,21 @@ def upgrade() -> None:
     insp = sa.inspect(bind)
     existing_tables = set(insp.get_table_names())
 
+    # On a brand-new empty DB where Base.metadata.create_all has not yet run,
+    # bootstrap core tables first so subsequent FK tables & ALTERs succeed cleanly.
+    if "users" not in existing_tables or "courses" not in existing_tables:
+        if bind.dialect.name == "postgresql":
+            with bind.begin_nested():
+                try:
+                    bind.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
+                except Exception:
+                    pass
+        from app.core.database import Base
+        import app.models  # noqa: F401
+        Base.metadata.create_all(bind=bind, checkfirst=True)
+        insp = sa.inspect(bind)
+        existing_tables = set(insp.get_table_names())
+
     if "clusters" not in existing_tables:
         op.create_table(
             "clusters",
