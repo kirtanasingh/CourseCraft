@@ -346,8 +346,8 @@ export function HomeScreen() {
 
   return (
     <div
-      className="min-h-screen flex flex-col transition-colors"
-      style={{ background: T.pageBg, color: T.text }}
+      className="landing-bg min-h-screen flex flex-col transition-colors"
+      style={{ color: T.text }}
     >
       {/* Sticky Navbar */}
       <header
@@ -497,16 +497,6 @@ export function HomeScreen() {
       <main className="flex-1">
         {/* Hero */}
         <section className="relative overflow-hidden py-14 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-8">
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              background: T.isDark
-                ? "radial-gradient(ellipse 900px 520px at 50% 18%, rgba(99, 102, 241, 0.16) 0%, transparent 72%)"
-                : "radial-gradient(ellipse 900px 520px at 50% 18%, rgba(79, 70, 229, 0.09) 0%, transparent 72%)",
-            }}
-            aria-hidden="true"
-          />
-
           <div className="relative max-w-5xl mx-auto text-center space-y-6">
             <div
               className="cc-fade-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border"
@@ -571,7 +561,7 @@ export function HomeScreen() {
         <section
           id="how-it-works"
           className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t"
-          style={{ borderColor: T.border, background: T.surface }}
+          style={{ borderColor: T.border }}
         >
           <div className="max-w-6xl mx-auto space-y-10">
             <RevealOnScroll className="max-w-2xl space-y-2">
@@ -668,7 +658,7 @@ export function HomeScreen() {
         <section
           id="documents"
           className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t"
-          style={{ borderColor: T.border, background: T.surface }}
+          style={{ borderColor: T.border }}
         >
           <div className="max-w-6xl mx-auto space-y-10">
             <RevealOnScroll className="max-w-2xl space-y-2">

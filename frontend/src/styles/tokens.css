@@ -265,3 +265,115 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ==========================================================================
+   Public Landing Page: Soft Brand-Indigo Mesh Gradient (.landing-bg)
+   Uses CourseCraft indigo tokens (--cc-brand #4f46e5 light / #6366f1 dark)
+   ========================================================================== */
+
+.landing-bg {
+  position: relative;
+  overflow-x: clip;
+  background-color: #eef2ff;
+  background-image:
+    radial-gradient(60% 55% at 12% 18%, rgba(199, 210, 254, 0.9) 0%, transparent 60%),
+    radial-gradient(55% 60% at 88% 10%, rgba(129, 140, 248, 0.42) 0%, transparent 62%),
+    radial-gradient(60% 60% at 70% 85%, rgba(165, 180, 252, 0.72) 0%, transparent 60%),
+    radial-gradient(50% 55% at 18% 90%, rgba(224, 231, 255, 0.95) 0%, transparent 60%);
+  background-attachment: fixed;
+}
+
+/* Subtle GPU-composited drifting glow (transform/opacity only) */
+.landing-bg::before {
+  content: "";
+  position: fixed;
+  inset: -6%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 40% at 30% 30%, rgba(79, 70, 229, 0.22), transparent 70%),
+    radial-gradient(35% 35% at 75% 60%, rgba(99, 102, 241, 0.2), transparent 70%);
+  filter: blur(40px);
+  will-change: transform, opacity;
+  animation: cc-landing-drift 18s ease-in-out infinite alternate;
+}
+
+@keyframes cc-landing-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: translate3d(2%, 2%, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+/* Mobile & touch/iOS fallback: avoid fixed background-attachment repaint/stretch bugs */
+@media (max-width: 767px), (hover: none), (pointer: coarse) {
+  .landing-bg {
+    background-attachment: scroll;
+    background-image: none;
+  }
+
+  .landing-bg::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-color: #eef2ff;
+    background-image:
+      radial-gradient(60% 55% at 12% 18%, rgba(199, 210, 254, 0.9) 0%, transparent 60%),
+      radial-gradient(55% 60% at 88% 10%, rgba(129, 140, 248, 0.42) 0%, transparent 62%),
+      radial-gradient(60% 60% at 70% 85%, rgba(165, 180, 252, 0.72) 0%, transparent 60%),
+      radial-gradient(50% 55% at 18% 90%, rgba(224, 231, 255, 0.95) 0%, transparent 60%);
+    transform: translateZ(0);
+  }
+}
+
+/* Dark mode (.dark / [data-theme="dark"]) */
+:root[data-theme="dark"] .landing-bg,
+.dark .landing-bg {
+  background-color: #080920;
+  background-image:
+    radial-gradient(60% 55% at 12% 18%, rgba(49, 46, 129, 0.85) 0%, transparent 60%),
+    radial-gradient(55% 60% at 88% 10%, rgba(79, 70, 229, 0.55) 0%, transparent 62%),
+    radial-gradient(60% 60% at 70% 85%, rgba(55, 48, 163, 0.65) 0%, transparent 60%),
+    radial-gradient(50% 55% at 18% 90%, rgba(30, 27, 75, 0.9) 0%, transparent 60%);
+}
+
+:root[data-theme="dark"] .landing-bg::before,
+.dark .landing-bg::before {
+  background:
+    radial-gradient(40% 40% at 30% 30%, rgba(99, 102, 241, 0.3), transparent 70%),
+    radial-gradient(35% 35% at 75% 60%, rgba(79, 70, 229, 0.26), transparent 70%);
+}
+
+@media (max-width: 767px), (hover: none), (pointer: coarse) {
+  :root[data-theme="dark"] .landing-bg::after,
+  .dark .landing-bg::after {
+    background-color: #080920;
+    background-image:
+      radial-gradient(60% 55% at 12% 18%, rgba(49, 46, 129, 0.85) 0%, transparent 60%),
+      radial-gradient(55% 60% at 88% 10%, rgba(79, 70, 229, 0.55) 0%, transparent 62%),
+      radial-gradient(60% 60% at 70% 85%, rgba(55, 48, 163, 0.65) 0%, transparent 60%),
+      radial-gradient(50% 55% at 18% 90%, rgba(30, 27, 75, 0.9) 0%, transparent 60%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-bg::before {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+.landing-bg > *:not(header) {
+  position: relative;
+  z-index: 1;
+}
+
+.landing-bg > header {
+  z-index: 40;
+}
