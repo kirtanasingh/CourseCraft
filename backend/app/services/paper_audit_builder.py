@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.models.aap_section import AAPSection
 from app.models.course import Course
 from app.models.detailed_syllabus import DetailedSyllabus
-from app.models.question_paper import QuestionPaper
+from app.models.question_paper import QuestionPaper, QuestionPaperWorkflowDraft, ReferenceMaterial
+from app.models.user import User
 from app.services.assembly_service import get_faculty_name
 from app.services.question_paper_naming import clean_course_code, map_exam_type_to_short_tag
 
@@ -130,7 +131,257 @@ def resolve_course_outcomes_for_course(db: Session, course: Course) -> List[Dict
     return [co_by_id[k] for k in sorted(co_by_id.keys(), key=_sort_key)]
 
 
-def _sanitize_slug(raw: str, fallback: str = "Paper") -> str:
+def build_exam_defaults_from_assessment(assessment: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Derives total_marks & duration defaults per Exam Type from structure assessment scheme."""
+    assess = assessment if isinstance(assessment, dict) else {}
+    if isinstance(assess.get("theory"), dict):
+        assess = assess["theory"]
+    elif isinstance(assess.get("practical"), dict) and "mse" not in assess and "ese" not in assess:
+        assess = assess["practical"]
+    raw_mse = assess.get("mse")
+    raw_ese = assess.get("ese")
+    raw_isa = assess.get("isa")
+
+    mse_marks = int(float(raw_mse)) if isinstance(raw_mse, (int, float)) and float(raw_mse) > 0 else 20
+    ese_marks = int(float(raw_ese)) if isinstance(raw_ese, (int, float)) and float(raw_ese) > 0 else 60
+    isa_marks = int(float(raw_isa)) if isinstance(raw_isa, (int, float)) and float(raw_isa) > 0 else 20
+
+    mse_dur = "45 min" if mse_marks <= 20 else ("60 min" if mse_marks <= 30 else "90 min")
+    ese_dur = "2 hours" if ese_marks <= 60 else "3 hours"
+    isa_dur = "45 min" if isa_marks <= 25 else "60 min"
+
+    return {
+        "MSE-1": {"total_marks": mse_marks, "duration": mse_dur},
+        "MSE-2": {"total_marks": mse_marks, "duration": mse_dur},
+        "ESE": {"total_marks": ese_marks, "duration": ese_dur},
+        "ISE": {"total_marks": isa_marks, "duration": isa_dur},
+        "Re-exam": {"total_marks": ese_marks, "duration": ese_dur},
+    }
+
+
+def _load_structure_facts_any(db: Session, course: Course) -> Optional[Dict[str, Any]]:
+    """Loads confirmed structure facts from course snapshot or Detailed Syllabus."""
+    ctx = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    sf = ctx.get("confirmed_structure_facts")
+    if isinstance(sf, dict) and (sf.get("confirmed") or sf.get("assessment") or sf.get("course")):
+        return sf
+    ds_rows = (
+        db.query(DetailedSyllabus)
+        .filter(DetailedSyllabus.course_id == course.id)
+        .order_by(DetailedSyllabus.version.desc(), DetailedSyllabus.updated_at.desc())
+        .all()
+    )
+    for ds in ds_rows:
+        if isinstance(ds.content, dict):
+            emb = ds.content.get("confirmed_structure_facts")
+            if isinstance(emb, dict) and (emb.get("confirmed") or emb.get("assessment") or emb.get("course")):
+                return emb
+    return None
+
+
+def build_autofill_details_for_course(
+    db: Session,
+    course: Course,
+    user: Optional[User],
+    exam_type: str = "MSE-2",
+) -> Dict[str, Any]:
+    """Builds Step 2 Examination Paper Details defaults from the single course record + structure facts."""
+    sf = _load_structure_facts_any(db, course) or {}
+    sf_course = sf.get("course") if isinstance(sf.get("course"), dict) else {}
+    assessment = sf.get("assessment") if isinstance(sf.get("assessment"), dict) else {}
+
+    # Fallback lookup in cached programme structure index if confirmed facts lack assessment
+    if not assessment and course.course_code:
+        try:
+            from app.core.paths import STRUCTURE_CACHE_DIR
+            from app.services.programme_structure_scanner import load_cached_index, match_course_in_index
+            if STRUCTURE_CACHE_DIR.exists():
+                for p in sorted(STRUCTURE_CACHE_DIR.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+                    idx = load_cached_index(p.stem)
+                    if not idx:
+                        continue
+                    res = match_course_in_index(idx, course_code=course.course_code, was_cached=True)
+                    if isinstance(res, dict) and res.get("course"):
+                        assessment = res.get("assessment") or (res.get("course") or {}).get("assessment") or {}
+                        sf_course = sf_course or (res.get("course") or {})
+                        break
+        except Exception:
+            pass
+
+    ds_rows = (
+        db.query(DetailedSyllabus)
+        .filter(DetailedSyllabus.course_id == course.id)
+        .order_by(DetailedSyllabus.version.desc(), DetailedSyllabus.updated_at.desc())
+        .all()
+    )
+    approved_ds = next((d for d in ds_rows if str(d.status or "").lower() == "approved"), None)
+
+    exam_defaults = build_exam_defaults_from_assessment(assessment)
+    selected_exam = exam_defaults.get(exam_type) or exam_defaults["MSE-2"]
+    department = (
+        (user.department if user and getattr(user, "department", None) else None)
+        or course.department
+        or course.program
+        or ""
+    )
+    semester = str(course.semester or sf_course.get("preferred_semester") or "")
+
+    return {
+        "course_id": str(course.id),
+        "subject": course.course_name,
+        "course_code": course.course_code or "",
+        "semester": semester,
+        "department": department,
+        "exam_type": exam_type,
+        "total_marks": selected_exam["total_marks"],
+        "duration": selected_exam["duration"],
+        "exam_defaults": exam_defaults,
+        "has_confirmed_structure": bool(sf),
+        "has_approved_ds": bool(approved_ds),
+        "assessment": assessment,
+    }
+
+
+_STOPWORDS = {
+    "and", "or", "the", "of", "in", "to", "for", "with", "on", "a", "an", "by", "from", "as",
+    "using", "based", "introduction", "fundamentals", "principles", "concepts", "advanced",
+    "unit", "module", "chapter", "lecture", "notes", "pdf", "ppt", "pptx", "exam", "midsem",
+    "mse", "ese", "question", "paper", "topics", "overview", "system", "systems", "methods",
+    "model", "models", "data", "analysis", "design", "applications",
+}
+
+_DISCIPLINE_SIGNATURES = {
+    "artificial intelligence": {"heuristic", "search", "prolog", "fuzzy", "adversarial", "minimax", "predicate", "reasoning", "agent", "csp", "alpha-beta", "abductive", "deductive"},
+    "machine learning": {"regression", "svm", "clustering", "gradient", "boosting", "bagging", "random forest", "pca", "k-means", "naive bayes", "overfitting", "regularization", "supervised", "unsupervised"},
+    "operating systems": {"process", "deadlock", "scheduling", "semaphore", "paging", "virtual memory", "mutex", "pcb", "thrashing", "inode"},
+    "computer networks": {"tcp", "udp", "routing", "ospf", "subnet", "osi", "arp", "dns", "congestion", "bgp", "mac"},
+    "database management": {"sql", "normalization", "b-tree", "acid", "transaction", "relational algebra", "serializability", "deadlock"},
+}
+
+
+def _tokenize_domain(text: Any) -> set[str]:
+    tokens = re.findall(r"[a-zA-Z0-9]{3,}", str(text or "").lower())
+    return {t for t in tokens if t not in _STOPWORDS and not t.isdigit()}
+
+
+def check_notes_course_mismatch(
+    db: Session,
+    course: Course,
+    session_id: Optional[str] = None,
+    uploaded_topics: Optional[List[str]] = None,
+    uploaded_filenames: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Compares uploaded notes/topics with the selected course's module topics to catch cross-subject mixups."""
+    # 1. Gather course module topics
+    course_text_parts = [course.course_name or "", course.course_code or ""]
+    ds_rows = (
+        db.query(DetailedSyllabus)
+        .filter(DetailedSyllabus.course_id == course.id)
+        .order_by(DetailedSyllabus.version.desc(), DetailedSyllabus.updated_at.desc())
+        .all()
+    )
+    ds_use = next((d for d in ds_rows if str(d.status or "").lower() == "approved"), None) or (ds_rows[0] if ds_rows else None)
+    if ds_use and isinstance(ds_use.content, dict):
+        for m in ds_use.content.get("modules") or ds_use.content.get("units") or []:
+            if isinstance(m, dict):
+                course_text_parts.append(str(m.get("title") or ""))
+                course_text_parts.append(str(m.get("topics") or ""))
+    ctx = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
+    for m in ctx.get("modules") or []:
+        if isinstance(m, dict):
+            course_text_parts.append(str(m.get("title") or ""))
+            course_text_parts.append(str(m.get("topics") or ""))
+
+    course_tokens = _tokenize_domain(" ".join(course_text_parts))
+    course_name_low = (course.course_name or "").lower()
+
+    # 2. Gather uploaded reference materials / topics
+    mat_query = db.query(ReferenceMaterial).filter(ReferenceMaterial.course_id == course.id)
+    if session_id:
+        mat_query = mat_query.filter(ReferenceMaterial.session_id == session_id)
+    mats = mat_query.all()
+    if not mats and session_id:
+        mats = db.query(ReferenceMaterial).filter(ReferenceMaterial.course_id == course.id).all()
+
+    notes_parts: List[str] = list(uploaded_topics or [])
+    filenames: List[str] = list(uploaded_filenames or [])
+    for m in mats:
+        if m.filename:
+            filenames.append(m.filename)
+            notes_parts.append(re.sub(r"[._-]+", " ", m.filename))
+        if m.extracted_text:
+            notes_parts.append(m.extracted_text[:4000])
+
+    # Include draft analysis summary if no raw extracted_text was passed
+    draft = (
+        db.query(QuestionPaperWorkflowDraft)
+        .filter(QuestionPaperWorkflowDraft.course_id == course.id)
+        .order_by(QuestionPaperWorkflowDraft.updated_at.desc())
+        .first()
+    )
+    if draft and isinstance(draft.analysis_summary, dict):
+        for mod in draft.analysis_summary.get("modules") or []:
+            if isinstance(mod, dict):
+                notes_parts.append(str(mod.get("title") or ""))
+                notes_parts.extend([str(t) for t in (mod.get("topics") or [])])
+
+    combined_notes = " ".join(notes_parts).lower()
+    notes_tokens = _tokenize_domain(combined_notes)
+    if not notes_tokens or not course_tokens:
+        return {
+            "mismatch": False,
+            "severity": "ok",
+            "overlap_ratio": 1.0,
+            "matched_topics": 0,
+            "course_label": f"{course.course_name} ({course.course_code or ''})".strip(),
+            "detected_subject_hint": "",
+            "message": "",
+        }
+
+    overlap = course_tokens & notes_tokens
+    overlap_ratio = len(overlap) / max(1, min(len(course_tokens), len(notes_tokens)))
+
+    # Check if notes clearly announce another discipline
+    detected_other = ""
+    best_sig_hits = 0
+    for disc, sig_words in _DISCIPLINE_SIGNATURES.items():
+        if disc in course_name_low:
+            continue
+        hits = sum(1 for w in sig_words if w in combined_notes)
+        title_hit = disc in combined_notes or any(
+            disc.replace(" ", "") in fn.lower().replace("_", "").replace("-", "")
+            for fn in filenames
+        )
+        if title_hit or hits >= 3:
+            score = hits + (3 if title_hit else 0)
+            if score > best_sig_hits:
+                best_sig_hits = score
+                detected_other = disc.title()
+
+    fn_ai_hint = any("ainote" in fn.lower() or "artificial" in fn.lower() for fn in filenames)
+    if not detected_other and fn_ai_hint and "artificial intelligence" not in course_name_low:
+        detected_other = "Artificial Intelligence"
+
+    is_mismatch = bool(detected_other and overlap_ratio < 0.22) or (overlap_ratio < 0.08 and len(notes_tokens) >= 12)
+    msg = ""
+    if is_mismatch:
+        hint = detected_other or (filenames[0] if filenames else "an unrelated subject")
+        msg = (
+            f"Subject mismatch warning: Uploaded notes cover \"{hint}\" "
+            f"({len(overlap)} overlapping domain keywords with {course.course_code or ''} {course.course_name}). "
+            f"Verify you selected the right course or uploaded the right notes before generating."
+        )
+
+    return {
+        "mismatch": is_mismatch,
+        "severity": "warning" if is_mismatch else "ok",
+        "overlap_ratio": round(overlap_ratio, 3),
+        "matched_topics": len(overlap),
+        "course_label": f"{course.course_name} ({course.course_code or ''})".strip(),
+        "detected_subject_hint": detected_other,
+        "filenames": filenames,
+        "message": msg,
+    }
     cleaned = re.sub(r'[\s<>:"/\\|?*\x00-\x1f]+', "_", str(raw or "").strip())
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", cleaned).strip("_.-")
     return cleaned or fallback
@@ -147,30 +398,45 @@ def get_paper_display_name(paper: QuestionPaper, course: Optional[Course] = None
     return exam
 
 
-def get_studio_bundle_filenames(course: Course, paper: QuestionPaper) -> Dict[str, str]:
-    """Builds <CourseCode>_<PaperName>_Question_Paper.docx and _Question_Paper_Audit.docx."""
+def _ascii_safe_token(raw: Any, fallback: str = "DOC") -> str:
+    """Normalizes string to ASCII alphanumeric + underscores/hyphens with no slashes or spaces."""
+    s = str(raw or "").encode("ascii", "ignore").decode("ascii").strip()
+    s = re.sub(r"[\s/\\]+", "_", s)
+    s = re.sub(r"[^A-Za-z0-9_-]+", "_", s)
+    s = re.sub(r"_+", "_", s).strip("_-")
+    return s or fallback
+
+
+def get_studio_bundle_filenames(course: Optional[Course], paper: QuestionPaper, max_len: int = 60) -> Dict[str, str]:
+    """Builds short ASCII-safe filenames <= 60 chars:
+    <CourseCode>_<Exam>[_vN]_Paper.docx, <CourseCode>_<Exam>[_vN]_Audit.docx,
+    and <CourseCode>_<Exam>[_vN]_Bundle.zip.
+    """
     struct = paper.structure_settings if isinstance(paper.structure_settings, dict) else {}
     p_details = struct.get("paper_details") if isinstance(struct.get("paper_details"), dict) else {}
-    raw_code = course.course_code or p_details.get("course_code") or "COURSE"
-    code = clean_course_code(raw_code) or _sanitize_slug(raw_code, "COURSE").upper()
+    raw_code = (course.course_code if course else None) or p_details.get("course_code") or "COURSE"
+    code = _ascii_safe_token(clean_course_code(raw_code) or raw_code, "COURSE").upper()[:16]
 
-    raw_name = (paper.title or "").strip()
-    if raw_name:
-        paper_slug = _sanitize_slug(raw_name, map_exam_type_to_short_tag(paper.exam_type) or "Paper")
-    else:
-        exam_tag = map_exam_type_to_short_tag(paper.exam_type) or _sanitize_slug(paper.exam_type or "Exam")
-        paper_slug = f"{exam_tag}_v{paper.version or 1}"
+    raw_exam = p_details.get("exam_type") or paper.exam_type or "Exam"
+    exam_tag = map_exam_type_to_short_tag(raw_exam) or raw_exam
+    exam_slug = _ascii_safe_token(exam_tag, "Exam")[:18]
 
     version = int(paper.version or 1)
-    if version > 1 and not re.search(rf"(?:^|_)v{version}(?:$|_)", paper_slug, re.IGNORECASE):
-        paper_slug = f"{paper_slug}_v{version}"
+    v_suffix = f"_v{version}" if version > 1 else ""
 
-    stem = f"{code}_{paper_slug}"
+    # Suffix longest is "_Paper.docx" / "_Audit.docx" / "_Bundle.zip" (11 chars)
+    # Keep stem <= max_len - 11 (49 chars max)
+    max_stem = max(12, max_len - 11)
+    stem = f"{code}_{exam_slug}{v_suffix}"
+    if len(stem) > max_stem:
+        avail_exam = max(4, max_stem - len(code) - len(v_suffix) - 1)
+        stem = f"{code[:14]}_{exam_slug[:avail_exam]}{v_suffix}"[:max_stem].rstrip("_-")
+
     return {
         "stem": stem,
-        "paper_filename": f"{stem}_Question_Paper.docx",
-        "audit_filename": f"{stem}_Question_Paper_Audit.docx",
-        "zip_filename": f"{stem}_Paper_and_Audit.zip",
+        "paper_filename": f"{stem}_Paper.docx",
+        "audit_filename": f"{stem}_Audit.docx",
+        "zip_filename": f"{stem}_Bundle.zip",
     }
 
 
@@ -283,7 +549,7 @@ def _resolve_exam_window_modules(struct: Dict[str, Any]) -> Tuple[List[str], Dic
 
 
 def build_paper_payload_from_db(db: Session, course: Course, paper: QuestionPaper) -> Dict[str, Any]:
-    """Builds complete Question Paper DOCX payload from current saved paper + live CO statements."""
+    """Builds complete Question Paper DOCX payload using single course record + live CO statements."""
     struct = paper.structure_settings if isinstance(paper.structure_settings, dict) else {}
     p_details = struct.get("paper_details") if isinstance(struct.get("paper_details"), dict) else {}
     course_outcomes = resolve_course_outcomes_for_course(db, course)
@@ -642,8 +908,8 @@ def build_live_audit_for_paper(
         {
             "co_id": item["co_id"],
             "code": item["co_id"],
-            "statement": item["statement"] or f"Course Outcome {item['co_id']} ({course.course_name})",
-            "description": item["statement"] or f"Course Outcome {item['co_id']} ({course.course_name})",
+            "statement": item["statement"] if item["statement"] else "--",
+            "description": item["statement"] if item["statement"] else "--",
             "assessed": item["assessed"],
         }
         for item in co_coverage

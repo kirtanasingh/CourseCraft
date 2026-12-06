@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
+import { SavedPapersTable } from "../components/SavedPapersTable";
 import {
   FileQuestion,
   Upload,
@@ -31,12 +33,14 @@ import {
   Check,
   Info,
   RotateCcw,
+  Search,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import {
   coursesApi,
   questionPaperApi,
+  structureApi,
   ReferenceMaterialItem,
   QuestionItem,
   AnalysisJobResponse,
@@ -122,6 +126,7 @@ function formatFileSize(bytes: number): string {
 export function QuestionPaperScreen() {
   const T = useTheme();
   const CARD = T.cardStyle;
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [courses, setCourses] = useState<any[]>([]);
@@ -156,6 +161,22 @@ export function QuestionPaperScreen() {
     total_marks: 20,
   });
   const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [autoFilledFields, setAutoFilledFields] = useState<Record<string, boolean>>({});
+  const [examDefaults, setExamDefaults] = useState<Record<string, { total_marks: number; duration: string }>>({
+    "MSE-1": { total_marks: 20, duration: "45 min" },
+    "MSE-2": { total_marks: 20, duration: "45 min" },
+    "ESE": { total_marks: 60, duration: "2 hours" },
+    "ISE": { total_marks: 20, duration: "45 min" },
+    "Re-exam": { total_marks: 60, duration: "2 hours" },
+  });
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState<string | null>(null);
+  const [topicMismatch, setTopicMismatch] = useState<{
+    mismatch: boolean;
+    severity: string;
+    message: string;
+    detected_subject_hint: string;
+  } | null>(null);
 
   // Stage 3: Modules & Weightage
   const [modulesConfig, setModulesConfig] = useState<ModuleConfigItem[]>([
@@ -264,25 +285,140 @@ export function QuestionPaperScreen() {
     }).catch(console.error);
   }, []);
 
+  const toDateInputValue = (raw: string): string => {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dmy = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    return "";
+  };
+
+  const fromDateInputValue = (iso: string): string => {
+    const m = String(iso || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+  };
+
+  const runTopicMismatchCheck = async (courseId: string, summaryOverride?: AnalysisSummary | null) => {
+    if (!courseId) return;
+    try {
+      const summary = summaryOverride ?? analysisSummary;
+      const uploadedTopics: string[] = [];
+      const uploadedFilenames: string[] = fileList.map((f) => f.name).filter(Boolean);
+      if (summary?.modules) {
+        summary.modules.forEach((m) => {
+          if (m.title) uploadedTopics.push(m.title);
+          (m.topics || []).forEach((t) => uploadedTopics.push(t));
+        });
+      }
+      const res = await questionPaperApi.checkTopicMismatch(courseId, {
+        session_id: sessionId,
+        uploaded_topics: uploadedTopics,
+        uploaded_filenames: uploadedFilenames,
+      });
+      setTopicMismatch(res?.mismatch ? res : null);
+    } catch {
+      setTopicMismatch(null);
+    }
+  };
+
+  const applyCourseAutofill = async (courseId: string, examType = paperDetails.exam_type) => {
+    if (!courseId) return;
+    try {
+      const info = await questionPaperApi.getAutofillDetails(courseId, examType);
+      if (info.exam_defaults) {
+        setExamDefaults(info.exam_defaults);
+      }
+      setPaperDetails((prev) => ({
+        ...prev,
+        subject: info.subject || prev.subject,
+        course_code: info.course_code || prev.course_code,
+        semester: info.semester || prev.semester,
+        department: user?.department || info.department || prev.department,
+        total_marks: info.total_marks || prev.total_marks,
+        duration: info.duration || prev.duration,
+      }));
+      setAutoFilledFields({
+        subject: Boolean(info.subject),
+        course_code: Boolean(info.course_code),
+        semester: Boolean(info.semester),
+        department: Boolean(user?.department || info.department),
+        total_marks: true,
+        duration: true,
+      });
+      setLookupMessage(null);
+    } catch {
+      const currentCourse = courses.find((c) => c.id === courseId);
+      if (currentCourse) {
+        setPaperDetails((prev) => ({
+          ...prev,
+          subject: currentCourse.course_name || prev.subject,
+          course_code: currentCourse.course_code || currentCourse.code || prev.course_code,
+          semester: currentCourse.semester || prev.semester,
+          department: user?.department || currentCourse.department || currentCourse.program || prev.department,
+        }));
+        setAutoFilledFields({
+          subject: Boolean(currentCourse.course_name),
+          course_code: Boolean(currentCourse.course_code || currentCourse.code),
+          semester: Boolean(currentCourse.semester),
+          department: Boolean(user?.department || currentCourse.department || currentCourse.program),
+        });
+      }
+    }
+  };
+
+  const handleLookupCodeInStructure = async () => {
+    const code = (paperDetails.course_code || "").trim();
+    if (!code) {
+      toast.error("Enter a course code first");
+      return;
+    }
+    setLookupLoading(true);
+    setLookupMessage(null);
+    try {
+      const res = await structureApi.lookupByCode(code);
+      if (res.found && res.course) {
+        if (res.exam_defaults) setExamDefaults(res.exam_defaults);
+        const ex = res.exam_defaults?.[paperDetails.exam_type];
+        setPaperDetails((prev) => ({
+          ...prev,
+          subject: res.course?.title || prev.subject,
+          course_code: res.course?.code || code.toUpperCase(),
+          semester: res.course?.preferred_semester != null ? String(res.course.preferred_semester) : prev.semester,
+          department: user?.department || prev.department,
+          total_marks: ex?.total_marks ?? prev.total_marks,
+          duration: ex?.duration ?? prev.duration,
+        }));
+        setAutoFilledFields({
+          subject: Boolean(res.course.title),
+          course_code: true,
+          semester: res.course.preferred_semester != null,
+          department: Boolean(user?.department),
+          total_marks: Boolean(ex?.total_marks),
+          duration: Boolean(ex?.duration),
+        });
+        setLookupMessage(`Filled from cached Programme Structure (${res.course.code}: ${res.course.title}).`);
+        toast.success(`Matched ${res.course.code} in structure index`);
+      } else {
+        setLookupMessage("No matching course in cached Programme Structure index; manual entry kept.");
+      }
+    } catch (err: any) {
+      setLookupMessage("Lookup unavailable; manual entry kept.");
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
   // When selectedCourseId changes, load draft, active paper & saved papers list
   useEffect(() => {
     if (!selectedCourseId) return;
     setSearchParams({ course: selectedCourseId });
     setActivePaperId(null);
+    void applyCourseAutofill(selectedCourseId, paperDetails.exam_type);
     loadCoursePaper();
     loadSavedPapersList();
     loadWorkflowDraft();
-
-    const currentCourse = courses.find((c) => c.id === selectedCourseId);
-    if (currentCourse) {
-      setPaperDetails((prev) => ({
-        ...prev,
-        subject: currentCourse.course_name || prev.subject,
-        course_code: currentCourse.course_code || currentCourse.code || prev.course_code,
-        semester: currentCourse.semester || prev.semester,
-        department: currentCourse.program || prev.department,
-      }));
-    }
+    void runTopicMismatchCheck(selectedCourseId);
   }, [selectedCourseId, courses]);
 
   // Clean up polling on unmount
@@ -1365,6 +1501,30 @@ export function QuestionPaperScreen() {
     }
   };
 
+  const handleDuplicatePaper = async (paperId: string) => {
+    try {
+      const res = await questionPaperApi.duplicatePaper(paperId);
+      await loadSavedPapersList();
+      toast.success(`Created duplicate v${res.version}: ${res.title}`);
+    } catch (err: any) {
+      toast.error("Duplicate failed", { description: err.message });
+    }
+  };
+
+  const handleDeletePaper = async (paperId: string) => {
+    try {
+      await questionPaperApi.deletePaper(paperId);
+      if (activePaperId === paperId) {
+        setActivePaperId(null);
+        setQuestions([]);
+      }
+      await loadSavedPapersList();
+      toast.success("Saved paper deleted");
+    } catch (err: any) {
+      toast.error("Delete failed", { description: err.message });
+    }
+  };
+
   const handleFinalize = async () => {
     if (!selectedCourseId) return;
     try {
@@ -1735,100 +1895,19 @@ export function QuestionPaperScreen() {
             })}
           </div>
 
-          {/* Saved Question Papers in Studio */}
-          {savedPapers.length > 0 && (
-            <div className="p-4 rounded-2xl border space-y-3" style={{ ...CARD, borderColor: T.border }}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-indigo-500" />
-                  <span className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textMuted }}>
-                    Saved Papers for Course ({savedPapers.length})
-                  </span>
-                </div>
-                <span className="text-xs" style={{ color: T.textSecondary }}>
-                  Audit and Paper + Audit always build from the current saved paper
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {savedPapers.map((sp) => {
-                  const isCurrent = activePaperId === sp.id;
-                  const isBusyBundle = bundleExportTarget === sp.id;
-                  const isBusyAudit = auditExportTarget === sp.id;
-                  return (
-                    <div
-                      key={sp.id}
-                      className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      style={{
-                        background: T.surfaceSunken,
-                        borderColor: isCurrent ? T.accent : T.border,
-                      }}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold truncate" style={{ color: T.text }}>
-                            {sp.title}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-bold" style={{ background: T.surfaceRaised, color: T.textAccent, border: `1px solid ${T.border}` }}>
-                            v{sp.version || 1}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-medium" style={{ background: T.status.info.bg, color: T.status.info.text }}>
-                            {sp.status || "Draft"}
-                          </span>
-                        </div>
-                        <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
-                          {sp.exam_type} · {sp.total_marks} Marks · {sp.questions_count ?? 0} questions
-                        </p>
-                      </div>
-
-                      <div className="flex items-center flex-wrap gap-1.5 shrink-0">
-                        <button
-                          onClick={() => void handleOpenSavedPaper(sp.id)}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
-                          style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text }}
-                        >
-                          Open
-                        </button>
-                        <button
-                          onClick={() => void handleDownload(sp.id)}
-                          disabled={!sp.questions_count}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer"
-                          style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text, opacity: sp.questions_count ? 1 : 0.5 }}
-                          title="Download Question Paper DOCX"
-                        >
-                          <Download className="w-3 h-3" /> Download paper
-                        </button>
-                        <button
-                          onClick={() => void handleDownloadAudit(sp.id)}
-                          disabled={!sp.questions_count || isBusyAudit}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer"
-                          style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text, opacity: sp.questions_count ? 1 : 0.5 }}
-                          title="Download live Question Paper Audit DOCX"
-                        >
-                          {isBusyAudit ? <Loader2 className="w-3 h-3 animate-spin" /> : <FileCheck className="w-3 h-3" />}
-                          Download Audit
-                        </button>
-                        <button
-                          onClick={() => void handleDownloadPaperAndAudit(sp.id)}
-                          disabled={!sp.questions_count || isBusyBundle}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 shadow-sm cursor-pointer"
-                          style={{
-                            background: sp.questions_count ? T.accent : T.surfaceRaised,
-                            color: sp.questions_count ? T.textOnAccent : T.textMuted,
-                            opacity: sp.questions_count ? 1 : 0.5,
-                          }}
-                          title="Download ZIP with current Question Paper + live Audit DOCX"
-                        >
-                          {isBusyBundle ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-                          Download Paper + Audit
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {/* Saved Question Papers Table */}
+          <SavedPapersTable
+            papers={savedPapers}
+            activePaperId={activePaperId}
+            bundleExportTarget={bundleExportTarget}
+            auditExportTarget={auditExportTarget}
+            onOpen={(id) => void handleOpenSavedPaper(id)}
+            onDownloadPaper={(id) => void handleDownload(id)}
+            onDownloadAudit={(id) => void handleDownloadAudit(id)}
+            onDownloadPaperAndAudit={(id) => void handleDownloadPaperAndAudit(id)}
+            onDuplicate={(id) => void handleDuplicatePaper(id)}
+            onDelete={(id) => handleDeletePaper(id)}
+          />
 
           {/* ================= STEP 1: DOCUMENT UPLOAD & ANALYSIS ================= */}
           {currentStage === "upload" && (
@@ -2142,39 +2221,138 @@ export function QuestionPaperScreen() {
                   </div>
                 )}
 
+                <div className="p-4 rounded-xl border space-y-2" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textMuted }}>
+                      Autofill from Course Record (Confirmed Structure / Approved Detailed Syllabus)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void applyCourseAutofill(selectedCourseId, paperDetails.exam_type)}
+                      className="text-xs font-semibold underline cursor-pointer self-start sm:self-auto"
+                      style={{ color: T.textAccent }}
+                    >
+                      Re-sync from selected course
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Course Autofill Selector"
+                    value={selectedCourseId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedCourseId(nextId);
+                      void applyCourseAutofill(nextId, paperDetails.exam_type);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
+                    style={{
+                      colorScheme: T.isDark ? "dark" : "light",
+                      backgroundColor: T.inputBg,
+                      borderColor: T.border,
+                      color: T.text,
+                    }}
+                  >
+                    {[...courses]
+                      .sort((a, b) => {
+                        const aOk = a.confirmed_structure_facts || a.approved_detailed_syllabus_id ? 1 : 0;
+                        const bOk = b.confirmed_structure_facts || b.approved_detailed_syllabus_id ? 1 : 0;
+                        return bOk - aOk;
+                      })
+                      .map((c) => {
+                        const tags: string[] = [];
+                        if (c.confirmed_structure_facts) tags.push("Confirmed Structure");
+                        if (c.approved_detailed_syllabus_id) tags.push("Approved DS");
+                        const suffix = tags.length ? ` — ${tags.join(", ")}` : "";
+                        return (
+                          <option key={c.id} value={c.id} style={{ backgroundColor: T.surface, color: T.text }}>
+                            {c.course_code ? `${c.course_code}: ` : ""}{c.course_name}{suffix}
+                          </option>
+                        );
+                      })}
+                  </select>
+                </div>
+
+                {topicMismatch?.mismatch && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl border flex items-start gap-2.5 text-xs"
+                    style={{
+                      background: T.status.warning.bg,
+                      borderColor: T.status.warning.border,
+                      color: T.status.warning.text,
+                    }}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{topicMismatch.message}</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Subject / Course Name</label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-semibold" style={{ color: T.textSecondary }}>Subject / Course Name</label>
+                      {autoFilledFields.subject && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                          auto-filled from course
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={paperDetails.subject}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, subject: e.target.value }))}
+                      onChange={(e) => {
+                        setAutoFilledFields((prev) => ({ ...prev, subject: false }));
+                        setPaperDetails((prev) => ({ ...prev, subject: e.target.value }));
+                      }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
                       style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
-                      placeholder="e.g. Distributed Cloud Systems"
+                      placeholder="e.g. Machine Learning"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>
-                      Course Code <span style={{ color: T.status.danger.text }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={paperDetails.course_code}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPaperDetails((prev) => ({ ...prev, course_code: val }));
-                        if (val.trim() && (paperDetails.exam_type || "").trim()) setDetailsError(null);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl text-sm border font-medium font-mono"
-                      style={{
-                        borderColor: !paperDetails.course_code.trim() && detailsError ? T.status.danger.text : T.border,
-                        background: T.inputBg,
-                        color: T.text,
-                      }}
-                      placeholder="e.g. CS701"
-                    />
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-semibold" style={{ color: T.textSecondary }}>
+                        Course Code <span style={{ color: T.status.danger.text }}>*</span>
+                      </label>
+                      {autoFilledFields.course_code && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                          auto-filled from course
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={paperDetails.course_code}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAutoFilledFields((prev) => ({ ...prev, course_code: false }));
+                          setPaperDetails((prev) => ({ ...prev, course_code: val }));
+                          if (val.trim() && (paperDetails.exam_type || "").trim()) setDetailsError(null);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl text-sm border font-medium font-mono"
+                        style={{
+                          borderColor: !paperDetails.course_code.trim() && detailsError ? T.status.danger.text : T.border,
+                          background: T.inputBg,
+                          color: T.text,
+                        }}
+                        placeholder="e.g. PCIT15T"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleLookupCodeInStructure()}
+                        disabled={lookupLoading}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+                        style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
+                        title="Look up course code in cached Programme Structure index"
+                      >
+                        {lookupLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                        Lookup
+                      </button>
+                    </div>
+                    {lookupMessage && (
+                      <p className="text-[11px] mt-1" style={{ color: T.textMuted }}>{lookupMessage}</p>
+                    )}
                   </div>
 
                   <div>
@@ -2185,7 +2363,16 @@ export function QuestionPaperScreen() {
                       value={paperDetails.exam_type}
                       onChange={(e) => {
                         const val = e.target.value;
-                        setPaperDetails((prev) => ({ ...prev, exam_type: val }));
+                        const def = examDefaults[val];
+                        setPaperDetails((prev) => ({
+                          ...prev,
+                          exam_type: val,
+                          total_marks: def ? def.total_marks : prev.total_marks,
+                          duration: def ? def.duration : prev.duration,
+                        }));
+                        if (def) {
+                          setAutoFilledFields((prev) => ({ ...prev, total_marks: true, duration: true }));
+                        }
                         if (val.trim() && (paperDetails.course_code || "").trim()) setDetailsError(null);
                       }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
@@ -2205,47 +2392,81 @@ export function QuestionPaperScreen() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Semester</label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-semibold" style={{ color: T.textSecondary }}>Semester</label>
+                      {autoFilledFields.semester && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                          auto-filled from course
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={paperDetails.semester}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, semester: e.target.value }))}
+                      onChange={(e) => {
+                        setAutoFilledFields((prev) => ({ ...prev, semester: false }));
+                        setPaperDetails((prev) => ({ ...prev, semester: e.target.value }));
+                      }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
                       style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
-                      placeholder="e.g. VII"
+                      placeholder="e.g. 5 or V"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Department</label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-semibold" style={{ color: T.textSecondary }}>Department</label>
+                      {autoFilledFields.department && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                          auto-filled from course
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={paperDetails.department}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, department: e.target.value }))}
+                      onChange={(e) => {
+                        setAutoFilledFields((prev) => ({ ...prev, department: false }));
+                        setPaperDetails((prev) => ({ ...prev, department: e.target.value }));
+                      }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
                       style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
-                      placeholder="e.g. INFT"
+                      placeholder="e.g. Information Technology"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Examination Date</label>
                     <input
-                      type="text"
-                      value={paperDetails.exam_date}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_date: e.target.value }))}
+                      type="date"
+                      value={toDateInputValue(paperDetails.exam_date)}
+                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, exam_date: fromDateInputValue(e.target.value) }))}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
-                      style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
-                      placeholder="e.g. 05/10/2026"
+                      style={{
+                        colorScheme: T.isDark ? "dark" : "light",
+                        borderColor: T.border,
+                        background: T.inputBg,
+                        color: T.text,
+                      }}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>Duration</label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-semibold" style={{ color: T.textSecondary }}>Duration</label>
+                      {autoFilledFields.duration && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                          auto-filled from course
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={paperDetails.duration}
-                      onChange={(e) => setPaperDetails((prev) => ({ ...prev, duration: e.target.value }))}
+                      onChange={(e) => {
+                        setAutoFilledFields((prev) => ({ ...prev, duration: false }));
+                        setPaperDetails((prev) => ({ ...prev, duration: e.target.value }));
+                      }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-medium"
                       style={{ borderColor: T.border, background: T.inputBg, color: T.text }}
                       placeholder="e.g. 45 min or 2 hours"
@@ -2253,14 +2474,22 @@ export function QuestionPaperScreen() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: T.textSecondary }}>
-                      Total Marks <span style={{ color: T.textAccent }}>(Governs all paper validation)</span>
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-semibold" style={{ color: T.textSecondary }}>
+                        Total Marks <span style={{ color: T.textAccent }}>(Governs validation)</span>
+                      </label>
+                      {autoFilledFields.total_marks && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                          auto-filled from course
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="number"
                       value={paperDetails.total_marks}
                       onChange={(e) => {
                         const newTotal = Number(e.target.value);
+                        setAutoFilledFields((prev) => ({ ...prev, total_marks: false }));
                         setPaperDetails((prev) => ({ ...prev, total_marks: newTotal }));
                       }}
                       className="w-full px-3 py-2 rounded-xl text-sm border font-bold"
@@ -2297,6 +2526,21 @@ export function QuestionPaperScreen() {
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {topicMismatch?.mismatch && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl border flex items-start gap-2.5 text-xs"
+                    style={{
+                      background: T.status.warning.bg,
+                      borderColor: T.status.warning.border,
+                      color: T.status.warning.text,
+                    }}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{topicMismatch.message}</span>
                   </div>
                 )}
 
@@ -2457,6 +2701,21 @@ export function QuestionPaperScreen() {
                     )}
                   </div>
                 </div>
+
+                {topicMismatch?.mismatch && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl border flex items-start gap-2.5 text-xs"
+                    style={{
+                      background: T.status.warning.bg,
+                      borderColor: T.status.warning.border,
+                      color: T.status.warning.text,
+                    }}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{topicMismatch.message}</span>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: T.border }}>
                   <button
@@ -2929,6 +3188,21 @@ export function QuestionPaperScreen() {
                     >
                       Retry
                     </button>
+                  </div>
+                )}
+
+                {topicMismatch?.mismatch && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl border flex items-start gap-2.5 text-xs"
+                    style={{
+                      background: T.status.warning.bg,
+                      borderColor: T.status.warning.border,
+                      color: T.status.warning.text,
+                    }}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{topicMismatch.message}</span>
                   </div>
                 )}
 

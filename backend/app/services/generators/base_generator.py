@@ -1,4 +1,5 @@
 import copy
+import io
 import os
 import re
 import shutil
@@ -51,9 +52,13 @@ def find_template_file(template_key: str) -> Path:
     raise FileNotFoundError(f"Template '{template_key}' not found in any templates directory!")
 
 
-def prepare_document_from_template(template_key: str, output_path: Union[str, Path]) -> docx.Document:
-    """Copies the template to output_path and loads it as a Document."""
+def prepare_document_from_template(template_key: str, output_path: Union[str, Path, io.BytesIO, None]) -> docx.Document:
+    """Loads a template Document. Writes to disk only when a filesystem path is given;
+    when output_path is BytesIO or None, operates purely in memory (avoiding MAX_PATH issues).
+    """
     src = find_template_file(template_key)
+    if output_path is None or isinstance(output_path, io.BytesIO):
+        return docx.Document(str(src))
     out_p = Path(output_path).resolve()
     out_p.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, out_p)

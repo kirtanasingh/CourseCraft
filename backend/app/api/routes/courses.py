@@ -133,11 +133,21 @@ def _extract_course_faculty_and_office_hours(course: Course, user: Optional[User
     return fac_clean, _normalize_office_hours(raw_oh if isinstance(raw_oh, list) else [])
 
 
-def _serialize_course(course: Course, user: Optional[User] = None) -> CourseResponse:
+def _serialize_course(
+    course: Course,
+    user: Optional[User] = None,
+    approved_ds_map: Optional[dict[uuid.UUID, Any]] = None,
+) -> CourseResponse:
     fac_name, oh_list = _extract_course_faculty_and_office_hours(course, user)
     snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
-    confirmed_facts = snap.get("confirmed_structure_facts") if isinstance(snap.get("confirmed_structure_facts"), dict) else None
-    approved_ds_id = snap.get("approved_detailed_syllabus_id")
+    ds_row = approved_ds_map.get(course.id) if approved_ds_map else None
+    ds_content = ds_row.content if (ds_row and isinstance(ds_row.content, dict)) else {}
+    confirmed_facts = (
+        snap.get("confirmed_structure_facts")
+        if isinstance(snap.get("confirmed_structure_facts"), dict)
+        else (ds_content.get("confirmed_structure_facts") if isinstance(ds_content.get("confirmed_structure_facts"), dict) else None)
+    )
+    approved_ds_id = snap.get("approved_detailed_syllabus_id") or (str(ds_row.id) if ds_row else None)
     fac_details = snap.get("faculty_details") if isinstance(snap.get("faculty_details"), dict) else None
     return CourseResponse(
         id=course.id,
@@ -275,8 +285,27 @@ def list_courses(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    from sqlalchemy import func
+    from app.models.detailed_syllabus import DetailedSyllabus
+
     stmt = select(Course).where(Course.user_id == user.id).order_by(Course.id.desc())
-    return [_serialize_course(c, user) for c in db.execute(stmt).scalars().all()]
+    course_rows = db.execute(stmt).scalars().all()
+    approved_ds_map: dict[uuid.UUID, DetailedSyllabus] = {}
+    if course_rows:
+        cids = [c.id for c in course_rows]
+        ds_rows = (
+            db.query(DetailedSyllabus)
+            .filter(
+                DetailedSyllabus.course_id.in_(cids),
+                func.lower(DetailedSyllabus.status) == "approved",
+            )
+            .order_by(DetailedSyllabus.version.desc(), DetailedSyllabus.updated_at.desc())
+            .all()
+        )
+        for d in ds_rows:
+            if d.course_id not in approved_ds_map:
+                approved_ds_map[d.course_id] = d
+    return [_serialize_course(c, user, approved_ds_map=approved_ds_map) for c in course_rows]
 
 
 @router.get("/{course_id}", response_model=CourseDetailResponse)

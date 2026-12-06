@@ -503,7 +503,71 @@ class TestLeakScanner(unittest.TestCase):
                         f"Banned fallback phrase '{phrase}' found in {code} [{doc_key}]",
                     )
 
+                # 4. Never render placeholder CO statements like "Course Outcome CO4 for Machine Learning."
+                import re
+                self.assertIsNone(
+                    re.search(r"course outcome co\d+\s+for\b", full_text),
+                    f"Placeholder CO leak found in {code} [{doc_key}]",
+                )
+
         self.assertEqual(scanned_docs_count, 15, "Scanner must inspect all 15 documents (3 courses x 5 documents)")
+
+    def test_no_placeholder_co_text_when_co_missing(self):
+        with TemporaryDirectory() as tmp:
+            out_qp = Path(tmp) / "missing_co_qp.docx"
+            out_aud = Path(tmp) / "missing_co_aud.docx"
+            fill_question_paper_template(
+                {
+                    "course_name": "Machine Learning",
+                    "course_code": "PCIT15T",
+                    "semester": "5",
+                    "department": "Information Technology",
+                    "exam_type": "MSE-2",
+                    "exam_date": "2026-10-05",
+                    "total_marks": 20,
+                    "questions": [
+                        {
+                            "question_number": 1,
+                            "sub_letter": "A",
+                            "choice_rule": "Attempt all",
+                            "question_text": "Compare bagging and boosting ensembles on tabular data.",
+                            "co_mapped": "CO4",
+                            "marks": 5,
+                        }
+                    ],
+                    # Intentionally provide only CO1..CO3 so CO4 has no statement
+                    "course_outcomes": [
+                        {"co_id": "CO1", "statement": "Formulate supervised learning problems."},
+                    ],
+                },
+                out_qp,
+            )
+            qp_text = extract_docx_text(out_qp).lower()
+            self.assertNotIn("course outcome co4 for machine learning", qp_text)
+            self.assertIn("--", qp_text)
+
+            fill_audit_template(
+                {
+                    "course": {"course_name": "Machine Learning", "course_code": "PCIT15T", "semester": "5", "department": "Information Technology"},
+                    "has_approved_paper": True,
+                    "total_marks": 20,
+                    "question_rows": [
+                        {
+                            "question_number": 1,
+                            "sub_letter": "A",
+                            "unit": "1",
+                            "question_text": "Compare bagging and boosting.",
+                            "co_mapped": "CO4",
+                            "bloom_level": "Analyze",
+                            "marks": 5,
+                        }
+                    ],
+                    "course_outcomes": [],
+                },
+                out_aud,
+            )
+            aud_text = extract_docx_text(out_aud).lower()
+            self.assertNotIn("course outcome co4 for machine learning", aud_text)
 
 
 if __name__ == "__main__":

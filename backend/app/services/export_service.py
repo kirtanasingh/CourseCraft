@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import zipfile
@@ -257,6 +258,43 @@ def generate_question_paper_docx(paper_data: Dict[str, Any], output_path: Option
     return str(out_path)
 
 
+def generate_question_paper_docx_bytes(paper_data: Dict[str, Any]) -> bytes:
+    """Generates the official VIT Question Paper DOCX purely in memory (BytesIO)."""
+    buf = io.BytesIO()
+    fill_question_paper_template(paper_data, buf)
+    data = buf.getvalue()
+    if len(data) < 2000:
+        raise RuntimeError("Generated Question Paper DOCX in-memory output is invalid/empty.")
+    return data
+
+
+def generate_audit_docx_bytes(audit_data: Dict[str, Any]) -> bytes:
+    """Generates the official VIT Question Paper Audit DOCX purely in memory (BytesIO)."""
+    buf = io.BytesIO()
+    fill_audit_template(audit_data, buf)
+    data = buf.getvalue()
+    if len(data) < 2000:
+        raise RuntimeError("Generated Audit DOCX in-memory output is invalid/empty.")
+    return data
+
+
+def build_paper_and_audit_zip_bytes(
+    paper_payload: Dict[str, Any],
+    audit_payload: Dict[str, Any],
+    paper_filename: str,
+    audit_filename: str,
+) -> bytes:
+    """Builds the Question Paper DOCX + live Audit DOCX ZIP entirely in memory with no disk temp folders."""
+    paper_bytes = generate_question_paper_docx_bytes(paper_payload)
+    audit_bytes = generate_audit_docx_bytes(audit_payload)
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(paper_filename, paper_bytes)
+        zf.writestr(audit_filename, audit_bytes)
+    zip_buf.seek(0)
+    return zip_buf.getvalue()
+
+
 def generate_paper_and_audit_bundle_zip(
     paper_payload: Dict[str, Any],
     audit_payload: Dict[str, Any],
@@ -264,34 +302,17 @@ def generate_paper_and_audit_bundle_zip(
     audit_filename: str,
     zip_path: Path,
 ) -> Path:
-    """Generates both the Question Paper DOCX and live Audit DOCX and packs them cleanly into a ZIP."""
+    """Writes in-memory Paper + Audit ZIP to zip_path if a caller passes a Path."""
+    zip_bytes = build_paper_and_audit_zip_bytes(
+        paper_payload=paper_payload,
+        audit_payload=audit_payload,
+        paper_filename=paper_filename,
+        audit_filename=audit_filename,
+    )
     zip_target = Path(zip_path)
     zip_target.parent.mkdir(parents=True, exist_ok=True)
-    work_dir = zip_target.parent / f".work_{zip_target.stem}"
-    work_dir.mkdir(parents=True, exist_ok=True)
-    paper_out = work_dir / paper_filename
-    audit_out = work_dir / audit_filename
-    try:
-        generate_question_paper_docx(paper_payload, output_path=paper_out)
-        generate_audit_docx(audit_payload, output_path=audit_out)
-        tmp_zip = zip_target.with_suffix(".zip.tmp")
-        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            zf.write(paper_out, arcname=paper_filename)
-            zf.write(audit_out, arcname=audit_filename)
-        os.replace(tmp_zip, zip_target)
-        return zip_target
-    finally:
-        for p in (paper_out, audit_out):
-            try:
-                if p.exists():
-                    p.unlink()
-            except Exception:
-                pass
-        try:
-            if work_dir.exists():
-                work_dir.rmdir()
-        except Exception:
-            pass
+    zip_target.write_bytes(zip_bytes)
+    return zip_target
 
 
 def _summary_path(code: str) -> Path:

@@ -1,7 +1,8 @@
 import copy
+import io
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 import docx
 from docx.shared import Pt, RGBColor
 
@@ -24,7 +25,7 @@ def _safe_str(val: Any, default: str = "NA") -> str:
     return s if s else default
 
 
-def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
+def fill_audit_template(audit_data: Dict[str, Any], output_path: Union[Path, io.BytesIO, str]) -> Union[Path, io.BytesIO]:
     """Fills audit.docx in place with exact VIT styling and dynamic question/outcome structures."""
     doc = prepare_document_from_template("audit", output_path)
 
@@ -446,14 +447,19 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
         if audit_data.get("include_all_cos_in_table") and ordered_cids:
             for cid in ordered_cids:
                 stmt, assessed = cos_map[cid]
-                display_stmt = stmt or f"Course Outcome {cid} for {course_name}"
+                clean_stmt = str(stmt or "").strip()
+                if not clean_stmt or clean_stmt.lower().startswith("course outcome co"):
+                    clean_stmt = "--"
+                display_stmt = clean_stmt
                 if assessed is False:
-                    display_stmt = f"{display_stmt} [Not assessed in this paper]"
+                    display_stmt = f"{clean_stmt} [Not assessed in this paper]" if clean_stmt != "--" else "-- [Not assessed in this paper]"
                 target_cos.append({"co_id": cid, "statement": display_stmt})
         else:
             for cid in used_cos:
-                stmt = cos_map.get(cid, ("", None))[0]
-                target_cos.append({"co_id": cid, "statement": stmt or f"Course Outcome {cid} for {course_name}"})
+                stmt = str(cos_map.get(cid, ("", None))[0] or "").strip()
+                if not stmt or stmt.lower().startswith("course outcome co"):
+                    stmt = "--"
+                target_cos.append({"co_id": cid, "statement": stmt})
 
     if not target_cos:
         target_cos = [{"co_id": "", "statement": ""}]
@@ -550,6 +556,12 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Universal anti-leak sanitizer
     sanitize_document_text(doc)
 
+    if isinstance(output_path, io.BytesIO):
+        output_path.seek(0)
+        output_path.truncate()
+        doc.save(output_path)
+        output_path.seek(0)
+        return output_path
     doc.save(str(output_path))
-    return output_path
+    return Path(output_path)
 

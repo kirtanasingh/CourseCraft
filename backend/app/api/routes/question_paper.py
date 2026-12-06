@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -22,18 +22,24 @@ from app.models.aap_section import AAPSection
 from app.models.user import User
 from app.services.assembly_service import build_context_from_db
 from app.services.export_service import (
+    build_paper_and_audit_zip_bytes,
     generate_audit_docx,
+    generate_audit_docx_bytes,
     generate_question_paper_docx,
+    generate_question_paper_docx_bytes,
     generate_model_answers_docx,
     generate_paper_and_audit_bundle_zip,
 )
 from app.services.paper_audit_builder import (
+    build_autofill_details_for_course,
     build_live_audit_for_paper,
     build_paper_payload_from_db,
+    check_notes_course_mismatch,
     get_studio_bundle_filenames,
 )
 from app.services.paper_bundle_job_service import (
     get_paper_bundle_job,
+    get_paper_bundle_zip_bytes,
     start_paper_audit_bundle_job,
 )
 from app.services.question_paper_naming import (
@@ -818,6 +824,37 @@ def delete_reference_material(
     return {"status": "deleted"}
 
 
+@router.get("/{course_id}/autofill-details")
+def get_paper_autofill_details(
+    course_id: uuid.UUID,
+    exam_type: str = Query("MSE-2"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Returns Step 2 Examination Paper Details autofilled from the single course record + structure facts."""
+    course = _assert_course_owner(db, course_id, user)
+    return build_autofill_details_for_course(db, course, user, exam_type=exam_type)
+
+
+@router.post("/{course_id}/check-topic-mismatch")
+def check_paper_topic_mismatch_endpoint(
+    course_id: uuid.UUID,
+    payload: Optional[Dict[str, Any]] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Checks whether uploaded notes topics mismatch the selected course's syllabus modules."""
+    course = _assert_course_owner(db, course_id, user)
+    body = payload or {}
+    return check_notes_course_mismatch(
+        db,
+        course,
+        session_id=body.get("session_id"),
+        uploaded_topics=body.get("uploaded_topics"),
+        uploaded_filenames=body.get("uploaded_filenames"),
+    )
+
+
 @router.get("/{course_id}/paper")
 def get_or_create_paper(
     course_id: uuid.UUID,
@@ -1563,54 +1600,21 @@ def finalize_question_paper(
     }
 
 
-def _serve_live_paper_audit_docx(
+_DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _serve_live_paper_docx(
     db: Session,
     paper: QuestionPaper,
     course: Course,
     user: User,
-) -> FileResponse:
-    """Computes live audit from current paper state and returns the generated DOCX."""
-    if not paper or not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Cannot generate audit: question paper has no questions.")
-
-    audit_data = build_live_audit_for_paper(db, paper, course)
-    filenames = get_studio_bundle_filenames(course, paper)
-    audit_dir = EXPORTS_DIR / "studio_audits"
-    audit_dir.mkdir(parents=True, exist_ok=True)
-    out_path = audit_dir / f"{paper.id}_{filenames['audit_filename']}"
-    path = generate_audit_docx(audit_data, output_path=out_path)
-
-    log_activity_event(
-        db=db,
-        user_id=user.id,
-        event_type="download",
-        course_id=course.id,
-        metadata={"description": f"Downloaded Question Paper Audit {filenames['audit_filename']}"},
-    )
-    return FileResponse(
-        path,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=filenames["audit_filename"],
-        headers={"Content-Disposition": f'attachment; filename="{filenames["audit_filename"]}"'},
-    )
-
-
-@router.get("/{course_id}/download")
-def download_question_paper_docx(
-    course_id: uuid.UUID,
     allow_blanks: bool = False,
-    paper_id: Optional[uuid.UUID] = Query(None),
-    exam_type: Optional[str] = Query(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Exports question paper in exact VIT format (.docx). Blocks download if flagged questions exist unless allow_blanks=True."""
-    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
+) -> StreamingResponse:
+    """Validates blanks/approval, builds Question Paper DOCX in memory, and streams with short safe filename."""
     questions = paper.questions if paper else []
     struct = (paper.structure_settings if paper else {}) or {}
     p_details = struct.get("paper_details") or {}
 
-    # DOCX export is blocked while any placeholder or flag remains
     unapproved_or_flagged = []
     for q in questions:
         q_label = f"Q{q.get('question_number', 1)}({q.get('sub_letter', 'A')})"
@@ -1643,37 +1647,97 @@ def download_question_paper_docx(
         "course_outcomes": [],
     }
 
-    path = generate_question_paper_docx(paper_dict)
+    docx_bytes = generate_question_paper_docx_bytes(paper_dict)
+    filenames = get_studio_bundle_filenames(course, paper) if (paper and course) else {
+        "paper_filename": "Question_Paper.docx"
+    }
+    filename = filenames["paper_filename"]
 
     if paper:
         paper.status = "Exported"
         db.commit()
 
-    course_code = p_details.get("course_code") or (course.course_code if course else "")
-    resolved_exam_type = p_details.get("exam_type") or (paper.exam_type if paper else "")
+    log_activity_event(
+        db=db,
+        user_id=user.id,
+        event_type="download",
+        course_id=course.id if course else None,
+        metadata={"description": f"Downloaded Question Paper {filename}"},
+    )
 
-    try:
-        filename = get_question_paper_filename(course_code, resolved_exam_type, version=paper.version if paper else None)
-    except ValueError as ve:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot download Question Paper: {str(ve)} Please specify Course Code and Exam Type in Paper Details.",
-        )
+    return StreamingResponse(
+        io.BytesIO(docx_bytes),
+        media_type=_DOCX_MEDIA_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _serve_live_paper_audit_docx(
+    db: Session,
+    paper: QuestionPaper,
+    course: Course,
+    user: User,
+) -> StreamingResponse:
+    """Computes live audit from current paper state in memory and streams with short safe filename."""
+    if not paper or not (paper.questions or []):
+        raise HTTPException(status_code=400, detail="Cannot generate audit: question paper has no questions.")
+
+    audit_data = build_live_audit_for_paper(db, paper, course)
+    filenames = get_studio_bundle_filenames(course, paper)
+    audit_bytes = generate_audit_docx_bytes(audit_data)
 
     log_activity_event(
         db=db,
         user_id=user.id,
         event_type="download",
-        course_id=course_id,
-        metadata={"description": f"Downloaded Question Paper {filename}"},
+        course_id=course.id,
+        metadata={"description": f"Downloaded Question Paper Audit {filenames['audit_filename']}"},
+    )
+    return StreamingResponse(
+        io.BytesIO(audit_bytes),
+        media_type=_DOCX_MEDIA_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filenames["audit_filename"]}"'},
     )
 
-    return FileResponse(
-        path,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+
+async def _serve_live_paper_bundle_zip(
+    db: Session,
+    paper: QuestionPaper,
+    course: Course,
+) -> StreamingResponse:
+    """Builds Paper + Audit ZIP completely in memory with short safe filenames and streams it."""
+    if not paper or not (paper.questions or []):
+        raise HTTPException(status_code=400, detail="Generate or add questions before exporting Paper + Audit bundle.")
+    filenames = get_studio_bundle_filenames(course, paper)
+    paper_payload = build_paper_payload_from_db(db, course, paper)
+    audit_payload = build_live_audit_for_paper(db, paper, course)
+
+    zip_bytes = await run_in_threadpool(
+        build_paper_and_audit_zip_bytes,
+        paper_payload,
+        audit_payload,
+        filenames["paper_filename"],
+        filenames["audit_filename"],
     )
+    return StreamingResponse(
+        io.BytesIO(zip_bytes),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filenames["zip_filename"]}"'},
+    )
+
+
+@router.get("/{course_id}/download")
+def download_question_paper_docx(
+    course_id: uuid.UUID,
+    allow_blanks: bool = False,
+    paper_id: Optional[uuid.UUID] = Query(None),
+    exam_type: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Exports question paper in exact VIT format (.docx). Blocks download if flagged questions exist unless allow_blanks=True."""
+    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
+    return _serve_live_paper_docx(db, paper, course, user, allow_blanks=allow_blanks)
 
 
 @router.get("/{course_id}/download-audit")
@@ -1717,31 +1781,9 @@ async def download_course_paper_bundle_sync(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Direct Studio ZIP download containing <CourseCode>_<PaperName>_Question_Paper.docx and _Question_Paper_Audit.docx."""
+    """Direct Studio ZIP download containing <CourseCode>_<Exam>_Paper.docx and _Audit.docx."""
     paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
-    if not paper or not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Generate or add questions before exporting Paper + Audit bundle.")
-    filenames = get_studio_bundle_filenames(course, paper)
-    paper_payload = build_paper_payload_from_db(db, course, paper)
-    audit_payload = build_live_audit_for_paper(db, paper, course)
-    bundle_dir = EXPORTS_DIR / "studio_bundles"
-    bundle_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = bundle_dir / f"{paper.id}_{filenames['zip_filename']}"
-
-    await run_in_threadpool(
-        generate_paper_and_audit_bundle_zip,
-        paper_payload,
-        audit_payload,
-        filenames["paper_filename"],
-        filenames["audit_filename"],
-        zip_path,
-    )
-    return FileResponse(
-        str(zip_path),
-        media_type="application/zip",
-        filename=filenames["zip_filename"],
-        headers={"Content-Disposition": f'attachment; filename="{filenames["zip_filename"]}"'},
-    )
+    return await _serve_live_paper_bundle_zip(db, paper, course)
 
 
 # ===========================================================================
@@ -1844,19 +1886,20 @@ def download_paper_bundle_export_job_zip(
     job_id: str,
     user: User = Depends(get_current_user),
 ):
-    """Downloads the completed Paper + Audit ZIP artifact produced by an async export job."""
+    """Streams the completed in-memory Paper + Audit ZIP artifact produced by an async export job."""
     job = get_paper_bundle_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Export job not found")
     if str(job.user_id) != str(user.id):
         raise HTTPException(status_code=403, detail="Access denied for export job")
-    if job.status != "complete" or not job.zip_path or not Path(job.zip_path).exists():
+    zip_bytes = get_paper_bundle_zip_bytes(job_id)
+    if job.status != "complete" or not zip_bytes:
         raise HTTPException(status_code=409, detail=f"Export job is not ready yet (status: {job.status})")
-    return FileResponse(
-        job.zip_path,
+    fname = job.zip_filename or "Paper_Audit_Bundle.zip"
+    return StreamingResponse(
+        io.BytesIO(zip_bytes),
         media_type="application/zip",
-        filename=job.zip_filename or "Paper_and_Audit.zip",
-        headers={"Content-Disposition": f'attachment; filename="{job.zip_filename or "Paper_and_Audit.zip"}"'},
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -2004,70 +2047,10 @@ def download_specific_paper_docx(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Exports specific question paper in exact VIT format (.docx). Blocks if unapproved/flagged."""
+    """Exports specific question paper in exact VIT format (.docx) in memory with short safe filename."""
     paper = _assert_paper_owner(db, paper_id, user)
     course = db.get(Course, paper.course_id)
-
-    questions = paper.questions or []
-    struct = paper.structure_settings or {}
-    p_details = struct.get("paper_details") or {}
-
-    unapproved_or_flagged = []
-    for q in questions:
-        q_label = f"Q{q.get('question_number', 1)}({q.get('sub_letter', 'A')})"
-        q_text = str(q.get("question_text", ""))
-        if (
-            q.get("needs_faculty_edit")
-            or q.get("status") == "flagged"
-            or "[Needs Faculty" in q_text
-            or "INSUFFICIENT" in q_text.upper()
-            or q.get("status") != "approved"
-        ):
-            unapproved_or_flagged.append(q_label)
-
-    if unapproved_or_flagged and not allow_blanks:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot export question paper: {len(unapproved_or_flagged)} question(s) are flagged, contain placeholders, or are unapproved ({', '.join(unapproved_or_flagged)}). All questions must be verified and approved before DOCX export.",
-        )
-
-    paper_dict = build_paper_payload_from_db(db, course, paper) if (paper and course) else {
-        "course_name": p_details.get("subject") or "Course Name",
-        "course_code": p_details.get("course_code") or "",
-        "department": p_details.get("department") or "",
-        "semester": p_details.get("semester") or "",
-        "exam_type": p_details.get("exam_type") or paper.exam_type or "MSE-2",
-        "exam_date": p_details.get("exam_date") or paper.exam_date or "",
-        "duration": p_details.get("duration") or paper.duration or "",
-        "total_marks": p_details.get("total_marks") or paper.total_marks or 20,
-        "questions": questions,
-        "structure_settings": struct,
-        "course_outcomes": [],
-    }
-
-    path = generate_question_paper_docx(paper_dict)
-
-    # Mark as exported
-    paper.status = "Exported"
-    db.commit()
-
-    course_code = p_details.get("course_code") or (course.course_code if course else "")
-    exam_type = p_details.get("exam_type") or (paper.exam_type if paper else "")
-
-    try:
-        filename = get_question_paper_filename(course_code, exam_type, version=paper.version if paper else None)
-    except ValueError as ve:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot download Question Paper: {str(ve)} Please specify Course Code and Exam Type.",
-        )
-
-    return FileResponse(
-        path,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    return _serve_live_paper_docx(db, paper, course, user, allow_blanks=allow_blanks)
 
 
 @papers_router.get("/{paper_id}/download-audit")
@@ -2114,34 +2097,12 @@ async def download_specific_paper_bundle_zip(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Downloads a single ZIP containing both the customized Question Paper and its live Audit DOCX."""
+    """Streams a single in-memory ZIP containing both the customized Question Paper and its live Audit DOCX."""
     paper = _assert_paper_owner(db, paper_id, user)
     course = db.get(Course, paper.course_id)
     if not course:
         raise HTTPException(status_code=404, detail="Associated course not found")
-    if not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Paper has no saved questions yet.")
-    filenames = get_studio_bundle_filenames(course, paper)
-    paper_payload = build_paper_payload_from_db(db, course, paper)
-    audit_payload = build_live_audit_for_paper(db, paper, course)
-    bundle_dir = EXPORTS_DIR / "studio_bundles"
-    bundle_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = bundle_dir / f"{paper.id}_{filenames['zip_filename']}"
-
-    await run_in_threadpool(
-        generate_paper_and_audit_bundle_zip,
-        paper_payload,
-        audit_payload,
-        filenames["paper_filename"],
-        filenames["audit_filename"],
-        zip_path,
-    )
-    return FileResponse(
-        str(zip_path),
-        media_type="application/zip",
-        filename=filenames["zip_filename"],
-        headers={"Content-Disposition": f'attachment; filename="{filenames["zip_filename"]}"'},
-    )
+    return await _serve_live_paper_bundle_zip(db, paper, course)
 
 
 @papers_router.get("/{paper_id}/download-model-answers")

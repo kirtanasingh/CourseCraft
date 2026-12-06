@@ -5,6 +5,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+from app.services.question_blocks import blocks_to_plain_text, normalize_question_blocks
 
 from app.agents.base import request_groq_completion, _parse_json_object
 from app.core.config import settings
@@ -837,11 +838,19 @@ STYLE REQUIREMENTS (VIT STANDARD):
 Return ONLY a JSON object with this exact shape:
 {{
   "question_text": "...",
+  "blocks": [
+    {{"type": "paragraph", "text": "..."}},
+    {{"type": "table", "caption": "Optional caption:", "headers": ["Col1", "Col2"], "rows": [["v1", "v2"]]}},
+    {{"type": "list", "ordered": true, "items": ["Rule 1...", "Rule 2..."]}},
+    {{"type": "formula", "text": "optional standalone formula in plain Unicode"}},
+    {{"type": "subpart", "label": "(a)", "text": "Part (a) prompt without marks suffix", "marks": "{marks//2}"}}
+  ],
   "model_answer_outline": "1. ... ({marks//2} marks)\\n2. ... ({marks - marks//2} marks)",
   "key_concepts_tested": ["..."],
   "citation_filename": "{retrieved_chunks[0]['filename'] if retrieved_chunks else 'Course Syllabus'}",
   "citation_page": {retrieved_chunks[0].get('page_or_slide', 1) if retrieved_chunks else 1}
 }}
+Note: Include only the blocks needed. Any table (edge weights, heuristic values, transition/emission matrices, truth tables, or data tables) MUST be included as {{"type": "table", "headers": [...], "rows": [...]}} inside "blocks", while keeping "question_text" complete and self-contained.
 """
 
 
@@ -1182,12 +1191,18 @@ def generate_and_verify_slot(
                 )
 
                 if v_res["valid"]:
+                    raw_blocks = cand_data.get("blocks")
+                    if isinstance(raw_blocks, list) and raw_blocks:
+                        norm_blocks = normalize_question_blocks({"blocks": raw_blocks, "question_text": cand_text})
+                    else:
+                        norm_blocks = normalize_question_blocks(cand_text)
                     return {
                         "id": slot.get("id") or str(uuid.uuid4()),
                         "question_number": q_num,
                         "sub_letter": sub_letter,
                         "choice_rule": choice_rule,
-                        "question_text": cand_text,
+                        "question_text": cand_text or blocks_to_plain_text(norm_blocks),
+                        "blocks": norm_blocks,
                         "module_no": str(mod_no),
                         "subtopic": subtopic,
                         "co_mapped": co,

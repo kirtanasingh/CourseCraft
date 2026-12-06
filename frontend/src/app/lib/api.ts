@@ -1211,6 +1211,54 @@ export const questionPaperApi = {
     URL.revokeObjectURL(objUrl);
   },
 
+  getAutofillDetails: (courseId: string, examType = "MSE-2") =>
+    authorizedRequest<{
+      course_id: string;
+      subject: string;
+      course_code: string;
+      semester: string;
+      department: string;
+      exam_type: string;
+      total_marks: number;
+      duration: string;
+      exam_defaults: Record<string, { total_marks: number; duration: string }>;
+      has_confirmed_structure: boolean;
+      has_approved_ds: boolean;
+    }>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/autofill-details?exam_type=${encodeURIComponent(examType)}`,
+      { method: "GET" }
+    ),
+
+  checkTopicMismatch: (
+    courseId: string,
+    payload?: { session_id?: string; uploaded_topics?: string[]; uploaded_filenames?: string[] }
+  ) =>
+    authorizedRequest<{
+      mismatch: boolean;
+      severity: string;
+      overlap_ratio: number;
+      matched_topics: number;
+      course_label: string;
+      detected_subject_hint: string;
+      message: string;
+    }>(`/api/question-paper/${encodeURIComponent(courseId)}/check-topic-mismatch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    }),
+
+  duplicatePaper: (paperId: string) =>
+    authorizedRequest<{ status: string; id: string; version: number; title: string }>(
+      `/api/question-papers/${encodeURIComponent(paperId)}/duplicate`,
+      { method: "POST" }
+    ),
+
+  deletePaper: (paperId: string) =>
+    authorizedRequest<{ status: string; id: string }>(
+      `/api/question-papers/${encodeURIComponent(paperId)}`,
+      { method: "DELETE" }
+    ),
+
   listSavedPapers: (courseId?: string) => {
     const qs = courseId ? `?course_id=${encodeURIComponent(courseId)}` : "";
     return authorizedRequest<any[]>(`/api/question-papers${qs}`, { method: "GET" });
@@ -1512,6 +1560,22 @@ export const structureApi = {
       body: formData,
     });
   },
+
+  lookupByCode: (code: string) =>
+    authorizedRequest<{
+      found: boolean;
+      code?: string;
+      file_hash?: string;
+      course?: {
+        code: string;
+        title: string;
+        preferred_semester?: number | string | null;
+        credits?: number | null;
+        vertical?: string | null;
+      };
+      assessment?: { isa?: number | null; mse?: number | null; ese?: number | null; total?: number | null };
+      exam_defaults?: Record<string, { total_marks: number; duration: string }>;
+    }>(`/api/structure/lookup-code?code=${encodeURIComponent(code)}`, { method: "GET" }),
 
   search: (fileHash: string, query: string, limit = 15) =>
     authorizedRequest<{ file_hash: string; query: string; results: StructureCandidate[] }>(

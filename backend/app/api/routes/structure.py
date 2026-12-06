@@ -32,6 +32,7 @@ from app.models.generation_job import GenerationJob
 from app.models.user import User
 from app.services.programme_structure_scanner import (
     load_cached_index,
+    match_course_in_index,
     scan_structure,
     search_scanned_catalogue,
     select_course_from_cached_structure,
@@ -341,6 +342,37 @@ async def scan_programme_structure_pdf(
 
     result["source_filename"] = filename
     return result
+
+
+@router.get("/lookup-code")
+def lookup_course_in_cached_structure(
+    code: str = Query(..., min_length=2, description="Course code to look up across cached Programme Structure indices"),
+    user: User = Depends(get_current_user),
+):
+    """Looks up a typed course code in cached Programme Structure JSON indices (for courses not yet created)."""
+    from app.core.paths import STRUCTURE_CACHE_DIR
+    from app.services.paper_audit_builder import build_exam_defaults_from_assessment
+
+    if not STRUCTURE_CACHE_DIR.exists():
+        return {"found": False, "code": code.strip().upper()}
+
+    q_code = code.strip().upper()
+    for cache_file in sorted(STRUCTURE_CACHE_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        idx = load_cached_index(cache_file.stem)
+        if not idx:
+            continue
+        res = match_course_in_index(idx, course_code=q_code, was_cached=True)
+        matched_course = res.get("course") if isinstance(res, dict) else None
+        if matched_course and str(matched_course.get("code") or "").strip().upper() == q_code:
+            assessment = res.get("assessment") or matched_course.get("assessment") or {}
+            return {
+                "found": True,
+                "file_hash": cache_file.stem,
+                "course": matched_course,
+                "assessment": assessment,
+                "exam_defaults": build_exam_defaults_from_assessment(assessment),
+            }
+    return {"found": False, "code": q_code}
 
 
 @router.get("/{file_hash}/search")

@@ -1,9 +1,9 @@
 """
 Asynchronous Question Paper + Audit ZIP Export Job Service.
 
-Follows the repo's start -> poll -> download job pattern so Studio bundle
-generation (Question Paper DOCX + live Audit DOCX -> ZIP) never blocks HTTP
-requests synchronously.
+Builds both DOCX documents and the ZIP archive purely in memory (BytesIO),
+with short ASCII-safe filenames (<= 60 chars) so Windows MAX_PATH and nested
+temp folder errors can never occur.
 """
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.core.database import SessionLocal
-from app.core.paths import EXPORTS_DIR, JOB_STATE_DIR
+from app.core.paths import JOB_STATE_DIR
 from app.models.course import Course
 from app.models.question_paper import QuestionPaper
-from app.services.export_service import generate_paper_and_audit_bundle_zip
+from app.services.export_service import build_paper_and_audit_zip_bytes
 from app.services.paper_audit_builder import (
     build_live_audit_for_paper,
     build_paper_payload_from_db,
@@ -43,7 +43,6 @@ class PaperBundleJobInfo:
     zip_filename: str = ""
     paper_filename: str = ""
     audit_filename: str = ""
-    zip_path: str = ""
     findings_count: int = 0
     audit_findings: List[Dict[str, Any]] = field(default_factory=list)
     error: Optional[str] = None
@@ -55,6 +54,7 @@ class PaperBundleJobInfo:
 
 
 _BUNDLE_JOBS: Dict[str, PaperBundleJobInfo] = {}
+_BUNDLE_ZIP_BYTES: Dict[str, bytes] = {}
 _BUNDLE_JOBS_LOCK = threading.Lock()
 
 
@@ -71,7 +71,7 @@ def _persist_job(job: PaperBundleJobInfo) -> None:
         tmp.write_text(json.dumps(job.to_dict(), default=str), encoding="utf-8")
         os.replace(tmp, target)
     except Exception as exc:
-        logger.debug("Could not persist paper bundle job %s: %s", job.job_id, exc)
+        logger.debug("Could not persist paper bundle job %s to disk: %s", job.job_id, exc)
 
 
 def get_paper_bundle_job(job_id: str) -> Optional[PaperBundleJobInfo]:
@@ -83,6 +83,7 @@ def get_paper_bundle_job(job_id: str) -> Optional[PaperBundleJobInfo]:
     if path.exists():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            data.pop("zip_path", None)
             job = PaperBundleJobInfo(**data)
             with _BUNDLE_JOBS_LOCK:
                 _BUNDLE_JOBS[job_id] = job
@@ -90,6 +91,11 @@ def get_paper_bundle_job(job_id: str) -> Optional[PaperBundleJobInfo]:
         except Exception:
             return None
     return None
+
+
+def get_paper_bundle_zip_bytes(job_id: str) -> Optional[bytes]:
+    with _BUNDLE_JOBS_LOCK:
+        return _BUNDLE_ZIP_BYTES.get(job_id)
 
 
 def _run_bundle_worker(job_id: str) -> None:
@@ -118,31 +124,26 @@ def _run_bundle_worker(job_id: str) -> None:
 
         with _BUNDLE_JOBS_LOCK:
             job.progress = 55
-            job.message = "Generating Question Paper DOCX and live Audit DOCX..."
+            job.message = "Generating Question Paper and live Audit in memory..."
             job.paper_filename = filenames["paper_filename"]
             job.audit_filename = filenames["audit_filename"]
             job.zip_filename = filenames["zip_filename"]
             _persist_job(job)
 
-        bundle_dir = EXPORTS_DIR / "studio_bundles"
-        bundle_dir.mkdir(parents=True, exist_ok=True)
-        zip_path = bundle_dir / f"{job.job_id}_{filenames['zip_filename']}"
-
-        generate_paper_and_audit_bundle_zip(
+        zip_bytes = build_paper_and_audit_zip_bytes(
             paper_payload=paper_payload,
             audit_payload=audit_payload,
             paper_filename=filenames["paper_filename"],
             audit_filename=filenames["audit_filename"],
-            zip_path=zip_path,
         )
 
         findings = audit_payload.get("audit_findings") or []
         warnings_count = sum(1 for f in findings if str(f.get("severity") or "").lower() == "warning")
 
         with _BUNDLE_JOBS_LOCK:
+            _BUNDLE_ZIP_BYTES[job_id] = zip_bytes
             job.status = "complete"
             job.progress = 100
-            job.zip_path = str(zip_path)
             job.audit_findings = findings
             job.findings_count = warnings_count
             job.completed_at = datetime.now(timezone.utc).isoformat()
