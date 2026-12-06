@@ -1107,8 +1107,6 @@ def get_or_create_verified_context(
             }],
         }
         offline_ctx = _merge_registry_into_verified(offline_ctx, reg_off, can_mods_off)
-        if os.environ.get("COURSECRAFT_TESTING") != "1":
-            warm_verified_context_async(course_id, context)
         return offline_ctx
 
     # Fast deterministic path for automated test suites (course-agnostic — zero hardcoded ML lists)

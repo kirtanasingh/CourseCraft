@@ -24,7 +24,17 @@ def _validate_test_identifier(val: str) -> None:
 
 
 ACTIVE_DATABASE_URL = _resolve_database_url()
-engine = create_engine(ACTIVE_DATABASE_URL, pool_pre_ping=True)
+if ACTIVE_DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(ACTIVE_DATABASE_URL, pool_pre_ping=True)
+else:
+    engine = create_engine(
+        ACTIVE_DATABASE_URL,
+        pool_pre_ping=True,
+        pool_size=4,
+        max_overflow=4,
+        pool_timeout=15,
+        pool_recycle=300,
+    )
 
 if IS_TESTING:
     if not TEST_DATABASE_URL:

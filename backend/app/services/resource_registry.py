@@ -545,7 +545,7 @@ def resolve_registry_resources_for_course(
             ds_topics,
             page_txt,
             allow_llm=allow_llm,
-            use_embeddings=True,
+            use_embeddings=bool(allow_network),
         )
         ov_pct = float(ov_res.get("overlap_pct") or 0.0)
         matched_cnt = int(ov_res.get("matched_count") or 0)
