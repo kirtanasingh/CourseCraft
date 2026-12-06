@@ -18,8 +18,20 @@ import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _strip_xml_ctrl(s: Any) -> str:
+    txt = str(s or "")
+    if "\x08" in txt:
+        txt = txt.replace("\x08eta", "β").replace("\x08ar", "bar").replace("\x08egin", "begin")
+    if "\x0c" in txt:
+        txt = txt.replace("\x0crac", "frac")
+    return _XML_CTRL_RE.sub("", txt)
+
+
 def _collapse_spaces(s: str) -> str:
-    return re.sub(r"[ \t]{2,}", " ", str(s or "")).strip()
+    return re.sub(r"[ \t]{2,}", " ", _strip_xml_ctrl(s)).strip()
 
 
 # Patterns for sub-parts on their own lines (never match inline prose without marks unless Part (a))

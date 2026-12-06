@@ -14,6 +14,20 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from urllib.parse import urlparse, urlsplit, urlunsplit, parse_qsl, urlencode
 
+_XML_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def strip_xml_control_chars(value: Any) -> str:
+    """Recovers common unescaped JSON LaTeX control sequences and strips XML-illegal control bytes."""
+    if value is None:
+        return ""
+    s = str(value)
+    if "\x08" in s:
+        s = s.replace("\x08eta", "β").replace("\x08ar", "bar").replace("\x08egin", "begin")
+    if "\x0c" in s:
+        s = s.replace("\x0crac", "frac")
+    return _XML_CTRL_CHARS_RE.sub("", s)
+
 # Common search paths for templates
 TEMPLATE_CANDIDATES = [
     Path("templates"),
@@ -296,9 +310,9 @@ def set_cell_text(cell: _Cell, text: Any, default: str = "", *, preserve_links: 
     When `preserve_links=True` and the cell already contains clickable <w:hyperlink>
     elements, keeps those hyperlinks intact instead of stripping them.
     """
-    val_str = "" if text is None else str(text).strip()
+    val_str = "" if text is None else strip_xml_control_chars(text).strip()
     if not val_str and default:
-        val_str = default
+        val_str = strip_xml_control_chars(default)
 
     paragraphs = cell.paragraphs
     if not paragraphs:
@@ -3059,8 +3073,9 @@ def apply_standard_footer(
             run.font.size = Pt(font_size_pt)
             run.font.color.rgb = rgb
 
-        if clean_left:
-            _style(p.add_run(clean_left))
+        safe_left = strip_xml_control_chars(clean_left)
+        if safe_left:
+            _style(p.add_run(safe_left))
         _style(p.add_run("\tPage | "))
         append_word_field(p, "PAGE", font_name=font_name, font_size_pt=font_size_pt, color_hex=color_hex)
         if include_numpages:

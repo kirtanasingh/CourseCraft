@@ -17,6 +17,7 @@ from app.services.generators.base_generator import (
     sanitize_document_text,
     scrub_template_residuals,
     set_cell_text,
+    strip_xml_control_chars,
     unique_cells,
     apply_standard_footer,
 )
@@ -172,7 +173,7 @@ def _add_nested_table(cell, headers: List[str], rows: List[List[str]]) -> None:
             is_short_num = bool(re.match(r"^[-+]?\d+(?:\.\d+)?%?$", val)) or (is_header and len(val) <= 6)
             align = WD_ALIGN_PARAGRAPH.CENTER if (is_short_num and ci > 0) else WD_ALIGN_PARAGRAPH.LEFT
             _set_paragraph_style(p, align=align, space_before=0.0, space_after=1.0, keep_with_next=is_header)
-            run = p.add_run(val)
+            run = p.add_run(strip_xml_control_chars(val))
             _style_run(run, bold=is_header or (ci == 0 and len(all_rows[0]) > 2 and is_header), size=_TABLE_FONT_SIZE)
             if is_header:
                 _shade_cell(c, "F1F5F9")
@@ -221,7 +222,7 @@ def _render_question_blocks_into_cell(cell, question_dict: Dict[str, Any]) -> No
                     space_after=2.0,
                     keep_with_next=True,
                 )
-                r_cap = p_cap.add_run(caption)
+                r_cap = p_cap.add_run(strip_xml_control_chars(caption))
                 _style_run(r_cap, bold=True, size=_BODY_FONT_SIZE)
             _add_nested_table(cell, blk.get("headers") or [], blk.get("rows") or [])
 
@@ -245,7 +246,7 @@ def _render_question_blocks_into_cell(cell, question_dict: Dict[str, Any]) -> No
                 prefix = f"{item_idx + 1}. " if ordered else "• "
                 r_pre = p_li.add_run(prefix)
                 _style_run(r_pre, bold=ordered, size=_BODY_FONT_SIZE)
-                r_txt = p_li.add_run(str(item_text))
+                r_txt = p_li.add_run(strip_xml_control_chars(item_text))
                 _style_run(r_txt, bold=False, size=_BODY_FONT_SIZE)
 
         elif btype == "subpart":
@@ -263,9 +264,9 @@ def _render_question_blocks_into_cell(cell, question_dict: Dict[str, Any]) -> No
             p_sp.paragraph_format.tab_stops.clear_all()
             p_sp.paragraph_format.tab_stops.add_tab_stop(_MARKS_TAB_POS, WD_TAB_ALIGNMENT.RIGHT)
 
-            lbl = str(blk.get("label") or "(a)").strip()
-            body = str(blk.get("text") or "").strip()
-            marks = str(blk.get("marks") or "").strip()
+            lbl = strip_xml_control_chars(blk.get("label") or "(a)").strip()
+            body = strip_xml_control_chars(blk.get("text") or "").strip()
+            marks = strip_xml_control_chars(blk.get("marks") or "").strip()
 
             r_lbl = p_sp.add_run(f"{lbl} ")
             _style_run(r_lbl, bold=True, size=_BODY_FONT_SIZE)
@@ -286,7 +287,7 @@ def _render_question_blocks_into_cell(cell, question_dict: Dict[str, Any]) -> No
                 keep_together=True,
                 left_indent_in=0.2,
             )
-            r_fm = p_fm.add_run(str(blk.get("text") or "").strip())
+            r_fm = p_fm.add_run(strip_xml_control_chars(blk.get("text") or "").strip())
             _style_run(r_fm, bold=False, italic=True, size=_BODY_FONT_SIZE)
 
         else:
@@ -299,7 +300,7 @@ def _render_question_blocks_into_cell(cell, question_dict: Dict[str, Any]) -> No
                 keep_with_next=should_keep_next,
                 keep_together=True,
             )
-            r_tx = p_tx.add_run(str(blk.get("text") or "").strip())
+            r_tx = p_tx.add_run(strip_xml_control_chars(blk.get("text") or "").strip())
             _style_run(r_tx, bold=False, size=_BODY_FONT_SIZE)
 
     # Guarantee cell always has at least one paragraph for valid OOXML schema
@@ -343,7 +344,7 @@ def fill_question_paper_template(
     semester = str(paper_data.get("semester") or "").strip()
 
     # Paragraph 1 (Header line matching reference): Semester {sem_roman} – {department} - {exam_name}
-    header_text = _format_header_line(semester, department, exam_name)
+    header_text = strip_xml_control_chars(_format_header_line(semester, department, exam_name))
     if len(doc.paragraphs) > 1:
         p1 = doc.paragraphs[1]
         p1.text = ""
