@@ -846,6 +846,123 @@ def get_verified_real_life_scenarios(
 # 9. Verification Cache & Orchestration Layer
 # =========================================================================
 
+def _merge_registry_into_verified(
+    verified_data: Dict[str, Any],
+    reg_data: Dict[str, Any],
+    modules: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Backfills any empty/under-filled Section 4 or 10.A buckets from the curated
+    resource registry while keeping all live-verified entries first."""
+    if not isinstance(reg_data, dict) or not reg_data.get("domain_tags"):
+        # Still ensure 4.j is computed deterministically if resources exist
+        if not verified_data.get("module_best_resources"):
+            verified_data["module_best_resources"] = compute_module_best_resources(
+                modules,
+                verified_data.get("textbooks") or [],
+                verified_data.get("reference_books") or [],
+                verified_data.get("ebooks") or [],
+                verified_data.get("research_papers") or [],
+            )
+        return verified_data
+
+    def _merge_list(key: str, min_items: int, max_items: int, id_fields: Tuple[str, ...]) -> None:
+        cur = [x for x in (verified_data.get(key) or []) if isinstance(x, dict)]
+        reg_items = [x for x in (reg_data.get(key) or []) if isinstance(x, dict)]
+        if not reg_items:
+            verified_data[key] = cur
+            return
+
+        seen_keys: set[str] = set()
+        for item in cur:
+            for f in id_fields:
+                v = str(item.get(f) or "").strip().lower()
+                if v and v not in ("--", "na"):
+                    seen_keys.add(v)
+
+        for cand in reg_items:
+            if len(cur) >= min_items and len(cur) >= max_items:
+                break
+            dup = False
+            for f in id_fields:
+                v = str(cand.get(f) or "").strip().lower()
+                if v and v in seen_keys:
+                    dup = True
+                    break
+            if dup:
+                continue
+            cur.append(dict(cand))
+            for f in id_fields:
+                v = str(cand.get(f) or "").strip().lower()
+                if v and v not in ("--", "na"):
+                    seen_keys.add(v)
+            if len(cur) >= max_items:
+                break
+        verified_data[key] = cur
+
+    _merge_list("textbooks", 2, 3, ("url", "title"))
+    _merge_list("reference_books", 2, 3, ("url", "title"))
+    _merge_list("ebooks", 2, 3, ("url", "title"))
+    _merge_list("research_papers", 2, 5, ("url", "title"))
+    _merge_list("companies", 2, 6, ("url", "name"))
+    _merge_list("guest_speakers", 2, 4, ("name", "url"))
+    # Always merge technical_competitions so domain-specific + SIH + Kaggle + TIH are all guaranteed
+    _merge_list("technical_competitions", 5, 7, ("url", "name"))
+    # Ensure SIH, Kaggle, and a TIH hub from reg_data are always present even if live list filled 7 slots
+    cur_tc = verified_data.get("technical_competitions") or []
+    for must_kw in ("smart india hackathon", "kaggle", "tih", "ihub", "pravartak", "ai4icps", "ihfc"):
+        if not any(must_kw in f"{x.get('name', '')} {x.get('organized_by', '')}".lower() for x in cur_tc):
+            match_item = next(
+                (c for c in (reg_data.get("technical_competitions") or []) if must_kw in f"{c.get('name', '')} {c.get('organized_by', '')}".lower()),
+                None,
+            )
+            if match_item:
+                cur_tc.append(dict(match_item))
+    verified_data["technical_competitions"] = cur_tc[:8]
+    _merge_list("faculty_top_schools", 2, 4, ("url", "course_name"))
+    _merge_list("certifications", 2, 3, ("url", "course"))
+    _merge_list("refresher_training", 2, 3, ("url", "course"))
+    _merge_list("web_links", 2, 5, ("url", "title"))
+    _merge_list("mooc_courses", 2, 4, ("url", "title"))
+    _merge_list("activity_comparisons", 2, 6, ("evidence_quote", "activity"))
+
+    # Backfill 4.e problem statements aligned with final papers
+    if len(verified_data.get("problem_statements") or []) < 2:
+        cur_ps = list(verified_data.get("problem_statements") or [])
+        seen_ps = {str(x.get("statement") or "").strip().lower() for x in cur_ps if isinstance(x, dict)}
+        for ps in (reg_data.get("problem_statements") or []):
+            st_txt = str(ps.get("statement") or "").strip() if isinstance(ps, dict) else ""
+            if st_txt and st_txt.lower() not in seen_ps:
+                cur_ps.append(dict(ps))
+                seen_ps.add(st_txt.lower())
+        verified_data["problem_statements"] = cur_ps[:5]
+
+    # Backfill 4.k top university courses (>50% preferred, else top-2 Partial match)
+    if not (verified_data.get("top_university_courses") or []):
+        verified_data["top_university_courses"] = list(reg_data.get("top_university_courses") or [])
+    if not (verified_data.get("overlap_audit_table") or []):
+        verified_data["overlap_audit_table"] = list(reg_data.get("overlap_audit_table") or [])
+
+    # Backfill 4.n Best Practices if missing or all benchmark columns are '--'
+    cur_bp = [b for b in (verified_data.get("best_practices") or []) if isinstance(b, dict)]
+    has_real_bp = any(
+        any((row.get(uk) or {}).get("text") not in (None, "", "--") for uk in ("univ_1", "univ_2", "univ_3"))
+        for row in cur_bp
+    )
+    if not has_real_bp and reg_data.get("best_practices"):
+        verified_data["best_practices"] = list(reg_data["best_practices"])
+
+    # Always recompute 4.j Module Best Resources deterministically from chosen 4.a-4.d
+    verified_data["module_best_resources"] = compute_module_best_resources(
+        modules,
+        verified_data.get("textbooks") or [],
+        verified_data.get("reference_books") or [],
+        verified_data.get("ebooks") or [],
+        verified_data.get("research_papers") or [],
+    )
+    verified_data["_domain_tags"] = reg_data.get("domain_tags") or verified_data.get("_domain_tags") or []
+    return verified_data
+
+
 def get_or_create_verified_context(
     course_id: str,
     context: Dict[str, Any],
@@ -907,29 +1024,92 @@ def get_or_create_verified_context(
             if expires_at_str:
                 try:
                     exp_dt = datetime.fromisoformat(expires_at_str)
-                    if datetime.now(timezone.utc) < exp_dt:
+                    # Only reuse cache directly if core Section 4 / 10.A lists are reasonably populated
+                    has_pending = bool(cached_data.get("_pending_verification"))
+                    core_empty = any(
+                        not (cached_data.get(k) or [])
+                        for k in ("companies", "technical_competitions", "certifications", "refresher_training", "mooc_courses", "web_links", "activity_comparisons")
+                    )
+                    if datetime.now(timezone.utc) < exp_dt and not has_pending and not core_empty:
                         logger.info("Using cached external verification data for course %s (valid until %s)", course_id, expires_at_str)
                         return cached_data
+                    if datetime.now(timezone.utc) < exp_dt and not has_pending:
+                        # Heal partial/older cache deterministically from curated registry without slow live scrapes
+                        from app.services.resource_registry import resolve_registry_resources_for_course
+                        can_mods_c = context.get("modules") or context.get("canonical_modules") or []
+                        reg_c = resolve_registry_resources_for_course(
+                            course_name=course_name or course_code,
+                            course_code=course_code,
+                            modules=can_mods_c,
+                            allow_network=False,
+                            allow_llm=False,
+                        )
+                        healed = _merge_registry_into_verified(dict(cached_data), reg_c, can_mods_c)
+                        return healed
                 except Exception:
                     pass
 
     if not allow_network and not force_refresh:
-        warm_verified_context_async(course_id, context)
-        return {
-            "_pending_verification": True,
-            "audit_trail": [
-                {
-                    "section": "all",
-                    "entity": "External Resource Verifier",
-                    "url": "",
-                    "status": "pending",
-                    "name_found": "no",
-                    "source": "app_pipeline",
-                    "kept": False,
-                    "reason": "Verification queued in background (allow_network=False during fast read); run verification/regenerate if live sources are not yet populated.",
-                }
-            ],
+        from app.services.resource_registry import resolve_registry_resources_for_course
+
+        can_mods_off = context.get("modules") or context.get("canonical_modules") or []
+        reg_off = resolve_registry_resources_for_course(
+            course_name=course_name or course_code,
+            course_code=course_code,
+            modules=can_mods_off,
+            allow_network=False,
+            allow_llm=False,
+        )
+        prereqs_off = context.get("prerequisites") or get_verified_prerequisites(context)
+        scenarios_off = context.get("real_life_scenarios") or get_verified_real_life_scenarios(context, allow_llm=False)
+        parsed_off = context.get("parsed_syllabus") or {}
+        raw_tbs_off = context.get("textbooks") or parsed_off.get("textbooks") or []
+        raw_refs_off = parsed_off.get("references") or context.get("reference_books") or context.get("references") or []
+        raw_ebs_off = context.get("ebooks") or context.get("e_books") or []
+
+        offline_ctx: Dict[str, Any] = {
+            "_expires_at": (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat(),
+            "_is_ml": is_ml,
+            "_registry_only": True,
+            "_domain_tags": reg_off.get("domain_tags") or [],
+            "verified_at": datetime.now(timezone.utc).isoformat(),
+            "textbooks": list(raw_tbs_off),
+            "research_papers": list(context.get("research_papers") or []),
+            "problem_statements": list(context.get("problem_statements") or []),
+            "reference_books": list(raw_refs_off),
+            "ebooks": list(raw_ebs_off),
+            "companies": [],
+            "guest_speakers": [],
+            "technical_competitions": [],
+            "faculty_top_schools": [],
+            "top_university_courses": [],
+            "overlap_audit_table": [],
+            "module_best_resources": [],
+            "certifications": [],
+            "refresher_training": [],
+            "best_practices": [],
+            "web_links": [],
+            "mooc_courses": [],
+            "activity_comparisons": [],
+            "activity_comparison_logs": [],
+            "prerequisites": prereqs_off,
+            "future_courses": context.get("future_courses") or [],
+            "real_life_scenarios": scenarios_off,
+            "audit_trail": list(reg_off.get("logs") or []) + [{
+                "section": "all",
+                "entity": "Curated Resource Registry",
+                "url": "",
+                "status": "registry_fallback",
+                "name_found": "yes",
+                "source": "resource_registry",
+                "kept": True,
+                "reason": f"Offline/fast read populated from curated domain registry (tags={reg_off.get('domain_tags')})",
+            }],
         }
+        offline_ctx = _merge_registry_into_verified(offline_ctx, reg_off, can_mods_off)
+        if os.environ.get("COURSECRAFT_TESTING") != "1":
+            warm_verified_context_async(course_id, context)
+        return offline_ctx
 
     # Fast deterministic path for automated test suites (course-agnostic — zero hardcoded ML lists)
     if os.environ.get("TESTING") == "1" and not force_refresh:
@@ -1213,21 +1393,27 @@ def get_or_create_verified_context(
             "reason": "No external verification candidates matched" if allow_network else "Network verification disabled",
         })
 
-    # 9. Prerequisites & 2-sentence course/module-specific Scenarios + 4.j Module Best Resources
+    # 9. Prerequisites & 2-sentence course/module-specific Scenarios + Merge Curated Registry Guarantees
     prereqs = context.get("prerequisites") or get_verified_prerequisites(context)
     scenarios = get_verified_real_life_scenarios(context, allow_llm=allow_llm and allow_network)
-    mod_best_res = compute_module_best_resources(
-        can_mods,
-        verified_tbs or raw_tbs,
-        verified_refs or raw_refs,
-        verified_ebs or raw_ebs,
-        papers,
+
+    from app.services.resource_registry import resolve_registry_resources_for_course
+    reg_data = resolve_registry_resources_for_course(
+        course_name=course_name or course_code,
+        course_code=course_code,
+        modules=can_mods,
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+        fetch_fn=fetch_url,
     )
+    if reg_data.get("logs"):
+        all_audits.extend(reg_data["logs"])
 
     expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
     verified_data = {
         "_expires_at": expires_at,
         "_is_ml": is_ml,
+        "_domain_tags": reg_data.get("domain_tags") or [],
         "verified_at": datetime.now(timezone.utc).isoformat(),
         "textbooks": verified_tbs or raw_tbs,
         "research_papers": papers,
@@ -1240,7 +1426,7 @@ def get_or_create_verified_context(
         "faculty_top_schools": sec4.get("faculty_top_schools") or [],
         "top_university_courses": sec4.get("top_university_courses") or [],
         "overlap_audit_table": sec4.get("overlap_audit_table") or [],
-        "module_best_resources": mod_best_res,
+        "module_best_resources": [],
         "certifications": sec4.get("certifications") or [],
         "refresher_training": sec4.get("refresher_training") or [],
         "best_practices": sec4.get("best_practices") or [],
@@ -1253,6 +1439,7 @@ def get_or_create_verified_context(
         "real_life_scenarios": scenarios,
         "audit_trail": all_audits,
     }
+    verified_data = _merge_registry_into_verified(verified_data, reg_data, can_mods)
 
     # Save to file
     try:

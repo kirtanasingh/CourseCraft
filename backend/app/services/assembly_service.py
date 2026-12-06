@@ -70,7 +70,11 @@ def build_context_from_db(
         if value is None:
             continue
         doc_type = getattr(section, "document_type", None) or "aap"
-        if doc_type == "aap" and getattr(section, "faculty_override", False):
+        if doc_type == "aap" and (
+            getattr(section, "faculty_override", False)
+            or getattr(section, "updated_at", None) is not None
+            or getattr(section, "status", None) in ("faculty_edited", "approved")
+        ):
             aap_override_keys.add(section.section_key)
 
         # Sections of the other documents (handbook, detailed syllabus, ...) share
@@ -152,6 +156,7 @@ def build_context_from_db(
         verified_data = get_or_create_verified_context(
             c_id,
             ctx,
+            db_session=db,
             allow_network=allow_external_network,
         )
         if verified_data:

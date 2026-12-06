@@ -1377,7 +1377,11 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         uc for uc in raw_unis
         if isinstance(uc, dict)
         and is_valid_http_url(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")))
-        and (uc.get("overlap_pct") is None or float(uc.get("overlap_pct", 0)) > 50.0)
+        and (
+            uc.get("overlap_pct") is None
+            or float(uc.get("overlap_pct", 0)) > 50.0
+            or uc.get("is_partial_match") is True
+        )
     ]
     t56 = doc.tables[56]
     target_u56_rows = max(1, len(uni_courses))

@@ -1090,6 +1090,7 @@ def _compute_prefill_data_for_doc(
                 "technical_competitions": context.get("technical_competitions") or [],
                 "faculty_top_schools": context.get("faculty_top_schools") or [],
                 "top_university_courses": context.get("top_university_courses") or [],
+                "module_best_resources": context.get("module_best_resources") or [],
                 "certifications": context.get("certifications") or [],
                 "refresher_training": context.get("refresher_training") or [],
                 "best_practices": context.get("best_practices") or [],
@@ -1183,7 +1184,15 @@ def _refresh_stale_doc_sections_if_needed(
                 recompute_keys.add("section_10_activity_comparison")
         s4 = existing_dict.get("section_4_resources")
         if s4 and not getattr(s4, "faculty_override", False) and isinstance(s4.content, dict):
-            if any(not (s4.content.get(bk) or []) for bk in ("textbooks", "companies", "web_links", "mooc_courses", "top_university_courses")):
+            if any(
+                not (s4.content.get(bk) or [])
+                for bk in (
+                    "textbooks", "reference_books", "ebooks", "research_papers", "problem_statements",
+                    "companies", "guest_speakers", "technical_competitions", "faculty_top_schools",
+                    "top_university_courses", "module_best_resources", "certifications",
+                    "refresher_training", "best_practices", "web_links", "mooc_courses",
+                )
+            ):
                 recompute_keys.add("section_4_resources")
         cf = existing_dict.get("course_foundations")
         if cf and not getattr(cf, "faculty_override", False) and isinstance(cf.content, dict):
