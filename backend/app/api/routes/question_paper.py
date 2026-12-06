@@ -1689,6 +1689,45 @@ def finalize_question_paper(
     paper.audit_data = audit_data
     db.commit()
 
+    # Keep cached Review Hub Audit/QP sections synchronized with the finalized paper without heavy context rebuild
+    from app.models.aap_section import AAPSection
+    from app.services.document_prefill_service import prefill_audit_sections
+
+    audit_secs = (
+        db.query(AAPSection)
+        .filter(
+            AAPSection.course_id == course.id,
+            AAPSection.document_type.in_(("audit", "question_paper", "aap")),
+        )
+        .all()
+    )
+    if any(s.document_type in ("audit", "question_paper") for s in audit_secs):
+        aap_by_key = {s.section_key: s.content for s in audit_secs if (s.document_type or "aap") == "aap"}
+        mods = (aap_by_key.get("modules") or []) if isinstance(aap_by_key.get("modules"), list) else []
+        cos = (aap_by_key.get("course_outcomes") or []) if isinstance(aap_by_key.get("course_outcomes"), list) else []
+        light_ctx = {"modules": mods, "course_outcomes": cos}
+        fresh_audit = prefill_audit_sections(course, light_ctx, paper=paper, db=db)
+        p_details = (paper.structure_settings or {}).get("paper_details") or {}
+        for sec in audit_secs:
+            if sec.document_type == "audit" and sec.section_key in fresh_audit:
+                sec.content = fresh_audit[sec.section_key]
+            elif sec.document_type == "question_paper":
+                if sec.section_key == "questions" and paper.questions:
+                    sec.content = paper.questions
+                elif sec.section_key == "blueprint" and isinstance(sec.content, dict):
+                    bp = dict(sec.content)
+                    bp["target_marks"] = paper.total_marks or bp.get("target_marks") or 20
+                    sec.content = bp
+                elif sec.section_key == "header_details" and isinstance(sec.content, dict):
+                    hd = dict(sec.content)
+                    hd["max_marks"] = paper.total_marks or hd.get("max_marks") or 20
+                    if p_details.get("exam_name") or paper.exam_type:
+                        hd["exam_name"] = p_details.get("exam_name") or paper.exam_type
+                    if p_details.get("duration") or paper.duration:
+                        hd["duration"] = p_details.get("duration") or paper.duration
+                    sec.content = hd
+        db.commit()
+
     return {
         "status": "finalized",
         "paper_id": str(paper.id),

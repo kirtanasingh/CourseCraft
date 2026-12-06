@@ -66,13 +66,28 @@ _PIPE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$"
 
 
 def _try_parse_pipe_table(lines: List[str], start: int) -> Optional[Tuple[Dict[str, Any], int]]:
-    """Parses consecutive markdown pipe lines '| col1 | col2 |' starting at start."""
+    """Parses consecutive markdown/unbordered pipe lines ('| c1 | c2 |' or 'c1 | c2') starting at start."""
     if start >= len(lines) or "|" not in lines[start]:
         return None
+    first = lines[start].strip()
+    if "|" not in first or len([c for c in first.strip("|").split("|")]) < 2:
+        return None
+    expected_cols = len(first.strip("|").split("|"))
+    has_outer_pipes = first.startswith("|")
     pipe_lines: List[str] = []
     idx = start
-    while idx < len(lines) and lines[idx].strip().startswith("|") and "|" in lines[idx].strip()[1:]:
-        pipe_lines.append(lines[idx].strip())
+    while idx < len(lines):
+        ln = lines[idx].strip()
+        if not ln or "|" not in ln:
+            break
+        parts = ln.strip("|").split("|")
+        if len(parts) < 2:
+            break
+        if not has_outer_pipes and not ln.startswith("|") and not _PIPE_SEP_RE.match(ln):
+            # Require consistent column count for unbordered pipe rows to avoid prose false positives
+            if abs(len(parts) - expected_cols) > 0:
+                break
+        pipe_lines.append(ln)
         idx += 1
     if len(pipe_lines) < 2:
         return None
@@ -296,12 +311,15 @@ def _try_parse_subpart_line(line: str) -> Optional[Dict[str, Any]]:
         marks = marks or tail_match.group(1) or tail_match.group(2)
         body = _TRAILING_MARKS_RE.sub("", body).strip()
 
-    body = _collapse_spaces(body)
+    body = re.sub(r"^[:.\-]\s*", "", _collapse_spaces(body))
+    marks = str(marks or "").strip()
+    if marks == "0":
+        marks = ""
     return {
         "type": "subpart",
         "label": f"({letter})",
         "text": body,
-        "marks": str(marks or "").strip(),
+        "marks": marks,
     }
 
 
@@ -430,9 +448,72 @@ def parse_question_text_to_blocks(text: str) -> List[Dict[str, Any]]:
     return blocks or [{"type": "paragraph", "text": _collapse_spaces(raw)}]
 
 
+_META_RUBRIC_RE = re.compile(
+    r"^\s*(?:the question requires|this question requires|the student must|students must|"
+    r"the student is expected|the engineer should first|to answer this|model solution|"
+    r"solution outline|marking scheme)\b",
+    re.IGNORECASE,
+)
+
+
+def _should_fallback_to_plain_text(cleaned: List[Dict[str, Any]], q_text: str) -> bool:
+    """Detects defective LLM block arrays (duplicate subparts, rubric meta-text, dropped stems)."""
+    if not q_text:
+        return False
+
+    seen_subparts = set()
+    block_texts: List[str] = []
+    has_table = False
+
+    for blk in cleaned:
+        btype = str(blk.get("type") or "").lower()
+        if btype == "table":
+            has_table = True
+            headers = [str(h) for h in (blk.get("headers") or [])]
+            rows = blk.get("rows") or []
+            block_texts.append(" ".join(headers + [str(c) for r in rows for c in r]))
+        elif btype == "list":
+            block_texts.extend(str(it) for it in (blk.get("items") or []))
+        elif btype == "subpart":
+            lbl = str(blk.get("label") or "").strip().lower()
+            if lbl in seen_subparts:
+                return True
+            seen_subparts.add(lbl)
+            block_texts.append(str(blk.get("text") or ""))
+        else:
+            txt = str(blk.get("text") or "")
+            if _META_RUBRIC_RE.match(txt) and not _META_RUBRIC_RE.search(q_text):
+                return True
+            if txt.count("|") >= 4 and "\n" in q_text and q_text.count("|") >= 4:
+                return True
+            block_texts.append(txt)
+
+    combined = " ".join(block_texts).strip()
+    q_low = q_text.lower()
+    comb_low = combined.lower()
+
+    if len(q_text) >= 80:
+        # Check whether the opening scenario/stem words were dropped from blocks
+        lead_words = [w for w in re.findall(r"[a-z0-9]{3,}", q_low[:160])][:6]
+        if len(lead_words) >= 4:
+            hits = sum(1 for w in lead_words if w in comb_low)
+            if hits < 2 and not has_table:
+                return True
+        # Check severe truncation when text subparts were collapsed into a short summary
+        if not has_table and len(combined) < 0.52 * len(q_text):
+            return True
+
+    # If raw text clearly contains "(a)" / "(b)" subparts or "Part (a)" that were omitted
+    if re.search(r"(?:^|\n)\s*(?:Part\s+)?\(\s*[ab]\s*\)", q_text, re.IGNORECASE) and not seen_subparts:
+        return True
+
+    return False
+
+
 def normalize_question_blocks(q_or_text: Union[Dict[str, Any], str]) -> List[Dict[str, Any]]:
     """Returns normalized render blocks for either a Question dict (with optional 'blocks') or plain text."""
     if isinstance(q_or_text, dict):
+        q_text = str(q_or_text.get("question_text") or q_or_text.get("text") or "").strip()
         raw_blocks = q_or_text.get("blocks")
         if isinstance(raw_blocks, list) and raw_blocks:
             cleaned: List[Dict[str, Any]] = []
@@ -468,6 +549,8 @@ def normalize_question_blocks(q_or_text: Union[Dict[str, Any], str]) -> List[Dic
                         label = f"({label.strip('() ')})"
                     body = _collapse_spaces(str(blk.get("text") or ""))
                     marks = _collapse_spaces(str(blk.get("marks") or ""))
+                    if marks == "0":
+                        marks = ""
                     if body:
                         cleaned.append({"type": "subpart", "label": label, "text": body, "marks": marks})
                 elif btype == "formula":
@@ -480,9 +563,9 @@ def normalize_question_blocks(q_or_text: Union[Dict[str, Any], str]) -> List[Dic
                         # Check if a single paragraph block actually holds subparts or text tables
                         parsed_sub = parse_question_text_to_blocks(ptxt)
                         cleaned.extend(parsed_sub)
-            if cleaned:
+            if cleaned and not _should_fallback_to_plain_text(cleaned, q_text):
                 return cleaned
-        return parse_question_text_to_blocks(str(q_or_text.get("question_text") or q_or_text.get("text") or ""))
+        return parse_question_text_to_blocks(q_text)
     return parse_question_text_to_blocks(str(q_or_text or ""))
 
 

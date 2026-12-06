@@ -418,7 +418,8 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
         if not used_cos and used_co_keys:
             used_cos = [{"code": k, "description": f"Course Outcome {k}"} for k in sorted(used_co_keys)]
 
-        # 2. Module weights from studio weightage step & actual marks
+        # 2. Module weights: prefer live audit_data from finalized paper, else compute from studio config
+        aud_saved = dict(approved_paper.audit_data or {})
         mod_actual: dict[str, float] = {}
         for q in raw_questions:
             m = str(q.get("module_no") or q.get("unit") or "1")
@@ -426,8 +427,10 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
         sum_actual = sum(mod_actual.values()) or float(total_marks)
 
         modules_cfg = struct.get("modules_config") or struct.get("weightage_config") or []
-        module_weights = []
-        if modules_cfg:
+        if aud_saved.get("module_weights"):
+            module_weights = aud_saved["module_weights"]
+        elif modules_cfg:
+            module_weights = []
             for m_idx, mc in enumerate(modules_cfg, 1):
                 m_num = str(mc.get("module_no") or m_idx)
                 actual = mod_actual.get(m_num, 0.0)
@@ -442,6 +445,7 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
                     "actual_marks": actual,
                 })
         else:
+            module_weights = []
             for m_num in range(1, 7):
                 m_str = str(m_num)
                 actual = mod_actual.get(m_str, 0.0)
@@ -454,16 +458,19 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
                     "actual_marks": actual,
                 })
 
-        # 3. Bloom weights from question levels
-        bloom_marks: dict[str, float] = {}
-        for q in raw_questions:
-            b = str(q.get("bloom_level") or "").strip().lower()
-            bloom_marks[b] = bloom_marks.get(b, 0.0) + float(q.get("marks") or 0.0)
-        bloom_weights = {}
-        for b_key in ["remember", "understand", "apply", "analyze", "evaluate", "create"]:
-            act = bloom_marks.get(b_key, 0.0)
-            pct = round((act / sum_actual) * 100.0, 1) if act > 0 else 0.0
-            bloom_weights[b_key] = {"pct": pct, "marks": act}
+        # 3. Bloom weights from saved live audit_data or question levels
+        if aud_saved.get("bloom_weights"):
+            bloom_weights = aud_saved["bloom_weights"]
+        else:
+            bloom_marks: dict[str, float] = {}
+            for q in raw_questions:
+                b = str(q.get("bloom_level") or "").strip().lower()
+                bloom_marks[b] = bloom_marks.get(b, 0.0) + float(q.get("marks") or 0.0)
+            bloom_weights = {}
+            for b_key in ["remember", "understand", "apply", "analyze", "evaluate", "create"]:
+                act = bloom_marks.get(b_key, 0.0)
+                pct = round((act / sum_actual) * 100.0, 1) if act > 0 else 0.0
+                bloom_weights[b_key] = {"pct": pct, "marks": act}
 
         # 4. 30/40/30 category counts
         cat_counts = {"assign": 0.0, "other": 0.0, "gate": 0.0}
@@ -569,7 +576,7 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
             for q in raw_questions:
                 m = str(q.get("module_no") or q.get("unit") or "1")
                 mod_actual[m] = mod_actual.get(m, 0.0) + float(q.get("marks") or 0.0)
-            sum_actual = sum(mod_actual.values()) or 35.0
+            sum_actual = sum(mod_actual.values()) or 20.0
             module_weights = []
             for m_num in range(1, 7):
                 m_str = str(m_num)
@@ -614,7 +621,7 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
             hd_sec = qp_secs.get("header_details")
             hd_content = hd_sec if isinstance(hd_sec, dict) else (hd_sec.content if hasattr(hd_sec, "content") else {})
 
-            total_marks = hd_content.get("max_marks") or bp_content.get("target_marks") or 35
+            total_marks = hd_content.get("max_marks") or bp_content.get("target_marks") or 20
             exam_type = hd_content.get("exam_name") or "Mid Semester Examination"
             duration = hd_content.get("duration") or "1 Hour"
 

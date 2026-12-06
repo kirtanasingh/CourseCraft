@@ -86,7 +86,19 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Union[Path, io.
     # Part A1: Module Weightage (Table 0)
     # ==========================================
     t0 = doc.tables[0]
-    module_weights = aud_secs.get("part_a1_weightage_table") or audit_data.get("module_weights", [])
+    live_mw = audit_data.get("module_weights") or []
+    sec_mw = aud_secs.get("part_a1_weightage_table") or []
+    sec_mw_equiv = sum(float(item.get("equiv_marks", 0) or 0) for item in sec_mw) if isinstance(sec_mw, list) else 0.0
+    use_live_mw = bool(
+        has_approved_paper
+        and live_mw
+        and (
+            not sec_mw
+            or (total_paper_marks and abs(sec_mw_equiv - total_paper_marks) > 1.5)
+            or all(float(item.get("actual_marks", 0) or 0) == 0 for item in sec_mw)
+        )
+    )
+    module_weights = live_mw if use_live_mw else (sec_mw or live_mw)
     if has_approved_paper and not module_weights and question_rows:
         mod_actual = {}
         for q in question_rows:
@@ -148,10 +160,19 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Union[Path, io.
     # Row 8 is Total row (always explicitly overwrite)
     if len(t0.rows) > 8:
         if has_approved_paper and (tot_aap_pct or tot_mse_pct or tot_actual_marks):
-            set_cell_text(t0.rows[8].cells[1], f"{tot_aap_pct:g}%" if tot_aap_pct else "")
-            set_cell_text(t0.rows[8].cells[2], f"{tot_mse_pct:g}%" if tot_mse_pct else "")
-            set_cell_text(t0.rows[8].cells[3], f"{tot_equiv_marks:g}" if tot_equiv_marks else "")
-            set_cell_text(t0.rows[8].cells[4], f"{tot_actual_marks:g}" if tot_actual_marks else "")
+            disp_mod_equiv = round(tot_equiv_marks, 2)
+            if total_paper_marks and abs(disp_mod_equiv - total_paper_marks) <= 0.1:
+                disp_mod_equiv = total_paper_marks
+            mse_pct_disp = f"{round(tot_mse_pct, 1):g}%" if tot_mse_pct else ""
+            equiv_disp = f"{disp_mod_equiv:g}" if disp_mod_equiv else ""
+            set_cell_text(t0.rows[8].cells[1], f"{round(tot_aap_pct, 1):g}%" if tot_aap_pct else "")
+            if t0.rows[8].cells[2]._tc is t0.rows[8].cells[3]._tc:
+                merged_val = f"{mse_pct_disp} / {equiv_disp} Marks" if (mse_pct_disp and equiv_disp) else (equiv_disp or mse_pct_disp)
+                set_cell_text(t0.rows[8].cells[2], merged_val)
+            else:
+                set_cell_text(t0.rows[8].cells[2], mse_pct_disp)
+                set_cell_text(t0.rows[8].cells[3], equiv_disp)
+            set_cell_text(t0.rows[8].cells[4], f"{round(tot_actual_marks, 2):g}" if tot_actual_marks else "")
         else:
             set_cell_text(t0.rows[8].cells[1], "")
             set_cell_text(t0.rows[8].cells[2], "")
@@ -200,7 +221,22 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Union[Path, io.
     tot_bloom_equiv = 0.0
     tot_bloom_actual = 0.0
 
-    if has_approved_paper and "part_a2_blooms_table" in aud_secs and isinstance(aud_secs["part_a2_blooms_table"], list):
+    sec_bw = aud_secs.get("part_a2_blooms_table") if isinstance(aud_secs.get("part_a2_blooms_table"), list) else []
+    sec_bw_equiv = sum(float(item.get("equiv_marks", 0) or 0) for item in sec_bw) if sec_bw else 0.0
+    use_sec_bw = bool(
+        has_approved_paper
+        and sec_bw
+        and not (
+            bloom_weights
+            and (
+                not total_paper_marks
+                or abs(sec_bw_equiv - total_paper_marks) > 1.5
+                or any(float(v.get("marks", 0) or 0) > 0 for v in bloom_weights.values() if isinstance(v, dict))
+            )
+        )
+    )
+
+    if use_sec_bw:
         for col_idx, item in enumerate(aud_secs["part_a2_blooms_table"][:6], start=1):
             if col_idx < len(t1.rows[1].cells):
                 pct = float(item.get("target_pct", 0) or 0)
@@ -241,9 +277,12 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Union[Path, io.
     tot_col = 7
     if tot_col < len(t1.rows[1].cells):
         if has_approved_paper and (tot_bloom_pct or tot_bloom_actual):
-            set_cell_text(t1.rows[1].cells[tot_col], f"{tot_bloom_pct:g}%" if tot_bloom_pct else "")
-            set_cell_text(t1.rows[2].cells[tot_col], f"{tot_bloom_equiv:g}" if tot_bloom_equiv else "")
-            set_cell_text(t1.rows[3].cells[tot_col], f"{tot_bloom_actual:g}" if tot_bloom_actual else "")
+            disp_equiv = round(tot_bloom_equiv, 2)
+            if total_paper_marks and abs(disp_equiv - total_paper_marks) <= 0.1:
+                disp_equiv = total_paper_marks
+            set_cell_text(t1.rows[1].cells[tot_col], f"{round(tot_bloom_pct, 1):g}%" if tot_bloom_pct else "")
+            set_cell_text(t1.rows[2].cells[tot_col], f"{disp_equiv:g}" if disp_equiv else "")
+            set_cell_text(t1.rows[3].cells[tot_col], f"{round(tot_bloom_actual, 2):g}" if tot_bloom_actual else "")
         else:
             set_cell_text(t1.rows[1].cells[tot_col], "")
             set_cell_text(t1.rows[2].cells[tot_col], "")

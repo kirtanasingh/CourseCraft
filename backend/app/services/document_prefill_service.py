@@ -751,7 +751,7 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
     c_code = course.course_code or ""
     modules = context.get("modules") or (context.get("parsed_syllabus") or {}).get("modules") or []
     cos = context.get("course_outcomes") or []
-    tot_marks = float(paper.total_marks if paper and paper.total_marks else 35.0)
+    tot_marks = float(paper.total_marks if paper and paper.total_marks else 20.0)
 
     # If paper has audit_data, extract from it
     paper_audit = paper.audit_data if paper and paper.audit_data else {}
@@ -763,9 +763,12 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
     for m_num in range(1, 7):
         mw = next((w for w in mod_weights if str(w.get("module_no")) == str(m_num)), None)
         m_title = modules[m_num - 1].get("title") if (m_num - 1) < len(modules) else f"Module {m_num}"
-        aap_pct = float(mw.get("aap_pct", 16.6)) if mw else round(100.0 / 6, 1)
-        mse_pct = float(mw.get("mse_pct", 16.6)) if mw else round(100.0 / 6, 1)
-        equiv = round((mse_pct / 100.0) * tot_marks, 2)
+        aap_pct = float(mw.get("aap_pct", 0.0)) if mw else round(100.0 / 6, 1)
+        mse_pct = float(mw.get("mse_pct", 0.0)) if mw else round(100.0 / 6, 1)
+        if mw and "equiv_marks" in mw:
+            equiv = float(mw.get("equiv_marks") or 0.0)
+        else:
+            equiv = round((mse_pct / 100.0) * tot_marks, 2)
         actual = float(mw.get("actual_marks", equiv)) if mw else equiv
         part_a1.append({
             "module_no": m_num,
@@ -779,14 +782,23 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
     # 2. Part A2: Bloom's Taxonomy Table
     bloom_keys = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
     bloom_targets = [10.0, 30.0, 30.0, 20.0, 10.0, 0.0]
+    paper_bloom = paper_audit.get("bloom_weights") if isinstance(paper_audit.get("bloom_weights"), dict) else {}
     part_a2 = []
     for b_key, b_tgt in zip(bloom_keys, bloom_targets):
-        equiv = round((b_tgt / 100.0) * tot_marks, 2)
+        bw = paper_bloom.get(b_key) if isinstance(paper_bloom.get(b_key), dict) else None
+        if bw is not None:
+            pct = float(bw.get("pct") or 0.0)
+            equiv = float(bw.get("equiv_marks") if bw.get("equiv_marks") is not None else round((pct / 100.0) * tot_marks, 2))
+            actual = float(bw.get("marks") if bw.get("marks") is not None else equiv)
+        else:
+            pct = b_tgt
+            equiv = round((b_tgt / 100.0) * tot_marks, 2)
+            actual = equiv
         part_a2.append({
             "blooms_level": b_key.capitalize(),
-            "target_pct": b_tgt,
+            "target_pct": pct,
             "equiv_marks": equiv,
-            "actual_marks": equiv,
+            "actual_marks": actual,
         })
 
     # 3. Time Required (blank unless faculty entered them)
@@ -813,18 +825,18 @@ def prefill_audit_sections(course: Course, context: Dict[str, Any], paper: Optio
         for q in questions:
             q_num = q.get("question_number", 1)
             choice_rule = q.get("choice_rule", "Attempt any Two (5 Marks Each)")
-            sub_qs = q.get("sub_questions", [])
+            sub_qs = q.get("sub_questions") or [q]
             for sub in sub_qs:
                 part_b_rows.append({
                     "question_number": q_num,
                     "sub_letter": sub.get("sub_letter", "A"),
-                    "unit": str(sub.get("unit") or sub.get("module") or "1"),
+                    "unit": str(sub.get("module_no") or sub.get("unit") or sub.get("module") or "1"),
                     "question_text": sub.get("question_text", ""),
                     "co_mapped": sub.get("co_mapped", "CO1"),
                     "bloom_level": sub.get("bloom_level", "Understand"),
                     "category": sub.get("category", "30% From Assignments"),
                     "marks": sub.get("marks", 5),
-                    "auditor_marks": sub.get("marks", 5),
+                    "auditor_marks": sub.get("auditor_marks", sub.get("marks", 5)),
                     "choice_rule": choice_rule,
                 })
     if not part_b_rows:

@@ -698,16 +698,10 @@ def download_single_document(
                     status_code=400,
                     detail="Question paper not created yet. Create and approve one in Question Paper Studio.",
                 )
-            paper_dict = {
-                "course_name": course.course_name,
-                "course_code": course.course_code or "",
-                "semester": str(course.semester) if course.semester is not None else "",
-                "department": (course.department or course.program) if course else "",
-                "questions": paper.questions if paper else [],
-                "total_marks": paper.total_marks if paper else 20,
-                "course_outcomes": context.get("course_outcomes", []),
-                "is_approved": True,
-            }
+            from app.services.paper_audit_builder import build_paper_payload_from_db
+
+            paper_dict = build_paper_payload_from_db(db, course, paper)
+            paper_dict["is_approved"] = True
             paper_dict["question_paper_sections"] = approved_content
             path_str = generate_question_paper_docx(paper_dict)
         file_path = Path(path_str)
