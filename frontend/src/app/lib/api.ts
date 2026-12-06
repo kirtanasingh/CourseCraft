@@ -150,10 +150,24 @@ export type GenerationJobStatus = {
   current_agent: string | null;
   progress: Record<string, string>;
   error?: string | null;
+  has_degraded?: boolean;
+  degraded_agents?: Record<string, string>;
+  search_quota_exhausted?: boolean;
+  search_banner?: string | null;
+  search_status?: Record<string, any> | null;
   started_at?: string | null;
   completed_at?: string | null;
   elapsed_seconds?: number;
   estimated_remaining_seconds?: number;
+};
+
+export type SearchProviderStatus = {
+  configured: boolean;
+  status: "ok" | "missing" | "exhausted" | "error" | string;
+  quota_exhausted: boolean;
+  calls_cap: number;
+  last_error?: string;
+  message: string;
 };
 
 export type CourseListItem = {
@@ -598,6 +612,21 @@ export const generateApi = {
     }),
   status: (jobId: string) =>
     authorizedRequest<GenerationJobStatus>(`/api/generate/status/${jobId}`, {
+      method: "GET",
+    }),
+  retryResearch: (courseId: string) =>
+    authorizedRequest<{
+      status: string;
+      progress: Record<string, string>;
+      degraded_agents: Record<string, string>;
+      has_degraded: boolean;
+      search_banner: string;
+      search_status: Record<string, any>;
+    }>(`/api/generate/${encodeURIComponent(courseId)}/retry-research`, {
+      method: "POST",
+    }),
+  searchStatus: () =>
+    authorizedRequest<SearchProviderStatus>("/api/generate/search-status", {
       method: "GET",
     }),
 };

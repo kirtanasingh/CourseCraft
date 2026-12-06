@@ -88,6 +88,9 @@ def reset_agent_metrics() -> dict[str, Any]:
         "total_tokens": 0,
         "search_calls": 0,
         "search_ms": 0.0,
+        "search_degraded": False,
+        "search_reason": "",
+        "search_provider": "",
         "errors": [],
     }
     _thread_metrics.data = metrics
@@ -401,17 +404,17 @@ class BaseAgent(ABC):
             f"LLM call failed after {max_retries + 1} attempts: {last_error}\nRaw model response:\n{raw_snippet or '(None)'}",
         )
 
-    def call_search(self, query: str, max_results: int = 5) -> list[dict[str, Any]]:
-        client = _get_tavily_client()
-        if client is None:
-            raise AgentError(self.name, "TAVILY_API_KEY not configured")
-        try:
-            t0 = time.perf_counter()
-            results = client.search(query=query, max_results=max_results)
-            ms = (time.perf_counter() - t0) * 1000.0
-            m = get_agent_metrics()
-            m["search_calls"] += 1
-            m["search_ms"] += ms
-            return results.get("results", [])
-        except Exception as e:
-            raise AgentError(self.name, f"Tavily search failed: {e}")
+    def call_search(self, query: str, max_results: int = 5, *, category: str = "general") -> list[dict[str, Any]]:
+        from app.services.search_service import search_web
+
+        t0 = time.perf_counter()
+        sr = search_web(query, max_results=max_results, category=category)
+        ms = (time.perf_counter() - t0) * 1000.0
+        m = get_agent_metrics()
+        m["search_calls"] += 1
+        m["search_ms"] += ms
+        m["search_provider"] = sr.provider
+        if sr.degraded:
+            m["search_degraded"] = True
+            m["search_reason"] = sr.reason
+        return sr.results

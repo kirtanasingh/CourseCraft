@@ -11,6 +11,7 @@ Runs with LIVE network ON (`allow_network=True`, `allow_llm=True`), prints:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -23,6 +24,9 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 load_dotenv(BACKEND / ".env")
+os.environ.setdefault("COURSECRAFT_QA", "1")
+if "--live-tavily" in sys.argv:
+    os.environ["ALLOW_LIVE_TAVILY"] = "1"
 
 import logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")

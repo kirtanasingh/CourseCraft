@@ -1,13 +1,13 @@
 import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
-  Lock, Eye, EyeOff, ChevronDown, Clock, Globe, Moon, Sun, Check, AlertCircle, CheckCircle2,
+  Lock, Eye, EyeOff, ChevronDown, Clock, Globe, Moon, Sun, Check, AlertCircle, CheckCircle2, AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
-import { authApi } from "../lib/api";
+import { authApi, generateApi, type SearchProviderStatus } from "../lib/api";
 import {
   formatTimeRange,
   getDisplayName,
@@ -57,6 +57,11 @@ export function SettingsScreen() {
   const [pwErrors, setPwErrors] = useState<{ oldPw?: string; newPw?: string; confirmPw?: string; general?: string }>({});
   const [pwSubmitting, setPwSubmitting] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [searchProvider, setSearchProvider] = useState<SearchProviderStatus | null>(null);
+
+  useEffect(() => {
+    generateApi.searchStatus().then(setSearchProvider).catch(() => {});
+  }, []);
 
   const [form, setForm] = useState({
     fullName:      getDisplayName(user),
@@ -585,6 +590,52 @@ export function SettingsScreen() {
 
               {/* APPEARANCE */}
               <h2 className="font-medium mb-5" style={{ color: T.textPrimary, fontSize: 16 }}>Appearance</h2>
+
+              {/* RESEARCH SEARCH SERVICE STATUS */}
+              {searchProvider && (
+                <div
+                  className="mb-6 p-4 rounded-xl border flex items-start gap-3"
+                  style={{
+                    background:
+                      searchProvider.status === "ok"
+                        ? T.status.success.bg
+                        : T.status.warning.bg,
+                    borderColor:
+                      searchProvider.status === "ok"
+                        ? T.status.success.border
+                        : T.status.warning.border,
+                  }}
+                >
+                  {searchProvider.status === "ok" ? (
+                    <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" style={{ color: T.status.success.text }} />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: T.status.warning.text }} />
+                  )}
+                  <div className="min-w-0">
+                    <p
+                      className="text-sm font-semibold"
+                      style={{
+                        color:
+                          searchProvider.status === "ok"
+                            ? T.status.success.text
+                            : T.status.warning.text,
+                      }}
+                    >
+                      Research Web Search (Tavily .env):{" "}
+                      {searchProvider.status === "ok"
+                        ? "Active"
+                        : searchProvider.status === "exhausted"
+                        ? "Quota Exhausted — Using Free Fallbacks"
+                        : searchProvider.status === "missing"
+                        ? "Not Configured in .env — Using Free Fallbacks"
+                        : "Unavailable — Using Free Fallbacks"}
+                    </p>
+                    <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
+                      {searchProvider.message}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Theme cards */}
               <div className="flex gap-4 mb-8">

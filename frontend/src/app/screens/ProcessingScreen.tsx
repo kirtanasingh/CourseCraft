@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { AlertCircle, ArrowRight, Brain, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowRight, Brain, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { StatusBadge } from "../components/ThemeComponents";
 import { useTheme } from "../context/ThemeContext";
@@ -11,7 +12,7 @@ const POLL_MS = 1500;
 function countByStatus(progress: Record<string, string>, want: string): number {
   return Object.values(progress).filter((v) => {
     if (want === "complete") {
-      return v === "complete" || v.startsWith("skipped");
+      return v === "complete" || v.startsWith("skipped") || v.startsWith("degraded");
     }
     return v === want || v.startsWith(`${want}:`);
   }).length;
@@ -26,8 +27,39 @@ export function ProcessingScreen() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<GenerationJobStatus | null>(null);
   const [starting, setStarting] = useState(true);
+  const [retryingResearch, setRetryingResearch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
+
+  const handleRetryResearch = async () => {
+    if (!courseId) return;
+    setRetryingResearch(true);
+    try {
+      const res = await generateApi.retryResearch(courseId);
+      setJob((prev) =>
+        prev
+          ? {
+              ...prev,
+              progress: { ...prev.progress, ...res.progress },
+              has_degraded: res.has_degraded,
+              degraded_agents: res.degraded_agents,
+              search_banner: res.search_banner,
+              search_quota_exhausted: Boolean(res.search_status?.quota_exhausted),
+              search_status: res.search_status,
+            }
+          : prev
+      );
+      if (res.has_degraded) {
+        toast.warning("Search still degraded — free fallback sources kept.");
+      } else {
+        toast.success("Layer 3 research agents updated cleanly.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not retry research");
+    } finally {
+      setRetryingResearch(false);
+    }
+  };
 
   // Start (or resume) the job once, on mount. Never auto-navigates away.
   useEffect(() => {
@@ -102,12 +134,14 @@ export function ProcessingScreen() {
 
   const totalAgents = 17;
   const completed = job ? countByStatus(job.progress, "complete") : 0;
+  const degradedCount = job ? countByStatus(job.progress, "degraded") : 0;
   const failed = job ? countByStatus(job.progress, "failed") : 0;
   const percent = job ? Math.round((completed / totalAgents) * 100) : 0;
 
   const isRunning = job?.status === "queued" || job?.status === "running";
   const isDone = job?.status === "complete";
   const isFailed = job?.status === "failed";
+  const showQuotaBanner = Boolean(job && (job.has_degraded || job.search_quota_exhausted || degradedCount > 0));
 
   return (
     <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
@@ -137,10 +171,51 @@ export function ProcessingScreen() {
             </div>
             {!starting && job && (
               <p className="text-xs mt-2" style={{ color: T.textSecondary }}>
-                {completed}/{totalAgents} agents complete{failed > 0 ? `, ${failed} failed` : ""}
+                {completed}/{totalAgents} agents complete
+                {degradedCount > 0 ? ` (${degradedCount} degraded using free fallback sources)` : ""}
+                {failed > 0 ? `, ${failed} failed` : ""}
               </p>
             )}
           </div>
+
+          {showQuotaBanner && (
+            <div
+              role="status"
+              data-testid="search-quota-banner"
+              className="mb-6 p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              style={{
+                borderColor: T.status.warning.border,
+                background: T.status.warning.bg,
+              }}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: T.status.warning.text }} />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold" style={{ color: T.status.warning.text }}>
+                    {job?.search_banner || "Search quota reached: some research sections use free sources"}
+                  </p>
+                  <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                    Core AAP sections completed normally. Research details were recorded in Sources &amp; Verification and can be re-run once search quota resets.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRetryResearch()}
+                disabled={retryingResearch || isRunning}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                style={{
+                  background: T.surfaceRaised,
+                  borderColor: T.status.warning.border,
+                  color: T.textPrimary,
+                  opacity: retryingResearch || isRunning ? 0.6 : 1,
+                }}
+              >
+                {retryingResearch ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                Retry research
+              </button>
+            </div>
+          )}
 
           {(error || (isFailed && job?.error)) && (
             <div className="mb-6 p-4 rounded-xl flex items-start gap-3" style={{ ...T.cardStyle, borderColor: T.status.danger.border, background: T.status.danger.bg }}>
@@ -178,6 +253,8 @@ export function ProcessingScreen() {
                       variant={
                         status.startsWith("failed")
                           ? "failed"
+                          : status.startsWith("degraded")
+                          ? "warning"
                           : status === "complete" || status.startsWith("skipped")
                           ? "success"
                           : "running"

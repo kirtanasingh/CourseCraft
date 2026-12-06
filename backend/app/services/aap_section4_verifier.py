@@ -514,46 +514,39 @@ def map_text_to_module_numbers(text: str, modules: List[Dict[str, Any]], max_mod
 # Tavily + Groq Discovery Helpers
 # =========================================================================
 
-def _tavily_search(query: str, max_results: int = 5, *, search_depth: str = "basic") -> List[Dict[str, str]]:
-    api_key = os.getenv("TAVILY_API_KEY", "").strip()
-    if not api_key:
-        try:
-            from dotenv import load_dotenv
+def _infer_search_category(query: str) -> str:
+    ql = query.lower()
+    if any(k in ql for k in ("books.google", "open.umn.edu", "libretexts", "textbook", "ebook")):
+        return "books"
+    if any(k in ql for k in ("coursera.org", "edx.org", "nptel.ac.in", "mooc", "swayam")):
+        return "moocs"
+    if any(k in ql for k in ("ocw.mit.edu", "stanford.edu", "cmu.edu", "berkeley.edu", "syllabus")):
+        return "universities"
+    if any(k in ql for k in ("hackathon", "competition", "kaggle", "sih.gov.in")):
+        return "competitions"
+    if any(k in ql for k in ("profile", "speaker", "faculty")):
+        return "speakers"
+    if "careers" in ql or "official website" in ql:
+        return "industry"
+    return "general"
 
-            load_dotenv()
-            api_key = os.getenv("TAVILY_API_KEY", "").strip()
-        except Exception:
-            pass
-    if not api_key:
-        return []
-    try:
-        resp = requests.post(
-            "https://api.tavily.com/search",
-            json={
-                "api_key": api_key,
-                "query": query,
-                "max_results": max_results,
-                "search_depth": search_depth,
-            },
-            timeout=(5.0, 10.0),
-        )
-        if resp.status_code != 200:
-            logger.debug("Tavily HTTP %s for %s", resp.status_code, query)
-            return []
-        results = (resp.json() or {}).get("results") or []
-        out: List[Dict[str, str]] = []
-        for item in results:
-            u = strip_tracking_params(str(item.get("url") or ""))
-            if is_valid_http_url(u):
-                out.append({
-                    "title": str(item.get("title") or "").strip(),
-                    "url": u,
-                    "content": str(item.get("content") or "").strip(),
-                })
-        return out
-    except Exception as exc:
-        logger.debug("Tavily search failed (%s): %s", query, exc)
-        return []
+
+def _tavily_search(query: str, max_results: int = 5, *, search_depth: str = "basic") -> List[Dict[str, str]]:
+    """Routes verifier web search through the shared search service (30-day cache, cap, circuit breaker & fallbacks)."""
+    from app.services.search_service import search_web
+
+    cat = _infer_search_category(query)
+    sr = search_web(query, max_results=max_results, category=cat, search_depth=search_depth, allow_network=True)
+    out: List[Dict[str, str]] = []
+    for item in sr.results:
+        u = strip_tracking_params(str(item.get("url") or ""))
+        if is_valid_http_url(u):
+            out.append({
+                "title": str(item.get("title") or "").strip(),
+                "url": u,
+                "content": str(item.get("content") or "").strip(),
+            })
+    return out
 
 
 def _groq_json(prompt: str, *, system_prompt: str = "", model: Optional[str] = None, max_tokens: int = 2200) -> Any:
@@ -1994,8 +1987,19 @@ def discover_and_verify_section4_entities(
                     })
                     break
 
+    from app.services.search_service import get_current_search_session, search_run_scope
+
+    parent_sess = get_current_search_session()
+    parent_run_id = parent_sess.run_id if parent_sess else None
+
+    def _run_with_search_scope(fn):
+        if not parent_run_id:
+            return fn()
+        with search_run_scope(parent_run_id):
+            return fn()
+
     with ThreadPoolExecutor(max_workers=7) as sec_pool:
-        futs = [sec_pool.submit(fn) for fn in (_sec_4f, _sec_4g, _sec_4h, _sec_4i, _sec_4k, _sec_4l_4m, _sec_4o_4p)]
+        futs = [sec_pool.submit(_run_with_search_scope, fn) for fn in (_sec_4f, _sec_4g, _sec_4h, _sec_4i, _sec_4k, _sec_4l_4m, _sec_4o_4p)]
         done, not_done = wait(futs, timeout=45.0)
         if not_done:
             logger.warning("Section 4 parallel discovery hit 45s timeout budget (%d subsections partial)", len(not_done))

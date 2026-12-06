@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = str(UPLOADS_DIR)
     MAX_UPLOAD_SIZE_MB: int = 15
     TAVILY_API_KEY: str = ""
+    TAVILY_MAX_CALLS_PER_RUN: int = 25
     REDIS_URL: str = ""
     # Groq controls.  Keep the defaults below the smallest developer-plan
     # limits; raise them only after checking the limits for this API project.

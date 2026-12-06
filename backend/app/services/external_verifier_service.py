@@ -960,6 +960,9 @@ def get_or_create_verified_context(
 
     logger.info("Executing external verification checks for course %s...", course_id)
     from concurrent.futures import ThreadPoolExecutor
+    from app.services.search_service import search_run_scope
+
+    ver_run_id = f"course_{course_id}"
 
     all_audits: List[Dict[str, Any]] = []
     parsed_syl = context.get("parsed_syllabus") or {}
@@ -1034,6 +1037,10 @@ def get_or_create_verified_context(
                 "reason": f"Book verification error/timeout: {exc}",
             }]
 
+    def _scoped_call(fn):
+        with search_run_scope(ver_run_id):
+            return fn()
+
     def _run_sec4():
         try:
             s4 = discover_and_verify_section4_entities(
@@ -1060,18 +1067,31 @@ def get_or_create_verified_context(
                 "reason": f"Section 4 discovery error/timeout: {exc}",
             }]
 
-    with ThreadPoolExecutor(max_workers=3) as ver_pool:
-        f_papers = ver_pool.submit(_run_papers)
-        f_books = ver_pool.submit(_run_books)
-        f_sec4 = ver_pool.submit(_run_sec4)
+    with search_run_scope(ver_run_id) as ver_search_sess:
+        with ThreadPoolExecutor(max_workers=3) as ver_pool:
+            f_papers = ver_pool.submit(_scoped_call, _run_papers)
+            f_books = ver_pool.submit(_scoped_call, _run_books)
+            f_sec4 = ver_pool.submit(_scoped_call, _run_sec4)
 
-        papers, problem_stmts, p_audits = f_papers.result()
-        verified_tbs, verified_refs, verified_ebs, b_audits = f_books.result()
-        sec4, s4_audits = f_sec4.result()
+            papers, problem_stmts, p_audits = f_papers.result()
+            verified_tbs, verified_refs, verified_ebs, b_audits = f_books.result()
+            sec4, s4_audits = f_sec4.result()
 
-    all_audits.extend(p_audits)
-    all_audits.extend(b_audits)
-    all_audits.extend(s4_audits)
+        all_audits.extend(p_audits)
+        all_audits.extend(b_audits)
+        all_audits.extend(s4_audits)
+
+        if ver_search_sess.quota_exhausted or ver_search_sess.circuit_open:
+            all_audits.append({
+                "section": "4 / Search",
+                "entity": "External Web Search",
+                "url": "",
+                "status": "degraded",
+                "name_found": "no",
+                "source": "search_service",
+                "kept": False,
+                "reason": ver_search_sess.circuit_reason or "Search service quota reached - used fallback sources",
+            })
 
     # 4b. Section 10.A University Teaching/Learning Activity Comparison (grounded + evidence-backed)
     try:

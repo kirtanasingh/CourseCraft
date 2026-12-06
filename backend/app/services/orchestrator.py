@@ -38,7 +38,20 @@ from app.schemas.aap_context import AAPContext, CourseMeta
 from app.models.generation_job import GenerationJob
 from app.models.aap_section import AAPSection
 from app.models.course import Course
-from app.models.aap_section import AAPSection
+from app.services.search_service import (
+    get_search_run,
+    reset_global_quota_state,
+    reset_search_run,
+    search_run_scope,
+)
+
+LAYER3_AGENT_FIELDS: dict[str, str] = {
+    "A11_ResearchPaper": "research_papers",
+    "A12_IndustryMapper": "industry_map",
+    "A13_MOOC": "mooc_recommendations",
+    "A14_GuestSpeaker": "guest_speakers",
+    "A15_CompetitionFinder": "competitions",
+}
 
 
 class OrchestratorError(Exception):
@@ -356,84 +369,149 @@ def run_pipeline(
     deps_by_name = {agent.name: set(deps) for agent, deps in dag_spec}
     pending = set(agents_by_name.keys())
     running_futures: dict = {}
+    search_run_id = f"course_{course_meta.course_id}"
+    reset_search_run(search_run_id)
+    degraded_agents: dict[str, str] = {}
+    layer3_audit_entries: list[dict] = []
 
     def _run_instrumented(agent, ctx_copy):
         reset_agent_metrics()
         t0 = time.perf_counter()
-        try:
-            res = agent.run(ctx_copy)
-            dur_ms = (time.perf_counter() - t0) * 1000.0
-            return res, dur_ms, get_agent_metrics(), None
-        except AgentError as err:
-            dur_ms = (time.perf_counter() - t0) * 1000.0
-            return None, dur_ms, get_agent_metrics(), err
-        except Exception as err:
-            dur_ms = (time.perf_counter() - t0) * 1000.0
-            return None, dur_ms, get_agent_metrics(), AgentError(agent.name, f"{type(err).__name__}: {err}")
+        with search_run_scope(search_run_id):
+            try:
+                res = agent.run(ctx_copy)
+                dur_ms = (time.perf_counter() - t0) * 1000.0
+                return res, dur_ms, get_agent_metrics(), None
+            except AgentError as err:
+                dur_ms = (time.perf_counter() - t0) * 1000.0
+                return None, dur_ms, get_agent_metrics(), err
+            except Exception as err:
+                dur_ms = (time.perf_counter() - t0) * 1000.0
+                return None, dur_ms, get_agent_metrics(), AgentError(agent.name, f"{type(err).__name__}: {err}")
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        while pending or running_futures:
-            # Dispatch every pending agent whose prerequisites have all completed
-            ready = [name for name in list(pending) if deps_by_name[name].issubset(completed)]
-            if ready and not all_failed:
+    with search_run_scope(search_run_id) as search_sess:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            while pending or running_futures:
+                # Dispatch every pending agent whose prerequisites have all completed
+                ready = [name for name in list(pending) if deps_by_name[name].issubset(completed)]
+                if ready and not all_failed:
+                    progress_copy = dict(job.progress or {})
+                    for name in ready:
+                        pending.remove(name)
+                        progress_copy[name] = "running"
+                        fut = pool.submit(_run_instrumented, agents_by_name[name], context.model_copy(deep=True))
+                        running_futures[fut] = name
+                    job.current_agent = ready[0]
+                    job.progress = progress_copy
+                    db.commit()
+
+                if not running_futures:
+                    break
+
+                done, _ = wait(list(running_futures.keys()), return_when=FIRST_COMPLETED)
                 progress_copy = dict(job.progress or {})
-                for name in ready:
-                    pending.remove(name)
-                    progress_copy[name] = "running"
-                    fut = pool.submit(_run_instrumented, agents_by_name[name], context.model_copy(deep=True))
-                    running_futures[fut] = name
-                job.current_agent = ready[0]
+                for fut in done:
+                    name = running_futures.pop(fut)
+                    result, dur_ms, metrics, err = fut.result()
+                    is_layer3 = name in LAYER3_AGENT_FIELDS
+                    search_degraded = bool(metrics.get("search_degraded"))
+                    search_reason = str(metrics.get("search_reason") or "").strip()
+                    search_provider = str(metrics.get("search_provider") or "").strip()
+
+                    status_str = "complete"
+                    if err is not None:
+                        if is_layer3:
+                            err_low = str(err).lower()
+                            if any(k in err_low for k in ("quota", "usage limit", "429", "402", "not configured")):
+                                search_reason = "Search service quota reached - no results"
+                            else:
+                                search_reason = f"Search fallback unavailable - {err}"
+                            status_str = "degraded"
+                        else:
+                            status_str = "failed"
+                    elif is_layer3 and search_degraded:
+                        status_str = "degraded"
+                        if not search_reason:
+                            field_val = getattr(result, LAYER3_AGENT_FIELDS[name], None) if result is not None else None
+                            search_reason = (
+                                "Search service quota reached - used fallback sources"
+                                if field_val
+                                else "Search service quota reached - no results"
+                            )
+
+                    row = {
+                        "agent": name,
+                        "duration_ms": round(dur_ms, 1),
+                        "wait_ms": round(metrics["throttle_wait_ms"], 1),
+                        "api_ms": round(metrics["api_latency_ms"], 1),
+                        "search_ms": round(metrics["search_ms"], 1),
+                        "llm_calls": metrics["llm_calls"],
+                        "prompt_tokens": metrics["prompt_tokens"],
+                        "completion_tokens": metrics["completion_tokens"],
+                        "total_tokens": metrics["total_tokens"],
+                        "api_retries": metrics["api_retries"],
+                        "json_retries": metrics["json_retries"],
+                        "json_repairs": metrics["json_repairs"],
+                        "status": status_str,
+                    }
+                    profile_rows.append(row)
+                    logger.info(
+                        "[AGENT_PROFILE] agent=%s status=%s total=%.1fms wait=%.1fms api=%.1fms search=%.1fms tok=%d(p=%d,c=%d) retries=(api=%d,json=%d) repairs=%d",
+                        name, row["status"], dur_ms, metrics["throttle_wait_ms"],
+                        metrics["api_latency_ms"], metrics["search_ms"], metrics["total_tokens"],
+                        metrics["prompt_tokens"], metrics["completion_tokens"],
+                        metrics["api_retries"], metrics["json_retries"], metrics["json_repairs"],
+                    )
+
+                    if err is None:
+                        updated = result[0] if isinstance(result, tuple) else result
+                        for field in updated.model_fields_set:
+                            setattr(context, field, getattr(updated, field))
+                        completed.add(name)
+                        if status_str == "degraded":
+                            progress_copy[name] = f"degraded: {search_reason}"
+                            degraded_agents[name] = search_reason
+                            layer3_audit_entries.append({
+                                "section": f"Layer 3 ({name})",
+                                "entity": name,
+                                "url": "",
+                                "status": "degraded",
+                                "name_found": "yes" if getattr(context, LAYER3_AGENT_FIELDS[name], None) else "no",
+                                "source": search_provider or "fallback",
+                                "kept": bool(getattr(context, LAYER3_AGENT_FIELDS[name], None)),
+                                "reason": search_reason,
+                            })
+                        else:
+                            progress_copy[name] = "complete"
+                        job.current_agent = name
+                    elif is_layer3:
+                        # Layer 3 failures never abort the pipeline; preserve empty list & continue to Layer 4
+                        setattr(context, LAYER3_AGENT_FIELDS[name], [])
+                        completed.add(name)
+                        progress_copy[name] = f"degraded: {search_reason}"
+                        degraded_agents[name] = search_reason
+                        layer3_audit_entries.append({
+                            "section": f"Layer 3 ({name})",
+                            "entity": name,
+                            "url": "",
+                            "status": "degraded",
+                            "name_found": "no",
+                            "source": "fallback",
+                            "kept": False,
+                            "reason": search_reason,
+                        })
+                        job.current_agent = name
+                    else:
+                        all_failed.append(name)
+                        progress_copy[name] = f"failed: {err}"
+
                 job.progress = progress_copy
                 db.commit()
 
-            if not running_futures:
-                break
+                if all_failed and not running_futures:
+                    break
 
-            done, _ = wait(list(running_futures.keys()), return_when=FIRST_COMPLETED)
-            progress_copy = dict(job.progress or {})
-            for fut in done:
-                name = running_futures.pop(fut)
-                result, dur_ms, metrics, err = fut.result()
-                row = {
-                    "agent": name,
-                    "duration_ms": round(dur_ms, 1),
-                    "wait_ms": round(metrics["throttle_wait_ms"], 1),
-                    "api_ms": round(metrics["api_latency_ms"], 1),
-                    "search_ms": round(metrics["search_ms"], 1),
-                    "retry_sleep_ms": round(metrics["retry_sleep_ms"], 1),
-                    "llm_calls": metrics["llm_calls"],
-                    "prompt_tokens": metrics["prompt_tokens"],
-                    "completion_tokens": metrics["completion_tokens"],
-                    "total_tokens": metrics["total_tokens"],
-                    "api_retries": metrics["api_retries"],
-                    "json_retries": metrics["json_retries"],
-                    "json_repairs": metrics["json_repairs"],
-                    "status": "failed" if err else "complete",
-                }
-                profile_rows.append(row)
-                logger.info(
-                    "[AGENT_PROFILE] agent=%s status=%s total=%.1fms wait=%.1fms api=%.1fms search=%.1fms tok=%d(p=%d,c=%d) retries=(api=%d,json=%d) repairs=%d",
-                    name, row["status"], dur_ms, metrics["throttle_wait_ms"],
-                    metrics["api_latency_ms"], metrics["search_ms"], metrics["total_tokens"],
-                    metrics["prompt_tokens"], metrics["completion_tokens"],
-                    metrics["api_retries"], metrics["json_retries"], metrics["json_repairs"],
-                )
-                if err is None:
-                    updated = result[0] if isinstance(result, tuple) else result
-                    for field in updated.model_fields_set:
-                        setattr(context, field, getattr(updated, field))
-                    completed.add(name)
-                    progress_copy[name] = "complete"
-                    job.current_agent = name
-                else:
-                    all_failed.append(name)
-                    progress_copy[name] = f"failed: {err}"
-
-            job.progress = progress_copy
-            db.commit()
-
-            if all_failed and not running_futures:
-                break
+        search_summary = search_sess.summary()
 
     t_save = time.perf_counter()
     _save_sections(context, uuid.UUID(context.course.course_id), db)
@@ -521,6 +599,44 @@ def run_pipeline(
             if fixed_k in hydrated_fixed:
                 snapshot[fixed_k] = hydrated_fixed[fixed_k]
         snapshot["course"] = {**(snapshot.get("course") or {}), **(hydrated_fixed.get("course") or {})}
+
+    # Record search budget, quota status, and Layer 3 audit entries in snapshot + Sources & Verification
+    snapshot["search_status"] = {
+        **search_summary,
+        "degraded_agents": degraded_agents,
+        "has_degraded": bool(degraded_agents),
+        "banner": (
+            "Search quota reached: some research sections use free sources"
+            if (degraded_agents or search_summary.get("quota_exhausted"))
+            else ""
+        ),
+    }
+    if layer3_audit_entries:
+        existing_audit = list(snapshot.get("verification_audit") or [])
+        snapshot["verification_audit"] = existing_audit + layer3_audit_entries
+        va_sec = (
+            db.query(AAPSection)
+            .filter(
+                AAPSection.course_id == course_uuid,
+                AAPSection.document_type == "aap",
+                AAPSection.section_key == "verification_audit",
+            )
+            .first()
+        )
+        if va_sec:
+            cur_rows = list(va_sec.content) if isinstance(va_sec.content, list) else []
+            va_sec.content = cur_rows + layer3_audit_entries
+        else:
+            db.add(AAPSection(
+                id=uuid.uuid4(),
+                course_id=course_uuid,
+                document_type="aap",
+                section_key="verification_audit",
+                content=snapshot["verification_audit"],
+                status="approved",
+                approved=True,
+                version=1,
+            ))
 
     course.context_snapshot = snapshot
     job.progress = {**(job.progress or {}), "A17_DocumentAssembler": "complete"}
@@ -650,3 +766,157 @@ def run_single_agent(
     db.commit()
 
     return {key: context.section_content(key) for key in affected_keys}
+
+
+def retry_layer3_research(
+    db: Session,
+    course_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Re-runs ONLY Layer 3 research agents (A11-A15) against the existing course context,
+    updating AAP sections, Sources & Verification audit trail, and latest job progress."""
+    course = db.get(Course, course_id)
+    if not course or not course.context_snapshot:
+        raise RegenerationError(
+            "No prior AAP generation found for this course — run generation before retrying research."
+        )
+
+    reset_global_quota_state()
+    run_id = f"retry_{course_id}_{uuid.uuid4().hex[:8]}"
+    reset_search_run(run_id)
+
+    snap_payload = dict(course.context_snapshot)
+    course_meta_dict = {
+        "course_id": str(course.id),
+        "course_name": course.course_name,
+        "course_code": course.course_code,
+        "semester": str(course.semester or ""),
+        "credits": course.credits,
+        "department": course.department,
+        "program": course.program,
+        **(snap_payload.get("course") or {}),
+    }
+    snap_payload["course"] = course_meta_dict
+    base_context = AAPContext(**snap_payload)
+    layer3_agents = [
+        ResearchPaperAgent(),
+        IndustryMapperAgent(),
+        MOOCAgent(),
+        GuestSpeakerAgent(),
+        CompetitionFinderAgent(),
+    ]
+
+    degraded_agents: dict[str, str] = {}
+    layer3_progress: dict[str, str] = {}
+    audit_entries: list[dict] = []
+
+    def _run_l3(agent):
+        reset_agent_metrics()
+        with search_run_scope(run_id):
+            try:
+                res = agent.run(base_context.model_copy(deep=True))
+                return agent.name, res, get_agent_metrics(), None
+            except Exception as exc:
+                return agent.name, None, get_agent_metrics(), exc
+
+    with search_run_scope(run_id) as search_sess:
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for name, res, metrics, err in pool.map(_run_l3, layer3_agents):
+                field_name = LAYER3_AGENT_FIELDS[name]
+                if err is None and res is not None:
+                    val = getattr(res, field_name, [])
+                    setattr(base_context, field_name, val)
+                    if metrics.get("search_degraded"):
+                        reason = str(metrics.get("search_reason") or (
+                            "Search service quota reached - used fallback sources"
+                            if val
+                            else "Search service quota reached - no results"
+                        ))
+                        layer3_progress[name] = f"degraded: {reason}"
+                        degraded_agents[name] = reason
+                    else:
+                        layer3_progress[name] = "complete"
+                    audit_entries.append({
+                        "section": f"Layer 3 ({name})",
+                        "entity": name,
+                        "url": "",
+                        "status": "degraded" if metrics.get("search_degraded") else "verified",
+                        "name_found": "yes" if val else "no",
+                        "source": str(metrics.get("search_provider") or "search"),
+                        "kept": bool(val),
+                        "reason": layer3_progress[name],
+                    })
+                else:
+                    setattr(base_context, field_name, [])
+                    reason = "Search service quota reached - no results"
+                    layer3_progress[name] = f"degraded: {reason}"
+                    degraded_agents[name] = reason
+                    audit_entries.append({
+                        "section": f"Layer 3 ({name})",
+                        "entity": name,
+                        "url": "",
+                        "status": "degraded",
+                        "name_found": "no",
+                        "source": "fallback",
+                        "kept": False,
+                        "reason": reason,
+                    })
+
+        search_summary = search_sess.summary()
+
+    _save_sections(base_context, course.id, db, keys=["research_papers", "industry_map", "mooc_recommendations"])
+
+    snap = dict(course.context_snapshot)
+    for fname in LAYER3_AGENT_FIELDS.values():
+        snap[fname] = base_context.model_dump(mode="json").get(fname, [])
+
+    snap["search_status"] = {
+        **search_summary,
+        "degraded_agents": degraded_agents,
+        "has_degraded": bool(degraded_agents),
+        "banner": (
+            "Search quota reached: some research sections use free sources"
+            if (degraded_agents or search_summary.get("quota_exhausted"))
+            else ""
+        ),
+    }
+    snap["verification_audit"] = [
+        r for r in (snap.get("verification_audit") or [])
+        if not str((r or {}).get("section") or "").startswith("Layer 3")
+    ] + audit_entries
+    course.context_snapshot = snap
+
+    va_sec = (
+        db.query(AAPSection)
+        .filter(
+            AAPSection.course_id == course.id,
+            AAPSection.document_type == "aap",
+            AAPSection.section_key == "verification_audit",
+        )
+        .first()
+    )
+    if va_sec:
+        existing_rows = [
+            r for r in (va_sec.content if isinstance(va_sec.content, list) else [])
+            if not str((r or {}).get("section") or "").startswith("Layer 3")
+        ]
+        va_sec.content = existing_rows + audit_entries
+
+    latest_job = (
+        db.query(GenerationJob)
+        .filter(GenerationJob.course_id == course.id)
+        .order_by(GenerationJob.created_at.desc())
+        .first()
+    )
+    if latest_job:
+        latest_job.progress = {**(latest_job.progress or {}), **layer3_progress}
+
+    db.commit()
+
+    return {
+        "status": "complete",
+        "progress": layer3_progress,
+        "degraded_agents": degraded_agents,
+        "has_degraded": bool(degraded_agents),
+        "search_banner": snap["search_status"]["banner"],
+        "search_status": snap["search_status"],
+    }

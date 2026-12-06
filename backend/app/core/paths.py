@@ -27,6 +27,7 @@ EXTRACTION_CACHE_DIR = Path(
     os.getenv("EXTRACTION_CACHE_DIR", str(DATA_ROOT / "extraction_cache"))
 ).resolve()
 VERIFICATION_CACHE_DIR = DATA_ROOT / "verification_cache"
+SEARCH_CACHE_DIR = DATA_ROOT / "search_cache"
 REFERENCE_MATERIALS_DIR = DATA_ROOT / "reference_materials"
 PROGRAM_CATALOGUES_DIR = DATA_ROOT / "program_catalogues"
 STRUCTURE_CACHE_DIR = DATA_ROOT / "structure_cache"
@@ -45,6 +46,7 @@ def ensure_runtime_dirs() -> None:
         EXPORTS_DIR,
         EXTRACTION_CACHE_DIR,
         VERIFICATION_CACHE_DIR,
+        SEARCH_CACHE_DIR,
         REFERENCE_MATERIALS_DIR,
         PROGRAM_CATALOGUES_DIR,
         STRUCTURE_CACHE_DIR,

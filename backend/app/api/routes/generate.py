@@ -285,8 +285,24 @@ def generation_status(
     def _is_done_agent(val: object) -> bool:
         s = str(val or "")
         return s == "complete" or s.startswith("skipped")
+        return s == "complete" or s.startswith("skipped") or s.startswith("degraded")
 
     completed_agents = sum(1 for v in progress.values() if _is_done_agent(v))
+    degraded_agents = {
+        k: (str(v).split(":", 1)[1].strip() if ":" in str(v) else "Search service quota reached - used fallback sources")
+        for k, v in progress.items()
+        if str(v).startswith("degraded")
+    }
+    has_degraded = bool(degraded_agents)
+    search_quota_exhausted = any("quota" in reason.lower() for reason in degraded_agents.values())
+    course = db.get(Course, job.course_id)
+    ctx_snap = course.context_snapshot if (course and isinstance(course.context_snapshot, dict)) else {}
+    search_status = ctx_snap.get("search_status") if isinstance(ctx_snap.get("search_status"), dict) else {}
+    if search_status.get("quota_exhausted"):
+        search_quota_exhausted = True
+    search_banner = search_status.get("banner") or (
+        "Search quota reached: some research sections use free sources" if (has_degraded or search_quota_exhausted) else None
+    )
     total_agents = job.total_agents or 17
     if job.status in ("complete", "failed"):
         est_remaining = 0.0
@@ -310,11 +326,42 @@ def generation_status(
         "current_agent": job.current_agent,
         "progress": progress,
         "error": job.error,
+        "has_degraded": has_degraded,
+        "degraded_agents": degraded_agents,
+        "search_quota_exhausted": search_quota_exhausted,
+        "search_banner": search_banner,
+        "search_status": search_status or None,
         "started_at": started.isoformat() if started else None,
         "completed_at": completed.isoformat() if completed else None,
         "elapsed_seconds": elapsed_seconds,
         "estimated_remaining_seconds": est_remaining,
     }
+
+
+@router.get("/search-status")
+def get_research_search_status(
+    user: User = Depends(get_current_user),
+):
+    """Returns non-secret status of Tavily API configuration and quota/fallback state for Settings UI."""
+    from app.services.search_service import get_tavily_status
+
+    return get_tavily_status()
+
+
+@router.post("/{course_id}/retry-research")
+def retry_course_layer3_research(
+    course_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Re-runs ONLY Layer 3 research agents (A11-A15) for a course after quota recovery or fallback inspection."""
+    from app.services.orchestrator import RegenerationError, retry_layer3_research
+
+    _assert_owns_course(db, course_id, user)
+    try:
+        return retry_layer3_research(db, course_id)
+    except RegenerationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 @router.get("/{course_id}/download")
 def download_aap(
