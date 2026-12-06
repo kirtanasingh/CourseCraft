@@ -76,6 +76,10 @@ function deriveCourseStage(
   const hasChangesRequested = DASHBOARD_DOCS.some(
     (d) => docs[d.key]?.latest_review_status === "changes_requested",
   );
+  const hasInReview = DASHBOARD_DOCS.some((d) => {
+    const st = docs[d.key]?.latest_review_status;
+    return st === "submitted" || st === "under_review" || st === "resubmitted";
+  });
   const hasActiveJob = Boolean(getActiveGenerationJob(course.id));
 
   if (course.status === "generating" || course.status === "processing" || (course.status !== "complete" && hasActiveJob)) {
@@ -87,7 +91,7 @@ function deriveCourseStage(
     };
   }
 
-  if (course.status === "complete") {
+  if (course.status === "complete" || approvedCount > 0 || hasInReview || mentorApprovedCount > 0 || hasChangesRequested) {
     if (hasChangesRequested || approvedCount < DASHBOARD_DOCS.length) {
       return {
         stage: "Review",
@@ -472,13 +476,13 @@ export function DashboardScreen() {
               sub: `${stats.completedCourses} AAP complete`,
             },
             {
-              label: "Faculty Approved Docs",
+              label: "Faculty Approved",
               value: stats.docsApproved,
               icon: FileCheck,
               sub: courses.length ? `of ${courses.length * 5} course docs` : "Across 5 docs/course",
             },
             {
-              label: "Mentor Approved Docs",
+              label: "Mentor Approved",
               value: stats.mentorApprovedDocs,
               icon: CheckCircle2,
               sub: "Signed off by mentor",
@@ -495,7 +499,7 @@ export function DashboardScreen() {
               <StaggerItem key={stat.label} index={idx} stepMs={35}>
                 <Card hoverLift className="p-4 sm:p-5 space-y-2 h-full">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium truncate" style={{ color: T.textSecondary }}>
+                    <span className="text-[11px] sm:text-xs font-medium leading-tight" style={{ color: T.textSecondary }}>
                       {stat.label}
                     </span>
                     <div
