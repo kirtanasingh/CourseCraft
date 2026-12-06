@@ -3,6 +3,7 @@ import { router } from "./routes";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider } from "./context/AuthContext";
 import { BackendStatusBanner } from "./components/BackendStatusBanner";
+import { Toaster } from "./components/ui/sonner";
 
 export default function App() {
   return (
@@ -10,6 +11,7 @@ export default function App() {
       <AuthProvider>
         <BackendStatusBanner />
         <RouterProvider router={router} />
+        <Toaster />
       </AuthProvider>
     </ThemeProvider>
   );

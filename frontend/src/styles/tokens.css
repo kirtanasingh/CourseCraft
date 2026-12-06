@@ -1,0 +1,257 @@
+/* ==========================================================================
+   CourseCraft Central Design Tokens & Motion Primitives
+   Single source of truth for spacing, radii, shadows, durations & easing.
+   ========================================================================== */
+
+:root {
+  /* Brand & semantic colors (synced with theme.css) */
+  --cc-brand: #4f46e5;
+  --cc-brand-hover: #4338ca;
+  --cc-brand-soft: rgba(79, 70, 229, 0.1);
+  --cc-brand-border: rgba(79, 70, 229, 0.3);
+
+  /* Radii scale */
+  --radius-xs: 0.375rem;   /* 6px */
+  --radius-sm: 0.5rem;     /* 8px */
+  --radius-md: 0.75rem;    /* 12px */
+  --radius-lg: 0.875rem;   /* 14px */
+  --radius-xl: 1rem;       /* 16px */
+  --radius-2xl: 1.5rem;    /* 24px */
+  --radius-pill: 9999px;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;      /* 4px */
+  --space-2: 0.5rem;       /* 8px */
+  --space-3: 0.75rem;      /* 12px */
+  --space-4: 1rem;         /* 16px */
+  --space-5: 1.25rem;      /* 20px */
+  --space-6: 1.5rem;       /* 24px */
+  --space-8: 2rem;         /* 32px */
+  --space-10: 2.5rem;      /* 40px */
+  --space-12: 3rem;        /* 48px */
+
+  /* Shadows (Light mode) */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 20px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 18px 36px -10px rgba(15, 23, 42, 0.12), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
+  --shadow-card-hover: 0 12px 24px -8px rgba(79, 70, 229, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  --shadow-focus: 0 0 0 3px rgba(79, 70, 229, 0.28);
+
+  /* Skeleton shimmer surfaces (Light mode) */
+  --skeleton-base: #e2e8f0;
+  --skeleton-highlight: #f1f5f9;
+
+  /* Motion durations & curves */
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dark,
+:root[data-theme="dark"] {
+  --cc-brand: #6366f1;
+  --cc-brand-hover: #818cf8;
+  --cc-brand-soft: rgba(99, 102, 241, 0.16);
+  --cc-brand-border: rgba(129, 140, 248, 0.35);
+
+  /* Shadows (Dark mode) */
+  --shadow-xs: 0 1px 2px rgba(2, 6, 23, 0.35);
+  --shadow-sm: 0 2px 8px rgba(2, 6, 23, 0.4);
+  --shadow-md: 0 10px 24px -4px rgba(2, 6, 23, 0.52);
+  --shadow-lg: 0 20px 44px -8px rgba(2, 6, 23, 0.65);
+  --shadow-card-hover: 0 14px 28px -8px rgba(79, 70, 229, 0.28), 0 4px 12px rgba(2, 6, 23, 0.45);
+  --shadow-focus: 0 0 0 3px rgba(129, 140, 248, 0.35);
+
+  /* Skeleton shimmer surfaces (Dark mode) */
+  --skeleton-base: #1a1e3d;
+  --skeleton-highlight: #242952;
+}
+
+/* ==========================================================================
+   Keyframe Animations (max <= 300ms for UI transitions)
+   ========================================================================== */
+
+@keyframes cc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cc-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-route-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cc-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cc-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes cc-flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes cc-chip-pop {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   Motion Utility Classes
+   ========================================================================== */
+
+.cc-fade-in {
+  animation: cc-fade-in var(--duration-normal) var(--ease-out) both;
+}
+
+.cc-slide-up {
+  animation: cc-slide-up var(--duration-normal) var(--ease-out) both;
+}
+
+.cc-route-enter {
+  animation: cc-route-enter var(--duration-normal) var(--ease-out) both;
+  will-change: opacity, transform;
+}
+
+.cc-scale-in {
+  animation: cc-scale-in var(--duration-fast) var(--ease-out) both;
+}
+
+.cc-stagger-item {
+  animation: cc-slide-up var(--duration-normal) var(--ease-out) both;
+  animation-delay: var(--cc-stagger-delay, 0ms);
+}
+
+.cc-chip-animate {
+  animation: cc-chip-pop var(--duration-normal) var(--ease-out) both;
+}
+
+.cc-card-hover {
+  transition:
+    transform var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.cc-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.cc-pressable {
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.cc-pressable:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.cc-progress-fill {
+  transition: width var(--duration-slow) var(--ease-out);
+}
+
+.cc-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-base) 25%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: cc-shimmer 1.6s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+
+.cc-svg-flow {
+  stroke-dasharray: 6 6;
+  animation: cc-flow-dash 1.4s linear infinite;
+}
+
+/* ==========================================================================
+   Accessibility: Reduced Motion Respect
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .cc-fade-in,
+  .cc-slide-up,
+  .cc-route-enter,
+  .cc-scale-in,
+  .cc-stagger-item,
+  .cc-chip-animate,
+  .cc-skeleton,
+  .cc-svg-flow {
+    animation: none !important;
+    animation-delay: 0ms !important;
+    opacity: 1 !important;
+    transform: none !important;
+    will-change: auto !important;
+  }
+
+  .cc-card-hover,
+  .cc-pressable,
+  .cc-progress-fill {
+    transition-duration: 0.001ms !important;
+  }
+
+  .cc-card-hover:hover,
+  .cc-pressable:active:not(:disabled) {
+    transform: none !important;
+  }
+}

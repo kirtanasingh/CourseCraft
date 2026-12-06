@@ -2,12 +2,17 @@ import * as React from "react";
 
 import { cn } from "./utils";
 
-function Card({ className, ...props }: React.ComponentProps<"div">) {
+function Card({
+  className,
+  hoverLift = false,
+  ...props
+}: React.ComponentProps<"div"> & { hoverLift?: boolean }) {
   return (
     <div
       data-slot="card"
       className={cn(
         "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border",
+        hoverLift && "cc-card-hover",
         className,
       )}
       {...props}

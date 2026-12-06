@@ -140,14 +140,23 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
   raised?: boolean;
   sunken?: boolean;
+  hoverLift?: boolean;
 }
 
-export function Card({ children, raised, sunken, className = "", style, ...props }: CardProps) {
+export function Card({
+  children,
+  raised,
+  sunken,
+  hoverLift = false,
+  className = "",
+  style,
+  ...props
+}: CardProps) {
   const T = useTheme();
   const bg = sunken ? T.surfaceSunken : raised ? T.surfaceRaised : T.surface;
   return (
     <div
-      className={`rounded-2xl transition-colors ${className}`}
+      className={`rounded-2xl transition-colors ${hoverLift ? "cc-card-hover" : ""} ${className}`}
       style={{
         background: bg,
         color: T.text,
