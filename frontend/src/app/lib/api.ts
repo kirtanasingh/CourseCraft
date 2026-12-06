@@ -1187,10 +1187,10 @@ export const questionPaperApi = {
       method: "POST",
     }),
 
-  async downloadDocx(courseId: string, allowBlanks: boolean = false): Promise<void> {
+  async _downloadWithAuth(url: string, fallbackName: string): Promise<void> {
     const token = localStorage.getItem("coursecraft_token");
     const response = await fetchWithResilience(
-      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download?allow_blanks=${allowBlanks ? "true" : "false"}`,
+      url,
       { method: "GET", headers: { Authorization: `Bearer ${token ?? ""}` }, timeoutMs: 90_000, maxRetries: 1 }
     );
     if (!response.ok) {
@@ -1200,63 +1200,111 @@ export const questionPaperApi = {
     const blob = await response.blob();
     const disposition = response.headers.get("Content-Disposition") ?? "";
     const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
-    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : "Question_Paper.docx";
-    const url = URL.createObjectURL(blob);
+    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : fallbackName;
+    const objUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url;
+    a.href = objUrl;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(objUrl);
+  },
+
+  listSavedPapers: (courseId?: string) => {
+    const qs = courseId ? `?course_id=${encodeURIComponent(courseId)}` : "";
+    return authorizedRequest<any[]>(`/api/question-papers${qs}`, { method: "GET" });
+  },
+
+  getPaperById: (paperId: string) =>
+    authorizedRequest<any>(`/api/question-papers/${encodeURIComponent(paperId)}`, { method: "GET" }),
+
+  async downloadDocx(courseId: string, allowBlanks: boolean = false, paperId?: string): Promise<void> {
+    const pqs = paperId ? `&paper_id=${encodeURIComponent(paperId)}` : "";
+    await this._downloadWithAuth(
+      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download?allow_blanks=${allowBlanks ? "true" : "false"}${pqs}`,
+      "Question_Paper.docx"
+    );
+  },
+
+  async downloadAuditDocx(courseId: string, paperId?: string, examType?: string): Promise<void> {
+    if (paperId) {
+      await this.downloadSpecificAuditDocx(paperId);
+      return;
+    }
+    const params = new URLSearchParams();
+    if (examType) params.set("exam_type", examType);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    await this._downloadWithAuth(
+      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download-audit${qs}`,
+      "Question_Paper_Audit.docx"
+    );
   },
 
   async downloadSpecificPaperDocx(paperId: string, allowBlanks: boolean = false): Promise<void> {
-    const token = localStorage.getItem("coursecraft_token");
-    const response = await fetch(
+    await this._downloadWithAuth(
       `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-docx?allow_blanks=${allowBlanks ? "true" : "false"}`,
-      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+      "Question_Paper.docx"
     );
-    if (!response.ok) {
-      const errJson = await response.json().catch(() => null);
-      throw new Error(errJson?.detail || `Download failed (${response.status})`);
-    }
-    const blob = await response.blob();
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
-    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : "Question_Paper.docx";
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  },
+
+  async downloadSpecificAuditDocx(paperId: string): Promise<void> {
+    await this._downloadWithAuth(
+      `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-audit`,
+      "Question_Paper_Audit.docx"
+    );
   },
 
   async downloadSpecificModelAnswersDocx(paperId: string): Promise<void> {
-    const token = localStorage.getItem("coursecraft_token");
-    const response = await fetch(
+    await this._downloadWithAuth(
       `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-model-answers`,
-      { headers: { Authorization: `Bearer ${token ?? ""}` } }
+      "Model_Answers.docx"
     );
-    if (!response.ok) {
-      const errJson = await response.json().catch(() => null);
-      throw new Error(errJson?.detail || `Download failed (${response.status})`);
+  },
+
+  startPaperAuditBundleJob: (courseId: string, paperId?: string, examType?: string) => {
+    if (paperId) {
+      return authorizedRequest<any>(
+        `/api/question-papers/${encodeURIComponent(paperId)}/download-bundle-job`,
+        { method: "POST" }
+      );
     }
-    const blob = await response.blob();
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const match = disposition.match(/(?:filename\*=UTF-8''|filename="?)([^";]+)"?/i);
-    const filename = match ? decodeURIComponent(match[1].trim().replace(/^["']|["']$/g, "")) : "Model_Answers.docx";
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    const qs = examType ? `?exam_type=${encodeURIComponent(examType)}` : "";
+    return authorizedRequest<any>(
+      `/api/question-paper/${encodeURIComponent(courseId)}/download-bundle-job${qs}`,
+      { method: "POST" }
+    );
+  },
+
+  getPaperAuditBundleJob: (jobId: string) =>
+    authorizedRequest<any>(`/api/question-paper/export-jobs/${encodeURIComponent(jobId)}`, { method: "GET" }),
+
+  async downloadPaperAndAuditZip(opts: {
+    courseId: string;
+    paperId?: string;
+    examType?: string;
+    onProgress?: (status: { message?: string; progress?: number }) => void;
+  }): Promise<any> {
+    const startRes = await this.startPaperAuditBundleJob(opts.courseId, opts.paperId, opts.examType);
+    const jobId = startRes.job_id;
+    opts.onProgress?.({ message: startRes.message, progress: startRes.progress });
+
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 350));
+      const job = await this.getPaperAuditBundleJob(jobId);
+      opts.onProgress?.({ message: job.message, progress: job.progress });
+      if (job.status === "complete") {
+        await this._downloadWithAuth(
+          `${API_BASE_URL}/api/question-paper/export-jobs/${encodeURIComponent(jobId)}/download`,
+          job.zip_filename || "Paper_and_Audit.zip"
+        );
+        return job;
+      }
+      if (job.status === "failed") {
+        throw new Error(job.error || job.message || "Failed to generate Paper + Audit ZIP bundle");
+      }
+    }
+    throw new Error("Timed out waiting for Paper + Audit ZIP generation");
   },
 };
 

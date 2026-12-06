@@ -232,10 +232,11 @@ def generate_detailed_syllabus_docx(context: Dict[str, Any]) -> str:
     return str(out_path)
 
 
-def generate_audit_docx(audit_data: Dict[str, Any]) -> str:
+def generate_audit_docx(audit_data: Dict[str, Any], output_path: Optional[Path] = None) -> str:
     """Generates the official VIT Question Paper Audit docx using the exact template and validates it."""
     course = audit_data.get("course", {}) or {}
-    out_path = EXPORTS_DIR / document_filename(course, "audit")
+    out_path = Path(output_path) if output_path is not None else (EXPORTS_DIR / document_filename(course, "audit"))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     fill_audit_template(audit_data, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
@@ -244,15 +245,53 @@ def generate_audit_docx(audit_data: Dict[str, Any]) -> str:
     return str(out_path)
 
 
-def generate_question_paper_docx(paper_data: Dict[str, Any]) -> str:
+def generate_question_paper_docx(paper_data: Dict[str, Any], output_path: Optional[Path] = None) -> str:
     """Generates the official VIT Question Paper docx using the exact template and validates it."""
-    out_path = EXPORTS_DIR / document_filename(paper_data, "question_paper")
+    out_path = Path(output_path) if output_path is not None else (EXPORTS_DIR / document_filename(paper_data, "question_paper"))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     fill_question_paper_template(paper_data, out_path)
     valid, err = validate_docx_file(out_path)
     if not valid:
         logger.error(f"Question Paper validation failed: {err}")
         raise RuntimeError(f"Generated Question Paper docx failed validation: {err}")
     return str(out_path)
+
+
+def generate_paper_and_audit_bundle_zip(
+    paper_payload: Dict[str, Any],
+    audit_payload: Dict[str, Any],
+    paper_filename: str,
+    audit_filename: str,
+    zip_path: Path,
+) -> Path:
+    """Generates both the Question Paper DOCX and live Audit DOCX and packs them cleanly into a ZIP."""
+    zip_target = Path(zip_path)
+    zip_target.parent.mkdir(parents=True, exist_ok=True)
+    work_dir = zip_target.parent / f".work_{zip_target.stem}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    paper_out = work_dir / paper_filename
+    audit_out = work_dir / audit_filename
+    try:
+        generate_question_paper_docx(paper_payload, output_path=paper_out)
+        generate_audit_docx(audit_payload, output_path=audit_out)
+        tmp_zip = zip_target.with_suffix(".zip.tmp")
+        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.write(paper_out, arcname=paper_filename)
+            zf.write(audit_out, arcname=audit_filename)
+        os.replace(tmp_zip, zip_target)
+        return zip_target
+    finally:
+        for p in (paper_out, audit_out):
+            try:
+                if p.exists():
+                    p.unlink()
+            except Exception:
+                pass
+        try:
+            if work_dir.exists():
+                work_dir.rmdir()
+        except Exception:
+            pass
 
 
 def _summary_path(code: str) -> Path:

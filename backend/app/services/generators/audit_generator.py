@@ -1,7 +1,9 @@
 import copy
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
+from docx.shared import Pt, RGBColor
 
 from app.services.generators.base_generator import (
     prepare_document_from_template,
@@ -42,6 +44,11 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
         "",
     )
     exam_name = _safe_str(audit_data.get("exam_name"), "Mid Semester Assessment – 2")
+    paper_title = str(audit_data.get("paper_title") or "").strip()
+    paper_version = audit_data.get("paper_version")
+    generated_at = str(audit_data.get("generated_at") or "").strip()
+    exam_date = str(audit_data.get("exam_date") or "").strip()
+    duration = str(audit_data.get("duration") or "").strip()
 
     # Determine whether an approved paper is feeding this audit
     has_approved_paper = bool(audit_data.get("has_approved_paper") or audit_data.get("is_approved"))
@@ -419,14 +426,34 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
     # Course Outcomes (Table 7) - Dynamic All Rows Overwrite
     # ==========================================
     target_cos = []
-    if has_approved_paper and question_rows:
-        used_cos = sorted(list({str(q.get("co_mapped") or "").strip().upper() for q in question_rows if q.get("co_mapped")}))
+    if has_approved_paper and (question_rows or audit_data.get("include_all_cos_in_table")):
+        used_cos = sorted(list({
+            part.strip().upper()
+            for q in question_rows
+            for part in str(q.get("co_mapped") or "").replace(";", ",").split(",")
+            if part.strip()
+        }))
         cos_map = {}
+        ordered_cids = []
         for co in audit_data.get("course_outcomes", []):
-            cid = str(co.get("co_id") or co.get("no") or "").strip().upper()
+            cid = str(co.get("co_id") or co.get("code") or co.get("no") or "").strip().upper()
             if cid:
-                cos_map[cid] = co.get("statement") or co.get("text") or ""
-        target_cos = [{"co_id": cid, "statement": cos_map.get(cid) or f"Course Outcome {cid} for {course_name}"} for cid in used_cos]
+                stmt = co.get("statement") or co.get("description") or co.get("text") or ""
+                cos_map[cid] = (stmt, co.get("assessed"))
+                if cid not in ordered_cids:
+                    ordered_cids.append(cid)
+
+        if audit_data.get("include_all_cos_in_table") and ordered_cids:
+            for cid in ordered_cids:
+                stmt, assessed = cos_map[cid]
+                display_stmt = stmt or f"Course Outcome {cid} for {course_name}"
+                if assessed is False:
+                    display_stmt = f"{display_stmt} [Not assessed in this paper]"
+                target_cos.append({"co_id": cid, "statement": display_stmt})
+        else:
+            for cid in used_cos:
+                stmt = cos_map.get(cid, ("", None))[0]
+                target_cos.append({"co_id": cid, "statement": stmt or f"Course Outcome {cid} for {course_name}"})
 
     if not target_cos:
         target_cos = [{"co_id": "", "statement": ""}]
@@ -441,8 +468,84 @@ def fill_audit_template(audit_data: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t7.rows[idx].cells[0], co.get("co_id", ""))
         set_cell_text(t7.rows[idx].cells[1], co.get("statement", ""))
 
-    # Scrub residual template strings
+    # Scrub residual template strings before injecting live Studio header/findings
     scrub_template_residuals(doc, course_name, course_code, setter_name, semester=semester, department=department)
+
+    # Update Section Header + First-Page Audit Source Banner when Studio metadata is present
+    if paper_title or paper_version is not None or generated_at:
+        roman_map = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII"}
+        sem_str = str(semester or "").strip()
+        sem_roman = roman_map.get(sem_str, sem_str)
+        hdr_parts = []
+        if sem_roman:
+            hdr_parts.append(f"Semester {sem_roman}")
+        if department:
+            hdr_parts.append(department)
+        hdr_parts.append(exam_name)
+        hdr_line = " – ".join(hdr_parts)
+        for sec in doc.sections:
+            if len(sec.header.paragraphs) > 1:
+                sec.header.paragraphs[1].text = hdr_line
+            if sec.header.tables:
+                ht0 = sec.header.tables[0]
+                if len(ht0.rows) > 0 and len(ht0.rows[0].cells) >= 3:
+                    set_cell_text(ht0.rows[0].cells[0], f"Date: {exam_date or generated_at}")
+                    course_lbl = f"{course_code}: {course_name}" if course_code else course_name
+                    set_cell_text(ht0.rows[0].cells[1], course_lbl)
+                    marks_part = f"{total_paper_marks:g} Marks" if total_paper_marks else ""
+                    dur_part = duration
+                    right_lbl = " / ".join(x for x in [marks_part, dur_part] if x)
+                    if right_lbl:
+                        set_cell_text(ht0.rows[0].cells[2], right_lbl)
+
+        # Top-of-first-page metadata banner before Part A1
+        if doc.paragraphs:
+            v_str = f"v{paper_version}" if paper_version is not None else "v1"
+            ts_str = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            banner_text = (
+                f"Paper: {paper_title or exam_name} | Version: {v_str} | "
+                f"Course: {course_code + ' - ' if course_code else ''}{course_name} | Built: {ts_str}"
+            )
+            p_banner = doc.paragraphs[0].insert_paragraph_before("")
+            run_b = p_banner.add_run(banner_text)
+            run_b.bold = True
+            run_b.font.size = Pt(9.5)
+            run_b.font.color.rgb = RGBColor(0x1E, 0x3A, 0x8A)
+
+    # Render Automated Findings, Marks Summary, & CO Coverage on Audit when provided
+    audit_findings = audit_data.get("audit_findings") or []
+    co_coverage = audit_data.get("co_coverage") or []
+    marks_summary = audit_data.get("marks_summary") or {}
+    if audit_findings or co_coverage or marks_summary:
+        anchor_para = next((p for p in doc.paragraphs if "Mention all Course Outcomes" in p.text), None)
+        def _add_line(text: str, bold: bool = False, color: Optional[RGBColor] = None, size: float = 9.5) -> None:
+            p_new = anchor_para.insert_paragraph_before("") if anchor_para else doc.add_paragraph("")
+            r_new = p_new.add_run(text)
+            r_new.bold = bold
+            r_new.font.size = Pt(size)
+            if color:
+                r_new.font.color.rgb = color
+
+        _add_line("Automated Audit Findings & Distribution Summary:", bold=True, color=RGBColor(0x1E, 0x3A, 0x8A), size=10.5)
+        if marks_summary:
+            _add_line(
+                f"Marks Distribution: Scheme Total = {marks_summary.get('scheme_total_marks', total_paper_marks):g} | "
+                f"Attemptable = {marks_summary.get('attemptable_marks', 0):g} | "
+                f"Total Offered = {marks_summary.get('total_offered_marks', 0):g} | "
+                f"Questions = {len(question_rows)}",
+                bold=True,
+            )
+        if co_coverage:
+            co_bits = [
+                f"{item['co_id']}: {item['marks']:g} marks ({item['pct']:g}%, {item['question_count']} Q)"
+                for item in co_coverage
+            ]
+            _add_line("CO Coverage: " + " | ".join(co_bits))
+        for finding in audit_findings:
+            sev = str(finding.get("severity") or "info").upper()
+            tag = "[FINDING]" if sev == "WARNING" else "[PASS]"
+            col = RGBColor(0x99, 0x1B, 0x1B) if sev == "WARNING" else RGBColor(0x06, 0x5F, 0x46)
+            _add_line(f"{tag} {finding.get('title', '')}: {finding.get('detail', '')}", color=col)
 
     # Universal anti-leak sanitizer
     sanitize_document_text(doc)

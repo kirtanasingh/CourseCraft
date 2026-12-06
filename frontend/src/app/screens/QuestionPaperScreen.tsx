@@ -192,6 +192,10 @@ export function QuestionPaperScreen() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Stage 5: Generated Questions & Export
+  const [activePaperId, setActivePaperId] = useState<string | null>(null);
+  const [savedPapers, setSavedPapers] = useState<any[]>([]);
+  const [bundleExportTarget, setBundleExportTarget] = useState<string | null>(null);
+  const [auditExportTarget, setAuditExportTarget] = useState<string | null>(null);
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [paperStatus, setPaperStatus] = useState<string>("draft");
   const [generating, setGenerating] = useState(false);
@@ -260,11 +264,13 @@ export function QuestionPaperScreen() {
     }).catch(console.error);
   }, []);
 
-  // When selectedCourseId changes, load draft & paper
+  // When selectedCourseId changes, load draft, active paper & saved papers list
   useEffect(() => {
     if (!selectedCourseId) return;
     setSearchParams({ course: selectedCourseId });
+    setActivePaperId(null);
     loadCoursePaper();
+    loadSavedPapersList();
     loadWorkflowDraft();
 
     const currentCourse = courses.find((c) => c.id === selectedCourseId);
@@ -322,42 +328,72 @@ export function QuestionPaperScreen() {
     }
   }, [currentStage, selectedCourseId, modulesConfig]);
 
+  const applyLoadedPaper = (p: any) => {
+    if (!p) return;
+    if (p.id) setActivePaperId(p.id);
+    if (p.structure_settings?.paper_details) {
+      setPaperDetails((prev) => ({ ...prev, ...p.structure_settings.paper_details }));
+    } else {
+      setPaperDetails((prev) => ({
+        ...prev,
+        exam_type: p.exam_type || prev.exam_type,
+        exam_date: p.exam_date || prev.exam_date,
+        duration: p.duration || prev.duration,
+        total_marks: p.total_marks || prev.total_marks,
+      }));
+    }
+    if (p.structure_settings?.modules_config?.length > 0) {
+      setModulesConfig(p.structure_settings.modules_config);
+    }
+    if (p.structure_settings?.questions_config?.length > 0) {
+      const firstModId = p.structure_settings?.modules_config?.[0]?.id || "1";
+      const normalized = p.structure_settings.questions_config.map((q: any) => ({
+        ...q,
+        attempt_rule: q.attempt_rule || (q.choice_rule?.toLowerCase().includes("any") || q.choice_rule?.toLowerCase().includes("either") ? "solve_any" : "attempt_all"),
+        sub_questions: (q.sub_questions || []).map((sq: any) => ({
+          ...sq,
+          marks: Number(sq.marks) || 0,
+          module_id: String(sq.module_id || sq.module_no || sq.module || firstModId),
+        })),
+      }));
+      setQuestionsConfig(normalized);
+    }
+    if (p.questions?.length > 0) {
+      setQuestions(p.questions);
+      setPaperStatus(p.status || "generated");
+    } else {
+      setQuestions([]);
+      setPaperStatus(p.status || "draft");
+    }
+  };
+
+  const loadSavedPapersList = async () => {
+    if (!selectedCourseId) return;
+    try {
+      const list = await questionPaperApi.listSavedPapers(selectedCourseId);
+      setSavedPapers(Array.isArray(list) ? list : []);
+    } catch (e) {
+      console.error("Error loading saved papers list:", e);
+    }
+  };
+
+  const handleOpenSavedPaper = async (paperId: string) => {
+    try {
+      const p = await questionPaperApi.getPaperById(paperId);
+      applyLoadedPaper(p);
+      setCurrentStage("questions");
+      toast.success(`Loaded ${p.title || "paper"} (v${p.version || 1})`);
+    } catch (err: any) {
+      toast.error("Could not load paper", { description: err.message });
+    }
+  };
+
   // Load existing saved paper
   const loadCoursePaper = async () => {
     try {
       const p = await questionPaperApi.getPaper(selectedCourseId, paperDetails.exam_type);
       if (p) {
-        if (p.structure_settings?.paper_details) {
-          setPaperDetails((prev) => ({ ...prev, ...p.structure_settings.paper_details }));
-        } else {
-          setPaperDetails((prev) => ({
-            ...prev,
-            exam_type: p.exam_type || prev.exam_type,
-            exam_date: p.exam_date || prev.exam_date,
-            duration: p.duration || prev.duration,
-            total_marks: p.total_marks || prev.total_marks,
-          }));
-        }
-        if (p.structure_settings?.modules_config?.length > 0) {
-          setModulesConfig(p.structure_settings.modules_config);
-        }
-        if (p.structure_settings?.questions_config?.length > 0) {
-          const firstModId = p.structure_settings?.modules_config?.[0]?.id || "1";
-          const normalized = p.structure_settings.questions_config.map((q: any) => ({
-            ...q,
-            attempt_rule: q.attempt_rule || (q.choice_rule?.toLowerCase().includes("any") || q.choice_rule?.toLowerCase().includes("either") ? "solve_any" : "attempt_all"),
-            sub_questions: (q.sub_questions || []).map((sq: any) => ({
-              ...sq,
-              marks: Number(sq.marks) || 0,
-              module_id: String(sq.module_id || sq.module_no || sq.module || firstModId),
-            })),
-          }));
-          setQuestionsConfig(normalized);
-        }
-        if (p.questions?.length > 0) {
-          setQuestions(p.questions);
-          setPaperStatus(p.status || "generated");
-        }
+        applyLoadedPaper(p);
       }
     } catch (e) {
       console.error("Error loading paper:", e);
@@ -1136,11 +1172,13 @@ export function QuestionPaperScreen() {
 
           if (pollRes.status === "complete") {
             generationPollingRef.current = null;
+            if (pollRes.paper_id) setActivePaperId(pollRes.paper_id);
             setQuestions(pollRes.questions || []);
             setPaperStatus("generated");
             setGenerating(false);
             setCurrentStage("questions");
             await persistDraft("questions");
+            void loadSavedPapersList();
             toast.success("Question paper generated and verified!");
             return;
           }
@@ -1330,8 +1368,9 @@ export function QuestionPaperScreen() {
   const handleFinalize = async () => {
     if (!selectedCourseId) return;
     try {
-      const res = await questionPaperApi.finalize(selectedCourseId);
+      const res = await questionPaperApi.finalize(activePaperId || selectedCourseId);
       setPaperStatus("finalized");
+      void loadSavedPapersList();
       toast.success("Question paper finalized and audit fed!", {
         description: `${res.audit_summary.total_questions} questions aligned to audit checklist.`,
       });
@@ -1340,8 +1379,54 @@ export function QuestionPaperScreen() {
     }
   };
 
-  const handleDownload = async () => {
+  const handleDownloadAudit = async (paperId?: string) => {
     if (!selectedCourseId) return;
+    const targetKey = paperId || "active";
+    setAuditExportTarget(targetKey);
+    try {
+      await questionPaperApi.downloadAuditDocx(selectedCourseId, paperId, paperDetails.exam_type);
+      toast.success("Live Question Paper Audit DOCX downloaded");
+    } catch (err: any) {
+      toast.error("Audit download failed", { description: err.message });
+    } finally {
+      setAuditExportTarget(null);
+    }
+  };
+
+  const handleDownloadPaperAndAudit = async (paperId?: string) => {
+    if (!selectedCourseId) return;
+    const targetKey = paperId || "active";
+    setBundleExportTarget(targetKey);
+    try {
+      const job = await questionPaperApi.downloadPaperAndAuditZip({
+        courseId: selectedCourseId,
+        paperId,
+        examType: paperDetails.exam_type,
+      });
+      toast.success("Paper + Audit ZIP downloaded", {
+        description: `${job.paper_filename} + ${job.audit_filename}`,
+      });
+      void loadSavedPapersList();
+    } catch (err: any) {
+      toast.error("Paper + Audit download failed", { description: err.message });
+    } finally {
+      setBundleExportTarget(null);
+    }
+  };
+
+  const handleDownload = async (paperId?: string) => {
+    if (!selectedCourseId) return;
+    if (paperId) {
+      try {
+        await questionPaperApi.downloadSpecificPaperDocx(paperId, true);
+        toast.success("Question Paper DOCX downloaded successfully");
+        void loadSavedPapersList();
+      } catch (err: any) {
+        toast.error("Download failed", { description: err.message });
+      }
+      return;
+    }
+
     const unapproved = questions.filter(
       (q) =>
         q.needs_faculty_edit ||
@@ -1360,9 +1445,10 @@ export function QuestionPaperScreen() {
     }
 
     try {
-      await questionPaperApi.downloadDocx(selectedCourseId, false);
+      await questionPaperApi.downloadDocx(selectedCourseId, false, activePaperId || undefined);
       toast.success("Question Paper DOCX downloaded successfully");
       setDownloadModal({ isOpen: false, unapprovedSlots: [] });
+      void loadSavedPapersList();
     } catch (err: any) {
       toast.error("Download failed", { description: err.message });
     }
@@ -1648,6 +1734,101 @@ export function QuestionPaperScreen() {
               );
             })}
           </div>
+
+          {/* Saved Question Papers in Studio */}
+          {savedPapers.length > 0 && (
+            <div className="p-4 rounded-2xl border space-y-3" style={{ ...CARD, borderColor: T.border }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-indigo-500" />
+                  <span className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textMuted }}>
+                    Saved Papers for Course ({savedPapers.length})
+                  </span>
+                </div>
+                <span className="text-xs" style={{ color: T.textSecondary }}>
+                  Audit and Paper + Audit always build from the current saved paper
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {savedPapers.map((sp) => {
+                  const isCurrent = activePaperId === sp.id;
+                  const isBusyBundle = bundleExportTarget === sp.id;
+                  const isBusyAudit = auditExportTarget === sp.id;
+                  return (
+                    <div
+                      key={sp.id}
+                      className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      style={{
+                        background: T.surfaceSunken,
+                        borderColor: isCurrent ? T.accent : T.border,
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold truncate" style={{ color: T.text }}>
+                            {sp.title}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[11px] font-bold" style={{ background: T.surfaceRaised, color: T.textAccent, border: `1px solid ${T.border}` }}>
+                            v{sp.version || 1}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[11px] font-medium" style={{ background: T.status.info.bg, color: T.status.info.text }}>
+                            {sp.status || "Draft"}
+                          </span>
+                        </div>
+                        <p className="text-xs mt-1" style={{ color: T.textSecondary }}>
+                          {sp.exam_type} · {sp.total_marks} Marks · {sp.questions_count ?? 0} questions
+                        </p>
+                      </div>
+
+                      <div className="flex items-center flex-wrap gap-1.5 shrink-0">
+                        <button
+                          onClick={() => void handleOpenSavedPaper(sp.id)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                          style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text }}
+                        >
+                          Open
+                        </button>
+                        <button
+                          onClick={() => void handleDownload(sp.id)}
+                          disabled={!sp.questions_count}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer"
+                          style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text, opacity: sp.questions_count ? 1 : 0.5 }}
+                          title="Download Question Paper DOCX"
+                        >
+                          <Download className="w-3 h-3" /> Download paper
+                        </button>
+                        <button
+                          onClick={() => void handleDownloadAudit(sp.id)}
+                          disabled={!sp.questions_count || isBusyAudit}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer"
+                          style={{ background: T.surfaceRaised, borderColor: T.border, color: T.text, opacity: sp.questions_count ? 1 : 0.5 }}
+                          title="Download live Question Paper Audit DOCX"
+                        >
+                          {isBusyAudit ? <Loader2 className="w-3 h-3 animate-spin" /> : <FileCheck className="w-3 h-3" />}
+                          Download Audit
+                        </button>
+                        <button
+                          onClick={() => void handleDownloadPaperAndAudit(sp.id)}
+                          disabled={!sp.questions_count || isBusyBundle}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 shadow-sm cursor-pointer"
+                          style={{
+                            background: sp.questions_count ? T.accent : T.surfaceRaised,
+                            color: sp.questions_count ? T.textOnAccent : T.textMuted,
+                            opacity: sp.questions_count ? 1 : 0.5,
+                          }}
+                          title="Download ZIP with current Question Paper + live Audit DOCX"
+                        >
+                          {isBusyBundle ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                          Download Paper + Audit
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* ================= STEP 1: DOCUMENT UPLOAD & ANALYSIS ================= */}
           {currentStage === "upload" && (
@@ -2822,8 +3003,37 @@ export function QuestionPaperScreen() {
                   </button>
 
                   <button
-                    onClick={handleDownload}
+                    onClick={() => void handleDownload()}
                     disabled={questions.length === 0}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 shadow-sm transition-opacity"
+                    style={{
+                      background: questions.length === 0 ? T.surfaceSunken : T.surfaceRaised,
+                      color: questions.length === 0 ? T.textMuted : T.text,
+                      borderColor: T.border,
+                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download paper
+                  </button>
+
+                  <button
+                    onClick={() => void handleDownloadAudit(activePaperId || undefined)}
+                    disabled={questions.length === 0 || auditExportTarget !== null}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 shadow-sm transition-opacity"
+                    style={{
+                      background: questions.length === 0 ? T.surfaceSunken : T.surfaceRaised,
+                      color: questions.length === 0 ? T.textMuted : T.text,
+                      borderColor: T.border,
+                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    {auditExportTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCheck className="w-3.5 h-3.5" />}
+                    Download Audit
+                  </button>
+
+                  <button
+                    onClick={() => void handleDownloadPaperAndAudit(activePaperId || undefined)}
+                    disabled={questions.length === 0 || bundleExportTarget !== null}
                     className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-opacity"
                     style={{
                       background: questions.length === 0 ? T.surfaceSunken : T.accent,
@@ -2831,7 +3041,8 @@ export function QuestionPaperScreen() {
                       cursor: questions.length === 0 ? "not-allowed" : "pointer",
                     }}
                   >
-                    <Download className="w-3.5 h-3.5" /> Download DOCX
+                    {bundleExportTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    Download Paper + Audit
                   </button>
 
                   <button
