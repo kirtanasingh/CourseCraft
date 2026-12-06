@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { ReviewStatusChip } from "../components/DocumentLifecycleBadge";
+import { SkeletonCard, SkeletonStatGrid } from "../components/ui/skeleton";
 import { mentorApi, type MentorOverviewResponse } from "../lib/api";
 
 export function MentorOverviewScreen() {
@@ -98,9 +99,9 @@ export function MentorOverviewScreen() {
           </div>
 
           {loading ? (
-            <div className="rounded-xl p-8 flex items-center gap-2 text-xs" style={CARD}>
-              <Loader2 className="w-4 h-4 animate-spin" style={{ color: T.accent }} />
-              <span style={{ color: T.textSecondary }}>Loading mentor overview KPIs...</span>
+            <div className="space-y-6" aria-busy="true" aria-label="Loading mentor overview">
+              <SkeletonStatGrid count={3} className="lg:grid-cols-3" />
+              <SkeletonCard lines={4} withFooter />
             </div>
           ) : (
             <>

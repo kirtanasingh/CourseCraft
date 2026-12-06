@@ -15,6 +15,7 @@ import {
   Layers,
   TrendingUp,
   History,
+  X,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -41,7 +42,13 @@ const NAV_ACCOUNT = [
   { path: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Sidebar() {
+export function Sidebar({
+  mobileOpen = false,
+  onCloseMobile,
+}: {
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+}) {
   const location = useLocation();
   const navigate  = useNavigate();
   const T         = useTheme();
@@ -61,7 +68,8 @@ export function Sidebar() {
     return (
       <Link
         to={path}
-        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all"
+        onClick={onCloseMobile}
+        className="cc-pressable flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors"
         style={{
           color:      isActive ? T.navActiveText : T.navDefaultText,
           background: isActive ? T.navActiveBg   : "transparent",
@@ -87,9 +95,9 @@ export function Sidebar() {
     );
   };
 
-  return (
+  const sidebarContent = (
     <div
-      className="w-60 flex flex-col flex-shrink-0 transition-colors"
+      className="w-60 h-full flex flex-col flex-shrink-0 transition-colors"
       style={{
         background:   T.sidebarBg,
         borderRight:  `1px solid ${T.sidebarBorder}`,
@@ -112,12 +120,23 @@ export function Sidebar() {
             <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
           </svg>
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-bold leading-tight truncate" style={{ color: T.textPrimary }}>Course Craft</p>
           <p className="text-xs truncate" style={{ color: T.textMuted }}>
             {activeRole === "mentor" ? "Cluster Mentor" : "Faculty Studio"}
           </p>
         </div>
+        {onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="lg:hidden p-1.5 rounded-lg border"
+            style={{ borderColor: T.border, color: T.textSecondary, background: T.surfaceSunken }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* MAIN nav */}
@@ -208,5 +227,25 @@ export function Sidebar() {
         </div>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      <aside className="hidden lg:flex h-full flex-shrink-0" aria-label="Main sidebar navigation">
+        {sidebarContent}
+      </aside>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50 cc-fade-in"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 h-full cc-scale-in" aria-label="Mobile sidebar navigation">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { exportApi, courseDocumentsApi, reviewsApi, MissingDataReport, DocumentSummaryItem, CourseLifecycleResponse } from "../lib/api";
 import { DocumentLifecycleBadge } from "../components/DocumentLifecycleBadge";
+import { SkeletonCard } from "../components/ui/skeleton";
 
 export function OutputScreen() {
   const T = useTheme();
@@ -42,18 +43,30 @@ export function OutputScreen() {
   const [summary, setSummary] = useState<DocumentSummaryItem[] | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<CourseLifecycleResponse | null>(null);
+  const [loadingMeta, setLoadingMeta] = useState<boolean>(Boolean(courseId));
 
   useEffect(() => {
-    if (courseId) {
+    if (!courseId) {
+      setLoadingMeta(false);
+      return;
+    }
+    let active = true;
+    setLoadingMeta(true);
+    Promise.all([
       courseDocumentsApi
         .getMissingDataReport(courseId)
-        .then(setMissingReport)
-        .catch(console.error);
+        .then((res) => active && setMissingReport(res))
+        .catch(console.error),
       reviewsApi
         .getCourseLifecycle(courseId)
-        .then(setLifecycle)
-        .catch(() => setLifecycle(null));
-    }
+        .then((res) => active && setLifecycle(res))
+        .catch(() => active && setLifecycle(null)),
+    ]).finally(() => {
+      if (active) setLoadingMeta(false);
+    });
+    return () => {
+      active = false;
+    };
   }, [courseId]);
 
   const handleDownloadDoc = async (docType: string, defaultName: string) => {
@@ -298,7 +311,7 @@ export function OutputScreen() {
                       </div>
                       <div className="w-full rounded-full h-2 overflow-hidden" style={{ background: T.surfaceSunken }}>
                         <div
-                          className="h-2 rounded-full transition-all duration-300"
+                          className="h-2 rounded-full cc-progress-fill"
                           style={{ background: T.accent, width: `${Math.max(5, jobProgress)}%` }}
                         />
                       </div>
@@ -416,15 +429,22 @@ export function OutputScreen() {
                     Individual Document Downloads (.docx)
                   </p>
 
-                  {DOCUMENTS.map((doc) => {
-                    const Icon = doc.icon;
-                    const isBusy = downloading === doc.type;
-                    return (
-                      <div
-                        key={doc.type}
-                        className="p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all"
-                        style={{ ...CARD }}
-                      >
+                  {loadingMeta ? (
+                    <div className="space-y-3" aria-busy="true" aria-label="Loading course documents">
+                      {[0, 1, 2, 3, 4].map((idx) => (
+                        <SkeletonCard key={idx} lines={2} />
+                      ))}
+                    </div>
+                  ) : (
+                    DOCUMENTS.map((doc) => {
+                      const Icon = doc.icon;
+                      const isBusy = downloading === doc.type;
+                      return (
+                        <div
+                          key={doc.type}
+                          className="cc-card-hover p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4"
+                          style={{ ...CARD }}
+                        >
                         <div className="flex items-start gap-4 flex-1">
                           <div
                             className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
@@ -496,7 +516,7 @@ export function OutputScreen() {
                         <button
                           onClick={() => handleDownloadDoc(doc.type, doc.filename)}
                           disabled={!!downloading}
-                          className="flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-xs font-medium border flex-shrink-0"
+                          className="cc-pressable flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-xs font-medium border flex-shrink-0"
                           style={{ borderColor: T.border, color: T.textPrimary, background: T.surfaceSunken }}
                         >
                           {isBusy ? (
@@ -507,7 +527,7 @@ export function OutputScreen() {
                         </button>
                       </div>
                     );
-                  })}
+                  }))}
                 </div>
 
                 {error && (

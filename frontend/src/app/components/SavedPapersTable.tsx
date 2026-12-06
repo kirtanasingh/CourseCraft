@@ -10,6 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
+import { Skeleton } from "./ui/skeleton";
 
 export interface SavedPaperRow {
   id: string;
@@ -24,6 +25,7 @@ export interface SavedPaperRow {
 
 interface SavedPapersTableProps {
   papers: SavedPaperRow[];
+  loading?: boolean;
   activePaperId: string | null;
   bundleExportTarget: string | null;
   auditExportTarget: string | null;
@@ -44,6 +46,7 @@ function formatUpdatedDate(raw?: string | null): string {
 
 export function SavedPapersTable({
   papers,
+  loading = false,
   activePaperId,
   bundleExportTarget,
   auditExportTarget,
@@ -70,6 +73,33 @@ export function SavedPapersTable({
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
+
+  if (loading && (!papers || papers.length === 0)) {
+    return (
+      <div
+        className="p-4 sm:p-5 rounded-2xl border space-y-3"
+        style={{ ...CARD, borderColor: T.border }}
+        aria-busy="true"
+        aria-label="Loading saved question papers"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-3 w-56" />
+        </div>
+        <div className="rounded-xl border p-3 space-y-2.5" style={{ borderColor: T.border }}>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3">
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 w-16" />
+              <Skeleton className="h-4 w-12" />
+              <Skeleton className="h-5 w-14 rounded-full" />
+              <Skeleton className="h-7 w-24 rounded-lg" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   if (!papers || papers.length === 0) return null;
 
@@ -225,7 +255,7 @@ export function SavedPapersTable({
 
                           {isMenuOpen && (
                             <div
-                              className="absolute right-0 mt-1 w-48 rounded-xl border shadow-lg py-1 z-30 text-left"
+                              className="cc-scale-in absolute right-0 mt-1 w-48 rounded-xl border shadow-lg py-1 z-30 text-left"
                               style={{ background: T.surfaceRaised, borderColor: T.border }}
                             >
                               <button

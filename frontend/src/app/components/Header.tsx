@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   LogOut,
+  Menu,
   Moon,
   Settings,
   ShieldCheck,
@@ -62,7 +63,7 @@ const ICON_BY_VARIANT: Record<NotificationVariant, typeof CheckCircle2> = {
   success: ShieldCheck,
 };
 
-export function Header() {
+export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) {
   const navigate  = useNavigate();
   const location  = useLocation();
   const T         = useTheme();
@@ -172,26 +173,41 @@ export function Header() {
   return (
     <>
       <header
-      className="h-16 flex items-center justify-between flex-shrink-0 transition-colors"
+      className="h-16 flex items-center justify-between gap-3 flex-shrink-0 transition-colors px-4 sm:px-6 lg:px-8"
       style={{
         background:     T.headerBg,
         borderBottom:   `1px solid ${T.headerBorder}`,
-        padding:        "0 32px",
       }}
     >
-      {/* Page title */}
-      <p className="text-base font-semibold" style={{ color: T.text }}>{title}</p>
+      {/* Left: Mobile menu toggle + Page title */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        {onOpenMobileMenu && (
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            aria-label="Open navigation menu"
+            className="lg:hidden cc-pressable p-2 rounded-lg border flex-shrink-0"
+            style={{
+              background: T.surfaceSunken,
+              borderColor: T.border,
+              color: T.textSecondary,
+            }}
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        )}
+        <p className="text-sm sm:text-base font-semibold truncate" style={{ color: T.text }}>{title}</p>
+      </div>
 
       {/* Right: search + theme toggle + bell + avatar */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
         {/* Search */}
         {isDashboard && (
-          <div className="relative">
+          <div className="relative hidden md:block">
             <input
               placeholder="Search courses..."
-              className="text-sm rounded-xl outline-none transition-all"
+              className="text-sm rounded-xl outline-none transition-all w-56 lg:w-72"
               style={{
-                width:        320,
                 height:       36,
                 padding:      "0 14px",
                 background:   T.inputBg,
@@ -301,11 +317,9 @@ export function Header() {
         {showNotifications && (
           <div
             ref={notificationsRef}
-            className="fixed z-50 overflow-hidden"
+            className="fixed z-50 overflow-hidden cc-scale-in max-w-[calc(100vw-2rem)] w-[380px] right-4 sm:right-8"
             style={{
               top: 72,
-              right: 32,
-              width: 380,
               background: T.surfaceRaised,
               border: `1px solid ${T.border}`,
               borderRadius: 14,
@@ -438,13 +452,13 @@ export function Header() {
             >
               {getUserInitials(user)}
             </div>
-            <span className="text-sm font-medium" style={{ color: T.text }}>{getDisplayName(user)}</span>
+            <span className="hidden sm:inline text-sm font-medium" style={{ color: T.text }}>{getDisplayName(user)}</span>
             <ChevronDown className="w-3.5 h-3.5" style={{ color: T.textMuted }} />
           </button>
 
           {showDrop && (
             <div
-              className="absolute right-0 mt-1 w-48 rounded-xl overflow-hidden z-50 transition-all"
+              className="absolute right-0 mt-1 w-48 rounded-xl overflow-hidden z-50 cc-scale-in"
               style={{
                 background:  T.surfaceRaised,
                 border:      `1px solid ${T.border}`,

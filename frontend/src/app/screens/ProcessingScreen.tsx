@@ -4,6 +4,8 @@ import { AlertCircle, AlertTriangle, ArrowRight, Brain, CheckCircle2, Loader2, R
 import { toast } from "sonner";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { StatusBadge } from "../components/ThemeComponents";
+import { StaggerItem } from "../components/ui/Motion";
+import { Skeleton } from "../components/ui/skeleton";
 import { useTheme } from "../context/ThemeContext";
 import { generateApi, saveActiveGenerationJob, getActiveGenerationJob, type GenerationJobStatus } from "../lib/api";
 
@@ -165,7 +167,7 @@ export function ProcessingScreen() {
           <div className="mb-6">
             <div className="h-1.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
               <div
-                className="h-full rounded-full transition-all duration-700"
+                className="h-full rounded-full cc-progress-fill"
                 style={{ background: isFailed ? T.status.danger.text : T.accent, width: `${starting ? 5 : percent}%` }}
               />
             </div>
@@ -236,32 +238,45 @@ export function ProcessingScreen() {
             </div>
 
             {starting || !job ? (
-              <div className="flex items-center gap-3 p-4">
-                <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                <span className="text-sm" style={{ color: T.textSecondary }}>Waiting for the job to report in...</span>
+              <div className="space-y-2.5" aria-busy="true" aria-label="Loading pipeline agents">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between p-3 rounded-lg"
+                    style={{ background: T.subCardBg, border: `1px solid ${T.cardBorder}` }}
+                  >
+                    <Skeleton className="h-4 w-44" />
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="space-y-2 max-h-80 overflow-auto">
-                {Object.entries(job.progress).map(([agent, status]) => (
-                  <div
+                {Object.entries(job.progress).map(([agent, status], idx) => (
+                  <StaggerItem
                     key={agent}
-                    className="flex items-center justify-between p-3 rounded-lg text-sm"
+                    index={idx}
+                    stepMs={30}
+                    maxDelayMs={210}
+                    className="flex items-center justify-between p-3 rounded-lg text-sm transition-colors"
                     style={{ background: T.subCardBg, border: `1px solid ${T.cardBorder}` }}
                   >
                     <span style={{ color: T.textPrimary }}>{agent}</span>
-                    <StatusBadge
-                      variant={
-                        status.startsWith("failed")
-                          ? "failed"
-                          : status.startsWith("degraded")
-                          ? "warning"
-                          : status === "complete" || status.startsWith("skipped")
-                          ? "success"
-                          : "running"
-                      }
-                      label={status}
-                    />
-                  </div>
+                    <span key={status} className="cc-chip-animate inline-flex">
+                      <StatusBadge
+                        variant={
+                          status.startsWith("failed")
+                            ? "failed"
+                            : status.startsWith("degraded")
+                            ? "warning"
+                            : status === "complete" || status.startsWith("skipped")
+                            ? "success"
+                            : "running"
+                        }
+                        label={status}
+                      />
+                    </span>
+                  </StaggerItem>
                 ))}
                 {Object.keys(job.progress).length === 0 && (
                   <p className="text-sm" style={{ color: T.textSecondary }}>

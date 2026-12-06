@@ -23,6 +23,7 @@ import {
   ReviewStatusChip,
   formatSnapshotValue,
 } from "../components/DocumentLifecycleBadge";
+import { SkeletonCard, SkeletonTableRow } from "../components/ui/skeleton";
 import {
   mentorApi,
   reviewsApi,
@@ -330,8 +331,12 @@ export function MentorDashboardScreen() {
           </div>
 
           {loadingDoc ? (
-            <div className="py-12 flex items-center justify-center gap-2 text-xs" style={{ color: T.textSecondary }}>
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading frozen submission snapshot...
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 py-2" aria-busy="true" aria-label="Loading frozen submission snapshot">
+              <div className="lg:col-span-2 space-y-4">
+                <SkeletonCard lines={4} />
+                <SkeletonCard lines={6} />
+              </div>
+              <SkeletonCard lines={5} withFooter />
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -715,8 +720,10 @@ export function MentorDashboardScreen() {
 
         <div className="rounded-xl border overflow-hidden" style={{ ...CARD, borderColor: T.border }}>
           {loading ? (
-            <div className="p-8 flex items-center justify-center gap-2 text-xs" style={{ color: T.textSecondary }}>
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading assigned submissions...
+            <div aria-busy="true" aria-label="Loading assigned submissions">
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <SkeletonTableRow key={idx} columns={6} />
+              ))}
             </div>
           ) : (
             <div className="overflow-x-auto">

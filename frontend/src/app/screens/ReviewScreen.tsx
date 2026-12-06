@@ -6,6 +6,7 @@ import { PipelineStepper } from "../components/PipelineStepper";
 import { SectionEditor } from "../components/SectionEditor";
 import { ExtractedFactsCard } from "../components/ExtractedFactsCard";
 import { Button } from "../components/ui/button";
+import { Skeleton, SkeletonCard } from "../components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Loader2, AlertCircle, GitCompare, CheckCircle2, ShieldCheck, CheckCheck, AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
@@ -270,7 +271,7 @@ export function ReviewScreen() {
                     <span>{tab.icon}</span>
                     <span>{tab.label}</span>
                     {summaryLoading && !docInfo ? (
-                      <span className="w-6 h-3 rounded animate-pulse inline-block ml-0.5" style={{ background: T.divider }} />
+                      <Skeleton className="w-6 h-3 inline-block ml-0.5" />
                     ) : isDocApproved ? (
                       <CheckCircle2 className="w-3 h-3 ml-0.5" style={{ color: isActive ? T.textOnAccent : T.status.success.text }} />
                     ) : (
@@ -344,18 +345,18 @@ export function ReviewScreen() {
 
         {/* Skeleton Loader while the selected tab loads */}
         {tabLoading && !activeError && (
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1 overflow-hidden" aria-busy="true" aria-label="Loading section review workspace">
             <div className="h-full flex gap-0">
-              <div className="w-72 border-r p-3 space-y-2" style={{ background: T.inputBg, borderColor: T.divider }}>
-                <div className="h-5 w-40 rounded animate-pulse" style={{ background: T.divider }} />
-                <div className="h-3 w-32 rounded animate-pulse mb-4" style={{ background: T.divider }} />
+              <div className="w-72 border-r p-3 space-y-2.5 hidden md:block" style={{ background: T.inputBg, borderColor: T.divider }}>
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-3 w-32 mb-4" />
                 {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <div key={n} className="h-9 w-full rounded-xl animate-pulse" style={{ background: T.surfaceSunken }} />
+                  <Skeleton key={n} className="h-9 w-full rounded-xl" />
                 ))}
               </div>
               <div className="flex-1 p-5 space-y-4">
-                <div className="h-16 w-full rounded-xl animate-pulse" style={{ background: T.surfaceSunken }} />
-                <div className="h-64 w-full rounded-xl animate-pulse" style={{ background: T.surfaceSunken }} />
+                <SkeletonCard lines={2} />
+                <SkeletonCard lines={6} withFooter />
               </div>
             </div>
           </div>

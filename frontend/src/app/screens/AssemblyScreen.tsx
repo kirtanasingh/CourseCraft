@@ -17,6 +17,8 @@ import { Toaster } from "../components/ui/sonner";
 import { PipelineStepper } from "../components/PipelineStepper";
 import { useTheme } from "../context/ThemeContext";
 import { SizeBadge, StatusBadge, type StatusVariant } from "../components/ThemeComponents";
+import { StaggerItem } from "../components/ui/Motion";
+import { SkeletonCard } from "../components/ui/skeleton";
 import {
   courseApi,
   courseDocumentsApi,
@@ -329,11 +331,9 @@ export function AssemblyScreen() {
             </div>
 
             {loadingPreview && !preview ? (
-              <div className="rounded-2xl p-8 flex items-center gap-3" style={{ ...T.cardStyle }}>
-                <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
-                <span className="text-sm" style={{ color: T.textSecondary }}>
-                  Loading course assembly details...
-                </span>
+              <div className="grid gap-6 md:grid-cols-5" aria-busy="true" aria-label="Loading course assembly details">
+                <SkeletonCard lines={6} className="md:col-span-3" />
+                <SkeletonCard lines={5} withFooter className="md:col-span-2" />
               </div>
             ) : !courseId ? (
               <div className="rounded-2xl p-8 text-center space-y-2" style={{ ...T.cardStyle }}>
@@ -364,15 +364,17 @@ export function AssemblyScreen() {
                       const isActive = step.status === "active";
                       const isFailed = step.status === "failed";
                       return (
-                        <div
+                        <StaggerItem
                           key={step.key}
+                          index={i}
+                          stepMs={35}
                           className="flex items-start gap-4 py-4"
                           style={{ minHeight: 56 }}
                         >
                           <div className="flex-shrink-0 pt-0.5">
                             {isCompleted && (
                               <div
-                                className="w-7 h-7 rounded-full flex items-center justify-center"
+                                className="w-7 h-7 rounded-full flex items-center justify-center cc-chip-animate"
                                 style={{ background: T.status.success.bg, border: `1px solid ${T.status.success.border}` }}
                               >
                                 <CheckCircle2 className="w-4 h-4" style={{ color: T.status.success.text }} />
@@ -380,7 +382,7 @@ export function AssemblyScreen() {
                             )}
                             {isActive && (
                               <div
-                                className="w-7 h-7 rounded-full flex items-center justify-center"
+                                className="w-7 h-7 rounded-full flex items-center justify-center cc-chip-animate"
                                 style={{ background: T.status.running.bg, border: `2px solid ${T.status.running.border}` }}
                               >
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: T.status.running.text }} />
@@ -388,7 +390,7 @@ export function AssemblyScreen() {
                             )}
                             {isFailed && (
                               <div
-                                className="w-7 h-7 rounded-full flex items-center justify-center"
+                                className="w-7 h-7 rounded-full flex items-center justify-center cc-chip-animate"
                                 style={{ background: T.status.failed.bg, border: `1px solid ${T.status.failed.border}` }}
                               >
                                 <XCircle className="w-4 h-4" style={{ color: T.status.failed.text }} />
@@ -427,7 +429,7 @@ export function AssemblyScreen() {
                                 type="button"
                                 disabled={retryingKey === step.key || assembling}
                                 onClick={() => void handleRetryStep(step.key)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium disabled:opacity-50"
+                                className="cc-pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium disabled:opacity-50"
                                 style={{ borderColor: T.border, background: T.surfaceSunken, color: T.text }}
                               >
                                 {retryingKey === step.key ? (
@@ -438,28 +440,30 @@ export function AssemblyScreen() {
                                 Retry
                               </button>
                             )}
-                            <StatusBadge
-                              variant={
-                                isCompleted
-                                  ? "success"
-                                  : isActive
-                                    ? "running"
-                                    : isFailed
-                                      ? "failed"
-                                      : "pending"
-                              }
-                              label={
-                                isCompleted
-                                  ? "Completed"
-                                  : isActive
-                                    ? "In Progress"
-                                    : isFailed
-                                      ? "Failed"
-                                      : "Pending"
-                              }
-                            />
+                            <span key={step.status} className="cc-chip-animate inline-flex">
+                              <StatusBadge
+                                variant={
+                                  isCompleted
+                                    ? "success"
+                                    : isActive
+                                      ? "running"
+                                      : isFailed
+                                        ? "failed"
+                                        : "pending"
+                                }
+                                label={
+                                  isCompleted
+                                    ? "Completed"
+                                    : isActive
+                                      ? "In Progress"
+                                      : isFailed
+                                        ? "Failed"
+                                        : "Pending"
+                                }
+                              />
+                            </span>
                           </div>
-                        </div>
+                        </StaggerItem>
                       );
                     })}
                   </div>
@@ -468,7 +472,7 @@ export function AssemblyScreen() {
                   <div className="mt-5">
                     <div className="h-1.5 rounded-full overflow-hidden" style={{ background: T.divider }}>
                       <div
-                        className="h-full rounded-full transition-all duration-500"
+                        className="h-full rounded-full cc-progress-fill"
                         style={{ width: `${progress}%`, background: T.accent }}
                       />
                     </div>

@@ -16,6 +16,7 @@ import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { getDisplayName } from "../lib/userUtils";
+import { SkeletonCard, SkeletonStatGrid } from "../components/ui/skeleton";
 import { StatusBadge } from "../components/ThemeComponents";
 import { courseApi, exportApi, type CourseListItem } from "../lib/api";
 interface CompletedCourse {
@@ -172,14 +173,13 @@ export function DashboardScreen() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-3 gap-4">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="rounded-2xl p-5 animate-pulse" style={{ ...T.cardStyle, minHeight: 180 }}>
-              <div className="h-4 w-1/2 rounded mb-4" style={{ background: T.divider }} />
-              <div className="h-6 w-3/4 rounded mb-3" style={{ background: T.divider }} />
-              <div className="h-4 w-2/5 rounded" style={{ background: T.divider }} />
-            </div>
-          ))}
+        <div className="space-y-6" aria-busy="true" aria-label="Loading dashboard">
+          <SkeletonStatGrid count={4} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <SkeletonCard key={index} lines={3} withFooter />
+            ))}
+          </div>
         </div>
       ) : error ? (
         <div className="rounded-2xl p-6" style={{ ...T.cardStyle }}>

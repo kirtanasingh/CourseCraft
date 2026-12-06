@@ -23,6 +23,7 @@ import {
   DocumentLifecycleBadge,
   ReviewStatusChip,
 } from "../components/DocumentLifecycleBadge";
+import { Skeleton } from "../components/ui/skeleton";
 import { getDisplayName } from "../lib/userUtils";
 import {
   courseApi,
@@ -409,8 +410,15 @@ export function SendForReviewScreen() {
           </h2>
 
           {loading ? (
-            <div className="flex items-center gap-2 text-xs py-4" style={{ color: T.textSecondary }}>
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading courses and clusters...
+            <div className="space-y-4 py-1" aria-busy="true" aria-label="Loading courses and clusters">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Skeleton className="h-9 w-full rounded-lg" />
+                <Skeleton className="h-9 w-full rounded-lg" />
+                <Skeleton className="h-9 w-full rounded-lg" />
+              </div>
+              <div className="flex justify-end">
+                <Skeleton className="h-9 w-40 rounded-lg" />
+              </div>
             </div>
           ) : (
             <>

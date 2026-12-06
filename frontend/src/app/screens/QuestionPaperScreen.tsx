@@ -224,6 +224,7 @@ export function QuestionPaperScreen() {
   // Stage 5: Generated Questions & Export
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
   const [savedPapers, setSavedPapers] = useState<any[]>([]);
+  const [loadingPapers, setLoadingPapers] = useState(false);
   const [bundleExportTarget, setBundleExportTarget] = useState<string | null>(null);
   const [auditExportTarget, setAuditExportTarget] = useState<string | null>(null);
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
@@ -514,11 +515,14 @@ export function QuestionPaperScreen() {
 
   const loadSavedPapersList = async () => {
     if (!selectedCourseId) return;
+    setLoadingPapers(true);
     try {
       const list = await questionPaperApi.listSavedPapers(selectedCourseId);
       setSavedPapers(Array.isArray(list) ? list : []);
     } catch (e) {
       console.error("Error loading saved papers list:", e);
+    } finally {
+      setLoadingPapers(false);
     }
   };
 
@@ -2024,6 +2028,7 @@ export function QuestionPaperScreen() {
           {/* Saved Question Papers Table */}
           <SavedPapersTable
             papers={savedPapers}
+            loading={loadingPapers}
             activePaperId={activePaperId}
             bundleExportTarget={bundleExportTarget}
             auditExportTarget={auditExportTarget}

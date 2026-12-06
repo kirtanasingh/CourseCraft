@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { ReviewStatusChip } from "../components/DocumentLifecycleBadge";
+import { SkeletonCard } from "../components/ui/skeleton";
 import { mentorApi, type MentorClusterMatrix } from "../lib/api";
 
 const MATRIX_COLS = [
@@ -54,9 +55,9 @@ export function MentorClustersScreen() {
           </div>
 
           {loading ? (
-            <div className="rounded-xl p-8 flex items-center gap-2 text-xs" style={CARD}>
-              <Loader2 className="w-4 h-4 animate-spin" style={{ color: T.accent }} />
-              <span style={{ color: T.textSecondary }}>Loading your assigned clusters...</span>
+            <div className="space-y-4" aria-busy="true" aria-label="Loading assigned clusters">
+              <SkeletonCard lines={4} />
+              <SkeletonCard lines={4} />
             </div>
           ) : clusters.length === 0 ? (
             <div className="rounded-xl p-10 text-center border space-y-1" style={{ ...CARD, borderColor: T.border }}>

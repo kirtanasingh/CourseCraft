@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
 import { ReviewStatusChip } from "../components/DocumentLifecycleBadge";
+import { SkeletonTableRow } from "../components/ui/skeleton";
 import { mentorApi, type MentorQueueItem, type MentorQueueResponse } from "../lib/api";
 
 export function MentorQueueScreen() {
@@ -153,9 +154,10 @@ export function MentorQueueScreen() {
 
           <div className="rounded-xl border overflow-hidden" style={{ ...CARD, borderColor: T.border }}>
             {loading ? (
-              <div className="p-8 flex items-center gap-2 text-xs">
-                <Loader2 className="w-4 h-4 animate-spin" style={{ color: T.accent }} />
-                <span style={{ color: T.textSecondary }}>Loading review queue...</span>
+              <div aria-busy="true" aria-label="Loading review queue">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <SkeletonTableRow key={idx} columns={6} />
+                ))}
               </div>
             ) : items.length === 0 ? (
               <div className="p-10 text-center space-y-1">

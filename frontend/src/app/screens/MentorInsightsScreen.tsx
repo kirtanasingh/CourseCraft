@@ -3,6 +3,7 @@ import { Loader2, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
 import { useTheme } from "../context/ThemeContext";
+import { SkeletonCard } from "../components/ui/skeleton";
 import { mentorApi, type MentorInsightsResponse } from "../lib/api";
 
 export function MentorInsightsScreen() {
@@ -46,9 +47,9 @@ export function MentorInsightsScreen() {
           </div>
 
           {loading ? (
-            <div className="rounded-xl p-8 flex items-center gap-2 text-xs" style={CARD}>
-              <Loader2 className="w-4 h-4 animate-spin" style={{ color: T.accent }} />
-              <span style={{ color: T.textSecondary }}>Computing analytics across your cluster reviews...</span>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5" aria-busy="true" aria-label="Loading mentor insights">
+              <SkeletonCard lines={4} />
+              <SkeletonCard lines={4} />
             </div>
           ) : !data || !data.has_data ? (
             <div className="rounded-xl p-10 text-center border space-y-1" style={{ ...CARD, borderColor: T.border }}>
