@@ -1,5 +1,8 @@
 import json
+import os
 import re
+import shutil
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import docx
@@ -7,6 +10,7 @@ from docx.shared import Pt
 
 from app.services.generators.base_generator import (
     prepare_document_from_template,
+    coerce_topics_list,
     set_cell_text,
     clone_table_row,
     remove_row,
@@ -138,11 +142,11 @@ def get_module_data(
     k = m_idx + 1
     m_title = module_info.get("title") or module_info.get("module_name") or f"Module {k}"
     m_hrs = int(module_info.get("hours") or module_info.get("teaching_hrs") or 6)
-    m_content = module_info.get("content") or (", ".join(module_info.get("topics", [])) if module_info.get("topics") else f"Core principles of {m_title}")
+    topics_list = coerce_topics_list(module_info.get("topics"))
+    m_content = module_info.get("content") or (", ".join(topics_list) if topics_list else f"Core principles of {m_title}")
 
-    topics_cand = module_info.get("topics")
-    if isinstance(topics_cand, list) and topics_cand:
-        raw_topics = [str(t).strip() for t in topics_cand if str(t).strip()]
+    if topics_list:
+        raw_topics = topics_list
     else:
         raw_topics = [t.strip() for t in re.split(r"[,;\n]\s*", m_content) if t.strip()]
 
@@ -456,7 +460,8 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
                 m_title = m.get("title") or f"Module {idx+1}"
                 m_hrs = int(m.get("hours") or 0)
                 pct = round((m_hrs / total_mod_hrs) * 100.0) if total_mod_hrs > 0 else round(100.0 / len(modules))
-                m_content = m.get("content") or (", ".join(m.get("topics", [])) if m.get("topics") else f"Topics and lecture coverage of {m_title}")
+                m_topics_list = coerce_topics_list(m.get("topics"))
+                m_content = m.get("content") or (", ".join(m_topics_list) if m_topics_list else f"Topics and lecture coverage of {m_title}")
                 syl_rows.append({
                     "topic_no": idx + 1,
                     "title": m_title,
@@ -697,7 +702,9 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         respect_template_first_page=False,
     )
 
-    doc.save(str(output_path))
+    tmp_final = output_path.with_name(f".{output_path.stem}.{uuid.uuid4().hex[:8]}.tmp.docx")
+    doc.save(str(tmp_final))
+    os.replace(str(tmp_final), str(output_path))
     _update_handbook_toc_from_rendered_pdf(doc, output_path, num_mods)
     return output_path
 
@@ -724,8 +731,10 @@ def _update_handbook_toc_from_rendered_pdf(doc: docx.Document, output_path: Path
     t0 = doc.tables[0]
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        tmp_pdf = Path(tmpdir) / f"{output_path.stem}.pdf"
-        rendered = render_docx_to_pdf(output_path, tmp_pdf, timeout_s=60)
+        tmp_docx = Path(tmpdir) / f"{output_path.stem}_{uuid.uuid4().hex[:6]}.docx"
+        tmp_pdf = Path(tmpdir) / f"{output_path.stem}_{uuid.uuid4().hex[:6]}.pdf"
+        doc.save(str(tmp_docx))
+        rendered = render_docx_to_pdf(tmp_docx, tmp_pdf, timeout_s=60)
         if not rendered or not rendered.exists():
             return
         pdf = fitz.open(str(rendered))
@@ -846,6 +855,8 @@ def _update_handbook_toc_from_rendered_pdf(doc: docx.Document, output_path: Path
         if len(r.cells) > 3:
             set_cell_text(r.cells[3], str(pg))
 
-    doc.save(str(output_path))
+    tmp_final = output_path.with_name(f".{output_path.stem}.{uuid.uuid4().hex[:8]}.tmp.docx")
+    doc.save(str(tmp_final))
+    os.replace(str(tmp_final), str(output_path))
 
 

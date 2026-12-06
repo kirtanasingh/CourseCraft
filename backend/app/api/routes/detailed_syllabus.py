@@ -376,11 +376,20 @@ def start_generation_job_route(
         if not program:
             program = c_obj.program
 
+    from app.services.generators.base_generator import coerce_topics_list
+    normalized_modules = []
+    for idx, mod in enumerate(body.modules or []):
+        m_copy = dict(mod) if isinstance(mod, dict) else {}
+        t_list = coerce_topics_list(m_copy.get("topics"))
+        if t_list:
+            m_copy["topics"] = t_list
+        normalized_modules.append(m_copy)
+
     job = start_detailed_syllabus_job(
         user_id=user.id,
         course_id=course_uuid,
         confirmed_structure_facts=sf,
-        modules=body.modules,
+        modules=normalized_modules,
         program=program,
         prerequisites_input=body.prerequisites_input,
         prerequisite_for_input=body.prerequisite_for_input,

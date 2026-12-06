@@ -651,7 +651,13 @@ def run_pipeline(
 
     # Warm external verification (Section 4, Section 10.A, Sources & Verification) asynchronously in background
     # so A17_DocumentAssembler completes in ~10s instead of blocking the pipeline UI on live web scraping.
-    if os.getenv("COURSECRAFT_TESTING") != "1":
+    _net_flag = os.getenv("COURSECRAFT_ALLOW_NETWORK", "").strip().lower()
+    _allow_net = (
+        False
+        if _net_flag in ("0", "false", "no")
+        else (True if _net_flag in ("1", "true", "yes") else os.getenv("COURSECRAFT_TESTING") != "1")
+    )
+    if _allow_net:
         try:
             from app.services.external_verifier_service import warm_verified_context_async
             warm_verified_context_async(str(course_uuid), snapshot)

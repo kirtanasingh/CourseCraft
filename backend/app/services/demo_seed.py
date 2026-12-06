@@ -110,9 +110,12 @@ def _ensure_pcit15t_syllabus_and_sections(db: Session, course: Course, owner: Us
                         "Evaluate and tune generalization performance using validation metrics.",
                     ],
                     "course_outcomes": [
-                        "CO1: Formulate engineering problems as supervised or unsupervised ML tasks.",
-                        "CO2: Implement and evaluate linear and tree-based models.",
-                        "CO3: Apply SVM, PCA, and ensemble algorithms with cross-validation.",
+                        {"co_id": "CO1", "statement": "Formulate engineering problems as supervised or unsupervised machine learning tasks.", "blooms_level": "Understand"},
+                        {"co_id": "CO2", "statement": "Implement and evaluate linear and regularized regression models using gradient descent.", "blooms_level": "Apply"},
+                        {"co_id": "CO3", "statement": "Analyze classification algorithms including Decision Trees, Naive Bayes, and KNN.", "blooms_level": "Analyze"},
+                        {"co_id": "CO4", "statement": "Design maximum-margin Support Vector Machine models with kernel functions.", "blooms_level": "Apply"},
+                        {"co_id": "CO5", "statement": "Apply unsupervised clustering and PCA dimensionality reduction techniques.", "blooms_level": "Apply"},
+                        {"co_id": "CO6", "statement": "Evaluate ensemble methods using cross-validation and ROC-AUC metrics.", "blooms_level": "Evaluate"},
                     ],
                 },
             )

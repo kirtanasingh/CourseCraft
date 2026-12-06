@@ -25,7 +25,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services.generators.base_generator import classify_bloom_from_verb
+from app.services.generators.base_generator import classify_bloom_from_verb, coerce_topics_list
 
 _LOCAL_EMBEDDER = None
 _EMBEDDER_TRIED = False
@@ -99,7 +99,8 @@ def score_item_against_modules(
     for idx, m in enumerate(modules):
         m_no = int(m.get("module_no") or m.get("module_number") or (idx + 1))
         m_title = str(m.get("title") or "").lower()
-        m_topics = " ".join(str(t) for t in (m.get("topics") or []))
+        m_topics_list = coerce_topics_list(m.get("topics"))
+        m_topics = " ".join(m_topics_list)
         m_content = str(m.get("content") or "")
         blob = f"{m_title} {m_topics} {m_content}".lower()
         m_raw = {w for w in re.findall(r"[a-z0-9]{2,}", blob) if w not in _ITEM_STOPWORDS and not w.isdigit()}
@@ -150,7 +151,7 @@ def score_item_against_modules(
         kw_score = 0.0
 
         # Exact syllabus topic phrase match
-        for raw_t in (m.get("topics") or []):
+        for raw_t in coerce_topics_list(m.get("topics")):
             rt = str(raw_t).strip().lower()
             if len(rt) >= 3 and re.search(r"(?<![a-z0-9])" + re.escape(rt) + r"(?![a-z0-9])", q_low):
                 kw_score += 14.0 if len(rt) >= 5 else 8.0
@@ -256,7 +257,7 @@ def _expand_domain_keywords(title: str, modules: Optional[List[Dict[str, Any]]] 
         if isinstance(m, dict):
             blob_parts.append(str(m.get("title") or m.get("module_name") or ""))
             blob_parts.append(str(m.get("content") or ""))
-            blob_parts.extend(str(t) for t in (m.get("topics") or []))
+            blob_parts.extend(coerce_topics_list(m.get("topics")))
     blob = " ".join(blob_parts).lower()
     words = {w for w in re.findall(r"[a-z]{4,}", blob)}
 
@@ -634,7 +635,7 @@ def allocate_sequential_weekly_module_chunks(
     for m_idx, m in enumerate(modules):
         m_no = int(m.get("module_no") or m.get("module_number") or (m_idx + 1))
         m_title = str(m.get("title") or f"Module {m_no}").strip()
-        raw_topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
+        raw_topics = coerce_topics_list(m.get("topics"))
         if not raw_topics:
             raw_topics = [t.strip() for t in re.split(r"[,;\n]+", str(m.get("content") or "")) if t.strip()]
         # Unpack single long comma/semicolon-separated topic strings stored in DB (e.g. ["A, B, C, and D"])

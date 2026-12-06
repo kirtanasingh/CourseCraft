@@ -610,11 +610,24 @@ def prefill_detailed_syllabus_sections(course: Course, context: Dict[str, Any]) 
     # 6. Outcomes with Bloom's Level
     outcomes = []
     for idx, co in enumerate(cos[:6]):
-        outcomes.append({
-            "co_id": co.get("co_id", f"CO{idx+1}"),
-            "statement": co.get("statement", f"Core competence in {c_name} Module {idx+1}"),
-            "blooms_level": co.get("blooms_level") or co.get("bloom_level") or "Apply",
-        })
+        if isinstance(co, dict):
+            outcomes.append({
+                "co_id": co.get("co_id") or co.get("no") or f"CO{idx+1}",
+                "statement": co.get("statement") or co.get("description") or f"Core competence in {c_name} Module {idx+1}",
+                "blooms_level": co.get("blooms_level") or co.get("bloom_level") or "Apply",
+            })
+        else:
+            stmt = str(co).strip()
+            if ":" in stmt and stmt.split(":", 1)[0].strip().upper().startswith("CO"):
+                cid_part, stmt_part = stmt.split(":", 1)
+                co_id, stmt = cid_part.strip().upper(), stmt_part.strip()
+            else:
+                co_id = f"CO{idx+1}"
+            outcomes.append({
+                "co_id": co_id,
+                "statement": stmt or f"Core competence in {c_name} Module {idx+1}",
+                "blooms_level": "Apply",
+            })
     if not outcomes:
         outcomes = [
             {"co_id": f"CO{i}", "statement": f"Master core concepts and methods of {c_name} Unit {i}.", "blooms_level": "Apply"}

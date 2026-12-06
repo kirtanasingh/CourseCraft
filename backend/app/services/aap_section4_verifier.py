@@ -143,6 +143,13 @@ _THIRD_PARTY_JOB_DOMAINS = (
     "citybiz.co",
     "compass.com",
     "linkedin.com/posts",
+    "dokumen.pub",
+    "pdfdrive.com",
+    "pdfcoffee.com",
+    "studocu.com",
+    "coursehero.com",
+    "scribd.com",
+    "huggingface.co/jobs",
 )
 
 _ACADEMIC_DOMAINS = (".edu", ".ac.in", ".ac.uk", ".edu.", "nptel", "swayam", "ocw.", "edx.org", "coursera.org", "mit.edu", "stanford.edu", "cmu.edu")

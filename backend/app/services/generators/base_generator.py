@@ -891,6 +891,17 @@ def scrub_template_residuals(
             _scrub_tables(f.tables)
 
 
+def coerce_topics_list(topics_val: Any) -> List[str]:
+    """Safely coerces module topics (list or comma/semicolon-delimited string) into a flat list of strings.
+    Prevents iterating characters when a module stores 'topics' as a raw string.
+    """
+    if isinstance(topics_val, (list, tuple)):
+        return [str(t).strip() for t in topics_val if str(t).strip()]
+    if isinstance(topics_val, str) and topics_val.strip():
+        return [t.strip() for t in re.split(r"[,;\n]+", topics_val) if t.strip()]
+    return []
+
+
 def get_canonical_modules(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Single canonical source of truth for course modules built from uploaded syllabus.
     Reads across context['modules'], parsed_syllabus (raw_units, modules), and document sections.
@@ -930,13 +941,7 @@ def get_canonical_modules(context: Dict[str, Any]) -> List[Dict[str, Any]]:
             hrs = 6
 
         # Topics & content
-        topics_val = item.get("topics") or []
-        if isinstance(topics_val, list):
-            topics_list = [str(t).strip() for t in topics_val if str(t).strip()]
-        elif isinstance(topics_val, str) and topics_val.strip():
-            topics_list = [t.strip() for t in re.split(r"[,;\n]\s*", topics_val) if t.strip()]
-        else:
-            topics_list = []
+        topics_list = coerce_topics_list(item.get("topics"))
 
         content_val = item.get("content") or ""
         if not content_val and topics_list:
@@ -2259,7 +2264,7 @@ def generate_module_real_life_scenarios(
     for idx, m in enumerate(modules or []):
         m_num = int(m.get("module_no") or m.get("module_number") or (idx + 1))
         m_title = str(m.get("title") or f"Module {m_num}").strip()
-        topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
+        topics = coerce_topics_list(m.get("topics"))
         if not topics and m.get("content") and str(m.get("content")).strip() != "NA":
             topics = [t.strip() for t in re.split(r"[;,\n]+", str(m["content"])) if t.strip()]
         key_topics = ", ".join(topics[:3]) if topics else m_title
@@ -2673,7 +2678,7 @@ def generate_practicals_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
             mod = modules[i % len(modules)]
             m_num = int(mod.get("module_no") or ((i % len(modules)) + 1))
             m_title = str(mod.get("title") or f"Module {m_num}").strip()
-            topics = [str(t).strip() for t in (mod.get("topics") or []) if str(t).strip()]
+            topics = coerce_topics_list(mod.get("topics"))
             pick_topic = topics[(i // len(modules)) % len(topics)] if topics else m_title
             p_title = f"Implement and evaluate {pick_topic} ({m_title})"
             mod_co = mod_to_co.get(m_num) or f"CO{min(m_num, max(1, len(cos) or 6))}"

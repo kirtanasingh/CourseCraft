@@ -359,15 +359,22 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
     import os as _os
     from app.models.question_paper import QuestionPaper
 
-    if wait_for_verification and _os.getenv("COURSECRAFT_TESTING") != "1":
+    _net_flag = _os.getenv("COURSECRAFT_ALLOW_NETWORK", "").strip().lower()
+    _net_enabled = (
+        False
+        if _net_flag in ("0", "false", "no")
+        else (True if _net_flag in ("1", "true", "yes") else _os.getenv("COURSECRAFT_TESTING") != "1")
+    )
+
+    if wait_for_verification and _net_enabled:
         try:
             from app.services.external_verifier_service import wait_for_warming_if_active
-            wait_for_warming_if_active(str(course.id), timeout_s=45.0)
+            wait_for_warming_if_active(str(course.id), timeout_s=60.0)
         except Exception:
             pass
 
     sections = db.query(AAPSection).filter(AAPSection.course_id == course.id).all()
-    allow_net = bool(wait_for_verification and _os.getenv("COURSECRAFT_TESTING") != "1")
+    allow_net = bool(wait_for_verification and _net_enabled)
     context = build_context_from_db(course, sections, allow_external_network=allow_net, db=db)
     doc_sections = context.get("_document_sections") or {}
 

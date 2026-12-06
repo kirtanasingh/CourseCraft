@@ -353,7 +353,8 @@ def build_studio_detailed_syllabus_docx(
             total_hours += m_hrs
             topics_text = str(m.get("content") or "").strip()
             if not topics_text:
-                topics_text = ", ".join(m.get("topics") or []) or "--"
+                from app.services.generators.base_generator import coerce_topics_list
+                topics_text = ", ".join(coerce_topics_list(m.get("topics"))) or "--"
             self_learn = str(m.get("self_learning_topics") or "").strip() or "--"
 
             # Module LOs formatted as "LOx.y\t<statement>\t<PI code>"

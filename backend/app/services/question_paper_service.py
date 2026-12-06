@@ -507,7 +507,9 @@ def plan_paper_slots(
                 co_id = faculty_co
             elif cos:
                 co_idx = (m_no - 1) if isinstance(m_no, int) and 1 <= m_no <= len(cos) else 0
-                co_id = cos[co_idx].get("co_id") or cos[co_idx].get("no") or f"CO{co_idx + 1}"
+                co_item = cos[co_idx]
+                co_id = (co_item.get("co_id") or co_item.get("no")) if isinstance(co_item, dict) else None
+                co_id = co_id or f"CO{co_idx + 1}"
             else:
                 co_id = f"CO{m_no if isinstance(m_no, int) else 1}"
 
