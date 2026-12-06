@@ -1021,7 +1021,8 @@ def parse_textbook_citation(item: Any) -> Dict[str, str]:
             "year": y if y else "NA",
         }
 
-    s = str(item or "").replace("\u2011", "-").strip()
+    s = re.sub(r"\(cid:\d+\)\s*", "", str(item or "").replace("\u2011", "-")).strip()
+    s = re.sub(r"^[•\-\*]\s+", "", s).strip()
     if not s or s.lower() == "na":
         return {"title": "NA", "authors": "NA", "publisher": "NA", "edition": "NA", "year": "NA"}
 

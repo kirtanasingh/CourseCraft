@@ -883,37 +883,78 @@ def verify_and_enrich_books(
     Never appends '(suggested)'. Sets available_in_library='--'.
     """
     logs: List[Dict[str, Any]] = []
+    logs_lock = threading.Lock()
     ds_topics = extract_ds_topic_lines(modules)
+    budget_deadline = time.monotonic() + 18.0
+
+    def _log(row: Dict[str, Any]) -> None:
+        with logs_lock:
+            logs.append(row)
 
     def _clean_title(val: Any) -> str:
-        return re.sub(r"\s*\(suggested\)\s*$", "", str(val or "").strip(), flags=re.IGNORECASE)
+        s = re.sub(r"\(cid:\d+\)\s*", "", str(val or "").strip())
+        s = re.sub(r"^[•\-\*]\s+", "", s)
+        return re.sub(r"\s*\(suggested\)\s*$", "", s, flags=re.IGNORECASE).strip()
 
     def _normalize_candidate(item: Any) -> Dict[str, str]:
         if isinstance(item, dict):
             return {
                 "title": _clean_title(item.get("title")),
-                "authors": str(item.get("authors") or item.get("author") or "").strip(),
+                "authors": _clean_title(item.get("authors") or item.get("author") or ""),
                 "publisher": str(item.get("publisher") or "").strip(),
                 "edition": str(item.get("edition") or "").strip(),
                 "year": str(item.get("year") or "").strip(),
                 "modules": str(item.get("modules") or "").strip(),
                 "url": strip_tracking_params(item.get("url") or item.get("link") or ""),
             }
-        parsed = parse_textbook_citation(str(item or ""))
-        raw_str = str(item or "").strip()
+        cleaned_raw = re.sub(r"\(cid:\d+\)\s*", "", str(item or "")).strip()
+        cleaned_raw = re.sub(r"^[•\-\*]\s+", "", cleaned_raw).strip()
+        parsed = parse_textbook_citation(cleaned_raw)
+        raw_str = cleaned_raw
         u = ""
         m_u = re.search(r"https?://[^\s<>\"'\)\]]+", raw_str, re.IGNORECASE)
         if m_u:
             u = strip_tracking_params(m_u.group(0).rstrip(".,;:"))
         return {
             "title": _clean_title(parsed.get("title") or raw_str),
-            "authors": "" if parsed.get("authors") in (None, "NA") else str(parsed["authors"]),
+            "authors": "" if parsed.get("authors") in (None, "NA") else _clean_title(parsed["authors"]),
             "publisher": "" if parsed.get("publisher") in (None, "NA") else str(parsed["publisher"]),
             "edition": "" if parsed.get("edition") in (None, "NA") else str(parsed["edition"]),
             "year": "" if parsed.get("year") in (None, "NA") else str(parsed["year"]),
             "modules": "",
             "url": u,
         }
+
+    def _verify_catalog_fast(title: str, author: str, section: str) -> Optional[Dict[str, Any]]:
+        if fetch_fn is not None:
+            return (
+                _verify_book_open_library_full(title, author, fetch_fn=fetch_fn)
+                or _verify_book_google_books(title, author, fetch_fn=fetch_fn)
+                or _verify_book_crossref_full(title, author, fetch_fn=fetch_fn)
+                or _verify_book_openalex_full(title, author, fetch_fn=fetch_fn, require_oa=(section == "4.c"))
+            )
+        # Live mode: run Open Library, Google Books, Crossref, and OpenAlex concurrently
+        # so slow providers (e.g. OL ~8s) do not add sequentially per book.
+        probes = [
+            ("ol", lambda: _verify_book_open_library_full(title, author, fetch_fn=None)),
+            ("gb", lambda: _verify_book_google_books(title, author, fetch_fn=None)),
+            ("cr", lambda: _verify_book_crossref_full(title, author, fetch_fn=None)),
+            ("oa", lambda: _verify_book_openalex_full(title, author, fetch_fn=None, require_oa=(section == "4.c"))),
+        ]
+        results_by_key: Dict[str, Optional[Dict[str, Any]]] = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {pool.submit(fn): key for key, fn in probes}
+            done, _ = wait(list(futs.keys()), timeout=6.5)
+            for fut in done:
+                key = futs[fut]
+                try:
+                    results_by_key[key] = fut.result()
+                except Exception:
+                    results_by_key[key] = None
+        for key in ("ol", "gb", "cr", "oa"):
+            if results_by_key.get(key):
+                return results_by_key[key]
+        return None
 
     def _verify_one_book(cand: Dict[str, str], section: str) -> Optional[Dict[str, Any]]:
         title = cand["title"]
@@ -924,7 +965,7 @@ def verify_and_enrich_books(
         if not allow_network:
             mods = cand["modules"] or map_text_to_module_numbers(f"{title} {author}", modules)
             out_u = cand["url"] if is_valid_http_url(cand["url"]) else ""
-            logs.append(make_log_row(section, title, out_u, "offline", "yes", "input", True, "Offline passthrough"))
+            _log(make_log_row(section, title, out_u, "offline", "yes", "input", True, "Offline passthrough"))
             return {
                 "title": title,
                 "authors": author or "--",
@@ -937,12 +978,7 @@ def verify_and_enrich_books(
                 "verified": bool(out_u),
             }
 
-        hit = (
-            _verify_book_open_library_full(title, author, fetch_fn=fetch_fn)
-            or _verify_book_google_books(title, author, fetch_fn=fetch_fn)
-            or _verify_book_crossref_full(title, author, fetch_fn=fetch_fn)
-            or _verify_book_openalex_full(title, author, fetch_fn=fetch_fn, require_oa=(section == "4.c"))
-        )
+        hit = _verify_catalog_fast(title, author, section)
         # Also verify explicit publisher/catalog URL directly or via free search/Wikipedia/Tavily if APIs miss
         if not hit and is_valid_http_url(cand["url"]):
             ok, reason, meta = verify_live_web_entity(cand["url"], entity_name=title, fetch_fn=fetch_fn)
@@ -958,7 +994,7 @@ def verify_and_enrich_books(
                     "url": meta["url"],
                     "is_ebook": section == "4.c",
                 }
-        if not hit and allow_network:
+        if not hit and allow_network and time.monotonic() < budget_deadline:
             # Keyless Wikipedia external official link lookup (e.g. Speech and Language Processing -> web.stanford.edu/~jurafsky/slp3/)
             fetcher = fetch_fn or default_fetch_url
             wiki_resp = fetcher(
@@ -1000,7 +1036,7 @@ def verify_and_enrich_books(
                                         break
                 except Exception:
                     pass
-        if not hit and allow_network and os.environ.get("TESTING") != "1":
+        if not hit and allow_network and time.monotonic() < budget_deadline and os.environ.get("TESTING") != "1":
             for th in _tavily_search(f'"{title}" {author} site:books.google.co.in OR site:books.google.com OR site:global.oup.com OR site:pearson.com OR site:mheducation.com', max_results=2):
                 ok, _, meta = verify_live_web_entity(th["url"], entity_name=title, fetch_fn=fetch_fn)
                 if ok:
@@ -1030,7 +1066,7 @@ def verify_and_enrich_books(
             elif cand["edition"] and cand["year"] and cand["year"] not in cand["edition"]:
                 v_ed = f"{cand['edition']} ({cand['year']})"
             mods = cand["modules"] or map_text_to_module_numbers(f"{v_title} {v_authors}", modules)
-            logs.append(make_log_row(section, v_title, final_url, 200, "yes", hit["source"], True, f"Verified via {hit['source']}"))
+            _log(make_log_row(section, v_title, final_url, 200, "yes", hit["source"], True, f"Verified via {hit['source']}"))
             return {
                 "title": v_title,
                 "authors": v_authors,
@@ -1044,7 +1080,7 @@ def verify_and_enrich_books(
                 "source": hit["source"],
             }
 
-        logs.append(make_log_row(section, title, cand["url"], "not_found", "no", "OpenLibrary/GoogleBooks/Crossref", False, "Book not verified"))
+        _log(make_log_row(section, title, cand["url"], "not_found", "no", "OpenLibrary/GoogleBooks/Crossref", False, "Book not verified"))
         return None
 
     verified_tb: List[Dict[str, Any]] = []
@@ -1061,15 +1097,32 @@ def verify_and_enrich_books(
         seen_titles.add(tk)
         bucket.append(book)
 
-    for tb in raw_textbooks or []:
-        _add_unique(verified_tb, _verify_one_book(_normalize_candidate(tb), "4.a"), 3)
-    for rb in raw_references or []:
-        _add_unique(verified_ref, _verify_one_book(_normalize_candidate(rb), "4.b"), 3)
-    for eb in raw_ebooks or []:
-        _add_unique(verified_eb, _verify_one_book(_normalize_candidate(eb), "4.c"), 2)
+    if allow_network and fetch_fn is None:
+        all_tasks = (
+            [("4.a", _normalize_candidate(tb)) for tb in (raw_textbooks or [])]
+            + [("4.b", _normalize_candidate(rb)) for rb in (raw_references or [])]
+            + [("4.c", _normalize_candidate(eb)) for eb in (raw_ebooks or [])]
+        )
+        if all_tasks:
+            with ThreadPoolExecutor(max_workers=min(6, len(all_tasks))) as pool:
+                verified_results = list(pool.map(lambda pair: (pair[0], _verify_one_book(pair[1], pair[0])), all_tasks))
+            for sec_key, res_book in verified_results:
+                if sec_key == "4.a":
+                    _add_unique(verified_tb, res_book, 3)
+                elif sec_key == "4.b":
+                    _add_unique(verified_ref, res_book, 3)
+                else:
+                    _add_unique(verified_eb, res_book, 2)
+    else:
+        for tb in raw_textbooks or []:
+            _add_unique(verified_tb, _verify_one_book(_normalize_candidate(tb), "4.a"), 3)
+        for rb in raw_references or []:
+            _add_unique(verified_ref, _verify_one_book(_normalize_candidate(rb), "4.b"), 3)
+        for eb in raw_ebooks or []:
+            _add_unique(verified_eb, _verify_one_book(_normalize_candidate(eb), "4.c"), 2)
 
     # Discover additional books from LLM + Open Library / Google Books when needed & network is ON
-    if allow_network and (len(verified_tb) < 2 or len(verified_ref) < 2 or len(verified_eb) < 1):
+    if allow_network and time.monotonic() < budget_deadline and (len(verified_tb) < 2 or len(verified_ref) < 2 or len(verified_eb) < 1):
         topics_summary = "; ".join(ds_topics[:15]) if ds_topics else course_name
         llm_books = None
         # Do not invent additional LLM books when verified core books are already present,
@@ -1099,7 +1152,7 @@ def verify_and_enrich_books(
 
         # Direct Open Library / Google Books fallback discovery by course topics
         for q_term in ([course_name] + ds_topics[:2]):
-            if len(verified_tb) >= 2 and len(verified_ref) >= 2 and len(verified_eb) >= 1:
+            if (len(verified_tb) >= 2 and len(verified_ref) >= 2 and len(verified_eb) >= 1) or time.monotonic() >= budget_deadline:
                 break
             ol_hit = _verify_book_open_library_full(q_term, fetch_fn=fetch_fn)
             if ol_hit:
@@ -1142,7 +1195,7 @@ def verify_and_enrich_books(
 
         # Crossref Books / OpenAlex Open-Access Books keyless discovery when still < 2 in 4.a / 4.b / 4.c
         for q_term in ([course_name] + ds_topics[:2]):
-            if len(verified_tb) >= 2 and len(verified_ref) >= 2 and len(verified_eb) >= 2:
+            if (len(verified_tb) >= 2 and len(verified_ref) >= 2 and len(verified_eb) >= 2) or time.monotonic() >= budget_deadline:
                 break
             oa_eb = _verify_book_openalex_full(q_term, fetch_fn=fetch_fn, require_oa=(len(verified_eb) < 2))
             if oa_eb and oa_eb.get("url"):
@@ -1201,7 +1254,7 @@ def verify_and_enrich_books(
                     verified_eb.append(eb_copy)
 
         # Open Textbook Library / LibreTexts search for 4.c if still < 2 e-books
-        if len(verified_eb) < 2:
+        if len(verified_eb) < 1 and time.monotonic() < budget_deadline:
             for item in _tavily_search(f'"{course_name}" site:open.umn.edu OR site:libretexts.org textbook ebook', max_results=4):
                 ok, reason, meta = verify_live_web_entity(item["url"], entity_name=course_name.split()[0], reject_listing=True, fetch_fn=fetch_fn)
                 logs.append(make_log_row("4.c", item["title"] or meta["page_title"], item["url"], meta["status"], meta["name_found"], meta["source"], ok, reason))

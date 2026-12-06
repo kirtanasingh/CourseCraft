@@ -451,26 +451,29 @@ def _parse_modules_from_plain_text(text: str) -> Dict[str, Any]:
             continue
 
         if section == "textbooks":
-            cleaned = re.sub(r"^[\d\.\)\-\*•\s]+", "", ln).strip()
+            cleaned = re.sub(r"\(cid:\d+\)\s*", "", ln)
+            cleaned = re.sub(r"^[\d\.\)\-\*•\s]+", "", cleaned).strip()
             if len(cleaned) >= 6:
                 textbooks.append(cleaned)
             continue
         if section == "reference_books":
-            cleaned = re.sub(r"^[\d\.\)\-\*•\s]+", "", ln).strip()
+            cleaned = re.sub(r"\(cid:\d+\)\s*", "", ln)
+            cleaned = re.sub(r"^[\d\.\)\-\*•\s]+", "", cleaned).strip()
             if len(cleaned) >= 6:
                 reference_books.append(cleaned)
             continue
         if section == "online_references":
-            urls = re.findall(r"https?://\S+", ln)
+            ln_clean = re.sub(r"\(cid:\d+\)\s*", "", ln).strip()
+            urls = re.findall(r"https?://\S+", ln_clean)
             if urls:
                 u = urls[0].rstrip(".,;)")
-                title = ln.replace(urls[0], "").strip(" -:|•0123456789.")
+                title = ln_clean.replace(urls[0], "").strip(" -:|•0123456789.")
                 if not title and online_references and not online_references[-1].get("url"):
                     online_references[-1]["url"] = u
                 else:
                     online_references.append({"title": title or u, "url": u})
             else:
-                cleaned = re.sub(r"^[\d\.\)\-\*•\s]+", "", ln).strip()
+                cleaned = re.sub(r"^[\d\.\)\-\*•\s]+", "", ln_clean).strip()
                 if len(cleaned) >= 3:
                     online_references.append({"title": cleaned, "url": ""})
             continue
@@ -1081,15 +1084,15 @@ def import_existing_detailed_syllabus_docx(
         if section == "preamble":
             preamble_lines.append(txt)
         elif section == "objectives":
-            obj = re.sub(r"^[•\-\*\d\.\)\s]+", "", txt).strip()
+            obj = re.sub(r"^[•\-\*\d\.\)\s]+", "", re.sub(r"\(cid:\d+\)\s*", "", txt)).strip()
             if obj:
                 objectives.append(obj)
         elif section == "textbooks":
-            tb = re.sub(r"^[•\-\*\d\.\)\s]+", "", txt).strip()
+            tb = re.sub(r"^[•\-\*\d\.\)\s]+", "", re.sub(r"\(cid:\d+\)\s*", "", txt)).strip()
             if tb:
                 textbooks.append(tb)
         elif section == "reference_books":
-            rb = re.sub(r"^[•\-\*\d\.\)\s]+", "", txt).strip()
+            rb = re.sub(r"^[•\-\*\d\.\)\s]+", "", re.sub(r"\(cid:\d+\)\s*", "", txt)).strip()
             if rb:
                 reference_books.append(rb)
         elif section == "online_references":
