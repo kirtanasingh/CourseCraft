@@ -30,6 +30,9 @@ celery_app.conf.update(
     enable_utc=True,
     task_time_limit=15 * 60,
     task_soft_time_limit=12 * 60,
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    broker_transport_options={"visibility_timeout": 900},
 )
 
 celery_app.autodiscover_tasks(["app.tasks"])
