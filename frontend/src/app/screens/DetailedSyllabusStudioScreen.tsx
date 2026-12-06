@@ -416,15 +416,34 @@ export function DetailedSyllabusStudioScreen() {
             if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
             pollTimerRef.current = null;
             toast.error(updated.error || "Detailed Syllabus generation failed.");
+          } else if (updated.status === "cancelled") {
+            if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+            pollTimerRef.current = null;
+            toast.info("Detailed Syllabus generation cancelled.");
           }
         } catch {
           // keep polling
         }
-      }, 1200);
+      }, 900);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to start generation job.");
     } finally {
       setStartingJob(false);
+    }
+  };
+
+  const handleCancelGenerationJob = async () => {
+    if (!activeJob?.job_id) return;
+    try {
+      const updated = await detailedSyllabusApi.cancelJob(activeJob.job_id);
+      if (pollTimerRef.current) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      setActiveJob(updated);
+      toast.info("Detailed Syllabus generation cancelled.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to cancel job.");
     }
   };
 
@@ -1085,18 +1104,28 @@ export function DetailedSyllabusStudioScreen() {
                   </div>
                 </div>
 
-                {/* Async Job Progress Bar */}
+                {/* Async Job Progress Bar + Live Streamed Section Status + Cancel */}
                 {activeJob && (activeJob.status === "queued" || activeJob.status === "generating") && (
                   <div
-                    className="rounded-2xl border p-5 space-y-2.5"
+                    className="rounded-2xl border p-5 space-y-3"
                     style={{ background: T.status.info.bg, borderColor: T.accentBorder }}
                   >
-                    <div className="flex items-center justify-between text-xs font-semibold" style={{ color: T.textPrimary }}>
+                    <div className="flex items-center justify-between gap-3 text-xs font-semibold" style={{ color: T.textPrimary }}>
                       <span className="flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin" style={{ color: T.accent }} />
                         {activeJob.current_message}
                       </span>
-                      <span>{activeJob.progress}%</span>
+                      <div className="flex items-center gap-2.5">
+                        <span>{activeJob.progress}%</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelGenerationJob()}
+                          className="px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer"
+                          style={{ background: T.surface, color: T.textSecondary, borderColor: T.border }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                     <div className="w-full h-2 rounded-full overflow-hidden" style={{ background: T.surfaceSunken }}>
                       <div
@@ -1104,6 +1133,20 @@ export function DetailedSyllabusStudioScreen() {
                         style={{ width: `${activeJob.progress}%`, background: T.accent }}
                       />
                     </div>
+                    {activeJob.sections_ready && activeJob.sections_ready.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="text-[11px]" style={{ color: T.textSecondary }}>Ready:</span>
+                        {activeJob.sections_ready.map((sec) => (
+                          <span
+                            key={sec}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                            style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> {sec.replace(/_/g, " ")}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1858,6 +1901,18 @@ export function DetailedSyllabusStudioScreen() {
                   {/* RESOURCES (BOOKS & ONLINE LINKS) */}
                   {activeSection === "resources" && (
                     <div className="space-y-4">
+                      {activeRecord.content?.verification_pending && (
+                        <div
+                          className="rounded-xl border p-3 text-xs"
+                          style={{
+                            background: T.status.info.bg,
+                            borderColor: T.accentBorder,
+                            color: T.textPrimary,
+                          }}
+                        >
+                          Resource verification hit the 25s limit; showing verified subset while remaining candidates finish checking in the background.
+                        </div>
+                      )}
                       {activeRecord.content?.dropped_resources?.length > 0 && (
                         <div
                           className="rounded-xl border p-3 text-xs space-y-1"

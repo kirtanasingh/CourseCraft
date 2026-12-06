@@ -49,6 +49,7 @@ from app.services.detailed_syllabus_agents import (
     verify_resources,
 )
 from app.services.detailed_syllabus_job_service import (
+    cancel_detailed_syllabus_job,
     get_detailed_syllabus_job,
     start_detailed_syllabus_job,
 )
@@ -404,6 +405,19 @@ def poll_generation_job_route(
     if not job or job.user_id != str(user.id):
         raise HTTPException(status_code=404, detail="Detailed Syllabus job not found.")
     return job.to_dict()
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_generation_job_route(
+    job_id: str,
+    user: User = Depends(get_current_user),
+):
+    """Cancel an active Detailed Syllabus generation job."""
+    job = get_detailed_syllabus_job(job_id)
+    if not job or job.user_id != str(user.id):
+        raise HTTPException(status_code=404, detail="Detailed Syllabus job not found.")
+    updated = cancel_detailed_syllabus_job(job_id)
+    return (updated or job).to_dict()
 
 
 # ---------------------------------------------------------------------------

@@ -50,11 +50,11 @@ _WARMING_COURSES: set[str] = set()
 _WARMING_EVENTS: Dict[str, threading.Event] = {}
 _WARMING_LOCK = threading.Lock()
 USER_AGENT = "CourseCraft-Verifier/1.0 (academic document verification; contact@coursecraft.internal)"
-DEFAULT_TIMEOUT = 4.5
+DEFAULT_TIMEOUT = 4.0
 DEFAULT_RETRIES = 0
-CACHE_TTL_DAYS = 7
+CACHE_TTL_DAYS = 30
 _UNREACHABLE_HOSTS: Dict[str, float] = {}
-_HOST_COOLDOWN_SECS = 20.0
+_HOST_COOLDOWN_SECS = 60.0
 _HOST_LOCK = threading.Lock()
 
 

@@ -24,6 +24,8 @@ import json
 import logging
 import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -69,25 +71,24 @@ VALID_BLOOM_LABELS = {
 
 
 def _call_groq_json(prompt: str, *, allow_llm: bool = True, max_tokens: int = 1800) -> Optional[Dict[str, Any]]:
-    """Optional Groq JSON call; returns None cleanly if offline or key unavailable."""
+    """Shared Groq JSON helper using central rate limiter, singleton client, low reasoning effort, and JSON repair."""
     if not allow_llm:
         return None
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
-    if not api_key:
+    from app.core.config import settings
+    if not (getattr(settings, "GROQ_API_KEY", None) or os.getenv("GROQ_API_KEY", "").strip()):
         return None
     try:
-        from groq import Groq
+        from app.agents.base import request_groq_completion, _parse_json_object
 
-        client = Groq(api_key=api_key)
-        resp = client.chat.completions.create(
-            model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        resp = request_groq_completion(
+            model=getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")),
             messages=[{"role": "user", "content": prompt}],
+            json_mode=True,
             temperature=0.2,
-            max_tokens=max_tokens,
-            response_format={"type": "json_object"},
+            max_completion_tokens=max(600, int(max_tokens)),
         )
         raw = (resp.choices[0].message.content or "").strip()
-        return json.loads(raw) if raw else None
+        return _parse_json_object(raw) if raw else None
     except Exception as exc:
         logger.warning("Detailed Syllabus agent LLM call fell back to deterministic builder: %s", exc)
         return None
@@ -648,27 +649,37 @@ def generate_learning_outcomes(
     target_per_mod = 6 if len(modules) <= 6 else 5
     course_title = (confirmed_structure_facts.get("course") or {}).get("title") or "this course"
 
-    # Try single structured LLM pass for rich module-specific LO statements (PIs still sanitized strictly!)
+    # Parallel per-module LLM LO generation (1 compact call per module -> fast, zero truncation)
     llm_los_by_mod: Dict[int, List[Dict[str, Any]]] = {}
     if allow_llm and modules:
-        prompt = (
-            f"Generate EXACTLY {target_per_mod} concise, measurable Learning Outcomes (LOx.1..LOx.{target_per_mod}) "
-            f"for EACH module of '{course_title}'.\n"
-            f"Modules:\n{_module_summary_text(modules)}\n"
-            "Rules:\n"
-            "- Each LO is ONE specific sentence starting with a Bloom action verb matching the module's CO.\n"
-            "- Cover every major topic of the module.\n"
-            f"{f'Faculty instruction: {instruction}' if instruction else ''}\n"
-            'Return strict JSON: {"modules": [{"module_no": 1, "los": [{"text": "..."}]}]}'
-        )
-        llm_res = _call_groq_json(prompt, allow_llm=allow_llm, max_tokens=2600)
-        if llm_res and isinstance(llm_res.get("modules"), list):
-            for m_item in llm_res["modules"]:
-                if isinstance(m_item, dict) and str(m_item.get("module_no", "")).isdigit():
-                    m_no = int(m_item["module_no"])
-                    raw_list = [x for x in (m_item.get("los") or []) if isinstance(x, dict) and str(x.get("text") or "").strip()]
-                    if len(raw_list) >= 5:
-                        llm_los_by_mod[m_no] = raw_list[:6]
+        def _gen_one_mod_los(m_dict: Dict[str, Any], idx_val: int) -> Tuple[int, List[Dict[str, Any]]]:
+            m_no_i = int(m_dict.get("module_no") or (idx_val + 1))
+            m_title_s = str(m_dict.get("title") or f"Module {m_no_i}").strip()
+            topics_s = ", ".join(str(t).strip() for t in (m_dict.get("topics") or [])[:8] if str(t).strip()) or m_title_s
+            mapped_cos_i = module_co_map.get(str(m_no_i)) or [f"CO{min(idx_val + 1, max(1, len(course_outcomes)))}"]
+            owner_co_i = mapped_cos_i[0]
+            prompt_m = (
+                f"Course: '{course_title}'. Module {m_no_i}: '{m_title_s}'. Topics: {topics_s}.\n"
+                f"Generate EXACTLY {target_per_mod} concise, measurable Learning Outcomes starting with Bloom verbs matching {owner_co_i}.\n"
+                f"{f'Faculty instruction: {instruction}' if instruction else ''}\n"
+                'Return strict JSON: {"los": [{"text": "..."}]}'
+            )
+            res_m = _call_groq_json(prompt_m, allow_llm=True, max_tokens=650)
+            if isinstance(res_m, dict) and isinstance(res_m.get("los"), list):
+                cleaned_m = [x for x in res_m["los"] if isinstance(x, dict) and str(x.get("text") or "").strip()]
+                if len(cleaned_m) >= 5:
+                    return m_no_i, cleaned_m[:6]
+            return m_no_i, []
+
+        with ThreadPoolExecutor(max_workers=min(6, len(modules))) as lo_pool:
+            lo_futs = [lo_pool.submit(_gen_one_mod_los, m, idx) for idx, m in enumerate(modules)]
+            for fut in as_completed(lo_futs):
+                try:
+                    m_no_res, lo_rows_res = fut.result()
+                    if lo_rows_res:
+                        llm_los_by_mod[m_no_res] = lo_rows_res
+                except Exception as exc:
+                    logger.warning("Module LO worker fell back to deterministic builder: %s", exc)
 
     learning_outcomes: List[Dict[str, Any]] = []
     for idx, m in enumerate(modules):
@@ -896,10 +907,11 @@ def verify_resources(
     modules: Optional[List[Dict[str, Any]]] = None,
     allow_network: bool = True,
     allow_llm: bool = True,
+    budget_seconds: float = 25.0,
 ) -> Dict[str, Any]:
     """
     Uses the shared AAP 4.a-4.c / 4.o verified resource finder (`discover_and_verify_resources_shared`)
-    so Detailed Syllabus and AAP produce identical, verified Textbooks, Reference Books, and Online Links.
+    with bounded concurrency, 30d cache, and hard budget_seconds cap.
     """
     from app.services.aap_section4_verifier import discover_and_verify_resources_shared
 
@@ -911,6 +923,7 @@ def verify_resources(
         modules=list(modules or []),
         allow_network=allow_network,
         allow_llm=allow_llm,
+        budget_seconds=budget_seconds,
     )
     dropped = [
         {
@@ -928,12 +941,13 @@ def verify_resources(
         "online_references": res.get("online_references") or [],
         "dropped": dropped,
         "network_verified": allow_network,
+        "verification_pending": bool(res.get("verification_pending")),
+        "pending_candidates": res.get("pending_candidates") or {},
     }
 
 
-# ---------------------------------------------------------------------------
-# Full Pipeline Runner (used by Background Job & Tests)
-# ---------------------------------------------------------------------------
+class DetailedSyllabusCancelledError(Exception):
+    """Raised cleanly when user cancels an active Detailed Syllabus generation job."""
 
 
 def run_detailed_syllabus_agents(
@@ -951,14 +965,29 @@ def run_detailed_syllabus_agents(
     allow_llm: bool = True,
     allow_network: bool = True,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    section_cb: Optional[Callable[[str, Any], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+    verification_budget_s: float = 25.0,
 ) -> Dict[str, Any]:
-    """Run all Detailed Syllabus agents sequentially and assemble the canonical Studio JSON."""
+    """Run independent Detailed Syllabus agents + verification concurrently and assemble canonical Studio JSON."""
+    t_all = time.perf_counter()
+    stage_timings: Dict[str, float] = {}
+
+    def _check_cancel() -> None:
+        if cancel_check and cancel_check():
+            raise DetailedSyllabusCancelledError("Detailed Syllabus generation cancelled by user.")
 
     def _step(pct: int, msg: str) -> None:
         if progress_cb:
             progress_cb(pct, msg)
 
+    def _emit_sec(key: str, val: Any) -> None:
+        if section_cb:
+            section_cb(key, val)
+
+    _check_cancel()
     _step(10, "Locking confirmed Programme Structure facts, module topics, and hours...")
+    t0 = time.perf_counter()
     c_info = confirmed_structure_facts.get("course") or {}
     c_title = str(c_info.get("title") or "").strip()
     c_code = str(c_info.get("code") or "").strip()
@@ -975,69 +1004,120 @@ def run_detailed_syllabus_agents(
         ksa_mapping=ksa_mapping,
         modules=modules,
     )
+    stage_timings["parse_and_header_s"] = round(time.perf_counter() - t0, 3)
+    _emit_sec("header", header)
 
-    _step(25, "Generating Preamble and 3 Course Objectives...")
-    preamble = generate_preamble(confirmed_structure_facts, modules, allow_llm=allow_llm)
-    objectives = generate_objectives(confirmed_structure_facts, modules, allow_llm=allow_llm)
+    _check_cancel()
+    _step(25, "Running Preamble, Objectives, COs & Resource Verification in parallel...")
+    t_wave1 = time.perf_counter()
+    course_display = str(c_info.get("title") or header.get("course_name") or "")
 
-    _step(40, "Generating Course Outcomes (verb-based Bloom's level) and Module→CO mapping...")
-    course_outcomes = generate_course_outcomes(confirmed_structure_facts, modules, allow_llm=allow_llm)
-    module_co_map = generate_module_co_mapping(modules, course_outcomes)
-
-    # Annotate each module with its mapped COs
-    enriched_modules: List[Dict[str, Any]] = []
-    for m in modules:
-        mc = dict(m)
-        m_no = int(mc.get("module_no") or (len(enriched_modules) + 1))
-        mc["module_no"] = m_no
-        mc["mapped_cos"] = module_co_map.get(str(m_no)) or []
-        enriched_modules.append(mc)
-
-    _step(60, "Generating 5–6 Learning Outcomes per module with official PIs & PSO tags...")
-    learning_outcomes = generate_learning_outcomes(
-        confirmed_structure_facts,
-        enriched_modules,
-        course_outcomes,
-        module_co_map,
-        program=program,
-        allow_llm=allow_llm,
-    )
-
-    _step(75, "Computing CO-LO, CO-PO, and CO-PSO matrices (canonical mapping engine)...")
-    matrices = compute_studio_matrices(
-        confirmed_structure_facts,
-        enriched_modules,
-        course_outcomes,
-        learning_outcomes,
-        program=program,
-    )
-
-    _step(85, "Generating Annexure Assessment Criteria (ISA/MSE/ESE/LAB)...")
-    has_paired_lab = bool(confirmed_structure_facts.get("paired_lab_course"))
-    assessment_criteria = generate_assessment_criteria(
-        enriched_modules,
-        learning_outcomes,
-        has_paired_lab=has_paired_lab,
-        allow_llm=allow_llm,
-    )
-
-    _step(92, "Verifying Textbooks, Reference Books & Online Links...")
-    res_check = verify_resources(
+    # Launch Wave 1 (preamble, objectives, course_outcomes) AND book/URL verification together
+    res_pool = ThreadPoolExecutor(max_workers=1)
+    verify_future = res_pool.submit(
+        verify_resources,
         textbooks or [],
         reference_books or [],
         online_references or [],
-        course_name=str(c_info.get("title") or header.get("course_name") or ""),
-        modules=enriched_modules,
+        course_name=course_display,
+        modules=modules,
         allow_network=allow_network,
         allow_llm=allow_llm,
+        budget_seconds=verification_budget_s,
     )
-    final_practicals = generate_suggested_practicals(
-        enriched_modules,
-        course_name=str(c_info.get("title") or header.get("course_name") or ""),
-        course_code=str(c_info.get("code") or header.get("course_code") or ""),
-        existing_practicals=practicals,
-        allow_llm=allow_llm,
-    )
+
+    try:
+        with ThreadPoolExecutor(max_workers=3) as wave1_pool:
+            f_pre = wave1_pool.submit(generate_preamble, confirmed_structure_facts, modules, allow_llm=allow_llm)
+            f_obj = wave1_pool.submit(generate_objectives, confirmed_structure_facts, modules, allow_llm=allow_llm)
+            f_cos = wave1_pool.submit(generate_course_outcomes, confirmed_structure_facts, modules, allow_llm=allow_llm)
+            preamble = f_pre.result()
+            objectives = f_obj.result()
+            course_outcomes = f_cos.result()
+        stage_timings["wave1_preamble_obj_cos_s"] = round(time.perf_counter() - t_wave1, 3)
+        _emit_sec("preamble", preamble)
+        _emit_sec("objectives", objectives)
+        _emit_sec("course_outcomes", course_outcomes)
+
+        _check_cancel()
+        module_co_map = generate_module_co_mapping(modules, course_outcomes)
+        enriched_modules: List[Dict[str, Any]] = []
+        for m in modules:
+            mc = dict(m)
+            m_no = int(mc.get("module_no") or (len(enriched_modules) + 1))
+            mc["module_no"] = m_no
+            mc["mapped_cos"] = module_co_map.get(str(m_no)) or []
+            enriched_modules.append(mc)
+        _emit_sec("modules", enriched_modules)
+
+        _step(55, "Generating Learning Outcomes per module concurrently (strict PIs & PSOs)...")
+        t_lo = time.perf_counter()
+        learning_outcomes = generate_learning_outcomes(
+            confirmed_structure_facts,
+            enriched_modules,
+            course_outcomes,
+            module_co_map,
+            program=program,
+            allow_llm=allow_llm,
+        )
+        stage_timings["learning_outcomes_s"] = round(time.perf_counter() - t_lo, 3)
+        _emit_sec("learning_outcomes", learning_outcomes)
+
+        _check_cancel()
+        _step(78, "Computing CO-LO, CO-PO, CO-PSO matrices & Assessment Criteria...")
+        t_mat = time.perf_counter()
+        matrices = compute_studio_matrices(
+            confirmed_structure_facts,
+            enriched_modules,
+            course_outcomes,
+            learning_outcomes,
+            program=program,
+        )
+        has_paired_lab = bool(confirmed_structure_facts.get("paired_lab_course"))
+        assessment_criteria = generate_assessment_criteria(
+            enriched_modules,
+            learning_outcomes,
+            has_paired_lab=has_paired_lab,
+            allow_llm=allow_llm,
+        )
+        final_practicals = generate_suggested_practicals(
+            enriched_modules,
+            course_name=course_display,
+            course_code=str(c_info.get("code") or header.get("course_code") or ""),
+            existing_practicals=practicals,
+            allow_llm=allow_llm,
+        )
+        stage_timings["matrices_criteria_practicals_s"] = round(time.perf_counter() - t_mat, 3)
+        _emit_sec("matrices", matrices)
+        _emit_sec("assessment_criteria", assessment_criteria)
+        _emit_sec("practicals", final_practicals)
+
+        _step(90, "Finalizing verified Textbooks, Reference Books & Online Links...")
+        t_ver_wait = time.perf_counter()
+        # Cap total wait for verification from start of Wave 1
+        elapsed_since_verify = time.perf_counter() - t_wave1
+        wait_left = max(0.5, float(verification_budget_s) - elapsed_since_verify + 1.0)
+        try:
+            res_check = verify_future.result(timeout=wait_left)
+        except Exception:
+            res_check = {
+                "textbooks": [],
+                "reference_books": [],
+                "online_references": [],
+                "dropped": [],
+                "network_verified": allow_network,
+                "verification_pending": True,
+                "pending_candidates": {
+                    "textbooks": list(textbooks or []),
+                    "reference_books": list(reference_books or []),
+                    "online_references": list(online_references or []),
+                },
+            }
+        stage_timings["verification_wait_tail_s"] = round(time.perf_counter() - t_ver_wait, 3)
+        stage_timings["total_s"] = round(time.perf_counter() - t_all, 3)
+        _emit_sec("resources", {"textbooks": res_check["textbooks"], "reference_books": res_check["reference_books"], "online_references": res_check["online_references"]})
+    finally:
+        res_pool.shutdown(wait=False)
 
     return {
         "source_type": "generated",
@@ -1056,6 +1136,9 @@ def run_detailed_syllabus_agents(
         "online_references": res_check["online_references"],
         "dropped_resources": res_check["dropped"],
         "practicals": final_practicals,
+        "verification_pending": bool(res_check.get("verification_pending")),
+        "pending_candidates": res_check.get("pending_candidates") or {},
+        "stage_timings": stage_timings,
         "section_approvals": {
             "preamble": False,
             "objectives": False,

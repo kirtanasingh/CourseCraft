@@ -1740,12 +1740,16 @@ export type DetailedSyllabusJobStatus = {
   course_id?: string | null;
   course_code: string;
   course_title: string;
-  status: "queued" | "generating" | "complete" | "failed";
+  status: "queued" | "generating" | "complete" | "failed" | "cancelled";
   progress: number;
   current_message: string;
   syllabus_id?: string | null;
   version?: number | null;
   error?: string | null;
+  sections_ready?: string[];
+  stage_timings?: Record<string, number>;
+  verification_pending?: boolean;
+  cancelled?: boolean;
 };
 
 export type DetailedSyllabusVersionSummary = {
@@ -1860,6 +1864,12 @@ export const detailedSyllabusApi = {
     authorizedRequest<DetailedSyllabusJobStatus>(
       `/api/detailed-syllabus/jobs/${encodeURIComponent(jobId)}`,
       { method: "GET" }
+    ),
+
+  cancelJob: (jobId: string) =>
+    authorizedRequest<DetailedSyllabusJobStatus>(
+      `/api/detailed-syllabus/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST" }
     ),
 
   list: (courseId?: string) =>

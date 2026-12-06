@@ -37,8 +37,52 @@ from app.services.generators.base_generator import (
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "CourseCraft-AcademicVerifier/2.0 (+https://coursecraft.local)"
-DEFAULT_TIMEOUT = 5.0
+DEFAULT_TIMEOUT = 4.0
 DEFAULT_RETRIES = 0
+DS_CACHE_TTL_SECONDS = 30 * 24 * 3600
+_DS_CACHE_LOCK = threading.Lock()
+
+
+def _ds_cache_path():
+    from app.core.paths import VERIFICATION_CACHE_DIR
+    VERIFICATION_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return VERIFICATION_CACHE_DIR / "ds_resource_cache_v1.json"
+
+
+def _load_ds_cache() -> Dict[str, Any]:
+    p = _ds_cache_path()
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return {}
+
+
+def _get_ds_cached(cache_key: str) -> Optional[Any]:
+    now = time.time()
+    with _DS_CACHE_LOCK:
+        data = _load_ds_cache()
+        entry = data.get(cache_key)
+        if isinstance(entry, dict) and (now - float(entry.get("ts") or 0)) < DS_CACHE_TTL_SECONDS:
+            return entry.get("value")
+    return None
+
+
+def _set_ds_cached(cache_key: str, value: Any) -> None:
+    now = time.time()
+    with _DS_CACHE_LOCK:
+        data = _load_ds_cache()
+        # Prune expired entries opportunistically
+        fresh = {k: v for k, v in data.items() if isinstance(v, dict) and (now - float(v.get("ts") or 0)) < DS_CACHE_TTL_SECONDS}
+        fresh[cache_key] = {"ts": now, "value": value}
+        try:
+            p = _ds_cache_path()
+            tmp = p.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, p)
+        except Exception:
+            pass
 
 # Non-paper work types or listing URLs excluded from 4.d Research Papers
 EXCLUDED_PAPER_TYPES = {
@@ -262,7 +306,7 @@ def extract_html_visible_text(raw_html: str) -> Tuple[str, str]:
 
 
 _VERIFIER_UNREACHABLE_HOSTS: Dict[str, float] = {}
-_VERIFIER_HOST_COOLDOWN_SECS = 20.0
+_VERIFIER_HOST_COOLDOWN_SECS = 60.0
 _VERIFIER_HOST_LOCK = threading.Lock()
 
 
@@ -272,7 +316,7 @@ def reset_unreachable_hosts() -> None:
 
 
 def default_fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT_RETRIES) -> Optional[requests.Response]:
-    """HTTP GET with timeout, clean User-Agent, redirect resolution, 1 transient retry, and expiring per-host cooldown."""
+    """HTTP GET with strict 4s connect/read timeout, clean User-Agent, redirects, and per-host circuit breaker."""
     import time as _time
 
     clean_u = strip_tracking_params(url)
@@ -292,16 +336,16 @@ def default_fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int =
         "Accept": "text/html,application/json,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     }
-    max_attempts = 2 if (retries >= 1 or any(k in host for k in ("openlibrary.org", "crossref.org", "openalex.org", "stanford.edu", "ocw.mit.edu", "arxiv.org"))) else 1
+    t_val = min(float(timeout or DEFAULT_TIMEOUT), 4.0)
+    max_attempts = max(1, int(retries) + 1)
     for attempt in range(max_attempts):
         try:
-            read_t = max(float(timeout or DEFAULT_TIMEOUT), 6.0) if "openlibrary.org" in host else max(float(timeout or DEFAULT_TIMEOUT), 5.0)
-            return requests.get(clean_u, headers=headers, timeout=(4.5, read_t), allow_redirects=True)
+            return requests.get(clean_u, headers=headers, timeout=(t_val, t_val), allow_redirects=True)
         except (requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError) as exc:
             if attempt + 1 < max_attempts:
-                _time.sleep(0.35)
+                _time.sleep(0.25)
                 continue
-            logger.debug("Cooldown (%.0fs) for slow/unreachable host %s on %s: %s", _VERIFIER_HOST_COOLDOWN_SECS, host, clean_u, exc)
+            logger.debug("Circuit breaker (%.0fs) for unreachable/slow host %s on %s: %s", _VERIFIER_HOST_COOLDOWN_SECS, host, clean_u, exc)
             if host:
                 with _VERIFIER_HOST_LOCK:
                     _VERIFIER_UNREACHABLE_HOSTS[host] = _time.monotonic() + _VERIFIER_HOST_COOLDOWN_SECS
@@ -877,15 +921,16 @@ def verify_and_enrich_books(
     allow_network: bool = True,
     allow_llm: bool = True,
     fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
+    budget_seconds: float = 18.0,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Verifies and enriches 4.a textbooks (2-3), 4.b reference books (2-3), and 4.c e-books (1-2).
-    Never appends '(suggested)'. Sets available_in_library='--'.
+    Uses 30-day cache + bounded concurrent workers (max 10). Never appends '(suggested)'.
     """
     logs: List[Dict[str, Any]] = []
     logs_lock = threading.Lock()
     ds_topics = extract_ds_topic_lines(modules)
-    budget_deadline = time.monotonic() + 18.0
+    budget_deadline = time.monotonic() + max(1.0, float(budget_seconds))
 
     def _log(row: Dict[str, Any]) -> None:
         with logs_lock:
@@ -978,6 +1023,16 @@ def verify_and_enrich_books(
                 "verified": bool(out_u),
             }
 
+        # 30-day disk cache lookup first (skips all network HTTP requests on repeat hits)
+        cache_k = f"book|{section}|{re.sub(r'[^a-z0-9]+', ' ', title.lower()).strip()}|{re.sub(r'[^a-z0-9]+', ' ', author.lower()).strip()}"
+        if fetch_fn is None:
+            cached_book = _get_ds_cached(cache_k)
+            if isinstance(cached_book, dict) and cached_book.get("title"):
+                out_cached = dict(cached_book)
+                out_cached["modules"] = cand["modules"] or map_text_to_module_numbers(f"{out_cached['title']} {author}", modules)
+                _log(make_log_row(section, out_cached["title"], out_cached.get("url") or "", 200, "yes", "30d-cache", True, "Verified via 30d cache"))
+                return out_cached
+
         hit = _verify_catalog_fast(title, author, section)
         # Also verify explicit publisher/catalog URL directly or via free search/Wikipedia/Tavily if APIs miss
         if not hit and is_valid_http_url(cand["url"]):
@@ -1067,7 +1122,7 @@ def verify_and_enrich_books(
                 v_ed = f"{cand['edition']} ({cand['year']})"
             mods = cand["modules"] or map_text_to_module_numbers(f"{v_title} {v_authors}", modules)
             _log(make_log_row(section, v_title, final_url, 200, "yes", hit["source"], True, f"Verified via {hit['source']}"))
-            return {
+            book_obj = {
                 "title": v_title,
                 "authors": v_authors,
                 "publisher": v_pub,
@@ -1079,6 +1134,9 @@ def verify_and_enrich_books(
                 "verified": True,
                 "source": hit["source"],
             }
+            if fetch_fn is None:
+                _set_ds_cached(cache_k, book_obj)
+            return book_obj
 
         _log(make_log_row(section, title, cand["url"], "not_found", "no", "OpenLibrary/GoogleBooks/Crossref", False, "Book not verified"))
         return None
@@ -1104,15 +1162,21 @@ def verify_and_enrich_books(
             + [("4.c", _normalize_candidate(eb)) for eb in (raw_ebooks or [])]
         )
         if all_tasks:
-            with ThreadPoolExecutor(max_workers=min(6, len(all_tasks))) as pool:
-                verified_results = list(pool.map(lambda pair: (pair[0], _verify_one_book(pair[1], pair[0])), all_tasks))
-            for sec_key, res_book in verified_results:
-                if sec_key == "4.a":
-                    _add_unique(verified_tb, res_book, 3)
-                elif sec_key == "4.b":
-                    _add_unique(verified_ref, res_book, 3)
-                else:
-                    _add_unique(verified_eb, res_book, 2)
+            rem_b = max(0.5, budget_deadline - time.monotonic())
+            pool = ThreadPoolExecutor(max_workers=min(10, len(all_tasks)))
+            try:
+                fut_map = {pool.submit(_verify_one_book, cand, sec_k): (sec_k, idx, cand) for idx, (sec_k, cand) in enumerate(all_tasks)}
+                done_f, _ = wait(list(fut_map.keys()), timeout=rem_b)
+                ordered = sorted([(fut_map[f][1], fut_map[f][0], f.result()) for f in done_f], key=lambda x: x[0])
+                for _, sec_key, res_book in ordered:
+                    if sec_key == "4.a":
+                        _add_unique(verified_tb, res_book, 3)
+                    elif sec_key == "4.b":
+                        _add_unique(verified_ref, res_book, 3)
+                    else:
+                        _add_unique(verified_eb, res_book, 2)
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
     else:
         for tb in raw_textbooks or []:
             _add_unique(verified_tb, _verify_one_book(_normalize_candidate(tb), "4.a"), 3)
@@ -1121,8 +1185,9 @@ def verify_and_enrich_books(
         for eb in raw_ebooks or []:
             _add_unique(verified_eb, _verify_one_book(_normalize_candidate(eb), "4.c"), 2)
 
-    # Discover additional books from LLM + Open Library / Google Books when needed & network is ON
-    if allow_network and time.monotonic() < budget_deadline and (len(verified_tb) < 2 or len(verified_ref) < 2 or len(verified_eb) < 1):
+    # Only run extra Open Library / Google Books discovery when requested buckets are short
+    need_discovery = len(verified_tb) < 2 or len(verified_ref) < 2 or (bool(raw_ebooks) and len(verified_eb) < 1)
+    if allow_network and time.monotonic() < budget_deadline and need_discovery:
         topics_summary = "; ".join(ds_topics[:15]) if ds_topics else course_name
         llm_books = None
         # Do not invent additional LLM books when verified core books are already present,
@@ -1286,8 +1351,16 @@ def discover_and_verify_resources_shared(
     allow_network: bool = True,
     allow_llm: bool = True,
     fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
+    budget_seconds: float = 25.0,
 ) -> Dict[str, Any]:
-    """Shared book + online reference verification & discovery used by BOTH AAP 4.a-4.c and Detailed Syllabus."""
+    """Shared book + online reference verification & discovery used by BOTH AAP 4.a-4.c and Detailed Syllabus.
+    Enforces bounded concurrent verification (10 workers), 30-day cache, and hard budget_seconds cap.
+    """
+    t0 = time.monotonic()
+    hard_deadline = t0 + max(0.5, float(budget_seconds))
+    timed_out = False
+    pending_candidates: Dict[str, List[Any]] = {"textbooks": [], "reference_books": [], "online_references": []}
+
     verified_tb, verified_ref, verified_eb, logs = verify_and_enrich_books(
         textbooks or [],
         reference_books or [],
@@ -1297,7 +1370,11 @@ def discover_and_verify_resources_shared(
         allow_network=allow_network,
         allow_llm=allow_llm,
         fetch_fn=fetch_fn,
+        budget_seconds=max(1.0, float(budget_seconds) * 0.72),
     )
+
+    if time.monotonic() >= hard_deadline:
+        timed_out = True
 
     verified_online: List[Dict[str, str]] = []
     seen_urls: set[str] = set()
@@ -1309,6 +1386,7 @@ def discover_and_verify_resources_shared(
         seen_urls.add(u)
         verified_online.append({"title": (title or u).strip()[:140], "url": u})
 
+    online_tasks: List[Tuple[str, str]] = []
     for item in online_references or []:
         if not isinstance(item, dict):
             continue
@@ -1320,17 +1398,50 @@ def discover_and_verify_resources_shared(
         if not allow_network:
             _add_online(title, url)
             continue
-        ok, reason, meta = verify_live_web_entity(url, entity_name=title, fetch_fn=fetch_fn)
-        logs.append(make_log_row("4.o", title, url, meta["status"], meta["name_found"], meta["source"], ok, reason))
-        if ok:
-            _add_online(title, meta.get("url") or url)
+        cached_u = _get_ds_cached(f"url|{strip_tracking_params(url)}") if fetch_fn is None else None
+        if isinstance(cached_u, dict):
+            logs.append(make_log_row("4.o", title, url, 200 if cached_u.get("ok") else "cached_fail", "yes" if cached_u.get("ok") else "no", "30d-cache", bool(cached_u.get("ok")), str(cached_u.get("reason") or "30d cache")))
+            if cached_u.get("ok"):
+                _add_online(title, str(cached_u.get("url") or url))
+            continue
+        online_tasks.append((title, url))
+
+    if allow_network and online_tasks:
+        rem = hard_deadline - time.monotonic()
+        if rem <= 0.15:
+            timed_out = True
+            pending_candidates["online_references"] = [{"title": t, "url": u} for t, u in online_tasks]
+        else:
+            def _check_url(pair: Tuple[str, str]):
+                t_in, u_in = pair
+                ok_u, reason_u, meta_u = verify_live_web_entity(u_in, entity_name=t_in, fetch_fn=fetch_fn)
+                if fetch_fn is None:
+                    _set_ds_cached(f"url|{strip_tracking_params(u_in)}", {"ok": ok_u, "url": meta_u.get("url") or u_in, "reason": reason_u})
+                return t_in, u_in, ok_u, reason_u, meta_u
+
+            pool = ThreadPoolExecutor(max_workers=min(10, len(online_tasks)))
+            try:
+                fut_map = {pool.submit(_check_url, pair): pair for pair in online_tasks}
+                done_u, not_done_u = wait(list(fut_map.keys()), timeout=max(0.2, rem))
+                for f in done_u:
+                    t_in, u_in, ok_u, reason_u, meta_u = f.result()
+                    logs.append(make_log_row("4.o", t_in, u_in, meta_u["status"], meta_u["name_found"], meta_u["source"], ok_u, reason_u))
+                    if ok_u:
+                        _add_online(t_in, meta_u.get("url") or u_in)
+                if not_done_u:
+                    timed_out = True
+                    for f in not_done_u:
+                        t_in, u_in = fut_map[f]
+                        pending_candidates["online_references"].append({"title": t_in, "url": u_in})
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
 
     # Seed verified e-books (4.c) + free/MIT/NPTEL links when online_references are empty
     for eb in verified_eb:
         if isinstance(eb, dict) and eb.get("url"):
             _add_online(eb.get("title") or "E-Book", eb["url"])
 
-    if allow_network and len(verified_online) < 2 and course_name:
+    if allow_network and not timed_out and time.monotonic() < hard_deadline - 1.0 and len(verified_online) < 2 and course_name:
         try:
             from app.services.search_service import search_web
 
@@ -1357,6 +1468,8 @@ def discover_and_verify_resources_shared(
         "ebooks": verified_eb,
         "online_references": verified_online,
         "logs": logs,
+        "verification_pending": timed_out,
+        "pending_candidates": pending_candidates,
     }
 
 

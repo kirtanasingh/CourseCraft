@@ -24,7 +24,11 @@ from app.core.paths import JOB_STATE_DIR
 from app.models.course import Course
 from app.models.detailed_syllabus import DetailedSyllabus
 from app.services.analytics_service import log_activity_event
-from app.services.detailed_syllabus_agents import run_detailed_syllabus_agents
+from app.services.detailed_syllabus_agents import (
+    DetailedSyllabusCancelledError,
+    run_detailed_syllabus_agents,
+    verify_resources,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,12 +40,17 @@ class DetailedSyllabusJobInfo:
     course_id: Optional[str]
     course_code: str
     course_title: str
-    status: str  # queued | generating | complete | failed
+    status: str  # queued | generating | complete | failed | cancelled
     progress: int  # 0..100
     current_message: str
     syllabus_id: Optional[str] = None
     version: Optional[int] = None
     error: Optional[str] = None
+    sections_ready: List[str] = field(default_factory=list)
+    partial_content: Dict[str, Any] = field(default_factory=dict)
+    stage_timings: Dict[str, float] = field(default_factory=dict)
+    verification_pending: bool = False
+    cancelled: bool = False
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
 
@@ -50,6 +59,7 @@ class DetailedSyllabusJobInfo:
 
 
 _DS_JOBS: Dict[str, DetailedSyllabusJobInfo] = {}
+_DS_CANCEL_FLAGS: Dict[str, threading.Event] = {}
 _DS_JOBS_LOCK = threading.Lock()
 
 
@@ -89,6 +99,67 @@ def get_detailed_syllabus_job(job_id: str) -> Optional[DetailedSyllabusJobInfo]:
     return None
 
 
+def cancel_detailed_syllabus_job(job_id: str) -> Optional[DetailedSyllabusJobInfo]:
+    """Signals cancellation to an active Detailed Syllabus generation job cleanly."""
+    with _DS_JOBS_LOCK:
+        evt = _DS_CANCEL_FLAGS.get(job_id)
+        if evt:
+            evt.set()
+        job = _DS_JOBS.get(job_id)
+        if job and job.status in ("queued", "generating"):
+            job.status = "cancelled"
+            job.cancelled = True
+            job.current_message = "Generation cancelled by user."
+            job.completed_at = datetime.now(timezone.utc).isoformat()
+            _persist_job(job)
+        return job
+
+
+def _backfill_pending_resources(
+    *,
+    record_id: uuid.UUID,
+    pending: Dict[str, Any],
+    course_name: str,
+    modules: List[Dict[str, Any]],
+) -> None:
+    """Completes remaining book/URL verifications in background after a 25s cap and updates DB record."""
+    try:
+        rem = verify_resources(
+            pending.get("textbooks") or [],
+            pending.get("reference_books") or [],
+            pending.get("online_references") or [],
+            course_name=course_name,
+            modules=modules,
+            allow_network=True,
+            allow_llm=False,
+            budget_seconds=45.0,
+        )
+        db = SessionLocal()
+        try:
+            rec = db.get(DetailedSyllabus, record_id)
+            if rec and isinstance(rec.content, dict):
+                updated = dict(rec.content)
+                seen_tb = {str(b.get("title") or "").lower() for b in (updated.get("textbooks") or []) if isinstance(b, dict)}
+                for b in rem.get("textbooks") or []:
+                    if isinstance(b, dict) and str(b.get("title") or "").lower() not in seen_tb:
+                        updated.setdefault("textbooks", []).append(b)
+                seen_rb = {str(b.get("title") or "").lower() for b in (updated.get("reference_books") or []) if isinstance(b, dict)}
+                for b in rem.get("reference_books") or []:
+                    if isinstance(b, dict) and str(b.get("title") or "").lower() not in seen_rb:
+                        updated.setdefault("reference_books", []).append(b)
+                seen_u = {str(o.get("url") or "").lower() for o in (updated.get("online_references") or []) if isinstance(o, dict)}
+                for o in rem.get("online_references") or []:
+                    if isinstance(o, dict) and str(o.get("url") or "").lower() not in seen_u:
+                        updated.setdefault("online_references", []).append(o)
+                updated["verification_pending"] = False
+                rec.content = updated
+                db.commit()
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.debug("Background resource backfill failed for %s: %s", record_id, exc)
+
+
 def start_detailed_syllabus_job(
     *,
     user_id: uuid.UUID,
@@ -122,15 +193,27 @@ def start_detailed_syllabus_job(
         progress=0,
         current_message="Queued for Detailed Syllabus generation...",
     )
+    cancel_evt = threading.Event()
     with _DS_JOBS_LOCK:
         _DS_JOBS[job_id] = job
+        _DS_CANCEL_FLAGS[job_id] = cancel_evt
     _persist_job(job)
 
     def _update(pct: int, msg: str) -> None:
         with _DS_JOBS_LOCK:
+            if job.cancelled or cancel_evt.is_set():
+                return
             job.status = "generating"
             job.progress = pct
             job.current_message = msg
+        _persist_job(job)
+
+    def _on_section(sec_key: str, sec_val: Any) -> None:
+        with _DS_JOBS_LOCK:
+            if sec_key not in job.sections_ready:
+                job.sections_ready.append(sec_key)
+            if isinstance(sec_val, (str, list, dict)):
+                job.partial_content[sec_key] = sec_val
         _persist_job(job)
 
     def _worker() -> None:
@@ -151,6 +234,8 @@ def start_detailed_syllabus_job(
                 allow_llm=allow_llm,
                 allow_network=allow_network,
                 progress_cb=_update,
+                section_cb=_on_section,
+                cancel_check=cancel_evt.is_set,
             )
 
             # Determine next version for this course (or code)
@@ -203,6 +288,28 @@ def start_detailed_syllabus_job(
                 job.current_message = f"Detailed Syllabus v{record.version} ready for review."
                 job.syllabus_id = str(record.id)
                 job.version = record.version
+                job.stage_timings = dict(content.get("stage_timings") or {})
+                job.verification_pending = bool(content.get("verification_pending"))
+                job.completed_at = datetime.now(timezone.utc).isoformat()
+            _persist_job(job)
+
+            if content.get("verification_pending") and content.get("pending_candidates"):
+                threading.Thread(
+                    target=_backfill_pending_resources,
+                    kwargs={
+                        "record_id": record.id,
+                        "pending": content["pending_candidates"],
+                        "course_name": c_title,
+                        "modules": list(content.get("modules") or []),
+                    },
+                    daemon=True,
+                ).start()
+        except DetailedSyllabusCancelledError:
+            db.rollback()
+            with _DS_JOBS_LOCK:
+                job.status = "cancelled"
+                job.cancelled = True
+                job.current_message = "Generation cancelled by user."
                 job.completed_at = datetime.now(timezone.utc).isoformat()
             _persist_job(job)
         except Exception as exc:
@@ -215,6 +322,8 @@ def start_detailed_syllabus_job(
                 job.completed_at = datetime.now(timezone.utc).isoformat()
             _persist_job(job)
         finally:
+            with _DS_JOBS_LOCK:
+                _DS_CANCEL_FLAGS.pop(job_id, None)
             db.close()
 
     t = threading.Thread(target=_worker, daemon=True, name=f"ds-gen-{job_id[:8]}")
