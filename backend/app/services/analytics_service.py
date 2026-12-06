@@ -121,22 +121,28 @@ def get_user_analytics_dashboard(
     nba_total_evaluated = 0
 
     for c in courses:
-        snapshot = c.context_snapshot or {}
+        snapshot = c.context_snapshot if isinstance(c.context_snapshot, dict) else {}
         cos = snapshot.get("course_outcomes") or []
-        for idx, co in enumerate(cos):
-            co_key = co.get("co_id") or f"CO{idx+1}"
-            level = str(co.get("blooms_level") or "").lower()
-            for b_key in bloom_counts.keys():
-                if b_key in level:
-                    bloom_counts[b_key] += 1
-            # Mock coverage or calculate from mapped POs
-            mappings = co.get("mappings") or co.get("mapped_los") or []
-            score = 85.0 if mappings else 70.0
-            co_pct_map.setdefault(co_key, []).append(score)
+        if isinstance(cos, list):
+            for idx, co in enumerate(cos):
+                if isinstance(co, dict):
+                    co_key = str(co.get("co_id") or co.get("code") or co.get("no") or f"CO{idx+1}")
+                    level = str(co.get("blooms_level") or co.get("bloom_level") or "").lower()
+                    mappings = co.get("mappings") or co.get("mapped_los") or []
+                else:
+                    co_str = str(co or "").strip()
+                    co_key = co_str.split(":", 1)[0].strip() if ":" in co_str else f"CO{idx+1}"
+                    level = co_str.lower()
+                    mappings = []
+                for b_key in bloom_counts.keys():
+                    if b_key in level:
+                        bloom_counts[b_key] += 1
+                score = 85.0 if mappings else 70.0
+                co_pct_map.setdefault(co_key, []).append(score)
 
         # Check compliance
         nba = snapshot.get("nba_compliance") or {}
-        if nba:
+        if isinstance(nba, dict) and nba:
             nba_total_evaluated += 1
             if nba.get("overall_pass", False):
                 nba_passes += 1
