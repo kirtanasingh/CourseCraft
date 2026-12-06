@@ -1,679 +1,828 @@
-import { useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import {
-  Upload,
-  Bot,
-  Download,
-  Zap,
-  Database,
-  Network,
-  Award,
-  Package,
-  Play,
-  Sun,
+  ArrowRight,
+  BookOpen,
+  BookOpenCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  FileCheck,
+  FileQuestion,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  Lock,
+  Mail,
+  Menu,
   Moon,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  UploadCloud,
+  X,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
-import { StatusBadge } from "../components/ThemeComponents";
+import { useAuth } from "../context/AuthContext";
+import { usePrefersReducedMotion } from "../lib/motion";
+import { RevealOnScroll } from "../components/ui/Motion";
+import { Card } from "../components/ThemeComponents";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "../components/ui/accordion";
 
-const features = [
+const NAV_LINKS = [
+  { href: "#how-it-works", label: "How it works" },
+  { href: "#features", label: "Features" },
+  { href: "#documents", label: "Documents" },
+  { href: "#faq", label: "FAQ" },
+];
+
+const HOW_IT_WORKS = [
   {
-    icon: Bot,
-    title: "Specialized Agents",
-    desc: "Each agent owns one AAP section, working in parallel for maximum accuracy.",
+    step: "01",
+    icon: UploadCloud,
+    title: "Upload your syllabus or Programme Structure PDF",
+    description:
+      "Import official scheme tables or paste module topics. CourseCraft extracts L/T/P hours, credits, MSE/ESE marks, and CO structures.",
   },
   {
-    icon: Award,
-    title: "NBA Compliant Output",
-    desc: "Validated against accreditation criteria — ready to submit, no gaps.",
+    step: "02",
+    icon: Sparkles,
+    title: "Run multi-agent drafting & academic verification",
+    description:
+      "Specialized agents draft your CO-PO mapping, lesson plan, research/industry linkages, and handbook while validating citations.",
   },
   {
-    icon: Network,
-    title: "CO-PO Mapping",
-    desc: "Automatic correlation tables with strength scores across all outcomes.",
+    step: "03",
+    icon: ClipboardCheck,
+    title: "Edit sections, build question papers & approve",
+    description:
+      "Inspect every section side-by-side, approve the 5-document gate, and customize MSE/ESE question papers with real-time Bloom audits.",
   },
   {
-    icon: Zap,
-    title: "Groq Powered",
-    desc: "llama-3.3-70b inference for fast, accurate, context-rich generation.",
-  },
-  {
-    icon: Database,
-    title: "RAG Pipeline",
-    desc: "Your syllabus becomes the knowledge base — every section is grounded in it.",
-  },
-  {
-    icon: Package,
-    title: "One-Click Export",
-    desc: "DOCX, XLSX, and full ZIP bundle — ready to submit to your institution.",
+    step: "04",
+    icon: ShieldCheck,
+    title: "Complete cluster mentor review & export DOCX",
+    description:
+      "Submit frozen snapshots to your subject cluster mentor, resolve comments, and download formatted submission-ready Word bundles.",
   },
 ];
 
-const steps = [
+const FEATURES = [
   {
-    n: "01",
-    icon: Upload,
-    title: "Upload",
-    desc: "Drop your syllabus PDF and marking scheme. That's all we need.",
+    icon: FileText,
+    title: "Official VIT Template Output",
+    description:
+      "Exports DOCX files structured directly into VIT reference templates across AAP, Detailed Syllabus, Handbook, Question Paper, and Audit.",
   },
   {
-    n: "02",
-    icon: Bot,
-    title: "Generate",
-    desc: "Specialized AI agents build every section of your AAP simultaneously.",
+    icon: CheckCircle2,
+    title: "Verified Marks & Hour Arithmetic",
+    description:
+      "Checks confirmed Programme Structure credits, L/T/P contact hours, and 30:40:30 Bloom difficulty splits deterministically.",
   },
   {
-    n: "03",
-    icon: Download,
-    title: "Download",
-    desc: "Get NBA-compliant DOCX, lesson plans, and full documentation package.",
+    icon: Layers,
+    title: "Cross-Checked Course Sources",
+    description:
+      "Verifies recommended textbooks, papers, and MOOCs against open catalogues with fallbacks and transparent verification flags.",
+  },
+  {
+    icon: FileQuestion,
+    title: "Synchronized Paper + Audit",
+    description:
+      "Customize questions, marks, modules, and COs in Question Paper Studio — downloaded Audits always build from your latest saved version.",
+  },
+  {
+    icon: Lock,
+    title: "5-Document Faculty Approval Gate",
+    description:
+      "Track approval state per document and cascade-check linked sections when foundational COs or hours change.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Cluster Mentor Snapshot Reviews",
+    description:
+      "Freeze versioned submissions for Cluster Mentors with rubric ratings, per-section comments, and downloadable review reports.",
   },
 ];
 
-export function HomeScreen() {
-  const navigate = useNavigate();
+const DOCUMENTS = [
+  {
+    number: "01",
+    icon: FileSpreadsheet,
+    name: "Academic Administration Plan (AAP)",
+    file: "AAP.docx",
+    description:
+      "Full 12-section institutional course plan covering lesson planning, CO-PO-PSO attainment matrices, industry mapping, and assessment rubrics.",
+  },
+  {
+    number: "02",
+    icon: BookOpenCheck,
+    name: "Detailed Autonomous Syllabus",
+    file: "Detailed_Syllabus.docx",
+    description:
+      "Structured module outcomes, hour distribution, verified textbooks and references, practical lists, and CO-LO-PO mapping tables.",
+  },
+  {
+    number: "03",
+    icon: BookOpen,
+    name: "Lecturer Guide / Course Handbook",
+    file: "Lecturer_Handbook.docx",
+    description:
+      "Teaching facilitation manual with session pacing, pedagogical strategies, classroom activities, and private study assignments.",
+  },
+  {
+    number: "04",
+    icon: FileCheck,
+    name: "Question Paper Audit",
+    file: "Question_Paper_Audit.docx",
+    description:
+      "Question-by-question CO, module, and Bloom level breakdown alongside Parts A1/A2/B compliance totals built live from saved papers.",
+  },
+  {
+    number: "05",
+    icon: FileQuestion,
+    name: "Finalized Question Paper",
+    file: "Question_Paper.docx",
+    description:
+      "Formatted MSE/ESE examination paper with choice rules, marks columns, and CO tags — downloadable solo or zipped with its Audit.",
+  },
+];
+
+const FAQS = [
+  {
+    q: "What inputs do I need to start preparing a course?",
+    a: "Start by uploading your Programme Structure PDF or course syllabus in PDF, DOCX, or plain text. For Question Paper Studio, you can also attach reference textbooks or lecture notes to generate grounded questions.",
+  },
+  {
+    q: "Can I edit AI-drafted content before exporting DOCX files?",
+    a: "Yes. Every section across Mapping, AAP, Detailed Syllabus, Lecturer Handbook, and Question Paper Audit is editable in the Review workspace, and Question Paper Studio lets you edit, regenerate, add, or reorder questions at any time.",
+  },
+  {
+    q: "Does the Question Paper Audit update after I customize questions?",
+    a: "Yes. Downloading an Audit or the combined Paper + Audit ZIP builds the Audit dynamically from your paper's latest saved questions, marks, modules, CO tags, Bloom levels, and version number.",
+  },
+  {
+    q: "How does the Cluster Mentor review process work?",
+    a: "Once your course documents are approved by faculty, Send for Review creates a frozen versioned snapshot for your assigned Cluster Mentor. Mentors review each section, score rubrics, and either approve or request changes.",
+  },
+  {
+    q: "What happens if external web search quotas are reached during AAP generation?",
+    a: "Core AAP generation never halts on search quota limits. CourseCraft switches seamlessly to open academic catalogues including Open Library, Google Books, OpenAlex, and Crossref while recording source status.",
+  },
+];
+
+function HeroFlowDiagram({ reduced }: { reduced: boolean }) {
   const T = useTheme();
-  const { isDark, toggleTheme } = T;
+  const outputs = [
+    "AAP",
+    "Lecturer Handbook",
+    "Question Paper Audit",
+    "Question Paper",
+  ];
 
   return (
     <div
-      className="min-h-screen"
+      role="region"
+      aria-label="CourseCraft document generation flow from Programme Structure PDF to final VIT documents"
+      className="w-full max-w-4xl mx-auto rounded-2xl border p-5 sm:p-7 text-left"
       style={{
-        background: T.pageBg,
-        color: T.textPrimary,
-        fontFamily: "system-ui, sans-serif",
-        transition: "background 200ms, color 200ms",
+        background: T.surface,
+        borderColor: T.border,
+        boxShadow: "var(--shadow-lg)",
       }}
     >
-      {/* NAVBAR */}
-      <nav
-        className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-10 h-16 border-b"
-        style={{
-          background: T.headerBg,
-          backdropFilter: "blur(12px)",
-          borderColor: T.border,
-        }}
-      >
-        {/* Logo */}
-        <div className="flex items-center gap-2.5">
-          <div
-            className="w-8 h-8 flex items-center justify-center rounded-lg"
-            style={{
-              background: T.accent,
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              className="w-4 h-4"
-              style={{ fill: T.textOnAccent }}
-            >
-              <polygon points="12,2 22,7 22,17 12,22 2,17 2,7" />
-            </svg>
-          </div>
-          <div>
-            <span className="font-bold text-sm" style={{ color: T.textPrimary }}>
-              Course Craft
-            </span>
-            <span
-              className="text-xs ml-1.5"
-              style={{ color: T.textMuted }}
-            >
-              Academic AI
-            </span>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b" style={{ borderColor: T.border }}>
+        <div className="flex items-center gap-2">
+          <span
+            className="w-2.5 h-2.5 rounded-full"
+            style={{ background: T.accent }}
+            aria-hidden="true"
+          />
+          <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>
+            End-to-End Academic Document Flow
+          </span>
         </div>
-
-        {/* Center links */}
-        <div className="flex items-center gap-8">
-          {["Features", "How It Works", "About"].map((l) => (
-            <span
-              key={l}
-              className="text-sm transition-opacity hover:opacity-80 cursor-pointer" /* color-ok: hover opacity */
-              style={{ color: T.textSecondary }}
-            >
-              {l}
-            </span>
-          ))}
-        </div>
-
-        {/* Right buttons */}
-        <div className="flex items-center gap-3">
-          <button
-            onClick={toggleTheme}
-            className="flex items-center justify-center w-8 h-8 rounded-lg border transition-colors"
-            style={{ borderColor: T.border, background: T.surface, color: T.textSecondary }}
-            title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-            aria-label="Toggle theme"
-          >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-          <button
-            onClick={() => navigate("/login")}
-            className="px-4 py-2 rounded-lg text-sm font-medium border transition-all"
-            style={{ borderColor: T.accent, color: T.textAccent, background: T.surfaceSunken }}
-          >
-            Log In
-          </button>
-          <button
-            onClick={() => navigate("/signup")}
-            className="px-4 py-2 rounded-lg text-sm font-medium transition-all"
-            style={{ background: T.accent, color: T.textOnAccent }}
-          >
-            Sign Up
-          </button>
-        </div>
-      </nav>
-
-      {/* HERO */}
-      <section
-        className="relative flex flex-col items-center justify-center text-center pt-40 pb-28 px-6 overflow-hidden"
-        style={{ minHeight: "100vh" }}
-      >
-        {/* Radial glow */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: `radial-gradient(ellipse 900px 600px at 50% 40%, ${T.accent}25 0%, transparent 70%)`,
-          }}
-        />
-
-        {/* Badge */}
-        <div
-          className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs mb-8 border"
+        <span
+          className="text-xs font-medium px-2.5 py-0.5 rounded-full border"
           style={{
             background: T.status.info.bg,
             borderColor: T.status.info.border,
             color: T.status.info.text,
           }}
         >
-          <span>✦</span> AI-Powered Academic Planning for Universities
+          5 Submission-Ready Outputs
+        </span>
+      </div>
+
+      {/* Responsive Desktop/Mobile Flow Diagram */}
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto_1.2fr] items-center gap-3 sm:gap-4">
+        {/* Stage 1 */}
+        <div
+          className="rounded-xl border p-4 space-y-1.5"
+          style={{ background: T.surfaceSunken, borderColor: T.border }}
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: T.textAccent }}>
+            Step 1 · Input
+          </span>
+          <div className="flex items-center gap-2">
+            <UploadCloud className="w-4 h-4 flex-shrink-0" style={{ color: T.accent }} aria-hidden="true" />
+            <p className="text-sm font-semibold" style={{ color: T.text }}>
+              Programme Structure PDF
+            </p>
+          </div>
+          <p className="text-xs leading-relaxed" style={{ color: T.textSecondary }}>
+            Confirmed scheme marks, credits, L/T/P hours &amp; course notes
+          </p>
         </div>
 
-        <h1
-          className="max-w-3xl mb-6 leading-tight"
+        {/* Connector 1 */}
+        <div className="flex items-center justify-center" aria-hidden="true">
+          <svg className="hidden md:block w-10 h-6" viewBox="0 0 40 24" fill="none">
+            <line
+              x1="2"
+              y1="12"
+              x2="32"
+              y2="12"
+              stroke={T.accent}
+              strokeWidth="2"
+              className={reduced ? "" : "cc-svg-flow"}
+            />
+            <polygon points="31,7 39,12 31,17" fill={T.accent} />
+          </svg>
+          <ArrowRight className="md:hidden w-4 h-4 rotate-90" style={{ color: T.accent }} />
+        </div>
+
+        {/* Stage 2 */}
+        <div
+          className="rounded-xl border p-4 space-y-1.5"
           style={{
-            fontSize: "clamp(36px,5vw,58px)",
-            fontWeight: 700,
-            color: T.textPrimary,
-            letterSpacing: "-0.02em",
+            background: T.isDark ? "rgba(79, 70, 229, 0.1)" : "rgba(79, 70, 229, 0.05)",
+            borderColor: "var(--cc-brand-border)",
           }}
         >
-          Generate Your Complete
-          <br />
-          <span
-            style={{
-              color: T.textAccent,
-            }}
-          >
-            NBA-Compliant AAP
-          </span>{" "}
-          in Minutes
-        </h1>
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: T.textAccent }}>
+            Step 2 · Structure
+          </span>
+          <div className="flex items-center gap-2">
+            <BookOpenCheck className="w-4 h-4 flex-shrink-0" style={{ color: T.textAccent }} aria-hidden="true" />
+            <p className="text-sm font-semibold" style={{ color: T.text }}>
+              Detailed Syllabus
+            </p>
+          </div>
+          <p className="text-xs leading-relaxed" style={{ color: T.textSecondary }}>
+            Validated modules, topics, textbooks &amp; CO-PO alignment
+          </p>
+        </div>
 
-        <p
-          className="max-w-xl text-lg mb-10"
-          style={{ color: T.textSecondary, lineHeight: 1.6 }}
+        {/* Connector 2 */}
+        <div className="flex items-center justify-center" aria-hidden="true">
+          <svg className="hidden md:block w-10 h-6" viewBox="0 0 40 24" fill="none">
+            <line
+              x1="2"
+              y1="12"
+              x2="32"
+              y2="12"
+              stroke={T.accent}
+              strokeWidth="2"
+              className={reduced ? "" : "cc-svg-flow"}
+            />
+            <polygon points="31,7 39,12 31,17" fill={T.accent} />
+          </svg>
+          <ArrowRight className="md:hidden w-4 h-4 rotate-90" style={{ color: T.accent }} />
+        </div>
+
+        {/* Stage 3: 4 downstream + Detailed Syllabus outputs */}
+        <div
+          className="rounded-xl border p-3.5 space-y-2"
+          style={{ background: T.surfaceSunken, borderColor: T.border }}
         >
-          Upload a syllabus. Specialized AI agents generate your
-          complete Academic Administration Plan, CO-PO mapping,
-          lesson plans, and NBA documentation automatically.
-        </p>
-
-        {/* CTA buttons */}
-        <div className="flex items-center gap-4 mb-10">
-          <button
-            onClick={() => navigate("/signup")}
-            className="flex items-center gap-2 px-7 py-3.5 rounded-xl text-sm font-semibold transition-all hover:scale-105"
-            style={{
-              background: T.accent,
-              color: T.textOnAccent,
-              boxShadow: `0 8px 32px ${T.accent}44`,
-            }}
-          >
-            Get Started →
-          </button>
-          <button
-            className="flex items-center gap-2 px-7 py-3.5 rounded-xl text-sm font-medium border transition-all"
-            style={{ borderColor: T.border, color: T.textSecondary, background: T.surface }}
-          >
-            <Play className="w-4 h-4" />
-            See How It Works
-          </button>
-        </div>
-
-        {/* Floating hero cards */}
-        <div className="relative flex items-end justify-center gap-6 w-full max-w-4xl">
-          {/* Left card — agent pipeline */}
-          <div
-            className="rounded-2xl p-5 w-72 flex-shrink-0 border"
-            style={{
-              background: T.surface,
-              borderColor: T.border,
-              backdropFilter: "blur(12px)",
-              transform: "rotate(-3deg) translateY(8px)",
-              boxShadow: `0 24px 64px ${T.accent}20`,
-            }}
-          >
-            <p
-              className="text-xs font-semibold mb-3"
-              style={{ color: T.textAccent }}
-            >
-              Agent Pipeline
-            </p>
-            {[
-              {
-                id: "A1",
-                name: "Course Extractor",
-                st: "completed" as const,
-              },
-              {
-                id: "A3",
-                name: "Outcome Generator",
-                st: "running" as const,
-              },
-              {
-                id: "A5",
-                name: "Assessment Mapper",
-                st: "pending" as const,
-              },
-              {
-                id: "A11",
-                name: "Lesson Planner",
-                st: "pending" as const,
-              },
-            ].map((a) => (
-              <div
-                key={a.id}
-                className="flex items-center justify-between py-2 border-b last:border-b-0"
-                style={{ borderColor: T.border }}
+          <span className="text-[11px] font-semibold uppercase tracking-wider block" style={{ color: T.status.success.text }}>
+            Step 3 · Approved DOCX Outputs
+          </span>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-1.5">
+            {outputs.map((doc) => (
+              <li
+                key={doc}
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium"
+                style={{
+                  background: T.surface,
+                  borderColor: T.border,
+                  color: T.text,
+                }}
               >
-                <div className="flex items-center gap-2">
-                  <span
-                    className="text-xs px-1.5 py-0.5 rounded font-mono border"
-                    style={{
-                      background: T.surfaceSunken,
-                      borderColor: T.border,
-                      color: T.textAccent,
-                    }}
-                  >
-                    {a.id}
-                  </span>
-                  <span
-                    className="text-xs"
-                    style={{ color: T.textPrimary }}
-                  >
-                    {a.name}
-                  </span>
-                </div>
-                <StatusBadge
-                  variant={a.st === "completed" ? "success" : a.st === "running" ? "running" : "pending"}
-                  size="sm"
+                <span className="truncate">{doc}</span>
+                <CheckCircle2
+                  className="w-3.5 h-3.5 flex-shrink-0"
+                  style={{ color: T.status.success.text }}
+                  aria-hidden="true"
                 />
-              </div>
+              </li>
             ))}
-          </div>
-
-          {/* Right card — CO-PO table */}
-          <div
-            className="rounded-2xl p-5 w-72 flex-shrink-0 border"
-            style={{
-              background: T.surface,
-              borderColor: T.border,
-              backdropFilter: "blur(12px)",
-              transform: "rotate(3deg) translateY(8px)",
-              boxShadow: `0 24px 64px ${T.accent}20`,
-            }}
-          >
-            <p
-              className="text-xs font-semibold mb-3"
-              style={{ color: T.textAccent }}
-            >
-              CO-PO Mapping
-            </p>
-            <table className="w-full text-xs">
-              <thead>
-                <tr>
-                  <th
-                    className="text-left pb-2"
-                    style={{ color: T.textMuted }}
-                  ></th>
-                  {["PO1", "PO2", "PO3", "PO4", "PO5"].map(
-                    (p) => (
-                      <th
-                        key={p}
-                        className="text-center pb-2"
-                        style={{ color: T.textMuted }}
-                      >
-                        {p}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ["CO1", "3", "2", "1", "-", "-"],
-                  ["CO2", "-", "3", "3", "2", "-"],
-                  ["CO3", "-", "-", "2", "3", "2"],
-                  ["CO4", "-", "-", "-", "2", "3"],
-                ].map(([co, ...vals]) => (
-                  <tr key={co}>
-                    <td
-                      className="py-1.5 font-semibold"
-                      style={{ color: T.textAccent }}
-                    >
-                      {co}
-                    </td>
-                    {vals.map((v, i) => (
-                      <td
-                        key={i}
-                        className="text-center py-1.5"
-                      >
-                        <span
-                          className="w-6 h-6 rounded flex items-center justify-center mx-auto text-xs font-medium"
-                          style={{
-                            background:
-                              v === "3"
-                                ? T.status.info.bg
-                                : v === "2"
-                                  ? T.status.neutral.bg
-                                  : T.surfaceSunken,
-                            color:
-                              v === "-" ? T.textMuted : T.textPrimary,
-                            border: `1px solid ${v === "3" ? T.status.info.border : v === "2" ? T.status.neutral.border : T.border}`,
-                          }}
-                        >
-                          {v}
-                        </span>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          </ul>
         </div>
-      </section>
+      </div>
+    </div>
+  );
+}
 
-      {/* HOW IT WORKS */}
-      <section
-        className="py-24 px-10 border-t border-b"
-        style={{ background: T.surfaceSunken, borderColor: T.border }}
-      >
-        <div className="max-w-5xl mx-auto">
-          <div className="text-center mb-14">
-            <p
-              className="text-xs font-semibold uppercase tracking-widest mb-3"
-              style={{ color: T.accent }}
-            >
-              HOW IT WORKS
-            </p>
-            <h2
-              className="text-4xl font-bold"
-              style={{ color: T.textPrimary }}
-            >
-              Three steps to your complete AAP
-            </h2>
-          </div>
+export function HomeScreen() {
+  const navigate = useNavigate();
+  const T = useTheme();
+  const { user, loading, isMentorOnly } = useAuth();
+  const reducedMotion = usePrefersReducedMotion();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-          <div className="relative flex items-start gap-0">
-            {steps.map((s, i) => {
-              const Icon = s.icon;
-              return (
-                <div
-                  key={s.n}
-                  className="flex-1 relative flex flex-col items-center text-center px-6"
-                >
-                  {/* Dashed connector */}
-                  {i < steps.length - 1 && (
-                    <div
-                      className="absolute top-8 left-1/2 w-full h-px"
-                      style={{
-                        borderTop: `2px dashed ${T.border}`,
-                        zIndex: 0,
-                      }}
-                    />
-                  )}
-                  <div
-                    className="relative z-10 w-16 h-16 rounded-2xl flex items-center justify-center mb-5 border"
-                    style={{
-                      background: T.surface,
-                      borderColor: T.border,
-                      boxShadow: `0 4px 24px ${T.accent}20`,
-                    }}
-                  >
-                    <Icon
-                      className="w-7 h-7"
-                      style={{ color: T.accent }}
-                    />
-                  </div>
-                  <span
-                    className="text-4xl font-black mb-3 leading-none"
-                    style={{ color: `${T.accent}40` }}
-                  >
-                    {s.n}
-                  </span>
-                  <h3
-                    className="text-base font-semibold mb-2"
-                    style={{ color: T.textPrimary }}
-                  >
-                    {s.title}
-                  </h3>
-                  <p
-                    className="text-sm leading-relaxed"
-                    style={{ color: T.textSecondary }}
-                  >
-                    {s.desc}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+  // Redirect already authenticated users cleanly to their home
+  useEffect(() => {
+    if (!loading && user) {
+      navigate(isMentorOnly ? "/mentor/overview" : "/dashboard", { replace: true });
+    }
+  }, [loading, user, isMentorOnly, navigate]);
 
-      {/* FEATURES */}
-      <section
-        className="py-24 px-10"
-        style={{ background: T.pageBg }}
-      >
-        <div className="max-w-5xl mx-auto">
-          <div className="text-center mb-14">
-            <p
-              className="text-xs font-semibold uppercase tracking-widest mb-3"
-              style={{ color: T.accent }}
-            >
-              FEATURES
-            </p>
-            <h2
-              className="text-4xl font-bold max-w-xl mx-auto leading-tight"
-              style={{ color: T.textPrimary }}
-            >
-              Everything your AAP needs, generated automatically
-            </h2>
-          </div>
-          <div className="grid grid-cols-3 gap-5">
-            {features.map((f) => {
-              const Icon = f.icon;
-              return (
-                <div
-                  key={f.title}
-                  className="rounded-2xl p-6 transition-all hover:scale-[1.02] border"
-                  style={{
-                    background: T.surface,
-                    borderColor: T.border,
-                    boxShadow: T.cardShadow,
-                  }}
-                >
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center mb-4 border"
-                    style={{
-                      background: T.status.info.bg,
-                      borderColor: T.status.info.border,
-                    }}
-                  >
-                    <Icon
-                      className="w-5 h-5"
-                      style={{ color: T.status.info.text }}
-                    />
-                  </div>
-                  <h4
-                    className="text-sm font-semibold mb-2"
-                    style={{ color: T.textPrimary }}
-                  >
-                    {f.title}
-                  </h4>
-                  <p
-                    className="text-xs leading-relaxed"
-                    style={{ color: T.textSecondary }}
-                  >
-                    {f.desc}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* STATS BAND */}
-      <div
-        className="py-16 px-10 border-t border-b"
+  return (
+    <div
+      className="min-h-screen flex flex-col transition-colors"
+      style={{ background: T.pageBg, color: T.text }}
+    >
+      {/* Sticky Navbar */}
+      <header
+        className="sticky top-0 z-40 border-b backdrop-blur-md"
         style={{
-          background: T.surfaceSunken,
+          background: T.isDark ? "rgba(12, 13, 36, 0.88)" : "rgba(255, 255, 255, 0.9)",
           borderColor: T.border,
         }}
       >
-        <div className="max-w-3xl mx-auto flex items-center justify-around">
-          {[
-            { n: "30+", l: "Hours Saved per Course" },
-            { n: "14", l: "Sections Generated" },
-            { n: "100%", l: "NBA Compliant" },
-          ].map((s) => (
+        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          {/* Logo */}
+          <Link
+            to="/"
+            className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-indigo-500"
+          >
             <div
-              key={s.l}
-              className="flex flex-col items-center"
+              className="w-8 h-8 flex items-center justify-center flex-shrink-0"
+              style={{
+                background: T.accent,
+                clipPath: "polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%)",
+              }}
+              aria-hidden="true"
             >
-              <span
-                className="text-4xl font-black mb-1"
-                style={{ color: T.textPrimary }}
-              >
-                {s.n}
-              </span>
-              <span
-                className="text-sm"
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="#FFFFFF">
+                <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
+              </svg>
+            </div>
+            <span className="text-base font-bold tracking-tight" style={{ color: T.text }}>
+              CourseCraft
+            </span>
+          </Link>
+
+          {/* Desktop Navigation Links */}
+          <nav className="hidden md:flex items-center gap-6" aria-label="Landing page sections">
+            {NAV_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="text-sm font-medium transition-colors hover:opacity-80 rounded px-1 py-0.5 focus-visible:outline-2 focus-visible:outline-indigo-500"
                 style={{ color: T.textSecondary }}
               >
-                {s.l}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+                {item.label}
+              </a>
+            ))}
+          </nav>
 
-      {/* BOTTOM CTA */}
-      <section
-        className="py-28 px-10 text-center"
-        style={{ background: T.pageBg }}
-      >
-        <div className="max-w-2xl mx-auto">
-          <h2
-            className="text-4xl font-bold mb-4 leading-tight"
-            style={{ color: T.textPrimary }}
-          >
-            Ready to eliminate hours of AAP paperwork?
-          </h2>
-          <p
-            className="text-base mb-10"
-            style={{ color: T.textSecondary }}
-          >
-            Join faculty teams saving 30+ hours per course with
-            AI-generated, NBA-ready documentation.
-          </p>
-          <div className="flex items-center justify-center gap-4">
+          {/* Actions */}
+          <div className="flex items-center gap-2 sm:gap-2.5">
             <button
-              onClick={() => navigate("/signup")}
-              className="px-8 py-3.5 rounded-xl text-sm font-semibold transition-all hover:scale-105"
+              type="button"
+              onClick={T.toggleTheme}
+              aria-label={`Switch to ${T.isDark ? "light" : "dark"} mode`}
+              className="cc-pressable p-2 rounded-lg border cursor-pointer"
+              style={{
+                background: T.surfaceSunken,
+                borderColor: T.border,
+                color: T.textSecondary,
+              }}
+            >
+              {T.isDark ? (
+                <Moon className="w-4 h-4" style={{ color: T.textAccent }} aria-hidden="true" />
+              ) : (
+                <Sun className="w-4 h-4" style={{ color: T.status.warning.text }} aria-hidden="true" />
+              )}
+            </button>
+
+            <Link
+              to="/login"
+              className="cc-pressable hidden sm:inline-flex items-center px-3.5 py-2 rounded-lg text-sm font-medium border"
+              style={{
+                background: T.surface,
+                borderColor: T.border,
+                color: T.text,
+              }}
+            >
+              Log in
+            </Link>
+
+            <Link
+              to="/signup"
+              className="cc-pressable inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg text-sm font-semibold shadow-sm"
               style={{
                 background: T.accent,
                 color: T.textOnAccent,
-                boxShadow: `0 8px 32px ${T.accent}40`,
               }}
             >
-              Sign Up
-            </button>
+              Sign up
+            </Link>
+
             <button
-              onClick={() => navigate("/login")}
-              className="px-8 py-3.5 rounded-xl text-sm font-medium border transition-all"
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              className="md:hidden cc-pressable p-2 rounded-lg border cursor-pointer"
               style={{
+                background: T.surfaceSunken,
                 borderColor: T.border,
                 color: T.textSecondary,
-                background: T.surface,
               }}
             >
-              Log In
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
-      </section>
 
-      {/* FOOTER */}
-      <footer
-        className="px-10 pt-10 pb-6 border-t"
-        style={{
-          background: T.surfaceSunken,
-          borderColor: T.border,
-        }}
-      >
-        <div className="max-w-5xl mx-auto flex items-center justify-between mb-8">
-          <div className="flex items-center gap-2.5">
+        {/* Mobile dropdown nav */}
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="md:hidden border-t px-4 py-3 space-y-2 cc-scale-in"
+            style={{ background: T.surface, borderColor: T.border }}
+          >
+            {NAV_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2 rounded-lg text-sm font-medium"
+                style={{ color: T.textSecondary }}
+              >
+                {item.label}
+              </a>
+            ))}
+            <div className="pt-2 border-t flex items-center gap-2" style={{ borderColor: T.border }}>
+              <Link
+                to="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex-1 text-center px-3 py-2 rounded-lg text-sm font-medium border"
+                style={{ borderColor: T.border, color: T.text, background: T.surfaceSunken }}
+              >
+                Log in
+              </Link>
+              <Link
+                to="/signup"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex-1 text-center px-3 py-2 rounded-lg text-sm font-semibold"
+                style={{ background: T.accent, color: T.textOnAccent }}
+              >
+                Sign up
+              </Link>
+            </div>
+          </nav>
+        )}
+      </header>
+
+      <main className="flex-1">
+        {/* Hero */}
+        <section className="relative overflow-hidden py-14 sm:py-20 lg:py-24 px-4 sm:px-6 lg:px-8">
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: T.isDark
+                ? "radial-gradient(ellipse 900px 520px at 50% 18%, rgba(99, 102, 241, 0.16) 0%, transparent 72%)"
+                : "radial-gradient(ellipse 900px 520px at 50% 18%, rgba(79, 70, 229, 0.09) 0%, transparent 72%)",
+            }}
+            aria-hidden="true"
+          />
+
+          <div className="relative max-w-5xl mx-auto text-center space-y-6">
             <div
-              className="w-7 h-7 rounded-lg flex items-center justify-center"
+              className="cc-fade-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border"
               style={{
-                background: T.accent,
+                background: T.status.info.bg,
+                borderColor: T.status.info.border,
+                color: T.status.info.text,
               }}
             >
-              <svg
-                viewBox="0 0 24 24"
-                className="w-3.5 h-3.5"
-                style={{ fill: T.textOnAccent }}
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              Academic Document Workspace · Vidyalankar Institute of Technology
+            </div>
+
+            <h1
+              className="cc-slide-up text-3xl sm:text-5xl lg:text-[54px] font-bold tracking-tight leading-[1.12] max-w-4xl mx-auto"
+              style={{ color: T.text }}
+            >
+              From syllabus to submission-ready VIT documents
+            </h1>
+
+            <p
+              className="cc-slide-up text-base sm:text-lg max-w-2xl mx-auto leading-relaxed"
+              style={{ color: T.textSecondary, animationDelay: "60ms" }}
+            >
+              Convert programme structures and course notes into verified Detailed Syllabi,
+              12-section AAPs, Lecturer Handbooks, Question Papers, and Audits — ready for
+              Cluster Mentor review and Word export.
+            </p>
+
+            <div
+              className="cc-slide-up flex flex-wrap items-center justify-center gap-3 pt-1"
+              style={{ animationDelay: "120ms" }}
+            >
+              <Link
+                to="/signup"
+                className="cc-pressable inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold shadow-sm"
+                style={{ background: T.accent, color: T.textOnAccent }}
               >
-                <polygon points="12,2 22,7 22,17 12,22 2,7" />
+                Create faculty account
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <a
+                href="#how-it-works"
+                className="cc-pressable inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-medium border"
+                style={{
+                  background: T.surface,
+                  borderColor: T.border,
+                  color: T.text,
+                }}
+              >
+                How it works
+              </a>
+            </div>
+
+            <div className="pt-6 sm:pt-8 cc-slide-up" style={{ animationDelay: "160ms" }}>
+              <HeroFlowDiagram reduced={reducedMotion} />
+            </div>
+          </div>
+        </section>
+
+        {/* How it works (4 steps) */}
+        <section
+          id="how-it-works"
+          className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t"
+          style={{ borderColor: T.border, background: T.surface }}
+        >
+          <div className="max-w-6xl mx-auto space-y-10">
+            <RevealOnScroll className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: T.textAccent }}>
+                How it works
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: T.text }}>
+                Four clear steps from scheme PDF to signed-off Word bundle
+              </h2>
+              <p className="text-sm sm:text-base" style={{ color: T.textSecondary }}>
+                Keep full faculty editorial control at every stage while eliminating repetitive document formatting.
+              </p>
+            </RevealOnScroll>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {HOW_IT_WORKS.map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <RevealOnScroll key={item.step} delayMs={idx * 45}>
+                    <Card hoverLift className="h-full p-5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between">
+                        <span
+                          className="w-9 h-9 rounded-xl flex items-center justify-center border"
+                          style={{
+                            background: "var(--cc-brand-soft)",
+                            borderColor: "var(--cc-brand-border)",
+                          }}
+                        >
+                          <Icon className="w-4 h-4" style={{ color: T.textAccent }} aria-hidden="true" />
+                        </span>
+                        <span className="text-xs font-mono font-semibold" style={{ color: T.textMuted }}>
+                          STEP {item.step}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-semibold leading-snug" style={{ color: T.text }}>
+                        {item.title}
+                      </h3>
+                      <p className="text-sm leading-relaxed" style={{ color: T.textSecondary }}>
+                        {item.description}
+                      </p>
+                    </Card>
+                  </RevealOnScroll>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Feature Grid (6 cards) */}
+        <section id="features" className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t" style={{ borderColor: T.border }}>
+          <div className="max-w-6xl mx-auto space-y-10">
+            <RevealOnScroll className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: T.textAccent }}>
+                Features
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: T.text }}>
+                Built around real faculty and Cluster Mentor workflows
+              </h2>
+              <p className="text-sm sm:text-base" style={{ color: T.textSecondary }}>
+                Deterministic scheme validation, live paper-audit synchronization, and versioned mentor approvals.
+              </p>
+            </RevealOnScroll>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {FEATURES.map((feat, idx) => {
+                const Icon = feat.icon;
+                return (
+                  <RevealOnScroll key={feat.title} delayMs={idx * 35}>
+                    <Card hoverLift className="h-full p-6 flex flex-col gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center border"
+                        style={{
+                          background: T.surfaceSunken,
+                          borderColor: T.border,
+                        }}
+                      >
+                        <Icon className="w-5 h-5" style={{ color: T.textAccent }} aria-hidden="true" />
+                      </div>
+                      <h3 className="text-base font-semibold" style={{ color: T.text }}>
+                        {feat.title}
+                      </h3>
+                      <p className="text-sm leading-relaxed" style={{ color: T.textSecondary }}>
+                        {feat.description}
+                      </p>
+                    </Card>
+                  </RevealOnScroll>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Documents you get (5 preview cards) */}
+        <section
+          id="documents"
+          className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t"
+          style={{ borderColor: T.border, background: T.surface }}
+        >
+          <div className="max-w-6xl mx-auto space-y-10">
+            <RevealOnScroll className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: T.textAccent }}>
+                Documents You Get
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: T.text }}>
+                Five structured `.docx` deliverables per course
+              </h2>
+              <p className="text-sm sm:text-base" style={{ color: T.textSecondary }}>
+                Download individual files or export a complete course ZIP archive once sections are approved.
+              </p>
+            </RevealOnScroll>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {DOCUMENTS.map((doc, idx) => {
+                const Icon = doc.icon;
+                return (
+                  <RevealOnScroll key={doc.number} delayMs={idx * 35}>
+                    <Card hoverLift sunken className="h-full p-5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center border"
+                            style={{ background: T.surface, borderColor: T.border }}
+                          >
+                            <Icon className="w-4 h-4" style={{ color: T.textAccent }} aria-hidden="true" />
+                          </div>
+                          <span className="text-xs font-mono font-semibold" style={{ color: T.textMuted }}>
+                            DOC {doc.number}
+                          </span>
+                        </div>
+                        <span
+                          className="text-[11px] font-mono px-2 py-0.5 rounded border"
+                          style={{
+                            background: T.surface,
+                            borderColor: T.border,
+                            color: T.textSecondary,
+                          }}
+                        >
+                          {doc.file}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-semibold" style={{ color: T.text }}>
+                        {doc.name}
+                      </h3>
+                      <p className="text-sm leading-relaxed" style={{ color: T.textSecondary }}>
+                        {doc.description}
+                      </p>
+                    </Card>
+                  </RevealOnScroll>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ (5 questions) */}
+        <section id="faq" className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t" style={{ borderColor: T.border }}>
+          <div className="max-w-3xl mx-auto space-y-8">
+            <RevealOnScroll className="text-center space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: T.textAccent }}>
+                FAQ
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: T.text }}>
+                Frequently asked questions
+              </h2>
+            </RevealOnScroll>
+
+            <RevealOnScroll>
+              <div
+                className="rounded-2xl border px-5 sm:px-6 divide-y"
+                style={{
+                  background: T.surface,
+                  borderColor: T.border,
+                }}
+              >
+                <Accordion type="single" collapsible defaultValue="faq-0">
+                  {FAQS.map((item, idx) => (
+                    <AccordionItem
+                      key={item.q}
+                      value={`faq-${idx}`}
+                      style={{ borderColor: T.border }}
+                    >
+                      <AccordionTrigger
+                        className="text-sm sm:text-base font-medium hover:no-underline py-4"
+                        style={{ color: T.text }}
+                      >
+                        {item.q}
+                      </AccordionTrigger>
+                      <AccordionContent
+                        className="text-sm leading-relaxed"
+                        style={{ color: T.textSecondary }}
+                      >
+                        {item.a}
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+              </div>
+            </RevealOnScroll>
+          </div>
+        </section>
+      </main>
+
+      {/* Footer */}
+      <footer
+        className="border-t py-10 px-4 sm:px-6 lg:px-8"
+        style={{ background: T.surface, borderColor: T.border }}
+      >
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-8 h-8 flex items-center justify-center flex-shrink-0"
+              style={{
+                background: T.accent,
+                clipPath: "polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%)",
+              }}
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="#FFFFFF">
+                <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
               </svg>
             </div>
-            <span
-              className="text-sm font-medium"
-              style={{ color: T.textPrimary }}
+            <div>
+              <p className="text-sm font-bold" style={{ color: T.text }}>
+                CourseCraft
+              </p>
+              <p className="text-xs" style={{ color: T.textMuted }}>
+                Vidyalankar Institute of Technology · Academic Course Preparation Suite
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 text-sm">
+            {NAV_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="transition-opacity hover:opacity-80"
+                style={{ color: T.textSecondary }}
+              >
+                {item.label}
+              </a>
+            ))}
+            <a
+              href="mailto:support@coursecraft.edu"
+              className="inline-flex items-center gap-1.5 font-medium transition-opacity hover:opacity-80"
+              style={{ color: T.textAccent }}
             >
-              Course Craft
-            </span>
+              <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+              Contact support
+            </a>
           </div>
-          <div className="flex items-center gap-8">
-            {["Home", "Features", "How It Works", "About"].map(
-              (l) => (
-                <span
-                  key={l}
-                  className="text-sm cursor-pointer transition-opacity hover:opacity-80" /* color-ok: hover opacity */
-                  style={{ color: T.textSecondary }}
-                >
-                  {l}
-                </span>
-              ),
-            )}
-          </div>
-          <span
-            className="text-sm italic"
-            style={{ color: T.textMuted }}
-          >
-            Built for faculty, powered by AI
-          </span>
-        </div>
-        <div
-          className="max-w-5xl mx-auto pt-5 border-t text-center"
-          style={{ borderColor: T.border }}
-        >
-          <p className="text-xs" style={{ color: T.textMuted }}>
-            © 2025 Course Craft · Vidyalankar Institute of Technology
-          </p>
         </div>
       </footer>
     </div>

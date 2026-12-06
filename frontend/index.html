@@ -1,35 +1,36 @@
-
-  <!DOCTYPE html>
-  <html lang="en">
-    <head>
-      <script>
-        (function() {
-          try {
-            var saved = localStorage.getItem("ppn_theme") || "dark";
-            var root = document.documentElement;
-            root.setAttribute("data-theme", saved);
-            root.style.colorScheme = saved;
-            if (saved === "dark") {
-              root.classList.add("dark");
-            } else {
-              root.classList.remove("dark");
-            }
-          } catch (e) {}
-        })();
-      </script>
-      <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <title>CourseCraft</title>
-      <meta name="description" content="CourseCraft - AI-Powered Academic Course Planning, Generation and Evaluation System" />
-      <meta name="robots" content="noindex, nofollow" />
-      <style>html, body { height: 100%; margin: 0; } #root { height: 100%; }</style>
-    </head>
-
-    <body>
-      
-      <div id="root"></div>
-      <script type="module" src="/src/main.tsx"></script>
-      
-    </body>
-  </html>
-  
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CourseCraft — From Syllabus to Submission-Ready VIT Documents</title>
+    <meta
+      name="description"
+      content="CourseCraft helps VIT faculty turn programme structure PDFs and syllabi into review-ready AAPs, Detailed Syllabi, Lecturer Handbooks, Question Papers, and Question Paper Audits."
+    />
+    <meta name="theme-color" content="#4F46E5" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="CourseCraft — From Syllabus to Submission-Ready VIT Documents" />
+    <meta
+      property="og:description"
+      content="Generate, edit, verify, and export all five submission-ready VIT academic documents in one structured workflow."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      (function () {
+        var t = localStorage.getItem("ppn_theme") || "dark";
+        document.documentElement.setAttribute("data-theme", t);
+        document.documentElement.style.colorScheme = t === "dark" ? "dark" : "light";
+        if (t === "dark") {
+          document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
