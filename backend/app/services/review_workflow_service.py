@@ -810,6 +810,20 @@ def assert_mentor_submission_access(
     submission_id: uuid.UUID,
     user: User,
 ) -> ReviewSubmission:
+    # Enforce mentor role before probing submission existence so non-mentors always get 403.
+    roles = get_user_roles(db, user)
+    if "cluster_mentor" not in roles and "admin" not in roles:
+        has_mentor_mem = (
+            db.query(ClusterMembership.id)
+            .filter(ClusterMembership.user_id == user.id, ClusterMembership.role == "mentor")
+            .first()
+            is not None
+        )
+        if not has_mentor_mem:
+            raise HTTPException(
+                status_code=403,
+                detail="Cluster Mentor role required to access review actions.",
+            )
     sub = db.get(ReviewSubmission, submission_id)
     if not sub:
         raise HTTPException(status_code=404, detail="Review submission not found")

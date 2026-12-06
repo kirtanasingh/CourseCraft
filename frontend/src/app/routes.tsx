@@ -99,11 +99,12 @@ export const router = createBrowserRouter([
       { path: "detailed-syllabus", Component: DetailedSyllabusRoute },
       { path: "question-paper",    Component: QuestionPaperRoute },
       { path: "send-for-review",   element: <FacultyOnlyRoute><SendForReviewScreen /></FacultyOnlyRoute> },
-      { path: "clusters/manage",   element: <MentorClustersScreen manageOnly /> },
+      { path: "clusters/manage",   element: <MentorOnlyRoute><MentorClustersScreen manageOnly /></MentorOnlyRoute> },
       { path: "quick-edit",        element: <FacultyOnlyRoute><QuickEditScreen /></FacultyOnlyRoute> },
       { path: "live-class",        element: <FacultyOnlyRoute><LiveClassScreen /></FacultyOnlyRoute> },
 
       // Dedicated Cluster Mentor Portal Routes
+      { path: "mentor",                       element: <MentorOnlyRoute><Navigate to="/mentor/overview" replace /></MentorOnlyRoute> },
       { path: "mentor/overview",              element: <MentorOnlyRoute><MentorOverviewScreen /></MentorOnlyRoute> },
       { path: "mentor/queue",                 element: <MentorOnlyRoute><MentorQueueScreen /></MentorOnlyRoute> },
       { path: "mentor/clusters",              element: <MentorOnlyRoute><MentorClustersScreen /></MentorOnlyRoute> },

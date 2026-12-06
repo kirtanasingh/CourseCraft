@@ -1,14 +1,27 @@
 import { useState } from "react";
-import { Outlet, useLocation } from "react-router";
+import { Navigate, Outlet, useLocation } from "react-router";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { ProfilePromptModal } from "./ProfilePromptModal";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
 
 export function Layout() {
   const T = useTheme();
+  const { user, loading } = useAuth();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="h-screen flex items-center justify-center" style={{ background: T.pageBg, color: T.textSecondary }}>
+        Loading session…
+      </div>
+    );
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     <div

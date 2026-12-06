@@ -454,6 +454,15 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
               {getUserInitials(user)}
             </div>
             <span className="hidden sm:inline text-sm font-medium" style={{ color: T.text }}>{getDisplayName(user)}</span>
+            {user?.department?.trim() && (
+              <span
+                className="hidden xl:inline text-[11px] px-2 py-0.5 rounded-md font-medium truncate max-w-[170px]"
+                style={{ background: T.surface, color: T.textSecondary, border: `1px solid ${T.border}` }}
+                title={user.department}
+              >
+                {user.department}
+              </span>
+            )}
             <ChevronDown className="w-3.5 h-3.5" style={{ color: T.textMuted }} />
           </button>
 
