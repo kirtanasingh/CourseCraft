@@ -48,40 +48,71 @@ def _clean_line(s: Any) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
 
 
+_ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
+
+
+def _roman_or_int(val: Any) -> Optional[int]:
+    """Convert Arabic digit string or Roman numeral (I..XC) to int."""
+    s = _clean_line(val).upper()
+    if not s:
+        return None
+    if s.isdigit():
+        n = int(s)
+        return n if n > 0 else None
+    if not re.match(r"^[IVXL]+$", s):
+        return None
+    total = 0
+    prev = 0
+    for ch in reversed(s):
+        v = _ROMAN_VALUES.get(ch, 0)
+        if v < prev:
+            total -= v
+        else:
+            total += v
+            prev = v
+    return total if 1 <= total <= 50 else None
+
+
 def _parse_int(val: Any) -> Optional[int]:
     s = _clean_line(val)
     if not s or s in ("-", "--", "—", "–", "NA", "N/A", "NIL"):
         return None
     m = re.search(r"\d+", s)
-    return int(m.group(0)) if m else None
+    if m:
+        return int(m.group(0))
+    return _roman_or_int(s)
 
 
 def _split_topics(content: str) -> List[str]:
-    """Split module content text into individual topic items."""
+    """Split module content text into individual topic items (handles both uppercase and lowercase topics)."""
     if not content:
         return []
-    # Strip Self-Learning Topics and Learning Outcomes sections before splitting topics
     body = re.split(r"(?i)\bself[-\s]*learning\s+topics?\s*:", content)[0]
     body = re.split(r"(?i)\blearning\s+outcomes?\s*:", body)[0]
-    raw_parts = re.split(r"[\n;•]+|,\s+(?=[A-Z0-9])", body)
+    raw_parts = re.split(r"[\n;•]+|\s*,\s*", body)
     topics: List[str] = []
     for part in raw_parts:
         t = re.sub(r"^[\-\*\d\.\)\s]+", "", part).strip(" .,:;")
-        if len(t) >= 3 and not is_syllabus_metadata_line(t):
+        if len(t) >= 2 and not is_syllabus_metadata_line(t):
             topics.append(t)
     return topics
 
 
 _METADATA_OR_FOOTER_PATTERNS = [
-    re.compile(r"\bcourse\s*code\s*:", re.IGNORECASE),
-    re.compile(r"\bcourse\s*name\s*:", re.IGNORECASE),
+    re.compile(r"\bcourse\s*(?:code|name|title)\s*:", re.IGNORECASE),
+    re.compile(r"\b(?:total\s*)?(?:theory|practical|tutorial|contact)?\s*hours?\s*:\s*\d+", re.IGNORECASE),
+    re.compile(r"\bl[-\s]*t[-\s]*p\s*:", re.IGNORECASE),
+    re.compile(r"\bpre-?requisites?\s*:", re.IGNORECASE),
+    re.compile(r"^\s*credits?\s*:\s*\d+", re.IGNORECASE),
+    re.compile(r"^\s*semester\s*:\s*[0-9IVX]+", re.IGNORECASE),
     re.compile(r"\bcredits?\b.*\|\s*(?:theory|practical|tutorial)", re.IGNORECASE),
     re.compile(r"\|\s*(?:theory|practical|tutorial)\s*\|", re.IGNORECASE),
     re.compile(r"\bsource\s*:\s*vit\b", re.IGNORECASE),
     re.compile(r"\bvit\s+official\b.*\bsyllabus\b", re.IGNORECASE),
     re.compile(r"^(?:first|second|third|fourth)\s+year\s+b\.?tech\b", re.IGNORECASE),
-    re.compile(r"^\s*detailed\s+syllabus\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(?:detailed\s+)?syllabus\s*$", re.IGNORECASE),
     re.compile(r"^\s*programme\s+structure\b", re.IGNORECASE),
+    re.compile(r"^\s*department\s+of\b", re.IGNORECASE),
     re.compile(r"^\s*page\s+\d+(?:\s+of\s+\d+)?\s*$", re.IGNORECASE),
     re.compile(r"^\s*[A-Z]{2,6}\d{2,4}[A-Z]?\s*$"),
 ]
@@ -204,12 +235,13 @@ def validate_and_propose_module_hours(
     cleaned_mods = [dict(m) for m in (modules or [])]
     if not cleaned_mods:
         return {
-            "status": "error",
+            "status": "empty",
             "valid": False,
-            "requires_confirmation": True,
+            "requires_confirmation": False,
             "target_hours": target_hours,
             "current_hours": 0,
-            "error": f"No modules provided. Total module hours must equal {target_hours} ({theory_hours_per_week} theory hrs/wk × 15).",
+            "error": None,
+            "message": None,
             "proposed_modules": [],
         }
 
@@ -302,8 +334,49 @@ def validate_and_propose_module_hours(
 # ---------------------------------------------------------------------------
 
 
+_TRAILING_HOURS_PATTERNS = [
+    # "(5 hrs)", "(5 hours)", "[5]", "[5 hrs]"
+    re.compile(r"\s*[\(\[]\s*(\d{1,2})\s*(?:hrs?|hours?)?\s*[\)\]]\s*$", re.IGNORECASE),
+    # "- 5 Hrs", "– 5 hours", ", 5 hrs", "5 Hrs"
+    re.compile(r"(?:\s*[\-\u2013\u2014,;:]\s*|\s+)(\d{1,2})\s*(?:hrs?|hours?)\s*$", re.IGNORECASE),
+]
+
+
+def _strip_trailing_hours(text: str) -> Tuple[str, Optional[int]]:
+    """Strip trailing hours annotations like '(5 hrs)', '[5]', '- 5 Hrs', '5 hrs'."""
+    s = (text or "").strip()
+    for pat in _TRAILING_HOURS_PATTERNS:
+        m = pat.search(s)
+        if m:
+            hrs = int(m.group(1))
+            if 0 < hrs <= 60:
+                cleaned = s[: m.start()].strip(" \t\-\u2013\u2014:.,;")
+                return cleaned, hrs
+    return s.strip(" \t\-\u2013\u2014:."), None
+
+
+def _split_inline_title_and_topics(raw_title: str) -> Tuple[str, Optional[str]]:
+    """Split one-line module like 'Title - topic1, topic2' when RHS looks like topic list."""
+    for sep in (" - ", " \u2013 ", " \u2014 ", ": "):
+        if sep in raw_title:
+            lhs, rhs = raw_title.split(sep, 1)
+            lhs_c = lhs.strip(" -–—:.")
+            rhs_c = rhs.strip()
+            if 3 <= len(lhs_c) <= 70 and ("," in rhs_c or ";" in rhs_c or (len(rhs_c) >= 24 and len(rhs_c.split()) >= 3)):
+                return lhs_c, rhs_c
+    return raw_title.strip(" -–—:."), None
+
+
 def _parse_modules_from_plain_text(text: str) -> Dict[str, Any]:
-    """Parse plain text / PDF / TXT syllabus into modules, books, practicals, and prereqs."""
+    """Parse plain text / PDF / TXT syllabus into modules, books, practicals, and prereqs.
+
+    Supports:
+    - 'Module 1 – Title', '1. Module 1 – Title', 'Module 1: Title', 'Module I - Title'
+    - 'Unit 1: Title', 'Unit I - Title', 'Chapter 1: Title'
+    - Bare numbered headings '1. Title', '1) Title' (including trailing '(5 hrs)', '[5]', '5 Hrs')
+    - One-line modules 'Module 1: Title - topic, topic'
+    - Pipe/tab table rows 'Module | Content | Hours'
+    """
     lines = [ln.rstrip() for ln in (text or "").splitlines()]
     modules: List[Dict[str, Any]] = []
     textbooks: List[str] = []
@@ -314,15 +387,24 @@ def _parse_modules_from_plain_text(text: str) -> Dict[str, Any]:
     section = "body"
     current_mod: Optional[Dict[str, Any]] = None
 
-    mod_header_re = re.compile(
-        r"^\s*(?:module|unit|chapter)\s*(?:no\.?\s*)?(\d+)\s*[:\.\-\u2013\u2014]?\s*(.+?)(?:\s*[\(\[\-–—]\s*(\d+)\s*(?:hrs?|hours?)\s*[\)\]]?)?\s*$",
+    # Keyword header with optional leading "1. " / "1) ", Arabic or Roman numeral
+    kw_mod_re = re.compile(
+        r"^\s*(?:\d{1,2}\s*[\.\)]\s*)?(?:module|unit|chapter)\s*(?:no\.?\s*)?(\d{1,2}|[IVXL]{1,5})\b\s*[:\.\-\u2013\u2014]?\s*(.*)$",
         re.IGNORECASE,
     )
-    numbered_mod_re = re.compile(
-        r"^\s*(\d+)\.\s+([A-Z][^:\n]{3,90}?)\s*[\(\[]\s*(\d+)\s*(?:hrs?|hours?)\s*[\)\]]\s*$",
-        re.IGNORECASE,
+    bare_num_re = re.compile(
+        r"^\s*(\d{1,2})\s*[\.\)]\s+([A-Za-z][^\n]{2,110})\s*$"
     )
     hours_inline_re = re.compile(r"[\(\[]?\s*(\d+)\s*(?:hrs?|hours?)\s*[\)\]]?", re.IGNORECASE)
+
+    # Pre-scan to decide if bare numbered lines ("1. Title" / "1) Title") should act as module headings
+    non_empty_trimmed = [ln.strip() for ln in lines if ln.strip() and not is_syllabus_metadata_line(ln.strip())]
+    has_keyword_headings = any(kw_mod_re.match(ln) for ln in non_empty_trimmed)
+    bare_num_candidates = [
+        ln for ln in non_empty_trimmed
+        if bare_num_re.match(ln) and not re.match(r"^\s*\d+\.\d+", ln)
+    ]
+    allow_bare_numbered = (not has_keyword_headings and len(bare_num_candidates) >= 2)
 
     def _flush_mod():
         nonlocal current_mod
@@ -400,29 +482,103 @@ def _parse_modules_from_plain_text(text: str) -> Dict[str, Any]:
         if section == "other":
             continue
 
-        # Detect module header
-        m1 = mod_header_re.match(ln)
-        m2 = numbered_mod_re.match(ln) if not m1 else None
-        if m1 or m2:
+        # Table-style row: "Module | Content | Hours" or tab-delimited columns
+        sep_used = "|" if "|" in ln else ("\t" if "\t" in ln else None)
+        if sep_used:
+            cells = [_clean_line(c) for c in ln.split(sep_used)]
+            non_empty_cells = [c for c in cells if c != ""]
+            if len(non_empty_cells) >= 2:
+                first_low = non_empty_cells[0].lower()
+                row_low = " ".join(c.lower() for c in non_empty_cells)
+                if ("module" in first_low or "unit" in first_low or "sr" in first_low) and (
+                    "content" in row_low or "topic" in row_low or "hour" in row_low or "title" in row_low
+                ):
+                    continue
+                if first_low.startswith("total"):
+                    _flush_mod()
+                    continue
+
+                c0 = non_empty_cells[0]
+                m_c0 = kw_mod_re.match(c0)
+                mod_no = None
+                mod_title = ""
+                if m_c0:
+                    mod_no = _roman_or_int(m_c0.group(1))
+                    mod_title = m_c0.group(2).strip(" -–—:.")
+                elif re.match(r"^\d{1,2}$", c0) or _roman_or_int(c0):
+                    mod_no = _roman_or_int(c0)
+                if mod_no is not None:
+                    _flush_mod()
+                    hrs = None
+                    last_cell = non_empty_cells[-1]
+                    if re.match(r"^\d{1,2}\s*(?:hrs?|hours?)?$", last_cell, re.IGNORECASE) and len(non_empty_cells) >= 3:
+                        hrs = _parse_int(last_cell)
+                        mid_cells = non_empty_cells[1:-1]
+                    else:
+                        mid_cells = non_empty_cells[1:]
+
+                    inline_topics = ""
+                    if mod_title and len(mid_cells) >= 1:
+                        inline_topics = "; ".join(mid_cells)
+                    elif len(mid_cells) >= 2:
+                        mod_title = mid_cells[0]
+                        inline_topics = "; ".join(mid_cells[1:])
+                    elif len(mid_cells) == 1:
+                        mod_title, maybe_inline = _split_inline_title_and_topics(mid_cells[0])
+                        if maybe_inline:
+                            inline_topics = maybe_inline
+                        else:
+                            mod_title = mid_cells[0]
+                    if hrs is None:
+                        mod_title, hrs = _strip_trailing_hours(mod_title)
+                    current_mod = {
+                        "module_no": mod_no,
+                        "title": mod_title or f"Module {mod_no}",
+                        "hours": hrs,
+                        "self_learning_topics": "",
+                        "_lines": [inline_topics] if inline_topics else [],
+                    }
+                    continue
+
+        # Detect Keyword Module Heading ("1. Module 1 – Title", "Module I: Title", "Unit 1 - Title")
+        m_kw = kw_mod_re.match(ln)
+        if m_kw and _roman_or_int(m_kw.group(1)) is not None:
             _flush_mod()
-            m = m1 or m2
-            mod_no = int(m.group(1))
-            raw_title = m.group(2).strip(" -–—:.")
-            hrs = int(m.group(3)) if m.group(3) else None
-            # Check trailing hours inside title if not captured
-            if hrs is None:
-                hm = re.search(r"[\(\[]\s*(\d+)\s*(?:hrs?|hours?)\s*[\)\]]\s*$", raw_title, re.IGNORECASE)
-                if hm:
-                    hrs = int(hm.group(1))
-                    raw_title = raw_title[: hm.start()].strip(" -–—:.")
+            mod_no = int(_roman_or_int(m_kw.group(1)) or (len(modules) + 1))
+            rest_no_hrs, hrs = _strip_trailing_hours(m_kw.group(2))
+            clean_title, inline_topics = _split_inline_title_and_topics(rest_no_hrs)
             current_mod = {
                 "module_no": mod_no,
-                "title": raw_title or f"Module {mod_no}",
+                "title": clean_title or f"Module {mod_no}",
                 "hours": hrs,
                 "self_learning_topics": "",
-                "_lines": [],
+                "_lines": [inline_topics] if inline_topics else [],
             }
             continue
+
+        # Detect Numbered Heading ("1. Title (5 hrs)", "1) Title - 5 Hrs", "1. Title [5]", or multi-item numbered headings)
+        m_num = bare_num_re.match(ln) if not re.match(r"^\s*\d+\.\d+", ln) else None
+        if m_num:
+            num_rest = m_num.group(2)
+            rest_no_hrs, hrs = _strip_trailing_hours(num_rest)
+            has_explicit_hrs = hrs is not None
+            looks_like_heading = (
+                len(rest_no_hrs) <= 85
+                and not rest_no_hrs.endswith(",")
+                and (allow_bare_numbered or has_explicit_hrs)
+            )
+            if looks_like_heading:
+                _flush_mod()
+                mod_no = int(m_num.group(1))
+                clean_title, inline_topics = _split_inline_title_and_topics(rest_no_hrs)
+                current_mod = {
+                    "module_no": mod_no,
+                    "title": clean_title or f"Module {mod_no}",
+                    "hours": hrs,
+                    "self_learning_topics": "",
+                    "_lines": [inline_topics] if inline_topics else [],
+                }
+                continue
 
         if current_mod is not None:
             # Check standalone "Hours: 6" line
@@ -491,7 +647,7 @@ def _finalize_parsed_modules_and_practicals(
     course_code: str = "",
     allow_llm: bool = False,
 ) -> Dict[str, Any]:
-    """Scrub header/footer leakage from parsed modules and synthesize missing topics marked 'generated - review'."""
+    """Scrub header/footer leakage from parsed modules and surface parse diagnostics."""
     from app.services.detailed_syllabus_agents import ensure_module_topics_and_content
 
     mods = parsed.get("modules") or []
@@ -501,6 +657,15 @@ def _finalize_parsed_modules_and_practicals(
             course_name=course_name,
             course_code=course_code,
             allow_llm=allow_llm,
+        )
+        parsed["parse_hint"] = None
+    else:
+        parsed["parse_hint"] = (
+            "No module headings were matched. Try one of these supported formats:\n"
+            "• Module 1 – Title  (or 1. Module 1 – Title / Module I: Title)\n"
+            "• Unit 1 - Title (5 hrs)  (or Unit I: Title [5])\n"
+            "• 1. Title / 1) Title (followed by comma-separated topics)\n"
+            "• Table rows: Module | Content | Hours"
         )
     return parsed
 

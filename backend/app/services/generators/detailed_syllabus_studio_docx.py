@@ -192,8 +192,18 @@ def build_studio_detailed_syllabus_docx(
     ksa = header.get("ksa_mapping") or "Knowledge & Skill"
     sem_val = sf_course.get("preferred_semester")
     rec_sem = str(sem_val) if sem_val is not None else (header.get("recommended_semester") or "--")
-    prereqs = header.get("prerequisites") or ("None (first-semester course)" if str(rec_sem).strip() == "1" else "--")
-    prereq_for = header.get("prerequisite_for") or "--"
+    prereqs = header.get("prerequisites") or ""
+    prereq_for = header.get("prerequisite_for") or ""
+    if (not prereqs or str(prereqs).lower().startswith("faculty to") or not prereq_for or str(prereq_for).lower().startswith("faculty to")) and sf:
+        from app.services.aap_deterministic_hydrator import derive_header_prerequisites
+
+        derived_req, derived_for = derive_header_prerequisites(sf, modules=content.get("modules") or [])
+        if not prereqs or str(prereqs).lower().startswith("faculty to"):
+            prereqs = derived_req
+        if not prereq_for or str(prereq_for).lower().startswith("faculty to"):
+            prereq_for = derived_for
+    prereqs = prereqs or ("None" if str(rec_sem).strip() == "1" else "None")
+    prereq_for = prereq_for or "None"
 
     _add_label_value_line(doc, "Course Name", str(course_name))
     _add_label_value_line(doc, "Course Code", str(course_code))

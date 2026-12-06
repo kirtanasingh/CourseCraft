@@ -1710,7 +1710,7 @@ export type StudioModuleItem = {
 };
 
 export type HoursValidationResult = {
-  status: "valid" | "mismatch" | "proposed" | "error";
+  status: "valid" | "mismatch" | "proposed" | "error" | "empty";
   valid: boolean;
   requires_confirmation: boolean;
   target_hours: number;
@@ -1803,6 +1803,8 @@ export const detailedSyllabusApi = {
       reference_books: string[];
       online_references: StudioOnlineRef[];
       practicals: StudioPracticalItem[];
+      raw_text_preview?: string;
+      parse_hint?: string | null;
       hours_validation: HoursValidationResult | null;
     }>("/api/detailed-syllabus/parse-input", {
       method: "POST",

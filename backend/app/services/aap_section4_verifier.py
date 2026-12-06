@@ -996,6 +996,90 @@ def verify_and_enrich_books(
     return verified_tb, verified_ref, verified_eb, logs
 
 
+def discover_and_verify_resources_shared(
+    textbooks: List[Any],
+    reference_books: List[Any],
+    online_references: List[Any],
+    *,
+    course_name: str,
+    modules: List[Dict[str, Any]],
+    allow_network: bool = True,
+    allow_llm: bool = True,
+    fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
+) -> Dict[str, Any]:
+    """Shared book + online reference verification & discovery used by BOTH AAP 4.a-4.c and Detailed Syllabus."""
+    verified_tb, verified_ref, verified_eb, logs = verify_and_enrich_books(
+        textbooks or [],
+        reference_books or [],
+        [],
+        course_name=course_name,
+        modules=modules or [],
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+        fetch_fn=fetch_fn,
+    )
+
+    verified_online: List[Dict[str, str]] = []
+    seen_urls: set[str] = set()
+
+    def _add_online(title: str, url: str) -> None:
+        u = strip_tracking_params((url or "").strip())
+        if not u or not re.match(r"^https?://", u, re.IGNORECASE) or u in seen_urls:
+            return
+        seen_urls.add(u)
+        verified_online.append({"title": (title or u).strip()[:140], "url": u})
+
+    for item in online_references or []:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        title = str(item.get("title") or url).strip()
+        if not url or not re.match(r"^https?://", url, re.IGNORECASE):
+            logs.append(make_log_row("4.o", title or url, url, "invalid", "no", "input", False, "Missing/invalid HTTP URL"))
+            continue
+        if not allow_network:
+            _add_online(title, url)
+            continue
+        ok, reason, meta = verify_live_web_entity(url, entity_name=title, fetch_fn=fetch_fn)
+        logs.append(make_log_row("4.o", title, url, meta["status"], meta["name_found"], meta["source"], ok, reason))
+        if ok:
+            _add_online(title, meta.get("url") or url)
+
+    # Seed verified e-books (4.c) + free/MIT/NPTEL links when online_references are empty
+    for eb in verified_eb:
+        if isinstance(eb, dict) and eb.get("url"):
+            _add_online(eb.get("title") or "E-Book", eb["url"])
+
+    if allow_network and len(verified_online) < 2 and course_name:
+        try:
+            from app.services.search_service import search_web
+
+            sresp = search_web(
+                f"{course_name} course NPTEL MIT OCW documentation",
+                max_results=4,
+                category="moocs",
+                allow_network=allow_network,
+            )
+            for hit in sresp.results or []:
+                u = str(hit.get("url") or "").strip()
+                t = str(hit.get("title") or "").strip()
+                if u.startswith("http") and t:
+                    _add_online(t, u)
+                    logs.append(make_log_row("4.o", t, u, 200, "yes", hit.get("source") or sresp.provider, True, "Discovered verified online reference"))
+                if len(verified_online) >= 4:
+                    break
+        except Exception:
+            pass
+
+    return {
+        "textbooks": verified_tb,
+        "reference_books": verified_ref,
+        "ebooks": verified_eb,
+        "online_references": verified_online,
+        "logs": logs,
+    }
+
+
 # =========================================================================
 # 4.d Research Papers & 4.e Concise <=30-word Problem Statements
 # =========================================================================

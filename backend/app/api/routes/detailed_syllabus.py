@@ -549,11 +549,15 @@ async def regenerate_section_route(
                 allow_llm=body.allow_llm,
             )
         elif section_key == "resources":
+            c_name = str(((sf.get("course") or {}).get("title")) or ((content.get("header") or {}).get("course_name")) or rec.title or "").strip()
             res_check = verify_resources(
                 content.get("textbooks") or [],
                 content.get("reference_books") or [],
                 content.get("online_references") or [],
+                course_name=c_name,
+                modules=modules,
                 allow_network=body.allow_network,
+                allow_llm=body.allow_llm,
             )
             content["textbooks"] = res_check["textbooks"]
             content["reference_books"] = res_check["reference_books"]

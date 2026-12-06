@@ -356,57 +356,31 @@ def build_header_from_confirmed_facts(
     prerequisites_input: str = "",
     prerequisite_for_input: str = "",
     ksa_mapping: str = "",
+    modules: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Build the Detailed Syllabus header strictly from `confirmed_structure_facts`.
     Credits, hours, marks, vertical, and semester NEVER come from the LLM.
-    Missing optional fields use 'Faculty to enter: <field>'.
+    Prerequisites are derived via the same Programme Structure index resolver as AAP 2.b/2.c
+    (never emits 'Faculty to enter').
     """
+    from app.services.aap_deterministic_hydrator import derive_header_prerequisites
+
     cf_course = confirmed_structure_facts.get("course") or {}
-    paired_lab = confirmed_structure_facts.get("paired_lab_course")
-    prereqs_res = confirmed_structure_facts.get("prerequisites_resolved") or {}
 
-    course_name = str(cf_course.get("title") or "").strip() or "Faculty to enter: Course Name"
-    course_code = str(cf_course.get("code") or "").strip() or "Faculty to enter: Course Code"
-    vertical = str(cf_course.get("vertical") or "").strip() or "Faculty to enter: Vertical/ Sub-Vertical"
+    course_name = str(cf_course.get("title") or "").strip() or "--"
+    course_code = str(cf_course.get("code") or "").strip() or "--"
+    vertical = str(cf_course.get("vertical") or "").strip() or "--"
     sem_val = cf_course.get("preferred_semester")
-    recommended_semester = str(sem_val).strip() if sem_val is not None and str(sem_val).strip() else "Faculty to enter: Recommended Semester"
+    recommended_semester = str(sem_val).strip() if sem_val is not None and str(sem_val).strip() else "--"
 
-    if ksa_mapping and ksa_mapping.strip():
-        ksa = ksa_mapping.strip()
-    elif paired_lab or (cf_course.get("practical_hours") or 0) > 0:
-        ksa = "Knowledge & Skill"
-    else:
-        ksa = "Knowledge & Skill"
+    ksa = ksa_mapping.strip() if (ksa_mapping and ksa_mapping.strip()) else "Knowledge & Skill"
 
-    def _fmt_resolved(items: List[Dict[str, Any]], fallback_text: str, field_label: str) -> str:
-        formatted: List[str] = []
-        for it in items or []:
-            code = str(it.get("code") or it.get("input") or "").strip()
-            title = str(it.get("title") or "").strip()
-            sem = it.get("semester")
-            if code and title and sem is not None:
-                formatted.append(f"{code} ({title}, Sem {sem})")
-            elif code and title:
-                formatted.append(f"{code} ({title})")
-            elif code:
-                formatted.append(code)
-        if formatted:
-            return ", ".join(formatted)
-        fb = (fallback_text or "").strip()
-        if fb:
-            return fb
-        return f"Faculty to enter: {field_label}"
-
-    prereq_str = _fmt_resolved(
-        prereqs_res.get("prerequisites") or [],
-        prerequisites_input,
-        "Pre-requisite required",
-    )
-    prereq_for_str = _fmt_resolved(
-        prereqs_res.get("prerequisite_for") or [],
-        prerequisite_for_input,
-        "Pre-requisite for",
+    prereq_str, prereq_for_str = derive_header_prerequisites(
+        confirmed_structure_facts,
+        modules=modules,
+        prerequisites_input=prerequisites_input,
+        prerequisite_for_input=prerequisite_for_input,
     )
 
     return {
@@ -914,106 +888,44 @@ def _verify_book_with_crossref(title: str, author: str = "") -> Optional[Dict[st
 
 
 def verify_resources(
-    textbooks: List[str],
-    reference_books: List[str],
+    textbooks: List[Any],
+    reference_books: List[Any],
     online_references: List[Dict[str, str]],
     *,
+    course_name: str = "",
+    modules: Optional[List[Dict[str, Any]]] = None,
     allow_network: bool = True,
+    allow_llm: bool = True,
 ) -> Dict[str, Any]:
     """
-    Verify textbooks & reference books against Open Library / Crossref and online links
-    for HTTP 200. Unverifiable entries are dropped and recorded in `dropped`; empty
-    buckets surface `"Faculty to add"` cleanly in the UI and DOCX.
+    Uses the shared AAP 4.a-4.c / 4.o verified resource finder (`discover_and_verify_resources_shared`)
+    so Detailed Syllabus and AAP produce identical, verified Textbooks, Reference Books, and Online Links.
     """
-    verified_textbooks: List[Any] = []
-    verified_refs: List[Any] = []
-    verified_online: List[Dict[str, str]] = []
-    dropped: List[Dict[str, str]] = []
+    from app.services.aap_section4_verifier import discover_and_verify_resources_shared
 
-    def _check_book(raw_citation: Any, bucket: str) -> Optional[Any]:
-        if isinstance(raw_citation, dict):
-            title = str(raw_citation.get("title") or "").strip()
-            author = str(raw_citation.get("authors") or raw_citation.get("author") or "").strip()
-            clean = title
-        else:
-            clean = str(raw_citation or "").strip()
-            parsed = parse_textbook_citation(clean)
-            title = parsed.get("title") or clean
-            author = parsed.get("authors") or ""
-        if not clean:
-            return None
-        if not allow_network:
-            return raw_citation if isinstance(raw_citation, dict) else clean
-        from app.services.aap_section4_verifier import _verify_book_google_books, _verify_book_open_library_full
-
-        hit = (
-            _verify_book_open_library_full(title, author)
-            or _verify_book_google_books(title, author)
-            or _verify_book_with_crossref(title, author)
-        )
-        if hit:
-            if isinstance(raw_citation, dict):
-                out_d = dict(raw_citation)
-                out_d.setdefault("url", hit.get("url") or "")
-                out_d["available_in_library"] = "--"
-                return out_d
-            doi_url = f"https://doi.org/{hit['doi']}" if hit.get("doi") and not hit.get("url") else (hit.get("url") or "")
-            return {
-                "title": hit.get("matched_title") or hit.get("title") or title,
-                "authors": hit.get("authors") or author or "--",
-                "publisher": hit.get("publisher") or "--",
-                "edition": hit.get("edition") or hit.get("year") or "--",
-                "year": hit.get("year") or "--",
-                "url": doi_url,
-                "available_in_library": "--",
-                "verified": True,
-            }
-        dropped.append({
-            "bucket": bucket,
-            "entry": clean,
-            "reason": "Could not verify via Open Library, Google Books, or Crossref — excluded (--).",
-        })
-        return None
-
-    for tb in textbooks or []:
-        checked = _check_book(tb, "textbooks")
-        if checked is not None:
-            verified_textbooks.append(checked)
-
-    for rb in reference_books or []:
-        checked = _check_book(rb, "reference_books")
-        if checked is not None:
-            verified_refs.append(checked)
-
-    for item in online_references or []:
-        if not isinstance(item, dict):
-            continue
-        url = str(item.get("url") or "").strip()
-        title = str(item.get("title") or url).strip()
-        if not url or not re.match(r"^https?://", url, re.IGNORECASE):
-            dropped.append({
-                "bucket": "online_references",
-                "entry": title or url,
-                "reason": "Missing or invalid HTTP(S) URL — excluded (--).",
-            })
-            continue
-        if not allow_network:
-            verified_online.append({"title": title, "url": url})
-            continue
-        ok, reason, meta = verify_web_resource(url)
-        if ok:
-            verified_online.append({"title": title, "url": meta.get("url") or url})
-        else:
-            dropped.append({
-                "bucket": "online_references",
-                "entry": f"{title} ({url})",
-                "reason": f"Link verification failed ({reason}) — excluded (--).",
-            })
+    res = discover_and_verify_resources_shared(
+        textbooks or [],
+        reference_books or [],
+        online_references or [],
+        course_name=course_name,
+        modules=list(modules or []),
+        allow_network=allow_network,
+        allow_llm=allow_llm,
+    )
+    dropped = [
+        {
+            "bucket": str(row.get("section") or "resources"),
+            "entry": str(row.get("entity") or ""),
+            "reason": str(row.get("reason") or ""),
+        }
+        for row in (res.get("logs") or [])
+        if isinstance(row, dict) and row.get("kept") is False
+    ]
 
     return {
-        "textbooks": verified_textbooks,
-        "reference_books": verified_refs,
-        "online_references": verified_online,
+        "textbooks": res.get("textbooks") or [],
+        "reference_books": res.get("reference_books") or [],
+        "online_references": res.get("online_references") or [],
         "dropped": dropped,
         "network_verified": allow_network,
     }
@@ -1047,18 +959,21 @@ def run_detailed_syllabus_agents(
             progress_cb(pct, msg)
 
     _step(10, "Locking confirmed Programme Structure facts, module topics, and hours...")
+    c_info = confirmed_structure_facts.get("course") or {}
+    c_title = str(c_info.get("title") or "").strip()
+    c_code = str(c_info.get("code") or "").strip()
+    modules = ensure_module_topics_and_content(
+        modules,
+        course_name=c_title,
+        course_code=c_code,
+        allow_llm=allow_llm,
+    )
     header = build_header_from_confirmed_facts(
         confirmed_structure_facts,
         prerequisites_input=prerequisites_input,
         prerequisite_for_input=prerequisite_for_input,
         ksa_mapping=ksa_mapping,
-    )
-    c_info = confirmed_structure_facts.get("course") or {}
-    modules = ensure_module_topics_and_content(
-        modules,
-        course_name=str(c_info.get("title") or header.get("course_name") or ""),
-        course_code=str(c_info.get("code") or header.get("course_code") or ""),
-        allow_llm=allow_llm,
+        modules=modules,
     )
 
     _step(25, "Generating Preamble and 3 Course Objectives...")
@@ -1111,7 +1026,10 @@ def run_detailed_syllabus_agents(
         textbooks or [],
         reference_books or [],
         online_references or [],
+        course_name=str(c_info.get("title") or header.get("course_name") or ""),
+        modules=enriched_modules,
         allow_network=allow_network,
+        allow_llm=allow_llm,
     )
     final_practicals = generate_suggested_practicals(
         enriched_modules,

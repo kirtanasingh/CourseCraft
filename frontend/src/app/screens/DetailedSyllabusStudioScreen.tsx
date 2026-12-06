@@ -83,6 +83,7 @@ export function DetailedSyllabusStudioScreen() {
   const [syllabusFile, setSyllabusFile] = useState<File | null>(null);
   const [pastedSyllabus, setPastedSyllabus] = useState("");
   const [parsingSyllabus, setParsingSyllabus] = useState(false);
+  const [parseDiagnostics, setParseDiagnostics] = useState<{ rawPreview: string; hint: string } | null>(null);
   const [modules, setModules] = useState<StudioModuleItem[]>([]);
   const [hoursValidation, setHoursValidation] = useState<HoursValidationResult | null>(null);
   const [hoursConfirmed, setHoursConfirmed] = useState(false);
@@ -231,20 +232,23 @@ export function DetailedSyllabusStudioScreen() {
     }
   }, [theoryHoursPerWeek]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleParseSyllabusInput = async (fileOverride?: File | null) => {
+  const handleParseSyllabusInput = async (fileOverride?: File | null, rawTextOverride?: string) => {
     const fileToSend = fileOverride !== undefined ? fileOverride : syllabusFile;
-    if (!fileToSend && !pastedSyllabus.trim()) {
+    const textToSend = rawTextOverride !== undefined ? rawTextOverride : pastedSyllabus;
+    if (!fileToSend && !textToSend.trim()) {
       toast.error("Upload a syllabus file (.docx, .pdf, .txt) or paste module content first.");
       return;
     }
     setParsingSyllabus(true);
+    setParseDiagnostics(null);
     try {
       const res = await detailedSyllabusApi.parseInput({
         file: fileToSend,
-        raw_text: pastedSyllabus,
+        raw_text: textToSend,
         theory_hours_per_week: theoryHoursPerWeek > 0 ? theoryHoursPerWeek : undefined,
       });
-      setModules(res.modules || []);
+      const parsedMods = res.modules || [];
+      setModules(parsedMods);
       if (res.textbooks?.length && !textbooksText.trim()) {
         setTextbooksText(res.textbooks.join("\n"));
       }
@@ -257,7 +261,19 @@ export function DetailedSyllabusStudioScreen() {
       if (res.practicals?.length && practicals.length === 0) {
         setPracticals(res.practicals);
       }
-      if (res.hours_validation) {
+      if (parsedMods.length === 0) {
+        setHoursValidation(null);
+        setHoursConfirmed(false);
+        setParseDiagnostics({
+          rawPreview: res.raw_text_preview || textToSend.slice(0, 600),
+          hint:
+            res.parse_hint ||
+            "Try formatting modules as 'Module 1 – Title', '1. Module 1 – Title', 'Unit 1: Title (5 hrs)', '1. Title', or 'Module | Content | Hours'.",
+        });
+        toast.warning("Could not detect module headings — review the format hint below.");
+        return;
+      }
+      if (res.hours_validation && res.hours_validation.status !== "empty") {
         setHoursValidation(res.hours_validation);
         setHoursConfirmed(res.hours_validation.valid);
         if (res.hours_validation.status === "proposed") {
@@ -266,10 +282,10 @@ export function DetailedSyllabusStudioScreen() {
         } else if (res.hours_validation.status === "mismatch") {
           toast.warning(res.hours_validation.error || "Module hours do not match theory_hours × 15.");
         } else {
-          toast.success(`Parsed ${res.modules.length} modules (${res.hours_validation.current_hours} hrs).`);
+          toast.success(`Parsed ${parsedMods.length} modules (${res.hours_validation.current_hours} hrs).`);
         }
       } else {
-        toast.success(`Parsed ${res.modules.length} module(s).`);
+        toast.success(`Parsed ${parsedMods.length} module(s).`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to parse syllabus content.");
@@ -299,12 +315,16 @@ export function DetailedSyllabusStudioScreen() {
     toast.success(`Applied & confirmed ${hoursValidation.target_hours} hours across ${fixed.length} modules.`);
   };
 
-  const updateModuleField = (idx: number, field: keyof StudioModuleItem, value: any) => {
-    const next = modules.map((m, i) => (i === idx ? { ...m, [field]: value } : m));
+  const updateModuleFields = (idx: number, patch: Partial<StudioModuleItem>) => {
+    const next = modules.map((m, i) => (i === idx ? { ...m, ...patch } : m));
     setModules(next);
-    if (field === "hours" && theoryHoursPerWeek > 0) {
+    if ("hours" in patch && theoryHoursPerWeek > 0) {
       void runHoursValidation(next, theoryHoursPerWeek);
     }
+  };
+
+  const updateModuleField = (idx: number, field: keyof StudioModuleItem, value: any) => {
+    updateModuleFields(idx, { [field]: value } as Partial<StudioModuleItem>);
   };
 
   const addEmptyModule = () => {
@@ -737,27 +757,64 @@ export function DetailedSyllabusStudioScreen() {
                       <Label style={LABEL_STYLE}>Or Paste Syllabus Text</Label>
                       <textarea
                         rows={4}
-                        placeholder={"Module 1: Introduction (4 hrs)\nTopic A, Topic B\nModule 2: Core Algorithms (6 hrs)\n..."}
+                        placeholder={"1. Module 1 – Overview of Operating System\nIntroduction, OS structure, OS services...\n2. Module 2 – Process Management\nProcess concept, PCB, threads..."}
                         value={pastedSyllabus}
                         onChange={(e) => setPastedSyllabus(e.target.value)}
+                        onPaste={(e) => {
+                          const clip = e.clipboardData?.getData("text");
+                          if (clip && clip.trim()) {
+                            window.setTimeout(() => {
+                              void handleParseSyllabusInput(null, clip);
+                            }, 30);
+                          }
+                        }}
                         className="w-full rounded-lg border p-2.5 text-xs outline-none"
                         style={INPUT_STYLE}
                       />
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={parsingSyllabus}
-                        onClick={() => void handleParseSyllabusInput()}
-                        style={{ background: T.accent, color: T.textOnAccent }}
-                      >
-                        {parsingSyllabus ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 mr-1.5" />}
-                        Parse into Modules
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={parsingSyllabus}
+                          onClick={() => void handleParseSyllabusInput()}
+                          style={{ background: T.accent, color: T.textOnAccent }}
+                        >
+                          {parsingSyllabus ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 mr-1.5" />}
+                          Parse into Modules
+                        </Button>
+                        <span className="text-[11px]" style={{ color: T.textMuted }}>
+                          Auto-parses when text is pasted or a file is chosen
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Hours Validation Banner */}
-                  {hoursValidation && (
+                  {/* Empty / Unrecognized Format Diagnostics (never "No modules provided" + "Required 30") */}
+                  {parseDiagnostics && modules.length === 0 && (
+                    <div
+                      className="rounded-xl border p-3.5 space-y-2 text-xs"
+                      style={{ background: T.status.warning.bg, borderColor: T.status.warning.border, color: T.status.warning.text }}
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <p className="font-semibold">No module headings detected in the input</p>
+                          <p className="whitespace-pre-line opacity-90">{parseDiagnostics.hint}</p>
+                          {parseDiagnostics.rawPreview && (
+                            <details className="pt-1">
+                              <summary className="cursor-pointer font-medium underline">Preview what the parser received</summary>
+                              <pre className="mt-1.5 p-2 rounded border text-[11px] whitespace-pre-wrap max-h-28 overflow-y-auto" style={{ background: T.surface, borderColor: T.border, color: T.textSecondary }}>
+                                {parseDiagnostics.rawPreview}
+                              </pre>
+                            </details>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Hours Validation Banner — shown ONLY once modules exist */}
+                  {modules.length > 0 && hoursValidation && hoursValidation.status !== "empty" && (
                     <div
                       className="rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3"
                       style={{
@@ -797,79 +854,100 @@ export function DetailedSyllabusStudioScreen() {
                     </div>
                   )}
 
-                  {/* Editable Parsed Modules List */}
+                  {/* Editable Parsed Modules Preview Table */}
                   {modules.length > 0 && (
-                    <div className="space-y-3">
-                      {modules.map((m, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-xl border p-3.5 space-y-2.5"
-                          style={{ background: T.subCardBg, borderColor: T.divider }}
-                        >
-                          <div className="grid grid-cols-12 gap-2 items-center">
-                            <div className="col-span-2 sm:col-span-1">
-                              <Label style={LABEL_STYLE}>No.</Label>
-                              <Input value={m.module_no} readOnly style={INPUT_STYLE} />
-                            </div>
-                            <div className="col-span-7 sm:col-span-8">
-                              <Label style={LABEL_STYLE}>Module Title</Label>
-                              <Input
-                                value={m.title}
-                                onChange={(e) => updateModuleField(idx, "title", e.target.value)}
-                                style={INPUT_STYLE}
-                              />
-                            </div>
-                            <div className="col-span-2">
-                              <Label style={LABEL_STYLE}>Hours</Label>
-                              <Input
-                                type="number"
-                                value={m.hours ?? ""}
-                                onChange={(e) =>
-                                  updateModuleField(idx, "hours", e.target.value === "" ? null : Number(e.target.value))
-                                }
-                                style={INPUT_STYLE}
-                              />
-                            </div>
-                            <div className="col-span-1 flex justify-end pt-4">
-                              <button
-                                type="button"
-                                onClick={() => removeModule(idx)}
-                                className="p-1.5 rounded hover:opacity-80"
-                                style={{ color: T.textMuted, background: "transparent" }}
-                                title="Remove module"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                          <div>
-                            <Label style={LABEL_STYLE}>Topics / Content</Label>
-                            <textarea
-                              rows={2}
-                              value={m.content}
-                              onChange={(e) => {
-                                updateModuleField(idx, "content", e.target.value);
-                                updateModuleField(
-                                  idx,
-                                  "topics",
-                                  e.target.value.split(/[,\n;]+/).map((s) => s.trim()).filter(Boolean)
-                                );
-                              }}
-                              className="w-full rounded-lg border p-2 text-xs outline-none mt-1"
-                              style={INPUT_STYLE}
-                            />
-                          </div>
-                          <div>
-                            <Label style={LABEL_STYLE}>Self-Learning Topics (Optional)</Label>
-                            <Input
-                              placeholder="Optional self-learning topic for this module"
-                              value={m.self_learning_topics || ""}
-                              onChange={(e) => updateModuleField(idx, "self_learning_topics", e.target.value)}
-                              style={INPUT_STYLE}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                    <div className="rounded-xl border overflow-hidden" style={{ borderColor: T.divider, background: T.subCardBg }}>
+                      <div className="px-3.5 py-2 border-b flex items-center justify-between text-xs font-semibold" style={{ borderColor: T.divider, color: T.textPrimary }}>
+                        <span>Detected Modules Preview ({modules.length}) — click any cell to edit</span>
+                        <span style={{ color: T.textSecondary }}>
+                          Total Hours: <strong>{totalCurrentHours}</strong>{targetHours > 0 ? ` / ${targetHours}` : ""}
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs border-collapse">
+                          <thead>
+                            <tr style={{ background: T.surfaceSunken, color: T.textMuted }}>
+                              <th className="text-left px-3 py-2 w-14">No.</th>
+                              <th className="text-left px-3 py-2 w-1/4">Module Title</th>
+                              <th className="text-left px-3 py-2">Topics / Content</th>
+                              <th className="text-left px-3 py-2 w-28">Hours</th>
+                              <th className="w-10 px-2 py-2"></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y" style={{ borderColor: T.divider }}>
+                            {modules.map((m, idx) => (
+                              <tr key={idx} className="align-top">
+                                <td className="px-3 py-2 font-semibold" style={{ color: T.textPrimary }}>
+                                  {m.module_no}
+                                </td>
+                                <td className="px-3 py-2 space-y-1">
+                                  <Input
+                                    value={m.title}
+                                    onChange={(e) => updateModuleField(idx, "title", e.target.value)}
+                                    style={INPUT_STYLE}
+                                  />
+                                  <Input
+                                    placeholder="Optional self-learning topic"
+                                    value={m.self_learning_topics || ""}
+                                    onChange={(e) => updateModuleField(idx, "self_learning_topics", e.target.value)}
+                                    style={{ ...INPUT_STYLE, fontSize: "11px" }}
+                                  />
+                                </td>
+                                <td className="px-3 py-2 space-y-1">
+                                  <textarea
+                                    rows={2}
+                                    value={m.content}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateModuleFields(idx, {
+                                        content: val,
+                                        topics: val.split(/[,\n;]+/).map((s) => s.trim()).filter(Boolean),
+                                      });
+                                    }}
+                                    className="w-full rounded-lg border p-2 text-xs outline-none"
+                                    style={INPUT_STYLE}
+                                  />
+                                  <p className="text-[10px]" style={{ color: T.textMuted }}>
+                                    {(m.topics?.length || 0)} topic(s) detected
+                                  </p>
+                                </td>
+                                <td className="px-3 py-2 space-y-1">
+                                  <Input
+                                    type="number"
+                                    value={m.hours ?? ""}
+                                    onChange={(e) =>
+                                      updateModuleField(idx, "hours", e.target.value === "" ? null : Number(e.target.value))
+                                    }
+                                    style={INPUT_STYLE}
+                                  />
+                                  {m.hours_status && (
+                                    <span
+                                      className="inline-block text-[10px] px-1.5 py-0.5 rounded"
+                                      style={{
+                                        background: m.hours_status === "confirmed" ? T.status.success.bg : T.status.warning.bg,
+                                        color: m.hours_status === "confirmed" ? T.status.success.text : T.status.warning.text,
+                                      }}
+                                    >
+                                      {m.hours_status}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-2 py-2 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => removeModule(idx)}
+                                    className="p-1.5 rounded hover:opacity-80"
+                                    style={{ color: T.textMuted, background: "transparent" }}
+                                    title="Remove module"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1410,7 +1488,9 @@ export function DetailedSyllabusStudioScreen() {
                         ].map(([k, v]) => (
                           <div key={String(k)} className="rounded-lg border p-2.5" style={{ background: T.subCardBg, borderColor: T.divider }}>
                             <p className="text-[10px] uppercase font-semibold" style={{ color: T.textMuted }}>{k}</p>
-                            <p className="font-medium mt-0.5" style={{ color: T.textPrimary }}>{String(v || "Faculty to enter")}</p>
+                            <p className="font-medium mt-0.5" style={{ color: T.textPrimary }}>
+                              {String(v || (String(k).toLowerCase().includes("requisite") ? "None" : "--"))}
+                            </p>
                           </div>
                         ))}
                       </div>

@@ -112,7 +112,7 @@ def _expand_domain_keywords(title: str, modules: Optional[List[Dict[str, Any]]] 
     if any(k in blob for k in ("probabil", "bayesian", "markov", "graphical model", "inference", "hidden markov", "statistical")):
         words.update({"mathematics", "probability", "machine", "learning", "data", "structure", "analysis", "python", "artificial", "intelligence", "deep", "recommendation", "natural", "language", "computing"})
     elif any(k in blob for k in ("machine learning", "deep learning", "neural", "natural language", "artificial intelligence")):
-        words.update({"mathematics", "data", "structure", "python", "mining", "analytics", "probabilistic", "graphical"})
+        words.update({"mathematics", "machine", "learning", "artificial", "intelligence", "data", "structure", "python", "mining", "analytics", "probabilistic", "graphical"})
     elif any(k in blob for k in ("security", "hacking", "malware", "forensic", "crypt")):
         words.update({"network", "networking", "operating", "system", "web", "security", "hardware"})
     elif any(k in blob for k in ("iot", "embedded", "sensor", "edge")):
@@ -353,6 +353,67 @@ def resolve_prereq_and_future_rows(
                 })
 
     return prereq_rows, future_rows
+
+
+def derive_header_prerequisites(
+    confirmed_structure_facts: Dict[str, Any],
+    modules: Optional[List[Dict[str, Any]]] = None,
+    *,
+    prerequisites_input: str = "",
+    prerequisite_for_input: str = "",
+) -> Tuple[str, str]:
+    """Shared structure-PDF prerequisite derivation used by BOTH AAP 2.b/2.c and Detailed Syllabus Header."""
+    sf_course = confirmed_structure_facts.get("course") or {}
+    c_code = str(sf_course.get("code") or "").strip().upper()
+    raw_sem = sf_course.get("preferred_semester")
+    sem_num: Optional[int] = int(raw_sem) if isinstance(raw_sem, (int, float)) else None
+    if sem_num is None and raw_sem is not None:
+        ms = re.search(r"\d+", str(raw_sem))
+        if ms:
+            sem_num = int(ms.group(0))
+
+    ds_stub = {
+        "header": {
+            "course_code": c_code,
+            "course_name": sf_course.get("title") or "",
+            "vertical": sf_course.get("vertical") or "",
+            "recommended_semester": str(sem_num or ""),
+            "prerequisites": prerequisites_input.strip(),
+            "prerequisite_for": prerequisite_for_input.strip(),
+        },
+        "modules": list(modules or []),
+    }
+    prereq_rows, future_rows = resolve_prereq_and_future_rows(confirmed_structure_facts, ds_stub)
+
+    def _rows_to_str(rows: List[Dict[str, Any]], empty_default: str) -> str:
+        parts: List[str] = []
+        for r in rows or []:
+            cn = str(r.get("course_name") or "").strip()
+            sem_lbl = str(r.get("semester") or "").strip()
+            if not cn or cn in ("-", "--"):
+                continue
+            if sem_lbl and sem_lbl != "--" and sem_lbl.lower() not in cn.lower():
+                if cn.endswith(")") and "(" in cn:
+                    parts.append(f"{cn[:-1]}, {sem_lbl})")
+                else:
+                    parts.append(f"{cn} ({sem_lbl})")
+            else:
+                parts.append(cn)
+        return ", ".join(dict.fromkeys(parts)) if parts else empty_default
+
+    if prerequisites_input.strip():
+        p_req = prerequisites_input.strip()
+    elif sem_num == 1 or c_code.startswith("AEC01"):
+        p_req = "None"
+    else:
+        p_req = _rows_to_str(prereq_rows, "None")
+
+    if prerequisite_for_input.strip():
+        p_for = prerequisite_for_input.strip()
+    else:
+        p_for = _rows_to_str(future_rows, "None")
+
+    return p_req, p_for
 
 
 def map_item_to_module_and_co(
