@@ -556,29 +556,44 @@ def format_course_code_name_list(items: Any, field_label: str, *, empty_default:
     return ", ".join(uniq) if uniq else empty_default
 
 
-def replace_in_paragraph(paragraph: Paragraph, placeholder: str, replacement: str) -> bool:
+def replace_in_paragraph(
+    paragraph: Paragraph,
+    placeholder: str,
+    replacement: str,
+    *,
+    whole_token: bool = False,
+) -> bool:
     """Replaces placeholder in paragraph while keeping styles AND preserving <w:hyperlink> elements."""
+    pat = (
+        re.compile(r"(?<![A-Za-z0-9])" + re.escape(placeholder) + r"(?![A-Za-z0-9])")
+        if whole_token
+        else None
+    )
+
+    def _sub(s: str) -> str:
+        return pat.sub(replacement, s) if pat is not None else s.replace(placeholder, replacement)
+
+    def _matches(s: str) -> bool:
+        return bool(pat.search(s)) if pat is not None else (placeholder in s)
+
     has_hyperlink = any(child.tag.endswith("hyperlink") for child in paragraph._element)
     if has_hyperlink:
-        # Replace inside individual <w:t> elements (including inside hyperlinks) without collapsing XML
         replaced_any = False
         for t_el in paragraph._element.xpath(".//w:t"):
-            if t_el.text and placeholder in t_el.text:
-                t_el.text = t_el.text.replace(placeholder, replacement)
+            if t_el.text and _matches(t_el.text):
+                t_el.text = _sub(t_el.text)
                 replaced_any = True
         return replaced_any
 
-    if placeholder not in paragraph.text:
+    if not _matches(paragraph.text):
         return False
-    # If all occurrences can be replaced within individual runs
     replaced_any = False
     for run in paragraph.runs:
-        if placeholder in run.text:
-            run.text = run.text.replace(placeholder, replacement)
+        if _matches(run.text):
+            run.text = _sub(run.text)
             replaced_any = True
-    # If placeholder was split across runs and still appears in paragraph.text
-    if placeholder in paragraph.text:
-        full_text = paragraph.text.replace(placeholder, replacement)
+    if _matches(paragraph.text):
+        full_text = _sub(paragraph.text)
         if paragraph.runs:
             paragraph.runs[0].text = full_text
             for r in paragraph.runs[1:]:
@@ -652,7 +667,7 @@ def scrub_template_residuals(
         ("text, web", course_name.lower()),
         ("text web", course_name.lower()),
         ("TWSMA", course_code or course_name),
-        ("IT41P", f"{course_code}P" if course_code else ""),
+        ("IT41P", (course_code[:-1] + "P") if (course_code and course_code.endswith("T") and len(course_code) >= 4 and course_code[-2].isdigit()) else (f"{course_code}P" if course_code else "")),
         ("IT41T", course_code or ""),
         ("PE-6", course_code or ""),
         ("PEIT33T&P", course_code or ""),
@@ -821,31 +836,39 @@ def scrub_template_residuals(
             replacements.append(("Information Technology", dept_str))
         replacements.append(("INFT", dept_str))
 
-    # Paragraphs in body
-    for p in doc.paragraphs:
-        p_text = p.text
-        if not p_text:
-            continue
-        for old, new in replacements:
-            if old in p_text:
-                replace_in_paragraph(p, old, new)
-                p_text = p.text
+    _TOKEN_BOUNDARY_OLDS = {
+        "TWSMA", "IT41P", "IT41T", "PE-6", "PEIT33T&P", "INFT",
+        "Semester VII", "Semester-VII", "Sem. VII", "Sem VII", "Sem-VII", "SEM VII",
+        "E 105", "NKR", "33 Students",
+    }
 
-    # Tables in body
-    for tbl in doc.tables:
-        for row in tbl.rows:
-            for cell in row.cells:
-                c_text = cell.text
-                if not c_text:
-                    continue
-                if not any(old in c_text for old, _ in replacements):
-                    continue
-                for p in cell.paragraphs:
+    def _scrub_paragraphs(paragraphs_iter) -> None:
+        for p in paragraphs_iter:
+            p_text = p.text
+            if not p_text:
+                continue
+            for old, new in replacements:
+                if old in p_text:
+                    replace_in_paragraph(p, old, new, whole_token=(old in _TOKEN_BOUNDARY_OLDS))
                     p_text = p.text
-                    for old, new in replacements:
-                        if old in p_text:
-                            replace_in_paragraph(p, old, new)
-                            p_text = p.text
+
+    def _scrub_tables(tables_iter) -> None:
+        seen_tcs: set[int] = set()
+        for tbl in tables_iter:
+            for row in tbl.rows:
+                for cell in row.cells:
+                    tc_id = id(cell._tc)
+                    if tc_id in seen_tcs:
+                        continue
+                    seen_tcs.add(tc_id)
+                    c_text = cell.text
+                    if not c_text or not any(old in c_text for old, _ in replacements):
+                        continue
+                    _scrub_paragraphs(cell.paragraphs)
+
+    # Paragraphs and Tables in body (deduplicating merged XML cells!)
+    _scrub_paragraphs(doc.paragraphs)
+    _scrub_tables(doc.tables)
 
     # Headers and Footers
     for section in doc.sections:
@@ -855,26 +878,8 @@ def scrub_template_residuals(
         if hasattr(section, "even_page_header") and section.even_page_header:
             headers.append(section.even_page_header)
         for h in headers:
-            for p in h.paragraphs:
-                p_text = p.text
-                if not p_text:
-                    continue
-                for old, new in replacements:
-                    if old in p_text:
-                        replace_in_paragraph(p, old, new)
-                        p_text = p.text
-            for tbl in h.tables:
-                for row in tbl.rows:
-                    for cell in row.cells:
-                        c_text = cell.text
-                        if not c_text or not any(old in c_text for old, _ in replacements):
-                            continue
-                        for p in cell.paragraphs:
-                            p_text = p.text
-                            for old, new in replacements:
-                                if old in p_text:
-                                    replace_in_paragraph(p, old, new)
-                                    p_text = p.text
+            _scrub_paragraphs(h.paragraphs)
+            _scrub_tables(h.tables)
 
         footers = [section.footer]
         if hasattr(section, "first_page_footer") and section.first_page_footer:
@@ -882,26 +887,8 @@ def scrub_template_residuals(
         if hasattr(section, "even_page_footer") and section.even_page_footer:
             footers.append(section.even_page_footer)
         for f in footers:
-            for p in f.paragraphs:
-                p_text = p.text
-                if not p_text:
-                    continue
-                for old, new in replacements:
-                    if old in p_text:
-                        replace_in_paragraph(p, old, new)
-                        p_text = p.text
-            for tbl in f.tables:
-                for row in tbl.rows:
-                    for cell in row.cells:
-                        c_text = cell.text
-                        if not c_text or not any(old in c_text for old, _ in replacements):
-                            continue
-                        for p in cell.paragraphs:
-                            p_text = p.text
-                            for old, new in replacements:
-                                if old in p_text:
-                                    replace_in_paragraph(p, old, new)
-                                    p_text = p.text
+            _scrub_paragraphs(f.paragraphs)
+            _scrub_tables(f.tables)
 
 
 def get_canonical_modules(context: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1154,6 +1141,9 @@ def deduplicate_course_code(code_str: Any) -> str:
     seen: set = set()
     for t in tokens:
         clean_t = re.sub(r"[^A-Za-z0-9_-]", "", t).strip()
+        if clean_t:
+            # Collapse accidentally duplicated leading prefix e.g. PEPEPEIT41T -> PEIT41T
+            clean_t = re.sub(r"^([A-Z]{2,4})\1+([A-Z]*\d+[A-Z]*)$", r"\1\2", clean_t)
         if clean_t and clean_t.upper() not in seen:
             seen.add(clean_t.upper())
             cleaned.append(clean_t)
@@ -1163,6 +1153,19 @@ def deduplicate_course_code(code_str: Any) -> str:
     if base_codes:
         return base_codes[0]
     return cleaned[0]
+
+
+def format_course_name_with_code(course_name: Any, course_code: Any) -> str:
+    """Idempotently formats '<Course Name> (<code>)' without ever repeating prefixes or parenthesized codes."""
+    name = str(course_name or "").strip()
+    code = deduplicate_course_code(course_code)
+    if not code or code == "NA":
+        return name or "NA"
+    # Strip trailing '(CODE)' or duplicated code suffixes already inside course_name
+    escaped_code = re.escape(code)
+    name = re.sub(rf"\s*\((?:[A-Z]{{2,4}})*{escaped_code}\)\s*$", "", name, flags=re.I).strip()
+    name = re.sub(rf"\s*\([A-Z]{{2,6}}\d{{2,5}}[A-Z]?\)\s*$", "", name).strip()
+    return f"{name} ({code})" if name else code
 
 
 def insert_paragraph_after(paragraph: Paragraph, text: str = "", style: Optional[str] = None) -> Paragraph:
@@ -1588,91 +1591,44 @@ def generate_consolidated_lesson_plan_data(context: Dict[str, Any]) -> List[Dict
     # For 2-credit theory course (30 hrs): 1 x 2-hr lecture block per week = 15 lecture rows across 15 weeks!
     is_2hr_block = (theory_hrs_wk == 2 and total_hours == 30)
 
-    # Expand ordered topic sessions strictly from module content in syllabus order
-    lecture_slots: List[Dict[str, Any]] = []
+    # Expand ordered topic sessions across 15 weeks cleanly (zero thin single-word rows, zero bare repetitions)
+    from app.services.aap_deterministic_hydrator import allocate_sequential_weekly_module_chunks
+
+    total_weeks = 15
+    allocated_weeks = allocate_sequential_weekly_module_chunks(can_mods, total_weeks=total_weeks)
+    mod_meta: Dict[int, Dict[str, str]] = {}
     for m_idx, m in enumerate(can_mods):
         m_num = int(m.get("module_no") or m.get("module_number") or (m_idx + 1))
-        m_hrs = max(1, int(m.get("hours") or 6))
-        m_title = str(m.get("title") or m.get("module_name") or f"Module {m_num}").strip()
-        raw_topics = m.get("topics") or []
-        if isinstance(raw_topics, str):
-            raw_topics = [t.strip() for t in re.split(r"[,;\n]+", raw_topics) if t.strip()]
-        if not raw_topics and m.get("content"):
-            raw_topics = [t.strip() for t in re.split(r"[,;\n]+", str(m["content"])) if t.strip()]
-        m_topics = [t for t in raw_topics if t] or [m_title]
-
         co_mapped = mod_to_co.get(m_num) or f"CO{min(m_num, max(1, len(cos) or 6))}"
         bloom_lvl = co_bloom_by_id.get(co_mapped, "Applying")
-
-        # Only include "T1 Ch <x>" if chapter number is explicitly given in syllabus module metadata
         ch_num = str(m.get("chapter") or m.get("textbook_chapter") or "").strip()
         ref_str = f"T1 Ch {ch_num}" if (ch_num and re.search(r"\d+", ch_num)) else "T1"
-
-        n_sessions = max(1, round(m_hrs / 2)) if is_2hr_block else m_hrs
-        for s_i in range(n_sessions):
-            start_t = (s_i * len(m_topics)) // n_sessions
-            end_t = max(start_t + 1, ((s_i + 1) * len(m_topics)) // n_sessions)
-            slice_topics = m_topics[start_t:end_t] or [m_topics[min(s_i, len(m_topics) - 1)]]
-            topic_piece = "; ".join(slice_topics[:2])
-            hrs_suffix = " (2 hrs)" if is_2hr_block else ""
-            topic_str = (
-                f"{m_title}: {topic_piece}{hrs_suffix}"
-                if topic_piece.lower() != m_title.lower()
-                else f"{m_title}{hrs_suffix}"
-            )
-            lecture_slots.append({
-                "mod": f"M{m_num}",
-                "topic": topic_str,
-                "co": co_mapped,
-                "bloom": bloom_lvl,
-                "lms": "--",
-                "reading": ref_str,
-            })
-
-    # If 2-credit 30h course, ensure exact 15 x 2-hr sessions (1 per week across 15 weeks)
-    if is_2hr_block:
-        while len(lecture_slots) > 15:
-            lecture_slots.pop()
-        while len(lecture_slots) < 15 and lecture_slots:
-            lecture_slots.append(dict(lecture_slots[-1]))
+        mod_meta[m_num] = {"co": co_mapped, "bloom": bloom_lvl, "reading": ref_str}
 
     # Prepare topic-matched practicals if practicals exist
     practicals_list = generate_practicals_data(context) if scheme.get("has_practical") else []
     lab_weeks = [w for w in range(2, 15) if w not in (mse1_week, mse2_week)][: len(practicals_list)]
     lab_by_week = {w: practicals_list[i] for i, w in enumerate(lab_weeks)}
 
-    # Assemble 15-week plan inserting MSE-1 & MSE-2 rows in Section 8 weeks (with NO module/CO in MSE rows)
-    total_weeks = 15
-    slots_per_week = 1 if is_2hr_block else max(1, (len(lecture_slots) + total_weeks - 1) // total_weeks)
     plan_rows: List[Dict[str, Any]] = []
-    lec_cursor = 0
     lec_num = 1
-
-    for w in range(1, total_weeks + 1):
-        # Assign this week's lectures
-        remaining_weeks = total_weeks - w + 1
-        remaining_slots = len(lecture_slots) - lec_cursor
-        take = 1 if is_2hr_block else (
-            remaining_slots if remaining_weeks == 1 else min(slots_per_week, max(0, remaining_slots))
-        )
-        for _ in range(take):
-            if lec_cursor >= len(lecture_slots):
-                break
-            sl = lecture_slots[lec_cursor]
-            plan_rows.append({
-                "week": str(w),
-                "lec": str(lec_num),
-                "mod": sl["mod"],
-                "topic": sl["topic"],
-                "co": sl["co"],
-                "bloom": sl["bloom"],
-                "lms": sl["lms"],
-                "reading": sl["reading"],
-                "is_mse": False,
-                "is_lab": False,
-            })
-            lec_cursor += 1
-            lec_num += 1
+    for slot in allocated_weeks:
+        w = int(slot["week"])
+        m_num = int(slot["module_no"])
+        mm = mod_meta.get(m_num, {"co": "CO1", "bloom": "Applying", "reading": "T1"})
+        plan_rows.append({
+            "week": str(w),
+            "lec": str(lec_num),
+            "mod": f"M{m_num}",
+            "topic": slot["topic"],
+            "co": mm["co"],
+            "bloom": mm["bloom"],
+            "lms": "--",
+            "reading": mm["reading"],
+            "is_mse": False,
+            "is_lab": False,
+        })
+        lec_num += 1
 
         # Add Lab row for scheduled week when practicals exist
         if w in lab_by_week:
@@ -2609,55 +2565,20 @@ def _match_practical_to_module(
     practical_text: str,
     modules: List[Dict[str, Any]],
     fallback_idx: int = 0,
+    preferred_module_no: Optional[int] = None,
 ) -> int:
-    """Matches a practical/experiment strictly to the best-matching module by TOPIC overlap
-    (NOT by row index!). Returns 1-based module_no.
-    """
+    """Matches a practical/experiment strictly to the best-matching module via shared scorer."""
     if not modules:
         return fallback_idx + 1
-    stop = {
-        "the", "and", "for", "with", "using", "from", "into", "that", "this", "lab", "laboratory",
-        "experiment", "practical", "exercise", "study", "implementation", "testing", "analysis",
-        "workshop", "design", "develop", "build", "create", "apply", "perform", "demonstrate",
-        "basic", "introduction", "overview", "based", "data", "system", "systems", "model", "models",
-    }
-    p_low = (practical_text or "").lower()
-    p_tokens = set(re.findall(r"[a-z0-9]{3,}", p_low)) - stop
+    from app.services.aap_deterministic_hydrator import score_item_against_modules
 
-    best_mod_no = int(modules[min(fallback_idx, len(modules) - 1)].get("module_no") or (min(fallback_idx, len(modules) - 1) + 1))
-    best_score = -1.0
-
-    for idx, mod in enumerate(modules):
-        m_num = int(mod.get("module_no") or mod.get("module_number") or (idx + 1))
-        m_title = str(mod.get("title") or "").lower()
-        m_topics = " ".join(str(t) for t in (mod.get("topics") or []))
-        m_content = str(mod.get("content") or "")
-        m_blob = f"{m_title} {m_topics} {m_content}".lower()
-
-        m_title_tokens = set(re.findall(r"[a-z0-9]{3,}", m_title)) - stop
-        m_all_tokens = set(re.findall(r"[a-z0-9]{3,}", m_blob)) - stop
-
-        score = 0.0
-        # Strong weight for title word matches
-        for tok in (p_tokens & m_title_tokens):
-            score += max(4.0, len(tok) * 1.2)
-        # Good weight for topic/content token matches
-        for tok in (p_tokens & m_all_tokens):
-            score += max(2.0, len(tok) * 0.6)
-        # Stem prefix matching for morphological variants (e.g. "cluster"/"clustering", "regulariz")
-        for pt in p_tokens:
-            if len(pt) >= 5 and any(mt.startswith(pt[:5]) or pt.startswith(mt[:5]) for mt in m_all_tokens if len(mt) >= 5):
-                score += 2.0
-        # Exact phrase bonus for multi-word syllabus topics appearing in practical text
-        for raw_t in (mod.get("topics") or []):
-            rt_low = str(raw_t).strip().lower()
-            if len(rt_low) >= 6 and rt_low in p_low:
-                score += 12.0
-
-        if score > best_score:
-            best_score = score
-            best_mod_no = m_num
-
+    fb_mod = int(modules[min(fallback_idx, len(modules) - 1)].get("module_no") or (min(fallback_idx, len(modules) - 1) + 1))
+    best_mod_no, _, _ = score_item_against_modules(
+        practical_text,
+        modules,
+        preferred_module_no=preferred_module_no if preferred_module_no is not None else fb_mod,
+        use_embeddings=True,
+    )
     return best_mod_no
 
 
@@ -2706,7 +2627,18 @@ def generate_practicals_data(context: Dict[str, Any]) -> List[Dict[str, Any]]:
             if isinstance(p, dict):
                 p_title = str(p.get("title") or p.get("name") or p.get("experiment_name") or p.get("topic") or f"Lab Experiment {i+1}").strip()
                 p_topic = str(p.get("topic") or p_title).strip()
-                matched_mod = _match_practical_to_module(f"{p_title} {p_topic}", modules, fallback_idx=i % max(1, len(modules)))
+                p_extra = str(p.get("objective") or "").strip()
+                pref_m = p.get("module_no")
+                try:
+                    pref_m_int = int(pref_m) if pref_m is not None else None
+                except (TypeError, ValueError):
+                    pref_m_int = None
+                matched_mod = _match_practical_to_module(
+                    f"{p_title} {p_topic} {p_extra}".strip(),
+                    modules,
+                    fallback_idx=i % max(1, len(modules)),
+                    preferred_module_no=pref_m_int,
+                )
                 mod_co = mod_to_co.get(matched_mod) or f"CO{min(matched_mod, max(1, len(cos) or 6))}"
                 res.append({
                     "no": str(i + 1),

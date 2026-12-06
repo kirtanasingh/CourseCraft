@@ -30,6 +30,7 @@ from app.services.generators.base_generator import (
     parse_textbook_citation,
     is_uploaded_notes_or_test_file,
     deduplicate_course_code,
+    format_course_name_with_code,
     get_shared_mapping_data,
     get_shared_co_matrices,
     sanitize_document_text,
@@ -264,8 +265,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     t0 = doc.tables[0]
     title_cell = t0.rows[0].cells[1]
     title_text = (
-        f"Consolidated Academic Administration Plan for the Course {course_name} "
-        f"({course_code}) — {eng_year} Sem. {sem_roman} - Program {program}  {academic_year}\n"
+        f"Consolidated Academic Administration Plan for the Course {format_course_name_with_code(course_name, course_code)} "
+        f"— {eng_year} Sem. {sem_roman} - Program {program}  {academic_year}\n"
         f"Theory Faculty: {faculty_display} | Cluster Mentor: {cluster_mentor}"
     )
     set_cell_text(title_cell, title_text)
@@ -1324,8 +1325,10 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[c_i], "--")
 
     # ==========================================
-    # 4.j Module Best Resource (Table 54)
+    # 4.j Module Best Resource (Table 54) — deterministic per-module mapping from 4.a-4.d
     # ==========================================
+    from app.services.aap_section4_verifier import compute_module_best_resources
+
     t54 = doc.tables[54]
     if len(t54.rows) > 0:
         for cell in unique_cells(t54.rows[0]):
@@ -1340,37 +1343,31 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             if c_i < len(t54.rows[1].cells):
                 set_cell_text(t54.rows[1].cells[c_i], h)
 
-    target_m54 = max(1, len(modules))
+    best_res_rows = context.get("module_best_resources")
+    if not isinstance(best_res_rows, list) or not best_res_rows:
+        best_res_rows = compute_module_best_resources(modules, tb_candidates, ref_list, ebooks, papers)
+
+    target_m54 = max(1, len(best_res_rows) if best_res_rows else len(modules))
     while len(t54.rows) - 2 < target_m54:
         clone_table_row(t54, len(t54.rows) - 1)
     while len(t54.rows) - 2 > target_m54 and len(t54.rows) > 3:
         remove_row(t54, len(t54.rows) - 1)
 
-    has_ebooks_4c = len(ebooks) > 0
-    has_papers_4d = len(papers) > 0
-    has_online_papers_4d = any(is_valid_http_url(p.get("url") or p.get("doi")) for p in papers)
-    tb_codes = [f"T{i+1}" for i in range(len(tb_candidates))]
-    ref_codes = [f"R{i+1}" for i in range(len(ref_list))]
-
-    for m_idx in range(target_m54):
-        r = t54.rows[m_idx + 2]
-        if m_idx < len(modules):
-            m_num = int(modules[m_idx].get("module_no") or (m_idx + 1))
-            m_title = str(modules[m_idx].get("title") or f"Module {m_num}").strip()
-            tb_tick = ", ".join(tb_codes[:2]) if tb_codes else "--"
-            ref_tick = ", ".join(ref_codes[:2]) if ref_codes else "--"
-            set_cell_text(r.cells[0], str(m_num))
-            set_cell_text(r.cells[1], m_title)
-            if len(r.cells) > 2: set_cell_text(r.cells[2], tb_tick)
-            if len(r.cells) > 3: set_cell_text(r.cells[3], ref_tick)
-            if len(r.cells) > 4: set_cell_text(r.cells[4], "✔" if has_ebooks_4c else "--")
-            if len(r.cells) > 5: set_cell_text(r.cells[5], "✔" if has_papers_4d else "--")
-            if len(r.cells) > 6: set_cell_text(r.cells[6], "✔" if has_online_papers_4d else "--")
-            if len(r.cells) > 7: set_cell_text(r.cells[7], "--")
-            if len(r.cells) > 8: set_cell_text(r.cells[8], "--")
-        else:
-            for cell in r.cells:
-                set_cell_text(cell, "--")
+    if best_res_rows:
+        for m_idx, mbr in enumerate(best_res_rows):
+            r = t54.rows[m_idx + 2]
+            set_cell_text(r.cells[0], str(mbr.get("module_no") or (m_idx + 1)))
+            set_cell_text(r.cells[1], str(mbr.get("module_title") or f"Module {m_idx + 1}").strip())
+            if len(r.cells) > 2: set_cell_text(r.cells[2], str(mbr.get("textbook") or "--"))
+            if len(r.cells) > 3: set_cell_text(r.cells[3], str(mbr.get("reference_book") or "--"))
+            if len(r.cells) > 4: set_cell_text(r.cells[4], str(mbr.get("ebooks") or "--"))
+            if len(r.cells) > 5: set_cell_text(r.cells[5], str(mbr.get("journal") or "--"))
+            if len(r.cells) > 6: set_cell_text(r.cells[6], str(mbr.get("e_journal") or "--"))
+            if len(r.cells) > 7: set_cell_text(r.cells[7], str(mbr.get("library") or "--"))
+            if len(r.cells) > 8: set_cell_text(r.cells[8], str(mbr.get("v_refer") or "--"))
+    else:
+        for cell in t54.rows[2].cells:
+            set_cell_text(cell, "--")
 
     # ==========================================
     # 4.k Top University Courses with >50% Content Overlap (Table 56)
@@ -1818,7 +1815,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         if len(tbl_u.rows) > 1:
             set_cell_text(tbl_u.rows[1].cells[0], "1")
             set_cell_text(tbl_u.rows[1].cells[1], program)
-            set_cell_text(tbl_u.rows[1].cells[2], f"{course_name} ({course_code})")
+            set_cell_text(tbl_u.rows[1].cells[2], format_course_name_with_code(course_name, course_code))
             set_cell_text(tbl_u.rows[1].cells[3], "--")
             set_cell_text(tbl_u.rows[1].cells[4], "--")
 
@@ -1997,9 +1994,9 @@ def _insert_section_10a_table_after_t82(doc: docx.Document, t82: Table, context:
         tr = tbl.rows[1]
         set_cell_text(tr.cells[0], "--")
         set_cell_text(tr.cells[1], "--")
-        set_cell_text(tr.cells[2], "Run external verification (or add via Review Hub; requires source URL + quoted evidence)")
+        set_cell_text(tr.cells[2], "No verified comparison found")
         set_cell_text(tr.cells[3], "--")
-        set_cell_text(tr.cells[4], "Suggested only (not a commitment)")
+        set_cell_text(tr.cells[4], "--")
         for cell in tr.cells:
             for p in cell.paragraphs:
                 for r in p.runs:

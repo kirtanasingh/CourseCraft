@@ -49,13 +49,26 @@ def clean_leak_text(val: Any, course_name: str, course_code: str) -> Any:
     cc_up = (course_code or "").upper()
     is_pgm_course = ("graphical model" in cn_low or "probabilistic" in cn_low or cc_up == "PEIT29T")
     is_twsm_course = ("text, web" in cn_low or "social media analytics" in cn_low or cc_up == "PEIT42T")
+    is_nlp_like = cc_up == "PEIT41T"
     if isinstance(val, str):
         res = val
         for s in FORBIDDEN_SAMPLE_STRINGS:
             sl = s.lower()
             if is_pgm_course and any(tok in sl for tok in ("probabilistic graphical", "markov random fields", "factor graphs")):
                 continue
-            if is_twsm_course and "text, web" in sl or (is_twsm_course and "text web" in sl):
+            if is_twsm_course and ("text, web" in sl or "text web" in sl):
+                continue
+            if sl in ("it41t", "it41p"):
+                # Short codes MUST match whole tokens only so 'PEIT41T' / 'PEIT41P' never turns into 'PE--'
+                if is_nlp_like:
+                    continue
+                if re.search(r"(?<![A-Za-z0-9])" + re.escape(s) + r"(?![A-Za-z0-9])", res, flags=re.IGNORECASE):
+                    res = re.sub(
+                        r"(?<![A-Za-z0-9])" + re.escape(s) + r"(?![A-Za-z0-9])",
+                        course_code or "--",
+                        res,
+                        flags=re.IGNORECASE,
+                    )
                 continue
             if sl in res.lower():
                 res = re.sub(

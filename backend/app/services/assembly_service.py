@@ -169,6 +169,7 @@ def build_context_from_db(
                 "faculty_top_schools",
                 "top_university_courses",
                 "overlap_audit_table",
+                "module_best_resources",
                 "certifications",
                 "refresher_training",
                 "best_practices",
@@ -347,13 +348,22 @@ def is_paper_approved(paper: Any) -> bool:
     return all(q.get("status") == "approved" for q in questions if isinstance(q, dict))
 
 
-def build_bundle_inputs(db, course: Course) -> tuple[dict, dict, dict]:
+def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = False) -> tuple[dict, dict, dict]:
     """Single place that builds (context, paper_dict, audit_dict) for the 5-document bundle,
     from the course record and the saved (approved) sections."""
+    import os as _os
     from app.models.question_paper import QuestionPaper
 
+    if wait_for_verification and _os.getenv("COURSECRAFT_TESTING") != "1":
+        try:
+            from app.services.external_verifier_service import wait_for_warming_if_active
+            wait_for_warming_if_active(str(course.id), timeout_s=45.0)
+        except Exception:
+            pass
+
     sections = db.query(AAPSection).filter(AAPSection.course_id == course.id).all()
-    context = build_context_from_db(course, sections, db=db)
+    allow_net = bool(wait_for_verification and _os.getenv("COURSECRAFT_TESTING") != "1")
+    context = build_context_from_db(course, sections, allow_external_network=allow_net, db=db)
     doc_sections = context.get("_document_sections") or {}
 
     papers = (

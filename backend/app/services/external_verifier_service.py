@@ -38,6 +38,8 @@ from app.services.aap_section4_verifier import (
     generate_student_problem_statement,
     discover_and_verify_section4_entities,
     discover_and_verify_section10_comparisons,
+    compute_best_practices_from_universities,
+    compute_module_best_resources,
     _groq_json,
 )
 
@@ -45,12 +47,15 @@ logger = logging.getLogger(__name__)
 
 CACHE_DIR = VERIFICATION_CACHE_DIR
 _WARMING_COURSES: set[str] = set()
+_WARMING_EVENTS: Dict[str, threading.Event] = {}
 _WARMING_LOCK = threading.Lock()
 USER_AGENT = "CourseCraft-Verifier/1.0 (academic document verification; contact@coursecraft.internal)"
 DEFAULT_TIMEOUT = 4.5
 DEFAULT_RETRIES = 0
 CACHE_TTL_DAYS = 7
-_UNREACHABLE_HOSTS: set[str] = set()
+_UNREACHABLE_HOSTS: Dict[str, float] = {}
+_HOST_COOLDOWN_SECS = 20.0
+_HOST_LOCK = threading.Lock()
 
 
 def _get_headers() -> Dict[str, str]:
@@ -61,27 +66,33 @@ def _get_headers() -> Dict[str, str]:
 
 
 def fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT_RETRIES) -> Optional[requests.Response]:
-    """Execute an HTTP GET request with fast-fail per-host timeout circuit breaker."""
+    """Execute an HTTP GET request with fast-fail expiring per-host cooldown."""
     host = ""
     try:
         host = urllib.parse.urlparse(url).netloc.lower()
     except Exception:
         pass
-    if host and host in _UNREACHABLE_HOSTS:
-        return None
+    now = time.monotonic()
+    if host:
+        with _HOST_LOCK:
+            exp = _UNREACHABLE_HOSTS.get(host)
+            if exp is not None:
+                if now < exp:
+                    return None
+                _UNREACHABLE_HOSTS.pop(host, None)
     for attempt in range(retries + 1):
         try:
-            resp = requests.get(url, headers=_get_headers(), timeout=(3.5, timeout), allow_redirects=True)
+            read_t = max(float(timeout or DEFAULT_TIMEOUT), 7.5) if "openlibrary.org" in host else timeout
+            resp = requests.get(url, headers=_get_headers(), timeout=(4.5, read_t), allow_redirects=True)
             return resp
-        except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError) as exc:
-            logger.warning("Host unreachable for %s (circuit-breaking %s): %s", url, host, exc)
+        except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError, requests.exceptions.ReadTimeout) as exc:
+            if attempt < retries:
+                time.sleep(0.35)
+                continue
+            logger.warning("Cooldown (%.0fs) for unreachable/slow host %s on %s: %s", _HOST_COOLDOWN_SECS, host, url, exc)
             if host:
-                _UNREACHABLE_HOSTS.add(host)
-            return None
-        except requests.exceptions.ReadTimeout as exc:
-            logger.warning("ReadTimeout for %s (circuit-breaking %s): %s", url, host, exc)
-            if host:
-                _UNREACHABLE_HOSTS.add(host)
+                with _HOST_LOCK:
+                    _UNREACHABLE_HOSTS[host] = time.monotonic() + _HOST_COOLDOWN_SECS
             return None
         except (requests.RequestException, Exception) as exc:
             if attempt == retries:
@@ -1043,12 +1054,18 @@ def get_or_create_verified_context(
 
     def _run_sec4():
         try:
+            ind_names = [
+                str(x.get("company_or_domain") or x.get("company") or x.get("name") or "").strip()
+                for x in (context.get("industry_map") or [])
+                if isinstance(x, dict)
+            ]
             s4 = discover_and_verify_section4_entities(
                 course_name=course_name or course_code,
                 course_code=course_code,
                 modules=can_mods,
                 semester_duration=sem_dur,
                 faculty_details=fac_det,
+                industry_companies=[n for n in ind_names if n],
                 allow_network=allow_network,
                 allow_llm=allow_llm,
                 fetch_fn=fetch_url,
@@ -1118,26 +1135,57 @@ def get_or_create_verified_context(
                 "kept": False,
                 "reason": "No verified university activity comparisons matched evidence threshold" if allow_network else "Network verification disabled during generation",
             })
-        elif not sec4.get("top_university_courses"):
+        else:
+            # Fill 4.i Faculty Top Schools and 4.n Best Practices from verified 10.A universities without polluting strict >50% 4.k!
             seen_u: set[str] = set()
-            derived_4k: List[Dict[str, Any]] = []
+            s10_unis: List[Dict[str, Any]] = []
+            prefetched_bp: Dict[str, str] = {}
             for ar in act_rows:
                 u_url = str(ar.get("course_url") or ar.get("url") or "").strip()
                 u_name = str(ar.get("university") or "").strip()
                 c_title = str(ar.get("course_name") or "").strip()
-                if u_url and u_name and c_title and u_url not in seen_u:
-                    seen_u.add(u_url)
-                    derived_4k.append({
-                        "university": u_name,
-                        "course_name": c_title,
-                        "faculty": "--",
-                        "date_of_delivery": "--",
-                        "remarks": f"Verified via Section 10.A ({ar.get('activity', 'Course page')})",
-                        "url": u_url,
-                        "verified": True,
-                    })
-            if derived_4k:
-                sec4["top_university_courses"] = derived_4k
+                if u_url and u_name and c_title:
+                    ev_txt = f"{ar.get('activity', '')} {ar.get('evidence_quote', '')} {ar.get('relevance', '')}".strip()
+                    prefetched_bp[u_url] = f"{prefetched_bp.get(u_url, '')} {ev_txt}".strip()
+                    if u_url not in seen_u:
+                        seen_u.add(u_url)
+                        s10_unis.append({
+                            "university": u_name,
+                            "course_name": c_title,
+                            "faculty": "--",
+                            "date_of_delivery": "--",
+                            "remarks": f"Verified via Section 10.A ({ar.get('activity', 'Course page')})",
+                            "url": u_url,
+                            "exchange": "Course Materials",
+                            "joint_research": "--",
+                            "other": "--",
+                            "verified": True,
+                        })
+            if s10_unis and len(sec4.get("faculty_top_schools") or []) < 2:
+                cur_4i = list(sec4.get("faculty_top_schools") or [])
+                cur_4i_u = {str(x.get("url") or "").lower() for x in cur_4i if isinstance(x, dict)}
+                for su in s10_unis:
+                    if su["url"].lower() not in cur_4i_u:
+                        cur_4i.append(su)
+                        cur_4i_u.add(su["url"].lower())
+                    if len(cur_4i) >= 3:
+                        break
+                sec4["faculty_top_schools"] = cur_4i
+            if s10_unis:
+                has_bp_filled = any(
+                    isinstance(r, dict) and any((r.get(uk) or {}).get("text") not in (None, "", "--") for uk in ("univ_1", "univ_2", "univ_3"))
+                    for r in (sec4.get("best_practices") or [])
+                )
+                if not has_bp_filled:
+                    bp_cands = (sec4.get("top_university_courses") or []) + s10_unis + (sec4.get("faculty_top_schools") or [])
+                    bp_logs: List[Dict[str, Any]] = []
+                    sec4["best_practices"] = compute_best_practices_from_universities(
+                        bp_cands,
+                        logs=bp_logs,
+                        fetch_fn=fetch_url,
+                        prefetched_texts=prefetched_bp,
+                    )
+                    all_audits.extend(bp_logs)
     except Exception as exc:
         logger.warning("Section 10.A discovery failed for %s: %s", course_code, exc)
         act_rows, act_logs = [], []
@@ -1165,9 +1213,16 @@ def get_or_create_verified_context(
             "reason": "No external verification candidates matched" if allow_network else "Network verification disabled",
         })
 
-    # 9. Prerequisites & 2-sentence course/module-specific Scenarios
+    # 9. Prerequisites & 2-sentence course/module-specific Scenarios + 4.j Module Best Resources
     prereqs = context.get("prerequisites") or get_verified_prerequisites(context)
     scenarios = get_verified_real_life_scenarios(context, allow_llm=allow_llm and allow_network)
+    mod_best_res = compute_module_best_resources(
+        can_mods,
+        verified_tbs or raw_tbs,
+        verified_refs or raw_refs,
+        verified_ebs or raw_ebs,
+        papers,
+    )
 
     expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
     verified_data = {
@@ -1180,11 +1235,12 @@ def get_or_create_verified_context(
         "reference_books": verified_refs or raw_refs,
         "ebooks": verified_ebs or raw_ebs,
         "companies": sec4.get("companies") or [],
-        "guest_speakers": sec4.get("guest_speakers") or [],
+        "guest_speakers": [g for g in (sec4.get("guest_speakers") or []) if isinstance(g, dict)],
         "technical_competitions": sec4.get("technical_competitions") or [],
         "faculty_top_schools": sec4.get("faculty_top_schools") or [],
         "top_university_courses": sec4.get("top_university_courses") or [],
         "overlap_audit_table": sec4.get("overlap_audit_table") or [],
+        "module_best_resources": mod_best_res,
         "certifications": sec4.get("certifications") or [],
         "refresher_training": sec4.get("refresher_training") or [],
         "best_practices": sec4.get("best_practices") or [],
@@ -1231,6 +1287,7 @@ def persist_verified_context_to_db(db_session: Any, course_id: str, verified_dat
                 "textbooks", "research_papers", "problem_statements", "reference_books",
                 "ebooks", "companies", "guest_speakers", "technical_competitions",
                 "faculty_top_schools", "top_university_courses", "overlap_audit_table",
+                "module_best_resources",
                 "certifications", "refresher_training", "best_practices", "web_links",
                 "mooc_courses", "activity_comparisons", "activity_comparison_logs",
             ):
@@ -1298,6 +1355,7 @@ def persist_verified_context_to_db(db_session: Any, course_id: str, verified_dat
             "technical_competitions": verified_data.get("technical_competitions") or [],
             "faculty_top_schools": verified_data.get("faculty_top_schools") or [],
             "top_university_courses": verified_data.get("top_university_courses") or [],
+            "module_best_resources": verified_data.get("module_best_resources") or [],
             "certifications": verified_data.get("certifications") or [],
             "refresher_training": verified_data.get("refresher_training") or [],
             "best_practices": verified_data.get("best_practices") or [],
@@ -1322,13 +1380,25 @@ def persist_verified_context_to_db(db_session: Any, course_id: str, verified_dat
             pass
 
 
+def wait_for_warming_if_active(course_id: str, timeout_s: float = 45.0) -> bool:
+    """If background verification is currently running for `course_id`, wait up to `timeout_s`."""
+    with _WARMING_LOCK:
+        ev = _WARMING_EVENTS.get(str(course_id))
+    if ev is None:
+        return True
+    return ev.wait(timeout=timeout_s)
+
+
 def warm_verified_context_async(course_id: str, context: Dict[str, Any]) -> None:
     """Kick off external verification in a background daemon thread (deduplicated per course)
     and persist results back into Postgres + cache file so HTTP endpoints never block."""
+    cid_str = str(course_id)
     with _WARMING_LOCK:
-        if course_id in _WARMING_COURSES:
+        if cid_str in _WARMING_COURSES:
             return
-        _WARMING_COURSES.add(course_id)
+        _WARMING_COURSES.add(cid_str)
+        ev = threading.Event()
+        _WARMING_EVENTS[cid_str] = ev
 
     ctx_copy = dict(context)
 
@@ -1340,16 +1410,19 @@ def warm_verified_context_async(course_id: str, context: Dict[str, Any]) -> None
         except Exception:
             db_worker = None
         try:
-            get_or_create_verified_context(course_id, ctx_copy, allow_network=True, db_session=db_worker)
+            get_or_create_verified_context(cid_str, ctx_copy, allow_network=True, db_session=db_worker)
         except Exception as exc:
-            logger.warning("Background external verification failed for %s: %s", course_id, exc)
+            logger.warning("Background external verification failed for %s: %s", cid_str, exc)
         finally:
             if db_worker is not None:
                 try:
                     db_worker.close()
                 except Exception:
                     pass
+            ev.set()
             with _WARMING_LOCK:
-                _WARMING_COURSES.discard(course_id)
+                _WARMING_COURSES.discard(cid_str)
+                if _WARMING_EVENTS.get(cid_str) is ev:
+                    _WARMING_EVENTS.pop(cid_str, None)
 
-    threading.Thread(target=_worker, daemon=True, name=f"verify-{course_id[:8]}").start()
+    threading.Thread(target=_worker, daemon=True, name=f"verify-{cid_str[:8]}").start()

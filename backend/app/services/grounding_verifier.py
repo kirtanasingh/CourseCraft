@@ -56,7 +56,10 @@ def check_off_domain_pollution(
 
     # 1. Template pollution check
     for term in TEMPLATE_POLLUTION_TERMS:
-        if term in lowered:
+        if term in ("it41t", "it41p"):
+            if re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", lowered):
+                violations.append(f"Template sample string detected: '{term}'")
+        elif term in lowered:
             violations.append(f"Template sample string detected: '{term}'")
 
     code_up = course_code.upper()

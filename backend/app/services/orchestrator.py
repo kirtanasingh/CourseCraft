@@ -568,14 +568,14 @@ def run_pipeline(
         for item in (snapshot.get("assignments") or []):
             if isinstance(item, dict):
                 txt = str(item.get("title") or item.get("description") or "")
-                m_no, co_id = map_item_to_module_and_co(txt, approved_mods, mod_co_map)
+                m_no, co_id = map_item_to_module_and_co(txt, approved_mods, mod_co_map, preferred_module_no=item.get("module_no"))
                 item["module_no"] = m_no
                 item["co_id"] = co_id
                 item["co_mapped"] = co_id
         for item in (snapshot.get("lab_practicals") or []):
             if isinstance(item, dict):
-                txt = str(item.get("title") or item.get("experiment_name") or item.get("topic") or "")
-                m_no, co_id = map_item_to_module_and_co(txt, approved_mods, mod_co_map)
+                txt = f"{item.get('title') or item.get('experiment_name') or item.get('topic') or ''} {item.get('objective') or ''}".strip()
+                m_no, co_id = map_item_to_module_and_co(txt, approved_mods, mod_co_map, preferred_module_no=item.get("module_no"))
                 item["module_no"] = m_no
                 item["co_id"] = co_id
                 item["co_mapped"] = co_id

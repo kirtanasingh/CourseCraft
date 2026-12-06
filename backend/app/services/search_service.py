@@ -489,15 +489,28 @@ def _fallback_papers(query: str, max_results: int = 6, *, fetch_fn: Optional[Cal
 
 
 def _fallback_books(query: str, max_results: int = 6, *, fetch_fn: Optional[Callable[[str], Any]] = None) -> List[Dict[str, Any]]:
-    """Open Library -> Google Books keyless fallback."""
+    """Open Library -> Google Books -> Crossref Books -> OpenAlex Books keyless fallback."""
     out: List[Dict[str, Any]] = []
     seen: set[str] = set()
-    clean_q = re.sub(r"site:\S+", "", query).replace('"', "").strip() or query
+    clean_q = re.sub(r"\b(?:textbook|ebook|e-book|site:\S+)\b", "", query, flags=re.IGNORECASE).replace('"', "").strip() or query
 
-    resp_ol = _http_get(
-        f"https://openlibrary.org/search.json?q={urllib.parse.quote_plus(clean_q)}&limit={max_results}",
-        fetch_fn=fetch_fn,
+    def _add_book(entry: Dict[str, Any]) -> None:
+        t = str(entry.get("title") or "").strip()
+        u = str(entry.get("url") or "").strip()
+        if not t or not u.startswith("http"):
+            return
+        tk = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+        if tk and tk not in seen:
+            seen.add(tk)
+            out.append(entry)
+
+    ol_url = (
+        f"https://openlibrary.org/search.json?q={urllib.parse.quote_plus(clean_q)}"
+        f"&fields=key,title,author_name,publisher,first_publish_year,edition_count,has_fulltext,ia&limit={max_results}"
     )
+    resp_ol = _http_get(ol_url, fetch_fn=fetch_fn)
+    if (not resp_ol or getattr(resp_ol, "status_code", 0) != 200) and fetch_fn is None:
+        resp_ol = _http_get(ol_url, fetch_fn=None)
     if resp_ol and getattr(resp_ol, "status_code", 0) == 200:
         try:
             for doc in (resp_ol.json() or {}).get("docs") or []:
@@ -505,16 +518,14 @@ def _fallback_books(query: str, max_results: int = 6, *, fetch_fn: Optional[Call
                 key = str(doc.get("key") or "").strip()
                 if not title or not key:
                     continue
-                tk = title.lower()
-                if tk in seen:
-                    continue
-                seen.add(tk)
                 auths = ", ".join((doc.get("author_name") or [])[:3]) or "--"
-                out.append({
+                pubs = ", ".join((doc.get("publisher") or [])[:2]) or "Open Library"
+                _add_book({
                     "title": title,
                     "url": f"https://openlibrary.org{key}",
-                    "content": f"{auths} ({doc.get('first_publish_year') or '--'}) - Open Library.",
+                    "content": f"{auths} ({doc.get('first_publish_year') or '--'}) - {pubs}.",
                     "authors": auths,
+                    "publisher": pubs,
                     "source": "Open Library",
                 })
         except Exception:
@@ -531,16 +542,65 @@ def _fallback_books(query: str, max_results: int = 6, *, fetch_fn: Optional[Call
                     vi = item.get("volumeInfo") or {}
                     title = str(vi.get("title") or "").strip()
                     u = str(vi.get("infoLink") or vi.get("previewLink") or "").strip()
-                    if not title or not u.startswith("http") or title.lower() in seen:
+                    if not title or not u.startswith("http"):
                         continue
-                    seen.add(title.lower())
                     auths = ", ".join((vi.get("authors") or [])[:3]) or "--"
-                    out.append({
+                    _add_book({
                         "title": title,
                         "url": u,
                         "content": f"{auths} ({vi.get('publishedDate') or '--'}) - {vi.get('publisher') or 'Google Books'}.",
                         "authors": auths,
+                        "publisher": str(vi.get("publisher") or "--"),
                         "source": "Google Books",
+                    })
+            except Exception:
+                pass
+
+    if len(out) < max_results:
+        resp_cr = _http_get(
+            f"https://api.crossref.org/works?query.bibliographic={urllib.parse.quote_plus(clean_q)}"
+            f"&filter=type:book,type:monograph,type:edited-book,type:reference-book&rows={max_results}",
+            fetch_fn=fetch_fn,
+        )
+        if resp_cr and getattr(resp_cr, "status_code", 0) == 200:
+            try:
+                for w in ((resp_cr.json() or {}).get("message") or {}).get("items") or []:
+                    title = ((w.get("title") or [""])[0] or "").strip()
+                    doi = str(w.get("DOI") or "").strip()
+                    u = str(w.get("URL") or (f"https://doi.org/{doi}" if doi else "")).strip()
+                    auths = ", ".join(f"{a.get('given', '')} {a.get('family', '')}".strip() for a in (w.get("author") or [])[:3]) or "--"
+                    pub = str(w.get("publisher") or "--").strip()
+                    _add_book({
+                        "title": title,
+                        "url": u,
+                        "content": f"{auths} - {pub}.",
+                        "authors": auths,
+                        "publisher": pub,
+                        "source": "Crossref",
+                    })
+            except Exception:
+                pass
+
+    if len(out) < max_results:
+        resp_oa = _http_get(
+            f"https://api.openalex.org/works?search={urllib.parse.quote_plus(clean_q)}&filter=type:book&per_page={max_results}",
+            fetch_fn=fetch_fn,
+        )
+        if resp_oa and getattr(resp_oa, "status_code", 0) == 200:
+            try:
+                for w in (resp_oa.json() or {}).get("results") or []:
+                    title = str(w.get("title") or "").strip()
+                    loc = w.get("primary_location") or {}
+                    u = str(loc.get("landing_page_url") or w.get("doi") or w.get("id") or "").strip()
+                    auths = ", ".join(a.get("author", {}).get("display_name", "") for a in (w.get("authorships") or [])[:3] if a.get("author")) or "--"
+                    src = ((loc.get("source") or {}).get("display_name") or "OpenAlex")
+                    _add_book({
+                        "title": title,
+                        "url": u,
+                        "content": f"{auths} ({w.get('publication_year') or '--'}) - {src}.",
+                        "authors": auths,
+                        "publisher": src,
+                        "source": "OpenAlex",
                     })
             except Exception:
                 pass
@@ -584,39 +644,88 @@ def _subject_tokens(query: str) -> set[str]:
     return {t for t in re.findall(r"[a-z]{4,}", query.lower()) if t not in stop}
 
 
+def _search_mit_ocw(clean_q: str, max_results: int = 5, *, fetch_fn: Optional[Callable[[str], Any]] = None) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    q_toks = _subject_tokens(clean_q)
+    resp_mit = _http_get(f"https://ocw.mit.edu/search/?q={urllib.parse.quote_plus(clean_q)}", fetch_fn=fetch_fn)
+    if resp_mit and getattr(resp_mit, "status_code", 0) == 200 and resp_mit.text:
+        for m in re.finditer(r'href=["\'](/courses/[^"\']+)["\'][^>]*>(.*?)</a>', resp_mit.text, re.IGNORECASE | re.DOTALL):
+            path_u = m.group(1).strip()
+            txt = re.sub(r"<[^>]+>", " ", html.unescape(m.group(2))).strip()
+            txt = re.sub(r"\s+", " ", txt)
+            if not txt or len(txt) <= 5:
+                continue
+            full_u = f"https://ocw.mit.edu{path_u}"
+            if full_u in seen:
+                continue
+            if q_toks and not (q_toks & _subject_tokens(f"{txt} {path_u}")):
+                continue
+            seen.add(full_u)
+            out.append({
+                "title": f"{txt[:90]} (MIT OCW)",
+                "url": full_u,
+                "content": f"Official MIT OpenCourseWare course: {txt[:180]}",
+                "source": "MIT OCW",
+            })
+            if len(out) >= max_results:
+                break
+    return out
+
+
 def _fallback_moocs(query: str, max_results: int = 6, *, fetch_fn: Optional[Callable[[str], Any]] = None) -> List[Dict[str, Any]]:
     toks = _subject_tokens(query)
     out = _scan_verified_cache_for_subject(toks, ("mooc_courses", "top_university_courses", "certifications", "refresher_training"))
-    clean_q = re.sub(r"\b(?:MOOC|course|NPTEL|Coursera|edX|site:\S+)\b", "", query, flags=re.IGNORECASE).strip() or query
+    seen_u = {x["url"] for x in out}
+    clean_q = re.sub(r"\b(?:MOOC|course|NPTEL|Coursera|edX|swayam|fdp|refresher|certification|site:\S+)\b", "", query, flags=re.IGNORECASE).replace('"', "").strip() or query
 
     # Direct MIT OCW search fetch
     if len(out) < max_results:
-        resp_mit = _http_get(f"https://ocw.mit.edu/search/?q={urllib.parse.quote_plus(clean_q)}", fetch_fn=fetch_fn)
-        if resp_mit and getattr(resp_mit, "status_code", 0) == 200 and resp_mit.text:
-            for m in re.finditer(r'href=["\'](/courses/[^"\']+)["\'][^>]*>(.*?)</a>', resp_mit.text, re.IGNORECASE | re.DOTALL):
-                path_u = m.group(1).strip()
-                txt = re.sub(r"<[^>]+>", " ", html.unescape(m.group(2))).strip()
-                if txt and len(txt) > 5:
-                    out.append({
-                        "title": f"{txt[:90]} (MIT OCW)",
-                        "url": f"https://ocw.mit.edu{path_u}",
-                        "content": f"Official MIT OpenCourseWare course: {txt[:180]}",
-                        "source": "MIT OCW",
-                    })
-                    if len(out) >= max_results:
-                        break
+        for item in _search_mit_ocw(clean_q, max_results=max_results, fetch_fn=fetch_fn):
+            if item["url"] not in seen_u:
+                seen_u.add(item["url"])
+                out.append(item)
+                if len(out) >= max_results:
+                    break
+
+    # Coursera public search page links (/learn/... or /specializations/...) matching query tokens
+    if len(out) < max_results:
+        resp_c = _http_get(f"https://www.coursera.org/search?query={urllib.parse.quote_plus(clean_q)}", fetch_fn=fetch_fn)
+        if resp_c and getattr(resp_c, "status_code", 0) == 200 and resp_c.text:
+            for m in re.finditer(r'href=["\'](/(?:learn|specializations)/[a-z0-9\-]+)["\']', resp_c.text, re.IGNORECASE):
+                slug_u = f"https://www.coursera.org{m.group(1).strip()}"
+                if slug_u in seen_u:
+                    continue
+                slug_words = _subject_tokens(slug_u.replace("-", " "))
+                if toks and not (toks & slug_words):
+                    continue
+                seen_u.add(slug_u)
+                pretty = m.group(1).rsplit("/", 1)[-1].replace("-", " ").title()
+                out.append({
+                    "title": f"{pretty} (Coursera)",
+                    "url": slug_u,
+                    "content": f"Coursera course: {pretty}",
+                    "source": "Coursera",
+                })
+                if len(out) >= max_results:
+                    break
+
     return out[:max_results]
 
 
 def _fallback_competitions(query: str, max_results: int = 6, *, fetch_fn: Optional[Callable[[str], Any]] = None) -> List[Dict[str, Any]]:
     toks = _subject_tokens(query)
+    ql = query.lower()
     out = _scan_verified_cache_for_subject(toks, ("technical_competitions",))
     seen_urls = {x["url"] for x in out}
     official_sites = [
         ("Smart India Hackathon (SIH)", "https://sih.gov.in/", "Ministry of Education & AICTE national hackathon platform"),
-        ("Kaggle Competitions", "https://www.kaggle.com/competitions", "Global applied computing and ML data science competitions"),
+        ("Kaggle Competitions", "https://www.kaggle.com/competitions", "Global applied computing and ML/AI data science competitions"),
         ("Unstop Engineering Hackathons", "https://unstop.com/hackathons", "University engineering and coding competitions across India"),
+        ("Codabench AI Benchmarks", "https://www.codabench.org/", "Open machine learning and NLP shared benchmarks and challenges"),
     ]
+    if any(k in ql for k in ("nlp", "language", "text", "linguistic", "semantic", "speech")):
+        official_sites.insert(1, ("SemEval Shared Tasks (ACL SIGLEX)", "https://semeval.github.io/", "Annual international semantic evaluation and NLP shared tasks"))
     for name, u, desc in official_sites:
         if u in seen_urls:
             continue
@@ -624,17 +733,34 @@ def _fallback_competitions(query: str, max_results: int = 6, *, fetch_fn: Option
         if resp and getattr(resp, "status_code", 0) in (200, 403):
             out.append({"title": name, "url": u, "content": desc, "source": "Direct Official"})
             seen_urls.add(u)
+            if len(out) >= max_results:
+                break
     return out[:max_results]
 
 
 def _fallback_speakers_or_industry(query: str, category: str, max_results: int = 6, *, fetch_fn: Optional[Callable[[str], Any]] = None) -> List[Dict[str, Any]]:
     toks = _subject_tokens(query)
-    cache_keys = ("guest_speakers",) if category == "speakers" else ("companies", "faculty_top_schools", "top_university_courses")
+    if category == "universities":
+        cache_keys = ("top_university_courses", "faculty_top_schools")
+    elif category == "speakers":
+        cache_keys = ("guest_speakers",)
+    else:
+        cache_keys = ("companies", "faculty_top_schools", "top_university_courses")
     out = _scan_verified_cache_for_subject(toks, cache_keys)
     seen = {x["url"] for x in out}
 
+    clean_q = re.sub(r"\b(?:industry expert speaker|conference talk|applications use cases|official website|careers|syllabus|assignments|projects|homework|instructor|site:\S+)\b", "", query, flags=re.IGNORECASE).replace('"', "").strip() or query
+
+    # University discovery without Tavily: query MIT OCW direct search + OpenAlex education-linked landing pages
+    if category == "universities" and len(out) < max_results:
+        for item in _search_mit_ocw(clean_q, max_results=max_results, fetch_fn=fetch_fn):
+            if item["url"] not in seen:
+                seen.add(item["url"])
+                out.append(item)
+                if len(out) >= max_results:
+                    return out[:max_results]
+
     # Mine real active authors & affiliated institutions/labs from OpenAlex works for this subject
-    clean_q = re.sub(r"\b(?:industry expert speaker|conference talk|applications use cases|site:\S+)\b", "", query, flags=re.IGNORECASE).strip() or query
     resp = _http_get(
         f"https://api.openalex.org/works?search={urllib.parse.quote_plus(clean_q)}&sort=cited_by_count:desc&per_page={max_results}",
         fetch_fn=fetch_fn,

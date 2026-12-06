@@ -168,7 +168,7 @@ def _run_generation_worker(
             job.course_code = course.course_code or ""
             job.course_name = course.course_name or ""
 
-        context, paper_dict, audit_dict = build_bundle_inputs(db, course)
+        context, paper_dict, audit_dict = build_bundle_inputs(db, course, wait_for_verification=True)
 
         if doc_type == "all":
             with _JOBS_LOCK:

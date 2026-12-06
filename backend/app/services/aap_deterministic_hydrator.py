@@ -21,10 +21,162 @@ Guarantees:
 from __future__ import annotations
 
 import copy
+import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.generators.base_generator import classify_bloom_from_verb
+
+_LOCAL_EMBEDDER = None
+_EMBEDDER_TRIED = False
+
+
+def _get_local_sentence_embedder():
+    """Loads SentenceTransformer all-MiniLM-L6-v2 ONLY from local HuggingFace cache (never blocks on download)."""
+    global _LOCAL_EMBEDDER, _EMBEDDER_TRIED
+    if _EMBEDDER_TRIED:
+        return _LOCAL_EMBEDDER
+    _EMBEDDER_TRIED = True
+    try:
+        from sentence_transformers import SentenceTransformer  # type: ignore
+
+        _LOCAL_EMBEDDER = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
+    except Exception:
+        _LOCAL_EMBEDDER = None
+    return _LOCAL_EMBEDDER
+
+
+_ITEM_STOPWORDS = {
+    "the", "and", "for", "with", "using", "from", "into", "that", "this", "lab", "laboratory",
+    "experiment", "practical", "exercise", "study", "implementation", "testing", "analysis",
+    "workshop", "design", "develop", "build", "create", "apply", "perform", "demonstrate",
+    "basic", "introduction", "overview", "based", "data", "system", "systems", "corpus",
+    "training", "technique", "techniques", "method", "methods", "approach", "approaches",
+}
+
+
+def _norm_stem(word: str) -> str:
+    w = word.lower().strip()
+    for suf in ("ation", "ization", "ising", "izing", "ities", "ness", "ment", "able", "ible", "ing", "ers", "ies", "es", "ed", "er", "s"):
+        if len(w) > len(suf) + 3 and w.endswith(suf):
+            w = w[: -len(suf)]
+            break
+    # Merge parser/parse/parsing -> pars, sequence/seq -> sequen
+    if w.startswith("pars") and len(w) >= 4:
+        return "pars"
+    return w
+
+
+def score_item_against_modules(
+    text: str,
+    modules: List[Dict[str, Any]],
+    *,
+    preferred_module_no: Optional[int] = None,
+    use_embeddings: bool = True,
+) -> Tuple[int, float, List[Tuple[int, float]]]:
+    """
+    Scores an item (lab/practical/assignment) against approved DS modules using:
+      1) Exact multi-word syllabus topic phrase match (+15.0)
+      2) Inverse-document-frequency weighted token & stemmed-token overlap
+      3) Optional local SentenceTransformer cosine similarity
+      4) Generator's intended `module_no` tie-break/fallback (+1.5)
+    Returns (best_module_no, best_score, [(module_no, score), ...]).
+    """
+    if not modules:
+        return 1, 0.0, []
+
+    q_low = (text or "").lower()
+    raw_q_toks = [w for w in re.findall(r"[a-z0-9]{2,}", q_low) if w not in _ITEM_STOPWORDS and not w.isdigit()]
+    q_stems = {_norm_stem(w) for w in raw_q_toks}
+    q_raw_set = set(raw_q_toks)
+
+    mod_blobs: List[str] = []
+    mod_token_sets: List[set[str]] = []
+    mod_stem_sets: List[set[str]] = []
+    mod_title_stems: List[set[str]] = []
+    mod_nos: List[int] = []
+
+    for idx, m in enumerate(modules):
+        m_no = int(m.get("module_no") or m.get("module_number") or (idx + 1))
+        m_title = str(m.get("title") or "").lower()
+        m_topics = " ".join(str(t) for t in (m.get("topics") or []))
+        m_content = str(m.get("content") or "")
+        blob = f"{m_title} {m_topics} {m_content}".lower()
+        m_raw = {w for w in re.findall(r"[a-z0-9]{2,}", blob) if w not in _ITEM_STOPWORDS and not w.isdigit()}
+        m_stems = {_norm_stem(w) for w in m_raw}
+        t_stems = {_norm_stem(w) for w in re.findall(r"[a-z0-9]{2,}", m_title) if w not in _ITEM_STOPWORDS}
+
+        mod_nos.append(m_no)
+        mod_blobs.append(f"{m_title}: {m_topics}".strip())
+        mod_token_sets.append(m_raw)
+        mod_stem_sets.append(m_stems)
+        mod_title_stems.append(t_stems)
+
+    # Document frequency across course modules downweights generic words like 'language' or 'model'
+    n_mods = len(modules)
+    stem_df: Dict[str, int] = {}
+    for s_set in mod_stem_sets:
+        for st in s_set:
+            stem_df[st] = stem_df.get(st, 0) + 1
+
+    # Optional dense cosine similarity when SentenceTransformer cache is available locally
+    emb_sims: List[float] = [0.0] * n_mods
+    if use_embeddings and text and text.strip():
+        enc = _get_local_sentence_embedder()
+        if enc is not None:
+            try:
+                q_vec = enc.encode([text], normalize_embeddings=True)[0]
+                m_vecs = enc.encode(mod_blobs, normalize_embeddings=True)
+                for idx in range(n_mods):
+                    emb_sims[idx] = float(max(0.0, float((q_vec * m_vecs[idx]).sum())))
+            except Exception:
+                pass
+
+    pref_int: Optional[int] = None
+    if preferred_module_no is not None:
+        try:
+            cand_p = int(preferred_module_no)
+            if cand_p in mod_nos:
+                pref_int = cand_p
+        except (TypeError, ValueError):
+            pref_int = None
+
+    scores_list: List[Tuple[int, float]] = []
+    best_score = -1.0
+    best_mod_no = mod_nos[0]
+
+    for idx, m in enumerate(modules):
+        m_no = mod_nos[idx]
+        kw_score = 0.0
+
+        # Exact syllabus topic phrase match
+        for raw_t in (m.get("topics") or []):
+            rt = str(raw_t).strip().lower()
+            if len(rt) >= 3 and re.search(r"(?<![a-z0-9])" + re.escape(rt) + r"(?![a-z0-9])", q_low):
+                kw_score += 14.0 if len(rt) >= 5 else 8.0
+
+        # IDF-weighted stem matches + exact token match bonus
+        for st in (q_stems & mod_stem_sets[idx]):
+            idf = 1.0 + math.log((1.0 + n_mods) / (1.0 + stem_df.get(st, 1)))
+            kw_score += 3.5 * idf
+            if st in mod_title_stems[idx]:
+                kw_score += 2.5 * idf
+
+        for tok in (q_raw_set & mod_token_sets[idx]):
+            if len(tok) <= 4 and stem_df.get(_norm_stem(tok), 1) == 1:
+                # Specific short acronyms like CYK, PCFG, LSTM, POS, HMM, Lesk
+                kw_score += 5.0
+
+        total_score = kw_score + (emb_sims[idx] * 8.0)
+        if pref_int is not None and m_no == pref_int:
+            total_score += 1.5
+
+        scores_list.append((m_no, round(total_score, 3)))
+        if total_score > best_score:
+            best_score = total_score
+            best_mod_no = m_no
+
+    return best_mod_no, round(best_score, 3), scores_list
 
 
 def semester_to_engineering_year(semester: Any) -> str:
@@ -420,32 +572,123 @@ def map_item_to_module_and_co(
     text: str,
     modules: List[Dict[str, Any]],
     module_co_map: Dict[str, List[str]],
+    *,
+    preferred_module_no: Optional[int] = None,
+    use_embeddings: bool = True,
 ) -> Tuple[int, str]:
     """
     Map an assignment or practical title to its best-matching Module and CO from the
-    approved Detailed Syllabus using token overlap (NEVER by row index).
+    approved Detailed Syllabus using IDF-weighted tokens/stems + local embeddings + intended module fallback.
     """
     if not modules:
         return 1, "CO1"
-    q_tokens = {w for w in re.findall(r"[a-z0-9]{3,}", (text or "").lower()) if w not in ("the", "and", "for", "with", "using", "based", "implement", "design", "study", "analysis")}
-    best_score = -1
-    best_mod_no = int(modules[0].get("module_no") or 1)
-    for m in modules:
-        m_no = int(m.get("module_no") or 1)
-        m_blob = " ".join([
-            str(m.get("title") or ""),
-            str(m.get("content") or ""),
-            " ".join(str(t) for t in (m.get("topics") or [])),
-        ]).lower()
-        m_tokens = {w for w in re.findall(r"[a-z0-9]{3,}", m_blob)}
-        overlap = len(q_tokens & m_tokens)
-        if overlap > best_score:
-            best_score = overlap
-            best_mod_no = m_no
-
+    best_mod_no, _, _ = score_item_against_modules(
+        text,
+        modules,
+        preferred_module_no=preferred_module_no,
+        use_embeddings=use_embeddings,
+    )
     mapped_cos = module_co_map.get(str(best_mod_no)) or []
     co_id = mapped_cos[0] if mapped_cos else f"CO{min(best_mod_no, 6)}"
     return best_mod_no, co_id
+
+
+def allocate_sequential_weekly_module_chunks(
+    modules: List[Dict[str, Any]],
+    *,
+    total_weeks: int = 15,
+) -> List[Dict[str, Any]]:
+    """
+    Distributes approved modules across `total_weeks` cleanly so:
+      - Every week has a meaningful phrase (2-4 topics, or '<Module Title>: <topics>') — never bare acronyms like 'CYK'/'RNN'/'LSTM'.
+      - Every module topic appears at least once in syllabus order.
+      - No topic is repeated identically across weeks; true continuations are marked '(contd.)'.
+    """
+    if not modules:
+        return []
+
+    n_mods = len(modules)
+    weights = [max(1, int(m.get("hours") or 1)) for m in modules]
+    # Allocate integer week counts >= 1 per module summing to total_weeks using largest remainders
+    if total_weeks >= n_mods:
+        tot_w = sum(weights) or n_mods
+        raw_alloc = [max(1.0, (w / tot_w) * total_weeks) for w in weights]
+        wk_counts = [max(1, int(x)) for x in raw_alloc]
+        # Adjust sum down if floor >= 1 overshot, or up via remainders
+        while sum(wk_counts) > total_weeks:
+            idx_max = max(range(n_mods), key=lambda i: wk_counts[i])
+            if wk_counts[idx_max] > 1:
+                wk_counts[idx_max] -= 1
+            else:
+                break
+        rem = sorted(range(n_mods), key=lambda i: -(raw_alloc[i] - wk_counts[i]))
+        r_cursor = 0
+        while sum(wk_counts) < total_weeks:
+            wk_counts[rem[r_cursor % n_mods]] += 1
+            r_cursor += 1
+    else:
+        wk_counts = [1 if i < total_weeks else 0 for i in range(n_mods)]
+
+    out_weeks: List[Dict[str, Any]] = []
+    wk_num = 1
+    for m_idx, m in enumerate(modules):
+        m_no = int(m.get("module_no") or m.get("module_number") or (m_idx + 1))
+        m_title = str(m.get("title") or f"Module {m_no}").strip()
+        raw_topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
+        if not raw_topics:
+            raw_topics = [t.strip() for t in re.split(r"[,;\n]+", str(m.get("content") or "")) if t.strip()]
+        # Unpack single long comma/semicolon-separated topic strings stored in DB (e.g. ["A, B, C, and D"])
+        if len(raw_topics) <= 2 and any(("," in t or ";" in t) for t in raw_topics):
+            expanded: List[str] = []
+            for item in raw_topics:
+                for piece in re.split(r"[,;\n]+", item):
+                    cp = re.sub(r"^and\s+", "", re.sub(r"\s+", " ", piece).strip(" .;-"), flags=re.IGNORECASE).strip()
+                    if cp:
+                        expanded.append(cp)
+            if expanded:
+                raw_topics = expanded
+        topics = [re.sub(r"\s+", " ", t).strip(" .;-") for t in raw_topics if t.strip(" .;-")] or [m_title]
+
+        w_cnt = wk_counts[m_idx]
+        if w_cnt <= 0:
+            continue
+
+        n_t = len(topics)
+        for slot_i in range(w_cnt):
+            # Strict non-overlapping partition across the module's weeks when n_t >= w_cnt
+            if n_t >= w_cnt:
+                start = (slot_i * n_t) // w_cnt
+                end = ((slot_i + 1) * n_t) // w_cnt
+                slice_t = topics[start:end]
+                if len(slice_t) == 1:
+                    phrase = f"{m_title}: {slice_t[0]}" if slice_t[0].lower() != m_title.lower() else slice_t[0]
+                else:
+                    raw_joined = "; ".join(slice_t)
+                    # Expand brief acronym-only pairs (e.g. "CYK; PCFG" or "RNN; LSTM") with module title context
+                    if len(raw_joined.split()) < 4 or len(raw_joined) < 25:
+                        phrase = f"{m_title}: {raw_joined}"
+                    else:
+                        phrase = raw_joined
+            else:
+                # Fewer topics than weeks -> distinct sub-topic per initial week, explicit (contd.) if > n_t weeks
+                if slot_i < n_t:
+                    t_cur = topics[slot_i]
+                    phrase = f"{m_title}: {t_cur}" if t_cur.lower() != m_title.lower() else t_cur
+                else:
+                    cont_idx = slot_i % n_t
+                    t_cur = topics[cont_idx]
+                    base = f"{m_title}: {t_cur}" if t_cur.lower() != m_title.lower() else t_cur
+                    phrase = f"{base} (contd.)"
+
+            out_weeks.append({
+                "week": wk_num,
+                "module_no": m_no,
+                "module_title": m_title,
+                "topic": phrase,
+            })
+            wk_num += 1
+
+    return out_weeks[:total_weeks]
 
 
 def build_weekly_lecture_and_lab_plan(
@@ -475,56 +718,36 @@ def build_weekly_lecture_and_lab_plan(
         cid = str(co.get("co_id") or f"CO{idx + 1}").upper()
         co_bloom[cid] = classify_bloom_from_verb(str(co.get("statement") or ""), str(co.get("blooms_level") or ""))
 
-    # Build ordered 1-hour topic slots from approved Detailed Syllabus modules
-    hour_slots: List[Dict[str, Any]] = []
+    mod_meta: Dict[int, Dict[str, Any]] = {}
     for idx, m in enumerate(modules):
         m_no = int(m.get("module_no") or (idx + 1))
-        m_hrs = max(1, int(m.get("hours") or 0))
         m_title = str(m.get("title") or f"Module {m_no}").strip()
-        topics = [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()]
-        if not topics:
-            topics = [t.strip() for t in re.split(r"[,;\n]+", str(m.get("content") or "")) if t.strip()] or [m_title]
         mapped_cos = m.get("mapped_cos") or mod_co_map.get(str(m_no)) or [f"CO{min(m_no, max(1, len(cos) or 6))}"]
         co_id = str(mapped_cos[0]).upper()
-        bloom = co_bloom.get(co_id, "Applying")
+        mod_meta[m_no] = {
+            "module_title": m_title,
+            "co": co_id,
+            "bloom": co_bloom.get(co_id, "Applying"),
+        }
 
-        # Chunk topics evenly across m_hrs hours
-        per_hr = max(1, (len(topics) + m_hrs - 1) // m_hrs)
-        for h_i in range(m_hrs):
-            start = (h_i * len(topics)) // m_hrs
-            end = max(start + 1, ((h_i + 1) * len(topics)) // m_hrs)
-            chunk = topics[start:end] if start < len(topics) else [topics[-1]]
-            hour_slots.append({
-                "module_no": m_no,
-                "module_title": m_title,
-                "topic": ", ".join(chunk[:per_hr]),
-                "co": co_id,
-                "bloom": bloom,
-            })
+    allocated_weeks = allocate_sequential_weekly_module_chunks(modules, total_weeks=15)
 
     # Pack into EXACTLY 15 weekly lecture rows, each of `theory_hrs_wk` hours (total = L * 15)
     weekly_lectures: List[Dict[str, Any]] = []
     total_lecture_hours = 0
     if theory_hrs_wk > 0:
-        for wk in range(1, 16):
-            start_slot = (wk - 1) * theory_hrs_wk
-            end_slot = wk * theory_hrs_wk
-            week_slice = hour_slots[start_slot:end_slot]
-            if not week_slice and hour_slots:
-                week_slice = [hour_slots[min(start_slot, len(hour_slots) - 1)]]
-            mods_in_wk = list(dict.fromkeys(f"M{s['module_no']}" for s in week_slice))
-            cos_in_wk = list(dict.fromkeys(s["co"] for s in week_slice))
-            topics_in_wk = list(dict.fromkeys(s["topic"] for s in week_slice))
-            bloom_wk = week_slice[0]["bloom"] if week_slice else "Applying"
-
+        for slot in allocated_weeks:
+            wk = slot["week"]
+            m_no = slot["module_no"]
+            meta = mod_meta.get(m_no, {"co": f"CO{min(m_no, 6)}", "bloom": "Applying", "module_title": f"Module {m_no}"})
             weekly_lectures.append({
                 "week": str(wk),
                 "lec": f"Week {wk} ({theory_hrs_wk} hrs)",
                 "hours": theory_hrs_wk,
-                "mod": ", ".join(mods_in_wk) or "M1",
-                "topic": "; ".join(topics_in_wk) or "--",
-                "co": ", ".join(cos_in_wk) or "CO1",
-                "bloom": bloom_wk,
+                "mod": f"M{m_no}",
+                "topic": slot["topic"] or "--",
+                "co": meta["co"],
+                "bloom": meta["bloom"],
                 "lms": "--",
                 "reading": "T1",
                 "is_mse": False,
@@ -532,7 +755,7 @@ def build_weekly_lecture_and_lab_plan(
             })
             total_lecture_hours += theory_hrs_wk
 
-    # Weekly lab rows derived from paired P course practical hours (mapped by topic, never row index!)
+    # Weekly lab rows derived from paired P course practical hours (mapped by topic + intended module fallback!)
     weekly_labs: List[Dict[str, Any]] = []
     total_lab_hours = 0
     if practical_hrs_wk > 0:
@@ -542,7 +765,14 @@ def build_weekly_lecture_and_lab_plan(
         if raw_practicals:
             for idx, p in enumerate(raw_practicals[:12]):
                 p_title = p.get("title") if isinstance(p, dict) else str(p)
-                m_no, co_id = map_item_to_module_and_co(p_title, modules, mod_co_map)
+                p_extra = f"{p.get('topic') or ''} {p.get('objective') or ''}" if isinstance(p, dict) else ""
+                pref_m = p.get("module_no") if isinstance(p, dict) else None
+                m_no, co_id = map_item_to_module_and_co(
+                    f"{p_title} {p_extra}".strip(),
+                    modules,
+                    mod_co_map,
+                    preferred_module_no=pref_m,
+                )
                 wk = lab_weeks[min(idx, len(lab_weeks) - 1)]
                 weekly_labs.append({
                     "week": str(wk),
@@ -557,7 +787,6 @@ def build_weekly_lecture_and_lab_plan(
                 })
                 total_lab_hours += practical_hrs_wk
         else:
-            # Grounded lab placeholders tied to approved modules (never fabricated ML text)
             for idx, m in enumerate(modules[:10]):
                 m_no = int(m.get("module_no") or (idx + 1))
                 m_title = str(m.get("title") or f"Module {m_no}").strip()
@@ -581,13 +810,15 @@ def build_weekly_lecture_and_lab_plan(
     weekly_tutorials: List[Dict[str, Any]] = []
     if tutorial_hrs_wk > 0:
         for wk in range(1, 16):
-            slot = hour_slots[min((wk - 1) * max(1, theory_hrs_wk), max(0, len(hour_slots) - 1))] if hour_slots else None
+            slot = allocated_weeks[min(wk - 1, max(0, len(allocated_weeks) - 1))] if allocated_weeks else None
+            m_no = slot["module_no"] if slot else 1
+            meta = mod_meta.get(m_no, {"co": "CO1", "module_title": "Module 1"})
             weekly_tutorials.append({
                 "week": str(wk),
                 "hours": tutorial_hrs_wk,
-                "mod": f"M{slot['module_no']}" if slot else "M1",
-                "topic": f"Tutorial {wk}: Problem-solving on {slot['module_title']}" if slot else f"Tutorial {wk}",
-                "co": slot["co"] if slot else "CO1",
+                "mod": f"M{m_no}",
+                "topic": f"Tutorial {wk}: Problem-solving on {meta['module_title']}",
+                "co": meta["co"],
             })
 
     return {

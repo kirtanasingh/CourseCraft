@@ -153,6 +153,9 @@ class LessonPlannerAgent(BaseAgent):
         result = self.call_llm(
             system_prompt=self._with_instruction(
                 "You build a week-by-week lesson plan tagged to Course Outcomes. "
+                "Each week's topic MUST be a descriptive multi-topic phrase combining 2-4 related syllabus topics "
+                "(never bare single acronyms like CYK, RNN, or LSTM), cover every module topic at least once, "
+                "and never repeat a topic across weeks unless marked (contd.). "
                 "Return JSON: {\"plan\": [{\"week\": int, \"topic\": string, "
                 "\"hours\": int, \"co_tags\": [str, ...]}, ...]} covering the full "
                 "syllabus across a standard 14-15 week semester."
@@ -228,7 +231,7 @@ class LabActivityAgent(BaseAgent):
     def run(self, context: AAPContext) -> AAPContext:
         result = self.call_llm(
             system_prompt=self._with_instruction(
-                "You design lab practicals tied to Course Outcomes. If the syllabus "
+                "You design lab practicals tied to Course Outcomes and modules (include integer module_no on each practical). If the syllabus "
                 "has no lab component, return an empty list rather than inventing one. "
                 "Return JSON: {\"practicals\": [{\"title\": string, \"objective\": "
                 "string, \"co_tags\": [str,...], \"week\": int}, ...]}."
