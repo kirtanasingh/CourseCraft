@@ -4,10 +4,13 @@ import json
 import logging
 import os
 import re
+import shutil
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+import numpy as np
 import pymupdf  # PyMuPDF
 import pptx     # python-pptx
 
@@ -17,11 +20,29 @@ from app.agents.base import request_groq_completion, _parse_json_object
 logger = logging.getLogger(__name__)
 
 OCR_DPI = 150
+OCR_RETRY_DPI = 200
+OCR_LOW_CONF_THRESHOLD = 45.0
 MAX_OCR_IMAGE_DIMENSION = 1600
-MAX_OCR_WORKERS = 2
+MAX_OCR_WORKERS = max(1, min(11, (os.cpu_count() or 4) - 1))
 PER_PAGE_OCR_TIMEOUT_SECONDS = 30.0
 OVERALL_EXTRACTION_TIMEOUT_SECONDS = 600.0
-EARLY_MODULE_PREVIEW_PAGES = 8
+EARLY_MODULE_PREVIEW_PAGES = 6
+
+
+def _find_tesseract_binary() -> Optional[str]:
+    env_cmd = os.environ.get("TESSERACT_CMD", "").strip()
+    if env_cmd and os.path.exists(env_cmd):
+        return env_cmd
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    for cand in (
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+    ):
+        if os.path.exists(cand):
+            return cand
+    return None
 
 
 class ExtractionCancelledError(Exception):
@@ -154,16 +175,27 @@ def clean_extracted_text(text: str) -> str:
 
 
 _worker_ocr = None
+_worker_tess_bin: Optional[str] = None
 
 
 def _ocr_worker_init():
-    """Initializes RapidOCR once per worker process with bounded thread count."""
-    global _worker_ocr
+    """Initializes preferred fast OCR engine (Tesseract --oem 1 --psm 6 when available, else RapidOCR) per worker."""
+    global _worker_ocr, _worker_tess_bin
+    os.environ["OMP_THREAD_LIMIT"] = "1"
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     os.environ["MKL_NUM_THREADS"] = "1"
     os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
     os.environ["NUMEXPR_NUM_THREADS"] = "1"
+    _worker_tess_bin = _find_tesseract_binary()
+    if _worker_tess_bin:
+        try:
+            import pytesseract
+            pytesseract.pytesseract.tesseract_cmd = _worker_tess_bin
+            return
+        except Exception as e:
+            logger.warning(f"pytesseract setup failed, falling back to RapidOCR: {e}")
+            _worker_tess_bin = None
     try:
         from rapidocr_onnxruntime import RapidOCR
         _worker_ocr = RapidOCR()
@@ -171,16 +203,71 @@ def _ocr_worker_init():
         logger.error(f"RapidOCR initialization failed in worker: {e}")
 
 
-def _downscale_pil_image_if_huge(im, max_dim: int = MAX_OCR_IMAGE_DIMENSION):
-    """Downscales oversized rendered/embedded images cleanly to keep OCR bounded."""
-    from PIL import Image
+def _crop_grayscale_array(arr: "np.ndarray") -> Tuple["np.ndarray", float, bool]:
+    """Fast blank/uniform check + margin crop + paper-background ratio without PNG encoding."""
+    if arr.size == 0 or float(arr.std()) < 6.0:
+        return arr, 0.0, True
+    if float(np.mean(arr < 200)) < 0.0012:
+        return arr, 1.0, True
+    mask = arr < 245
+    if not mask.any():
+        return arr, 1.0, True
+    ys, xs = np.where(mask)
+    cropped = arr[int(ys.min()) : int(ys.max()) + 1, int(xs.min()) : int(xs.max()) + 1]
+    if max(cropped.shape) > MAX_OCR_IMAGE_DIMENSION:
+        from PIL import Image
+        im = Image.fromarray(cropped)
+        resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
+        im.thumbnail((MAX_OCR_IMAGE_DIMENSION, MAX_OCR_IMAGE_DIMENSION), resample)
+        cropped = np.asarray(im)
+    white_bg_ratio = float(np.mean(cropped > 215))
+    return cropped, white_bg_ratio, False
 
-    if max(im.width, im.height) <= max_dim:
-        return im
-    copy_im = im.copy()
-    resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
-    copy_im.thumbnail((max_dim, max_dim), resample)
-    return copy_im
+
+def _run_ocr_on_array(arr_crop: "np.ndarray") -> Tuple[str, float]:
+    """Runs Tesseract --oem 1 --psm 6 (default fast engine) or RapidOCR fallback on numpy grayscale image."""
+    global _worker_ocr, _worker_tess_bin
+    if _worker_tess_bin is None and _worker_ocr is None:
+        _ocr_worker_init()
+
+    if _worker_tess_bin:
+        import pytesseract
+        from PIL import Image
+
+        pytesseract.pytesseract.tesseract_cmd = _worker_tess_bin
+        im = Image.fromarray(arr_crop)
+        data = pytesseract.image_to_data(im, config="--oem 1 --psm 6", output_type=pytesseract.Output.DICT)
+        confs: List[float] = []
+        lines_map: Dict[Tuple[int, int, int], List[str]] = {}
+        n = len(data.get("text", []))
+        for i in range(n):
+            w = (data["text"][i] or "").strip()
+            if not w:
+                continue
+            try:
+                c = float(data["conf"][i])
+            except Exception:
+                c = -1.0
+            if c >= 0:
+                confs.append(c)
+            key = (int(data["block_num"][i]), int(data["par_num"][i]), int(data["line_num"][i]))
+            lines_map.setdefault(key, []).append(w)
+        text = "\n".join(" ".join(words) for _, words in sorted(lines_map.items()))
+        mean_conf = (sum(confs) / len(confs)) if confs else 0.0
+        return text, mean_conf
+
+    if _worker_ocr is not None:
+        ocr_res, _ = _worker_ocr(arr_crop)
+        if ocr_res:
+            texts: List[str] = []
+            confs_r: List[float] = []
+            for item in ocr_res:
+                if item and len(item) >= 2 and item[1]:
+                    texts.append(str(item[1]))
+                    if len(item) >= 3 and isinstance(item[2], (int, float)):
+                        confs_r.append(float(item[2]) * 100.0)
+            return "\n".join(texts), (sum(confs_r) / len(confs_r)) if confs_r else 65.0
+    return "", 0.0
 
 
 def _page_is_blank_fast(doc: Any, page: Any, raw_text: str) -> bool:
@@ -207,13 +294,13 @@ def _page_is_blank_fast(doc: Any, page: Any, raw_text: str) -> bool:
 
 def _ocr_page_worker_task(task_args: Tuple[str, int, int]) -> Tuple[int, str, float, float]:
     """
-    Renders page at specified DPI (150) grayscale, crops whitespace margins,
-    downscales huge images above MAX_OCR_IMAGE_DIMENSION, and runs RapidOCR.
+    Renders page at 150 DPI grayscale (retrying at 200 DPI only on low-confidence non-photo scans),
+    skips blank and pure-image pages quickly, and runs Tesseract/RapidOCR without PNG encode overhead.
     Returns (page_num, raw_ocr_text, render_time, ocr_time).
     """
     file_path_str, page_num, dpi = task_args
-    global _worker_ocr
-    if _worker_ocr is None:
+    global _worker_ocr, _worker_tess_bin
+    if _worker_tess_bin is None and _worker_ocr is None:
         _ocr_worker_init()
 
     t_render = 0.0
@@ -229,43 +316,43 @@ def _ocr_page_worker_task(task_args: Tuple[str, int, int]) -> Tuple[int, str, fl
             return page_num, "", 0.0, 0.0
 
         t_r_start = time.time()
-        safe_dpi = max(150, min(int(dpi or OCR_DPI), 200))
+        safe_dpi = max(120, min(int(dpi or OCR_DPI), OCR_RETRY_DPI))
         pix = page.get_pixmap(dpi=safe_dpi, colorspace=pymupdf.csGRAY)
+        arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
+        arr_crop, white_bg_ratio, is_blank_img = _crop_grayscale_array(arr)
+        t_render += time.time() - t_r_start
+
+        if is_blank_img:
+            doc.close()
+            return page_num, "", t_render, 0.0
+
+        t_o_start = time.time()
+        text_150, conf_150 = _run_ocr_on_array(arr_crop)
+        t_ocr += time.time() - t_o_start
+        ocr_text = text_150
+
+        # Pure continuous-tone image/diagram check: low bright-paper ratio & sparse text -> skip 200 DPI retry
+        is_pure_image = (white_bg_ratio < 0.35 and len(text_150.strip()) < 25)
+        needs_hi_dpi = (
+            safe_dpi < OCR_RETRY_DPI
+            and not is_pure_image
+            and (conf_150 < OCR_LOW_CONF_THRESHOLD or len(text_150.strip()) < 40)
+            and white_bg_ratio >= 0.40
+        )
+        if needs_hi_dpi:
+            t_r2 = time.time()
+            pix2 = page.get_pixmap(dpi=OCR_RETRY_DPI, colorspace=pymupdf.csGRAY)
+            arr2 = np.frombuffer(pix2.samples, dtype=np.uint8).reshape(pix2.height, pix2.width)
+            arr_crop2, _, is_blank2 = _crop_grayscale_array(arr2)
+            t_render += time.time() - t_r2
+            if not is_blank2:
+                t_o2 = time.time()
+                text_200, conf_200 = _run_ocr_on_array(arr_crop2)
+                t_ocr += time.time() - t_o2
+                if (len(text_200.strip()) * max(1.0, conf_200)) > (len(text_150.strip()) * max(1.0, conf_150)):
+                    ocr_text = text_200
+
         doc.close()
-
-        png_bytes = pix.tobytes("png")
-        try:
-            from PIL import Image, ImageChops
-
-            im = Image.open(io.BytesIO(png_bytes))
-            inv = ImageChops.invert(im)
-            bbox = inv.getbbox()
-            if not bbox:
-                return page_num, "", time.time() - t_r_start, 0.0
-            changed = False
-            if bbox != (0, 0, im.width, im.height):
-                im = im.crop(bbox)
-                changed = True
-            resized = _downscale_pil_image_if_huge(im)
-            if resized is not im:
-                im = resized
-                changed = True
-            if changed:
-                buf = io.BytesIO()
-                im.save(buf, format="PNG")
-                png_bytes = buf.getvalue()
-        except Exception:
-            pass
-
-        t_render = time.time() - t_r_start
-
-        if _worker_ocr is not None:
-            t_o_start = time.time()
-            ocr_res, _ = _worker_ocr(png_bytes)
-            t_ocr = time.time() - t_o_start
-            if ocr_res:
-                lines = [line[1] for line in ocr_res if line and len(line) > 1]
-                ocr_text = "\n".join(lines)
     except Exception as e:
         logger.error(f"Worker OCR error on page {page_num}: {e}")
 
@@ -520,7 +607,8 @@ def extract_pdf_detailed(
 
     timing_stats["text_extraction_seconds"] += time.time() - t_ext_start
 
-    # Pass 2: Parallel bounded OCR only for pages without text layer
+    # Pass 2: Priority-ordered parallel bounded OCR only for pages without text layer.
+    # Contents/Index pages & first ~8 pages run FIRST so modules appear in <15s while remaining pages OCR.
     newly_ocrd = False
     timed_out_partial = False
     timed_out_pages: List[int] = []
@@ -528,29 +616,62 @@ def extract_pdf_detailed(
     overall_timeout_msg: Optional[str] = None
 
     if pages_needing_ocr:
-        max_workers = max(1, min((os.cpu_count() or 4) - 1, MAX_OCR_WORKERS, len(pages_needing_ocr)))
+        toc_hint_pages = [
+            pnum
+            for pnum, raw_val, _, is_blank in pages_raw
+            if not is_blank
+            and isinstance(raw_val, str)
+            and any(kw in raw_val.lower() for kw in ("table of contents", "contents", "index", "syllabus"))
+        ]
+        need_set = set(pages_needing_ocr)
+        priority_head: List[int] = []
+        for p in toc_hint_pages + list(range(1, min(9, total_pages + 1))):
+            if p in need_set and p not in priority_head:
+                priority_head.append(p)
+        ordered_ocr_pages = priority_head + [p for p in pages_needing_ocr if p not in set(priority_head)]
+
+        max_workers = max(1, min((os.cpu_count() or 4) - 1, MAX_OCR_WORKERS, len(ordered_ocr_pages)))
         logger.info(
-            f"Running parallel OCR for {len(pages_needing_ocr)} pages with {max_workers} workers at {OCR_DPI} DPI grayscale..."
+            f"Running parallel OCR for {len(ordered_ocr_pages)} pages with {max_workers} workers (priority={len(priority_head)}) at {OCR_DPI} DPI grayscale..."
         )
 
         completed_ocr = 0
-        total_ocr = len(pages_needing_ocr)
+        total_ocr = len(ordered_ocr_pages)
         t_ocr_batch_start = time.time()
-        pending_iter = iter(pages_needing_ocr)
+        pending_iter = iter(ordered_ocr_pages)
         executor = ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init)
         active: Dict[Any, Tuple[int, float]] = {}
 
-        def _fill_pool(exec_ref: ProcessPoolExecutor) -> None:
+        def _recycle_executor(requeue_pages: List[int]) -> None:
+            nonlocal executor, pending_iter
+            _terminate_executor_workers(executor)
+            try:
+                executor.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
+            remaining = list(pending_iter)
+            pending_iter = iter(requeue_pages + remaining)
+            executor = ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init)
+
+        def _fill_pool() -> None:
+            nonlocal completed_ocr, pages_read_so_far, unreadable_count
             while len(active) < max_workers:
                 try:
                     next_p = next(pending_iter)
                 except StopIteration:
                     break
-                fut = exec_ref.submit(_ocr_page_worker_task, (str(file_path), next_p, OCR_DPI))
-                active[fut] = (next_p, time.time())
+                try:
+                    fut = executor.submit(_ocr_page_worker_task, (str(file_path), next_p, OCR_DPI))
+                    active[fut] = (next_p, time.time())
+                except BrokenProcessPool as bpe:
+                    logger.warning("OCR worker pool broke on submit (%s); recreating pool", bpe)
+                    requeue = [info[0] for info in active.values()]
+                    active.clear()
+                    _recycle_executor([next_p] + requeue)
+                    break
 
         try:
-            _fill_pool(executor)
+            _fill_pool()
             while active:
                 if cancel_check and cancel_check():
                     _terminate_executor_workers(executor)
@@ -574,6 +695,7 @@ def extract_pdf_detailed(
 
                 done, _ = wait(list(active.keys()), timeout=0.5, return_when=FIRST_COMPLETED)
                 now = time.time()
+                pool_broken = False
 
                 for fut in done:
                     p_num, _started_at = active.pop(fut)
@@ -594,11 +716,22 @@ def extract_pdf_detailed(
                         else:
                             unreadable_count += 1
                             page_failure_reasons[p_num] = "OCR produced insufficient text (<30 chars)"
+                    except BrokenProcessPool as exc:
+                        logger.error(f"OCR worker crashed on page {p_num}: {exc}")
+                        cached_ocr_pages[p_num] = ""
+                        unreadable_count += 1
+                        page_failure_reasons[p_num] = f"Worker crashed: {exc}"
+                        pool_broken = True
                     except Exception as exc:
                         logger.error(f"OCR page {p_num} generated exception: {exc}")
                         cached_ocr_pages[p_num] = ""
                         unreadable_count += 1
                         page_failure_reasons[p_num] = f"OCR failed: {exc}"
+
+                if pool_broken:
+                    requeue = [info[0] for info in active.values()]
+                    active.clear()
+                    _recycle_executor(requeue)
 
                 # Check per-page timeouts for still-running futures (allow +15s cold spawn grace on initial worker wave)
                 startup_grace_s = 15.0 if completed_ocr < max_workers else 0.0
@@ -616,21 +749,16 @@ def extract_pdf_detailed(
                         cached_ocr_pages[stuck_p] = ""
                         page_failure_reasons[stuck_p] = f"OCR timed out after {int(page_timeout_s)}s"
                         logger.warning(f"OCR page {stuck_p} exceeded {page_timeout_s}s per-page timeout; skipping.")
-                    # Recycle executor so stuck worker process cannot block CPU
-                    _terminate_executor_workers(executor)
-                    executor.shutdown(wait=False, cancel_futures=True)
                     requeue = [info[0] for info in active.values()]
                     active.clear()
-                    remaining = list(pending_iter)
-                    pending_iter = iter(requeue + remaining)
-                    executor = ProcessPoolExecutor(max_workers=max_workers, initializer=_ocr_worker_init)
+                    _recycle_executor(requeue)
 
                 if done or stuck_futs:
                     elapsed_batch = max(0.01, time.time() - t_ocr_batch_start)
                     avg_time = elapsed_batch / max(1, completed_ocr)
                     rem_sec = int((total_ocr - completed_ocr) * avg_time)
                     extra_mod = None
-                    if not early_modules_sent and len(readable_preview_buf) >= EARLY_MODULE_PREVIEW_PAGES:
+                    if not early_modules_sent and len(readable_preview_buf) >= min(EARLY_MODULE_PREVIEW_PAGES, total_pages):
                         preview_mods = _build_preview_modules(readable_preview_buf, file_type, course_name)
                         if preview_mods:
                             early_modules_sent = True
@@ -644,7 +772,7 @@ def extract_pdf_detailed(
                     if newly_ocrd and completed_ocr % 5 == 0:
                         _save_ocr_cache_snapshot(cache_file, resolved_hash, file_path.name, total_pages, cached_ocr_pages)
 
-                _fill_pool(executor)
+                _fill_pool()
         finally:
             try:
                 _terminate_executor_workers(executor)
@@ -857,13 +985,15 @@ def analyze_document_with_groq(
             "Document extraction failed: No readable text could be extracted from the uploaded file."
         )
 
-    # Slice document into pieces <= 7500 characters
+    # Slice document dynamically (capped at 6 balanced slices <= 14000 chars for fast parallel analysis even on 100p+ PDFs)
+    total_readable_chars = sum(len(p["text"]) for p in readable_pages)
+    slice_budget = max(7500, min(14000, max(1, total_readable_chars // 6)))
     slices = []
     cur_slice = []
     cur_chars = 0
     for p in readable_pages:
         p_len = len(p["text"])
-        if cur_chars + p_len > 7500 and cur_slice:
+        if cur_chars + p_len > slice_budget and cur_slice and len(slices) < 5:
             slices.append(cur_slice)
             cur_slice = [p]
             cur_chars = p_len

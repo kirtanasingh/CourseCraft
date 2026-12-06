@@ -2350,7 +2350,7 @@ export function QuestionPaperScreen() {
                           className="px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer"
                           style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
                         >
-                          Continue with Pages Read
+                          Continue with Pages Read So Far
                         </button>
                       )}
                       <button
@@ -2393,10 +2393,22 @@ export function QuestionPaperScreen() {
                           className="px-4 py-2.5 rounded-xl text-sm font-semibold border flex items-center gap-2 cursor-pointer"
                           style={{ background: T.status.success.bg, color: T.status.success.text, borderColor: T.status.success.border }}
                         >
-                          Continue with Read Pages
+                          Continue with Pages Read So Far
                         </button>
                       )}
                     </div>
+
+                    {!analyzing && fileList.some((f) => f.status === "partial") && (
+                      <div
+                        className="rounded-lg border px-3 py-2 text-xs flex items-center gap-2"
+                        style={{ background: T.status.warning.bg, borderColor: T.status.warning.border, color: T.status.warning.text }}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Partial extraction notice: Modules and question generation are based on the pages read so far; unread/unreadable pages were omitted.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-3">
                       {!analyzing && allFilesAnalyzed && hasDetectedModules && !modulesConfirmed && (

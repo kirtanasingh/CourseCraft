@@ -376,6 +376,10 @@ def continue_partial_analysis_job_endpoint(
         while _t.time() < deadline:
             cur = get_question_paper_job(job_id)
             if cur and cur.analysis_summary and (cur.analysis_summary.get("modules") or []):
+                cur.analysis_summary.setdefault(
+                    "partial_note",
+                    "Continued early using pages read so far; remaining pages were not included.",
+                )
                 return cur.to_dict()
             _t.sleep(0.2)
     cur = get_question_paper_job(job_id)
