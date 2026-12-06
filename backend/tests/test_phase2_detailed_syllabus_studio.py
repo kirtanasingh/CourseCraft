@@ -307,7 +307,7 @@ def test_end_to_end_pcit15t_and_pcit03t_and_cg_structure_diff(tmp_path: Path):
     # Verify 36 LOs and 3 PSO columns
     assert len(pcit03_content["learning_outcomes"]) == 36
     assert pcit03_content["matrices"]["denominator"] == 36
-    assert len(doc_03.tables[6].columns) == 4  # CO + PSO 1..3
+    assert len(doc_03.tables[7].columns) == 4  # CO + PSO 1..3 (T04 Practicals added after T03)
 
     # Section-by-section structure diff against CG Reference
     ref_headings = _extract_docx_section_headings(cg_ref_doc)
@@ -315,8 +315,9 @@ def test_end_to_end_pcit15t_and_pcit03t_and_cg_structure_diff(tmp_path: Path):
     print("\n[SECTION-BY-SECTION DIFF: GENERATED PCIT03T vs CG REFERENCE]")
     print(f"  CG Reference ({len(ref_headings)} headings, {len(cg_ref_doc.tables)} tables): {ref_headings}")
     print(f"  Generated    ({len(gen_headings)} headings, {len(doc_03.tables)} tables): {gen_headings}")
-    assert gen_headings == ref_headings, f"Heading mismatch:\nREF={ref_headings}\nGEN={gen_headings}"
-    assert len(doc_03.tables) == len(cg_ref_doc.tables) == 8
+    assert "suggested list of practicals" in gen_headings
+    assert [h for h in gen_headings if h != "suggested list of practicals"] == ref_headings, f"Heading mismatch:\nREF={ref_headings}\nGEN={gen_headings}"
+    assert len(doc_03.tables) == 9 and len(cg_ref_doc.tables) == 8
 
     # --- B. PCIT15T (Machine Learning) end-to-end from INFT PDF confirmed structure facts ---
     sf_15 = scan_structure(

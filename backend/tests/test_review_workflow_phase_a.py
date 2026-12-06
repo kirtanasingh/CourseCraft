@@ -195,11 +195,15 @@ def test_phase_a_access_control_403_and_404():
                 bad_call()
             assert exc.value.status_code == 403
 
-        # Nonexistent submission -> 404
+        # Nonexistent submission -> 404 (using authorized actor roles matching 403-before-404 security check)
         missing_id = uuid.uuid4()
-        for fn in (assert_faculty_submission_access, assert_mentor_submission_access, assert_submission_participant_access):
+        for fn, actor in (
+            (assert_faculty_submission_access, fac1),
+            (assert_mentor_submission_access, m1),
+            (assert_submission_participant_access, fac1),
+        ):
             with pytest.raises(HTTPException) as exc404:
-                fn(db, missing_id, fac1)
+                fn(db, missing_id, actor)
             assert exc404.value.status_code == 404
     finally:
         db.rollback()

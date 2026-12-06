@@ -33,7 +33,7 @@ def _test_internal_error_route():
     raise RuntimeError("Simulated unexpected backend crash")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def test_env():
     db = SessionLocal()
     client = TestClient(app, raise_server_exceptions=False)

@@ -239,7 +239,7 @@ def test_run_pipeline_pcit15t_with_approved_ds_and_stubbed_llm():
         )
 
         with patch.object(BaseAgent, "call_llm", _recording_llm), patch.object(
-            BaseAgent, "call_search", lambda self, q, max_results=6: [{"title": q, "url": "https://example.org", "content": "stub"}]
+            BaseAgent, "call_search", lambda self, q, max_results=6, **kwargs: [{"title": q, "url": "https://example.org", "content": "stub"}]
         ):
             ctx, err = run_pipeline(db, job_id, meta)
 

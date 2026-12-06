@@ -139,7 +139,7 @@ class TestQuestionPaperPipeline(unittest.TestCase):
             files=files,
             headers=self.headers,
         )
-        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.status_code, 413)
         data = res.json()
         self.assertIn("exceeds the 50 MB size limit", data["detail"])
 

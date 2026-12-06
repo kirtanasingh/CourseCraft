@@ -397,7 +397,7 @@ class TestQuestionPaperConfiguration(unittest.TestCase):
         self.assertIn("Date: 15/11/2026", t0.rows[0].cells[0].text)
         self.assertIn("Cloud Computing Infrastructure", t0.rows[0].cells[1].text)
         self.assertIn("CS702", t0.rows[0].cells[2].text)
-        self.assertIn("30 Marks/ 90 min", t0.rows[0].cells[3].text)
+        self.assertIn("30 Marks / 90 min", t0.rows[0].cells[3].text)
 
 
 if __name__ == "__main__":

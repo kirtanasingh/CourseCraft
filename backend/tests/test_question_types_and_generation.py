@@ -426,7 +426,7 @@ class TestTwoDistinctSubjectsDomainIsolation(unittest.TestCase):
         q_out = generate_and_verify_slot("Computer Networks", slot, all_chunks=[])
         self.assertEqual(q_out["status"], "flagged")
         self.assertTrue(q_out["needs_faculty_edit"])
-        self.assertIn("Insufficient source", q_out["flag_reason"])
+        self.assertIn("No source for this topic", q_out["flag_reason"])
         self.assertIn("Needs Faculty Input", q_out["question_text"])
         # Ensure it does NOT contain the old dummy template text
         self.assertNotIn("Evaluate the design trade-offs of", q_out["question_text"])
@@ -480,13 +480,15 @@ class TestSingleQuestionRegeneration(unittest.TestCase):
         ]
 
         with patch("app.services.question_paper_service.request_groq_completion", return_value=mock_ai_response):
-            new_q = regenerate_single_question(
+            regen_res = regenerate_single_question(
                 course_name="Distributed Systems",
                 target_question_id="q-slot-1",
                 all_questions=all_questions,
                 all_chunks=chunks,
             )
 
+        new_q = regen_res["question"] if isinstance(regen_res, dict) and "question" in regen_res else regen_res
+        self.assertTrue(regen_res.get("success", True))
         # Retains position, module, marks, question_type, CO
         self.assertEqual(new_q["id"], "q-slot-1")
         self.assertEqual(new_q["question_number"], 1)

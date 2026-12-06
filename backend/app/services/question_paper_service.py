@@ -369,6 +369,34 @@ UNIVERSAL_QUESTION_TEMPLATES = [
         "Remember", "definitional",
         "Define {subtopic} and state the key assumptions and foundational rules governing its use in {course_name}."
     ),
+    (
+        "Analyze", "architectural_trace",
+        "Trace the end-to-end execution workflow of {subtopic}, highlighting bottlenecks and intermediate data transformations."
+    ),
+    (
+        "Evaluate", "tradeoff_judgment",
+        "Justify when {subtopic} should be preferred over competing paradigms for enterprise workloads in {course_name}."
+    ),
+    (
+        "Create", "system_synthesis",
+        "Design an integrated architectural blueprint employing {subtopic} to handle scalability and fault tolerance requirements."
+    ),
+    (
+        "Apply", "problem_solving",
+        "Illustrate step by step how parameters of {subtopic} are configured and tuned to avoid edge-case failures."
+    ),
+    (
+        "Understand", "conceptual_synthesis",
+        "Summarize the structural taxonomy of {subtopic}, clarifying how sub-components interact during operation."
+    ),
+    (
+        "Analyze", "diagnostic_reasoning",
+        "Diagnose common failure modes associated with {subtopic} in {course_name} and recommend targeted remediation strategies."
+    ),
+    (
+        "Evaluate", "benchmark_assessment",
+        "Assess performance metrics and validation criteria used to benchmark implementations of {subtopic} in {course_name}."
+    ),
 ]
 
 FALLBACK_TEMPLATES_POOL = UNIVERSAL_QUESTION_TEMPLATES
