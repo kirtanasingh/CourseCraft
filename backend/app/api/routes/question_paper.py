@@ -22,25 +22,14 @@ from app.models.aap_section import AAPSection
 from app.models.user import User
 from app.services.assembly_service import build_context_from_db
 from app.services.export_service import (
-    build_paper_and_audit_zip_bytes,
-    generate_audit_docx,
-    generate_audit_docx_bytes,
     generate_question_paper_docx,
     generate_question_paper_docx_bytes,
     generate_model_answers_docx,
-    generate_paper_and_audit_bundle_zip,
 )
 from app.services.paper_audit_builder import (
     build_autofill_details_for_course,
-    build_live_audit_for_paper,
     build_paper_payload_from_db,
     check_notes_course_mismatch,
-    get_studio_bundle_filenames,
-)
-from app.services.paper_bundle_job_service import (
-    get_paper_bundle_job,
-    get_paper_bundle_zip_bytes,
-    start_paper_audit_bundle_job,
 )
 from app.services.question_paper_naming import (
     clean_course_code,
@@ -51,7 +40,6 @@ from app.services.question_paper_naming import (
 )
 from app.services.question_paper_service import (
     generate_questions_for_paper,
-    prepare_audit_feed_from_paper,
     regenerate_single_question,
     undo_single_question,
     validate_paper_structure,
@@ -209,7 +197,7 @@ def _create_new_paper_version(db: Session, paper: QuestionPaper, user: User) -> 
         structure_settings=copy.deepcopy(paper.structure_settings or {}),
         questions=copy.deepcopy(paper.questions or []),
         source_files=copy.deepcopy(paper.source_files or []),
-        audit_data=copy.deepcopy(paper.audit_data or {}),
+        audit_data={},
     )
     db.add(new_paper)
     db.commit()
@@ -996,7 +984,6 @@ def get_or_create_paper(
             "source_files": paper.source_files or [],
             "structure_settings": paper.structure_settings or {},
             "questions": paper.questions or [],
-            "audit_data": paper.audit_data or {},
             "created_at": paper.created_at.isoformat() if paper.created_at else None,
             "updated_at": paper.updated_at.isoformat() if paper.updated_at else None,
         }
@@ -1039,7 +1026,6 @@ def get_or_create_paper(
         "status": "draft",
         "structure_settings": default_structure,
         "questions": [],
-        "audit_data": {},
     }
 
 
@@ -1677,68 +1663,51 @@ def finalize_question_paper(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Finalizes question paper and computes live Audit document data from current saved paper."""
+    """Finalizes question paper without generating, attaching, or syncing Question Paper Audit data."""
     paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id)
 
     if not paper or not paper.questions:
         raise HTTPException(status_code=400, detail="Generate questions before finalizing paper")
 
-    audit_data = build_live_audit_for_paper(db, paper, course)
-
     paper.status = "finalized"
-    paper.audit_data = audit_data
+    paper.audit_data = {}
     db.commit()
 
-    # Keep cached Review Hub Audit/QP sections synchronized with the finalized paper without heavy context rebuild
+    # Keep Review Hub Question Paper section aligned cleanly (never touch Question Paper Audit)
     from app.models.aap_section import AAPSection
-    from app.services.document_prefill_service import prefill_audit_sections
 
-    audit_secs = (
+    qp_secs = (
         db.query(AAPSection)
         .filter(
             AAPSection.course_id == course.id,
-            AAPSection.document_type.in_(("audit", "question_paper", "aap")),
+            AAPSection.document_type == "question_paper",
         )
         .all()
     )
-    if any(s.document_type in ("audit", "question_paper") for s in audit_secs):
-        aap_by_key = {s.section_key: s.content for s in audit_secs if (s.document_type or "aap") == "aap"}
-        mods = (aap_by_key.get("modules") or []) if isinstance(aap_by_key.get("modules"), list) else []
-        cos = (aap_by_key.get("course_outcomes") or []) if isinstance(aap_by_key.get("course_outcomes"), list) else []
-        light_ctx = {"modules": mods, "course_outcomes": cos}
-        fresh_audit = prefill_audit_sections(course, light_ctx, paper=paper, db=db)
+    if qp_secs:
         p_details = (paper.structure_settings or {}).get("paper_details") or {}
-        for sec in audit_secs:
-            if sec.document_type == "audit" and sec.section_key in fresh_audit:
-                sec.content = fresh_audit[sec.section_key]
-            elif sec.document_type == "question_paper":
-                if sec.section_key == "questions" and paper.questions:
-                    sec.content = paper.questions
-                elif sec.section_key == "blueprint" and isinstance(sec.content, dict):
-                    bp = dict(sec.content)
-                    bp["target_marks"] = paper.total_marks or bp.get("target_marks") or 20
-                    sec.content = bp
-                elif sec.section_key == "header_details" and isinstance(sec.content, dict):
-                    hd = dict(sec.content)
-                    hd["max_marks"] = paper.total_marks or hd.get("max_marks") or 20
-                    if p_details.get("exam_name") or paper.exam_type:
-                        hd["exam_name"] = p_details.get("exam_name") or paper.exam_type
-                    if p_details.get("duration") or paper.duration:
-                        hd["duration"] = p_details.get("duration") or paper.duration
-                    sec.content = hd
+        for sec in qp_secs:
+            if sec.section_key == "questions" and paper.questions:
+                sec.content = paper.questions
+            elif sec.section_key == "blueprint" and isinstance(sec.content, dict):
+                bp = dict(sec.content)
+                bp["target_marks"] = paper.total_marks or bp.get("target_marks") or 20
+                sec.content = bp
+            elif sec.section_key == "header_details" and isinstance(sec.content, dict):
+                hd = dict(sec.content)
+                hd["max_marks"] = paper.total_marks or hd.get("max_marks") or 20
+                if p_details.get("exam_name") or paper.exam_type:
+                    hd["exam_name"] = p_details.get("exam_name") or paper.exam_type
+                if p_details.get("duration") or paper.duration:
+                    hd["duration"] = p_details.get("duration") or paper.duration
+                sec.content = hd
         db.commit()
 
     return {
         "status": "finalized",
         "paper_id": str(paper.id),
         "version": paper.version,
-        "audit_data_fed": True,
-        "audit_summary": {
-            "total_questions": len(paper.questions),
-            "modules_covered": len(audit_data.get("module_weights", [])),
-            "compliance_checked": len(audit_data.get("compliance_remarks", [])),
-            "findings_count": len(audit_data.get("audit_findings", [])),
-        },
+        "total_questions": len(paper.questions),
     }
 
 
@@ -1790,10 +1759,14 @@ def _serve_live_paper_docx(
     }
 
     docx_bytes = generate_question_paper_docx_bytes(paper_dict)
-    filenames = get_studio_bundle_filenames(course, paper) if (paper and course) else {
-        "paper_filename": "Question_Paper.docx"
-    }
-    filename = filenames["paper_filename"]
+    try:
+        filename = get_question_paper_filename(
+            paper_dict.get("course_code") or (course.course_code if course else None),
+            paper_dict.get("exam_type") or (paper.exam_type if paper else None),
+            getattr(paper, "version", None) if paper else None,
+        )
+    except ValueError:
+        filename = "Question_Paper.docx"
 
     if paper:
         paper.status = "Exported"
@@ -1814,60 +1787,6 @@ def _serve_live_paper_docx(
     )
 
 
-def _serve_live_paper_audit_docx(
-    db: Session,
-    paper: QuestionPaper,
-    course: Course,
-    user: User,
-) -> StreamingResponse:
-    """Computes live audit from current paper state in memory and streams with short safe filename."""
-    if not paper or not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Cannot generate audit: question paper has no questions.")
-
-    audit_data = build_live_audit_for_paper(db, paper, course)
-    filenames = get_studio_bundle_filenames(course, paper)
-    audit_bytes = generate_audit_docx_bytes(audit_data)
-
-    log_activity_event(
-        db=db,
-        user_id=user.id,
-        event_type="download",
-        course_id=course.id,
-        metadata={"description": f"Downloaded Question Paper Audit {filenames['audit_filename']}"},
-    )
-    return StreamingResponse(
-        io.BytesIO(audit_bytes),
-        media_type=_DOCX_MEDIA_TYPE,
-        headers={"Content-Disposition": f'attachment; filename="{filenames["audit_filename"]}"'},
-    )
-
-
-async def _serve_live_paper_bundle_zip(
-    db: Session,
-    paper: QuestionPaper,
-    course: Course,
-) -> StreamingResponse:
-    """Builds Paper + Audit ZIP completely in memory with short safe filenames and streams it."""
-    if not paper or not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Generate or add questions before exporting Paper + Audit bundle.")
-    filenames = get_studio_bundle_filenames(course, paper)
-    paper_payload = build_paper_payload_from_db(db, course, paper)
-    audit_payload = build_live_audit_for_paper(db, paper, course)
-
-    zip_bytes = await run_in_threadpool(
-        build_paper_and_audit_zip_bytes,
-        paper_payload,
-        audit_payload,
-        filenames["paper_filename"],
-        filenames["audit_filename"],
-    )
-    return StreamingResponse(
-        io.BytesIO(zip_bytes),
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filenames["zip_filename"]}"'},
-    )
-
-
 @router.get("/{course_id}/download")
 def download_question_paper_docx(
     course_id: uuid.UUID,
@@ -1880,52 +1799,6 @@ def download_question_paper_docx(
     """Exports question paper in exact VIT format (.docx). Blocks download if flagged questions exist unless allow_blanks=True."""
     paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
     return _serve_live_paper_docx(db, paper, course, user, allow_blanks=allow_blanks)
-
-
-@router.get("/{course_id}/download-audit")
-def download_course_paper_audit_docx(
-    course_id: uuid.UUID,
-    paper_id: Optional[uuid.UUID] = Query(None),
-    exam_type: Optional[str] = Query(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Exports live Question Paper Audit DOCX built directly from the current saved paper."""
-    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
-    return _serve_live_paper_audit_docx(db, paper, course, user)
-
-
-@router.post("/{course_id}/download-bundle-job")
-def start_course_paper_bundle_job(
-    course_id: uuid.UUID,
-    paper_id: Optional[uuid.UUID] = Query(None),
-    exam_type: Optional[str] = Query(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Starts async Paper + Audit ZIP generation job for Studio."""
-    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
-    if not paper or not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Generate or add questions before exporting Paper + Audit bundle.")
-    job = start_paper_audit_bundle_job(
-        paper_id=str(paper.id),
-        course_id=str(course.id),
-        user_id=str(user.id),
-    )
-    return job.to_dict()
-
-
-@router.get("/{course_id}/download-bundle")
-async def download_course_paper_bundle_sync(
-    course_id: uuid.UUID,
-    paper_id: Optional[uuid.UUID] = Query(None),
-    exam_type: Optional[str] = Query(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Direct Studio ZIP download containing <CourseCode>_<Exam>_Paper.docx and _Audit.docx."""
-    paper, course = _resolve_paper(db, course_id, user, paper_id=paper_id, exam_type=exam_type)
-    return await _serve_live_paper_bundle_zip(db, paper, course)
 
 
 # ===========================================================================
@@ -2007,44 +1880,6 @@ def list_question_papers(
     return out
 
 
-@router.get("/export-jobs/{job_id}")
-@papers_router.get("/export-jobs/{job_id}")
-def get_paper_bundle_export_job_status(
-    job_id: str,
-    user: User = Depends(get_current_user),
-):
-    """Polls async Paper + Audit ZIP export job status."""
-    job = get_paper_bundle_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Export job not found")
-    if str(job.user_id) != str(user.id):
-        raise HTTPException(status_code=403, detail="Access denied for export job")
-    return job.to_dict()
-
-
-@router.get("/export-jobs/{job_id}/download")
-@papers_router.get("/export-jobs/{job_id}/download")
-def download_paper_bundle_export_job_zip(
-    job_id: str,
-    user: User = Depends(get_current_user),
-):
-    """Streams the completed in-memory Paper + Audit ZIP artifact produced by an async export job."""
-    job = get_paper_bundle_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Export job not found")
-    if str(job.user_id) != str(user.id):
-        raise HTTPException(status_code=403, detail="Access denied for export job")
-    zip_bytes = get_paper_bundle_zip_bytes(job_id)
-    if job.status != "complete" or not zip_bytes:
-        raise HTTPException(status_code=409, detail=f"Export job is not ready yet (status: {job.status})")
-    fname = job.zip_filename or "Paper_Audit_Bundle.zip"
-    return StreamingResponse(
-        io.BytesIO(zip_bytes),
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
-    )
-
-
 @papers_router.get("/{paper_id}")
 @router.get("/library/{paper_id}")
 def get_question_paper_by_id(
@@ -2072,7 +1907,6 @@ def get_question_paper_by_id(
         "structure_settings": paper.structure_settings or {},
         "questions": paper.questions or [],
         "source_files": paper.source_files or [],
-        "audit_data": paper.audit_data or {},
         "created_at": paper.created_at.isoformat() if paper.created_at else None,
         "updated_at": paper.updated_at.isoformat() if paper.updated_at else None,
     }
@@ -2153,7 +1987,7 @@ def duplicate_question_paper_endpoint(
         structure_settings=copy.deepcopy(paper.structure_settings or {}),
         questions=copy.deepcopy(paper.questions or []),
         source_files=copy.deepcopy(paper.source_files or []),
-        audit_data=copy.deepcopy(paper.audit_data or {}),
+        audit_data={},
     )
     db.add(new_paper)
     db.commit()
@@ -2193,58 +2027,6 @@ def download_specific_paper_docx(
     paper = _assert_paper_owner(db, paper_id, user)
     course = db.get(Course, paper.course_id)
     return _serve_live_paper_docx(db, paper, course, user, allow_blanks=allow_blanks)
-
-
-@papers_router.get("/{paper_id}/download-audit")
-@router.get("/library/{paper_id}/download-audit")
-def download_specific_paper_audit_docx(
-    paper_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Downloads a live Question Paper Audit DOCX built directly from the specified paper's current saved state."""
-    paper = _assert_paper_owner(db, paper_id, user)
-    course = db.get(Course, paper.course_id)
-    if not course:
-        raise HTTPException(status_code=404, detail="Associated course not found")
-    return _serve_live_paper_audit_docx(db, paper, course, user)
-
-
-@papers_router.post("/{paper_id}/download-bundle-job")
-@router.post("/library/{paper_id}/download-bundle-job")
-def start_specific_paper_bundle_job(
-    paper_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Starts async Paper + Audit ZIP generation job for a specific saved paper."""
-    paper = _assert_paper_owner(db, paper_id, user)
-    course = db.get(Course, paper.course_id)
-    if not course:
-        raise HTTPException(status_code=404, detail="Associated course not found")
-    if not (paper.questions or []):
-        raise HTTPException(status_code=400, detail="Paper has no saved questions yet.")
-    job = start_paper_audit_bundle_job(
-        paper_id=str(paper.id),
-        course_id=str(course.id),
-        user_id=str(user.id),
-    )
-    return job.to_dict()
-
-
-@papers_router.get("/{paper_id}/download-bundle")
-@router.get("/library/{paper_id}/download-bundle")
-async def download_specific_paper_bundle_zip(
-    paper_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Streams a single in-memory ZIP containing both the customized Question Paper and its live Audit DOCX."""
-    paper = _assert_paper_owner(db, paper_id, user)
-    course = db.get(Course, paper.course_id)
-    if not course:
-        raise HTTPException(status_code=404, detail="Associated course not found")
-    return await _serve_live_paper_bundle_zip(db, paper, course)
 
 
 @papers_router.get("/{paper_id}/download-model-answers")

@@ -1247,11 +1247,6 @@ export const questionPaperApi = {
       body: JSON.stringify(payload),
     }),
 
-  finalize: (courseId: string) =>
-    authorizedRequest<any>(`/api/question-paper/${encodeURIComponent(courseId)}/finalize`, {
-      method: "POST",
-    }),
-
   async _downloadWithAuth(url: string, fallbackName: string): Promise<void> {
     const token = localStorage.getItem("coursecraft_token");
     const response = await fetchWithResilience(
@@ -1340,31 +1335,10 @@ export const questionPaperApi = {
     );
   },
 
-  async downloadAuditDocx(courseId: string, paperId?: string, examType?: string): Promise<void> {
-    if (paperId) {
-      await this.downloadSpecificAuditDocx(paperId);
-      return;
-    }
-    const params = new URLSearchParams();
-    if (examType) params.set("exam_type", examType);
-    const qs = params.toString() ? `?${params.toString()}` : "";
-    await this._downloadWithAuth(
-      `${API_BASE_URL}/api/question-paper/${encodeURIComponent(courseId)}/download-audit${qs}`,
-      "Question_Paper_Audit.docx"
-    );
-  },
-
   async downloadSpecificPaperDocx(paperId: string, allowBlanks: boolean = false): Promise<void> {
     await this._downloadWithAuth(
       `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-docx?allow_blanks=${allowBlanks ? "true" : "false"}`,
       "Question_Paper.docx"
-    );
-  },
-
-  async downloadSpecificAuditDocx(paperId: string): Promise<void> {
-    await this._downloadWithAuth(
-      `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-audit`,
-      "Question_Paper_Audit.docx"
     );
   },
 
@@ -1373,51 +1347,6 @@ export const questionPaperApi = {
       `${API_BASE_URL}/api/question-papers/${encodeURIComponent(paperId)}/download-model-answers`,
       "Model_Answers.docx"
     );
-  },
-
-  startPaperAuditBundleJob: (courseId: string, paperId?: string, examType?: string) => {
-    if (paperId) {
-      return authorizedRequest<any>(
-        `/api/question-papers/${encodeURIComponent(paperId)}/download-bundle-job`,
-        { method: "POST" }
-      );
-    }
-    const qs = examType ? `?exam_type=${encodeURIComponent(examType)}` : "";
-    return authorizedRequest<any>(
-      `/api/question-paper/${encodeURIComponent(courseId)}/download-bundle-job${qs}`,
-      { method: "POST" }
-    );
-  },
-
-  getPaperAuditBundleJob: (jobId: string) =>
-    authorizedRequest<any>(`/api/question-paper/export-jobs/${encodeURIComponent(jobId)}`, { method: "GET" }),
-
-  async downloadPaperAndAuditZip(opts: {
-    courseId: string;
-    paperId?: string;
-    examType?: string;
-    onProgress?: (status: { message?: string; progress?: number }) => void;
-  }): Promise<any> {
-    const startRes = await this.startPaperAuditBundleJob(opts.courseId, opts.paperId, opts.examType);
-    const jobId = startRes.job_id;
-    opts.onProgress?.({ message: startRes.message, progress: startRes.progress });
-
-    for (let attempt = 0; attempt < 90; attempt += 1) {
-      await new Promise((r) => setTimeout(r, 350));
-      const job = await this.getPaperAuditBundleJob(jobId);
-      opts.onProgress?.({ message: job.message, progress: job.progress });
-      if (job.status === "complete") {
-        await this._downloadWithAuth(
-          `${API_BASE_URL}/api/question-paper/export-jobs/${encodeURIComponent(jobId)}/download`,
-          job.zip_filename || "Paper_and_Audit.zip"
-        );
-        return job;
-      }
-      if (job.status === "failed") {
-        throw new Error(job.error || job.message || "Failed to generate Paper + Audit ZIP bundle");
-      }
-    }
-    throw new Error("Timed out waiting for Paper + Audit ZIP generation");
   },
 };
 

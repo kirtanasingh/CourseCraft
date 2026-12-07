@@ -1101,7 +1101,17 @@ def _compute_prefill_data_for_doc(
                 "future_courses": context.get("future_courses") or [],
                 "real_life_scenarios": scenarios,
             },
-            "lesson_plan": context.get("lesson_plan", []),
+            "lesson_plan": [
+                r
+                for r in (
+                    context.get("lesson_plan")
+                    or []
+                )
+                if isinstance(r, dict)
+                and not r.get("is_lab")
+                and not re.match(r"^(?:lab|practical|experiment)\b", str(r.get("lec") or "").strip().lower())
+                and not re.match(r"^(?:lab|practical)\s*(?:\d+|session|manual)\s*:", str(r.get("topic") or "").strip().lower())
+            ],
             "evaluation_scheme": eval_scheme,
             "mapping_matrix": matrix,
             "section_4_resources": {
@@ -1230,6 +1240,17 @@ def _refresh_stale_doc_sections_if_needed(
         if cf and not getattr(cf, "faculty_override", False) and isinstance(cf.content, dict):
             if not (cf.content.get("prerequisites") or []):
                 recompute_keys.add("course_foundations")
+        lp = existing_dict.get("lesson_plan")
+        if lp and not getattr(lp, "faculty_override", False) and isinstance(lp.content, list):
+            if any(
+                isinstance(r, dict)
+                and (
+                    r.get("is_lab")
+                    or re.match(r"^(?:lab|practical|experiment)\b", str(r.get("lec") or "").strip().lower())
+                )
+                for r in lp.content
+            ):
+                recompute_keys.add("lesson_plan")
 
     if not recompute_keys:
         return False

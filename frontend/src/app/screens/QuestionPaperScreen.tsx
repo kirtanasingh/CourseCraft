@@ -225,8 +225,6 @@ export function QuestionPaperScreen() {
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
   const [savedPapers, setSavedPapers] = useState<any[]>([]);
   const [loadingPapers, setLoadingPapers] = useState(false);
-  const [bundleExportTarget, setBundleExportTarget] = useState<string | null>(null);
-  const [auditExportTarget, setAuditExportTarget] = useState<string | null>(null);
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [paperStatus, setPaperStatus] = useState<string>("draft");
   const [generating, setGenerating] = useState(false);
@@ -1655,55 +1653,6 @@ export function QuestionPaperScreen() {
     }
   };
 
-  const handleFinalize = async () => {
-    if (!selectedCourseId) return;
-    try {
-      const res = await questionPaperApi.finalize(activePaperId || selectedCourseId);
-      setPaperStatus("finalized");
-      void loadSavedPapersList();
-      toast.success("Question paper finalized and audit fed!", {
-        description: `${res.audit_summary.total_questions} questions aligned to audit checklist.`,
-      });
-    } catch (err: any) {
-      toast.error("Finalize failed", { description: err.message });
-    }
-  };
-
-  const handleDownloadAudit = async (paperId?: string) => {
-    if (!selectedCourseId) return;
-    const targetKey = paperId || "active";
-    setAuditExportTarget(targetKey);
-    try {
-      await questionPaperApi.downloadAuditDocx(selectedCourseId, paperId, paperDetails.exam_type);
-      toast.success("Live Question Paper Audit DOCX downloaded");
-    } catch (err: any) {
-      toast.error("Audit download failed", { description: err.message });
-    } finally {
-      setAuditExportTarget(null);
-    }
-  };
-
-  const handleDownloadPaperAndAudit = async (paperId?: string) => {
-    if (!selectedCourseId) return;
-    const targetKey = paperId || "active";
-    setBundleExportTarget(targetKey);
-    try {
-      const job = await questionPaperApi.downloadPaperAndAuditZip({
-        courseId: selectedCourseId,
-        paperId,
-        examType: paperDetails.exam_type,
-      });
-      toast.success("Paper + Audit ZIP downloaded", {
-        description: `${job.paper_filename} + ${job.audit_filename}`,
-      });
-      void loadSavedPapersList();
-    } catch (err: any) {
-      toast.error("Paper + Audit download failed", { description: err.message });
-    } finally {
-      setBundleExportTarget(null);
-    }
-  };
-
   const handleDownload = async (paperId?: string) => {
     if (!selectedCourseId) return;
     if (paperId) {
@@ -1932,7 +1881,7 @@ export function QuestionPaperScreen() {
                 <h1 className="text-2xl font-bold tracking-tight" style={{ color: T.text }}>Question Paper Studio</h1>
               </div>
               <p className="text-sm mt-1" style={{ color: T.textSecondary }}>
-                Grounded VIT-format examination question paper generator with reference material indexing and audit alignment.
+                Grounded VIT-format examination question paper generator with course material indexing.
               </p>
             </div>
 
@@ -2030,12 +1979,8 @@ export function QuestionPaperScreen() {
             papers={savedPapers}
             loading={loadingPapers}
             activePaperId={activePaperId}
-            bundleExportTarget={bundleExportTarget}
-            auditExportTarget={auditExportTarget}
             onOpen={(id) => void handleOpenSavedPaper(id)}
             onDownloadPaper={(id) => void handleDownload(id)}
-            onDownloadAudit={(id) => void handleDownloadAudit(id)}
-            onDownloadPaperAndAudit={(id) => void handleDownloadPaperAndAudit(id)}
             onDuplicate={(id) => void handleDuplicatePaper(id)}
             onDelete={(id) => handleDeletePaper(id)}
           />
@@ -3542,35 +3487,6 @@ export function QuestionPaperScreen() {
                   <button
                     onClick={() => void handleDownload()}
                     disabled={questions.length === 0}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 shadow-sm transition-opacity"
-                    style={{
-                      background: questions.length === 0 ? T.surfaceSunken : T.surfaceRaised,
-                      color: questions.length === 0 ? T.textMuted : T.text,
-                      borderColor: T.border,
-                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    <Download className="w-3.5 h-3.5" /> Download paper
-                  </button>
-
-                  <button
-                    onClick={() => void handleDownloadAudit(activePaperId || undefined)}
-                    disabled={questions.length === 0 || auditExportTarget !== null}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 shadow-sm transition-opacity"
-                    style={{
-                      background: questions.length === 0 ? T.surfaceSunken : T.surfaceRaised,
-                      color: questions.length === 0 ? T.textMuted : T.text,
-                      borderColor: T.border,
-                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    {auditExportTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCheck className="w-3.5 h-3.5" />}
-                    Download Audit
-                  </button>
-
-                  <button
-                    onClick={() => void handleDownloadPaperAndAudit(activePaperId || undefined)}
-                    disabled={questions.length === 0 || bundleExportTarget !== null}
                     className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-opacity"
                     style={{
                       background: questions.length === 0 ? T.surfaceSunken : T.accent,
@@ -3578,21 +3494,7 @@ export function QuestionPaperScreen() {
                       cursor: questions.length === 0 ? "not-allowed" : "pointer",
                     }}
                   >
-                    {bundleExportTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                    Download Paper + Audit
-                  </button>
-
-                  <button
-                    onClick={handleFinalize}
-                    disabled={questions.length === 0}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-opacity"
-                    style={{
-                      background: questions.length === 0 ? T.surfaceSunken : "#047857",
-                      color: questions.length === 0 ? T.textMuted : "#FFFFFF",
-                      cursor: questions.length === 0 ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    <CheckSquare className="w-3.5 h-3.5" /> Finalize to Audit
+                    <Download className="w-3.5 h-3.5" /> Download paper
                   </button>
                 </div>
               </div>

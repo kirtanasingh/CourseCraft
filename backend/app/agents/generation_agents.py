@@ -152,7 +152,7 @@ class LessonPlannerAgent(BaseAgent):
     def run(self, context: AAPContext) -> AAPContext:
         result = self.call_llm(
             system_prompt=self._with_instruction(
-                "You build a week-by-week lesson plan tagged to Course Outcomes. "
+                "You build a theory-only week-by-week lesson plan (NO laboratory sessions or practicals) tagged to Course Outcomes. "
                 "Each week's topic MUST be a descriptive multi-topic phrase combining 2-4 related syllabus topics "
                 "(never bare single acronyms like CYK, RNN, or LSTM), cover every module topic at least once, "
                 "and never repeat a topic across weeks unless marked (contd.). "
@@ -231,10 +231,12 @@ class LabActivityAgent(BaseAgent):
     def run(self, context: AAPContext) -> AAPContext:
         result = self.call_llm(
             system_prompt=self._with_instruction(
-                "You design lab practicals tied to Course Outcomes and modules (include integer module_no on each practical). If the syllabus "
+                "You design exclusively PBL (Problem-Based Learning) lab practicals tied to Course Outcomes and modules "
+                "(include integer module_no on each practical). Every experiment MUST follow a problem-based approach where "
+                "students solve a defined real-world or subject-specific problem (never use non-PBL activity types). If the syllabus "
                 "has no lab component, return an empty list rather than inventing one. "
                 "Return JSON: {\"practicals\": [{\"title\": string, \"objective\": "
-                "string, \"co_tags\": [str,...], \"week\": int}, ...]}."
+                "string, \"pbl\": \"Yes\", \"co_tags\": [str,...], \"week\": int}, ...]}."
             ),
             user_prompt=json.dumps(
                 {

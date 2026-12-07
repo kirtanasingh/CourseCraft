@@ -5,6 +5,7 @@ Weekly Assignments + Analysis, Section 8 Tests, Topic-Matched Practicals, Sectio
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any, Dict
 
 import docx
@@ -64,19 +65,20 @@ def test_phase_e_lesson_plan_2credit_mse_lab_rubrics_and_topic_matched_practical
     aap = docx.Document(str(aap_p))
     ds = docx.Document(str(ds_p))
 
-    # 1. Section 5 Lesson Plan (T68 & T69): 15 weeks, 15 x 2-hr lectures (=30 hrs), MSE-1 W6 & MSE-2 W11 with NO mod/CO, plus 6 lab rows
+    # 1. Section 5 Lesson Plan (T68 & T69): 15 weeks, 15 x 2-hr theory lectures (=30 hrs), MSE-1 W6 & MSE-2 W11 with NO mod/CO, and ZERO lab/practical rows!
     assert aap.tables[68].rows[1].cells[1].text.strip() == "2026-07-13"
     assert aap.tables[68].rows[1].cells[2].text.strip() == "2026-10-23"
     assert aap.tables[68].rows[1].cells[3].text.strip() == "15"
 
     t69_rows = [[c.text.strip() for c in r.cells] for r in aap.tables[69].rows[2:]]
-    lec_rows = [r for r in t69_rows if r[1].isdigit()]
-    lab_rows = [r for r in t69_rows if r[1].startswith("Lab-")]
+    lec_rows = [r for r in t69_rows if not r[1].startswith("MSE-") and re.match(r"^\d", r[1])]
+    lab_rows = [r for r in t69_rows if "lab" in r[1].lower() or r[3].lower().startswith(("lab", "practical"))]
     mse_rows = [r for r in t69_rows if r[1].startswith("MSE-")]
 
     assert len(lec_rows) == 15, f"2-credit 30h course should have 15 x 2-hr lecture rows, got {len(lec_rows)}"
-    assert len(lab_rows) == 6
+    assert len(lab_rows) == 0, f"Table 5 Lesson Plan must contain theory lectures only, found lab rows: {lab_rows}"
     assert len(mse_rows) == 2
+    assert all("(2 hrs)" in r[1] for r in lec_rows), f"Expected 2 theory hrs/week in lec col: {[r[1] for r in lec_rows]}"
     # MSE rows must have NO module, NO CO, NO Bloom, NO LMS, NO Reference
     for mr in mse_rows:
         assert mr[2] == "" and mr[5] == "" and mr[6] == "" and mr[7] == "" and mr[8] == "", f"MSE row has non-blank fields: {mr}"
@@ -97,7 +99,7 @@ def test_phase_e_lesson_plan_2credit_mse_lab_rubrics_and_topic_matched_practical
     assert "Week 4" in aap.tables[78].rows[3].cells[1].text
     assert "Week 9" in aap.tables[78].rows[4].cells[1].text
 
-    # 4. Section 9 Practicals (T80): TOPIC MATCHING verified against scrambled input!
+    # 4. Section 9 Practicals (T80): TOPIC MATCHING verified against scrambled input + ALL PBL ("Yes")!
     t80_rows = [[c.text.strip() for c in r.cells] for r in aap.tables[80].rows[2:]]
     assert len(t80_rows) == 6
     mod_co_pairs = [(r[1], r[6]) for r in t80_rows]
@@ -109,7 +111,8 @@ def test_phase_e_lesson_plan_2credit_mse_lab_rubrics_and_topic_matched_practical
         ("1", "CO1"),  # Kernel system calls -> Module 1
         ("5", "CO5"),  # SCAN disk scheduling + inode -> Module 5
     ], f"Topic matching failed: {mod_co_pairs}"
-    assert t80_rows[5][3] == "Yes"  # "...simulator project" flagged PBL=Yes
+    assert all(r[3] == "Yes" for r in t80_rows), f"All Table 9 practicals must be PBL='Yes': {t80_rows}"
+    assert all(any(k in r[2].lower() for k in ("problem", "solve", "challenge")) for r in t80_rows)
     assert all(r[4] in ("Yes", "No") for r in t80_rows)
 
     # 5. Sections 10-12: T82 ticked activities from plan (distinct rows, no vMerge overwrite); V-refer = "--"
@@ -127,3 +130,56 @@ def test_phase_e_lesson_plan_2credit_mse_lab_rubrics_and_topic_matched_practical
     ds_ann = [[c.text.strip() for c in r.cells] for r in ds.tables[8].rows]
     assert aap_ann == ds_ann
     assert "assumed hours-based" not in " ".join(c for r in aap_ann for c in r).lower()
+
+
+def test_table5_3credit_45h_theory_only_and_table9_pbl_exclusive(tmp_path: Path):
+    """Verifies 3-theory-hour distribution (45 hrs across 15 weeks), zero labs in T69, and 100% PBL in T80."""
+    from app.services.aap_deterministic_hydrator import hydrate_aap_context_deterministically
+
+    sf = {
+        "confirmed": True,
+        "course": {"code": "PEIT41T", "title": "Natural Language Processing", "credits": 3, "theory_hours": 3, "tutorial_hours": 0, "practical_hours": 0, "preferred_semester": 6},
+        "paired_lab_course": {"code": "PEIT41P", "title": "NLP Lab", "credits": 1, "practical_hours": 2},
+        "assessment": {"theory": {"isa": 20, "mse": 30, "ese": 50, "total": 100}, "practical": {"isa": 25, "ese": 25, "total": 50}},
+    }
+    ds = {
+        "modules": [
+            {"module_no": 1, "title": "Morphology & Language Modeling", "hours": 9, "topics": ["Morphology", "N-gram Models", "Smoothing"]},
+            {"module_no": 2, "title": "Word Embeddings", "hours": 9, "topics": ["Word2Vec", "GloVe", "TF-IDF"]},
+            {"module_no": 3, "title": "Syntactic Parsing", "hours": 9, "topics": ["HMM Tagging", "PCFG Parsing", "Dependency Parsing"]},
+            {"module_no": 4, "title": "Transformers & Attention", "hours": 9, "topics": ["Seq2Seq", "Self-Attention", "BERT"]},
+            {"module_no": 5, "title": "NLP Applications", "hours": 9, "topics": ["Sentiment Analysis", "Summarization", "Machine Translation"]},
+        ],
+        "course_outcomes": [{"co_id": f"CO{i}", "statement": f"Apply NLP module {i}", "blooms_level": "Apply"} for i in range(1, 6)],
+        "practicals": [
+            {"title": "Tokenization and Stemming", "pbl": "No"},
+            {"title": "Word2Vec Classifier"},
+            {"title": "Dependency Parser"},
+        ],
+    }
+    ctx = hydrate_aap_context_deterministically(
+        confirmed_structure_facts=sf,
+        approved_ds_content=ds,
+        faculty_details={"faculty_names": "Prof. A. Rao"},
+        program="B.Tech in Information Technology",
+        academic_year="2026-27",
+    )
+    out = tmp_path / "PEIT41T_45h_AAP.docx"
+    fill_aap_template(ctx, out)
+    aap = docx.Document(str(out))
+
+    t69_rows = [[c.text.strip() for c in r.cells] for r in aap.tables[69].rows[2:]]
+    lec_rows = [r for r in t69_rows if not r[1].startswith("MSE-")]
+    assert len(lec_rows) == 15
+    assert lec_rows[0][1] == "1-3 (3 hrs)"
+    assert lec_rows[-1][1] == "43-45 (3 hrs)"
+    for lr in lec_rows:
+        assert "(3 hrs)" in lr[1]
+        assert "lab" not in lr[1].lower() and "lab" not in lr[3].lower() and "lab manual" not in lr[8].lower()
+        assert "practical" not in lr[3].lower()
+
+    t80_rows = [[c.text.strip() for c in r.cells] for r in aap.tables[80].rows[2:]]
+    assert len(t80_rows) == 3
+    for row in t80_rows:
+        assert row[3] == "Yes", f"Expected PBL='Yes' even when input said No: {row}"
+        assert any(k in row[2].lower() for k in ("problem", "solve", "challenge"))

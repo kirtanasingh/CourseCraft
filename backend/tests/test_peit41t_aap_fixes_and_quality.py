@@ -521,8 +521,11 @@ def test_code_prefix_idempotency_no_pe_dash_no_ui_leak_in_docx(tmp_path: Path):
     # 4.j must not be all '--'
     t54_non_dash = sum(1 for r in doc.tables[54].rows[2:] for c in r.cells[2:5] if c.text.strip() not in ("", "--"))
     assert t54_non_dash >= 6
-    # Table 80 Labs 3 & 6 check
+    # Table 80 Labs 3 & 6 check (all PBL="Yes" + problem-based titles preserving topic-matched M/CO)
     t80 = doc.tables[80]
-    by_title = {r.cells[2].text.strip(): (r.cells[1].text.strip(), r.cells[6].text.strip()) for r in t80.rows[2:]}
-    assert by_title["CYK Parser Implementation for Context-Free Grammar"] == ("2", "CO2")
-    assert by_title["LSTM Language Model Training on Text Corpus"] == ("5", "CO5")
+    rows_t80 = [(r.cells[2].text.strip(), r.cells[1].text.strip(), r.cells[3].text.strip(), r.cells[6].text.strip()) for r in t80.rows[2:]]
+    assert all(pbl == "Yes" for _, _, pbl, _ in rows_t80)
+    cyk_row = next((m, co) for t, m, _, co in rows_t80 if "CYK Parser Implementation for Context-Free Grammar" in t)
+    lstm_row = next((m, co) for t, m, _, co in rows_t80 if "LSTM Language Model Training on Text Corpus" in t)
+    assert cyk_row == ("2", "CO2")
+    assert lstm_row == ("5", "CO5")

@@ -1678,20 +1678,25 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     while len(t69.rows) > needed_rows and len(t69.rows) > 3:
         remove_row(t69, t69.rows[-1])
 
-    for idx, lp in enumerate(lesson_plan):
-        r = t69.rows[idx + 2]
-        is_mse_row = bool(lp.get("is_mse"))
-        set_cell_text(r.cells[0], str(lp.get("week", (idx // 3) + 1)))
-        set_cell_text(r.cells[1], str(lp.get("lec", idx + 1)))
-        set_cell_text(r.cells[2], "" if is_mse_row else str(lp.get("mod", "")))
-        set_cell_text(r.cells[3], str(lp.get("topic", "")))
-        set_cell_text(r.cells[4], "")  # Handwritten completion date
-        set_cell_text(r.cells[5], "" if is_mse_row else str(lp.get("co", "")))
-        set_cell_text(r.cells[6], "" if is_mse_row else str(lp.get("bloom", "")))
-        if len(r.cells) > 7:
-            set_cell_text(r.cells[7], "" if is_mse_row else str(lp.get("lms", "--")))
-        if len(r.cells) > 8:
-            set_cell_text(r.cells[8], "" if is_mse_row else str(lp.get("reading", "T1")))
+    if lesson_plan:
+        for idx, lp in enumerate(lesson_plan):
+            r = t69.rows[idx + 2]
+            is_mse_row = bool(lp.get("is_mse"))
+            set_cell_text(r.cells[0], str(lp.get("week", (idx // 3) + 1)))
+            set_cell_text(r.cells[1], str(lp.get("lec", idx + 1)))
+            set_cell_text(r.cells[2], "" if is_mse_row else str(lp.get("mod", "")))
+            set_cell_text(r.cells[3], str(lp.get("topic", "")))
+            set_cell_text(r.cells[4], "")  # Handwritten completion date
+            set_cell_text(r.cells[5], "" if is_mse_row else str(lp.get("co", "")))
+            set_cell_text(r.cells[6], "" if is_mse_row else str(lp.get("bloom", "")))
+            if len(r.cells) > 7:
+                set_cell_text(r.cells[7], "" if is_mse_row else str(lp.get("lms", "--")))
+            if len(r.cells) > 8:
+                set_cell_text(r.cells[8], "" if is_mse_row else str(lp.get("reading", "T1")))
+    else:
+        r = t69.rows[2]
+        for c_i, c in enumerate(r.cells):
+            set_cell_text(c, "NA (Practical-only course — no theory lectures)" if c_i == 3 else "-")
 
     # ==========================================
     # 6 Rubric for Grading & Marking (Tables 71, 72, 73) — Official Reference Structure
@@ -1823,7 +1828,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[0], str(p["no"]))
             set_cell_text(r.cells[1], str(p["mod"]))
             set_cell_text(r.cells[2], str(p["title"]))
-            set_cell_text(r.cells[3], str(p["pbl"]))
+            set_cell_text(r.cells[3], "Yes")  # All Table 9 practicals are exclusively PBL
             set_cell_text(r.cells[4], str(p["newly_added"]))
             set_cell_text(r.cells[5], str(p["topic"]))
             set_cell_text(r.cells[6], str(p["co"]))

@@ -287,14 +287,14 @@ def _seed_course_ds_and_paper(db, long_names: bool = False):
     return owner, course, paper
 
 
-def test_live_audit_fixes_stale_data_includes_findings_and_async_zip_bundle():
+def test_question_paper_studio_no_audit_and_downloads_only_paper():
     db = SessionLocal()
     try:
         owner, course, paper = _seed_course_ds_and_paper(db)
         token = create_access_token(data={"sub": str(owner.id), "tv": owner.token_version})
         headers = {"Authorization": f"Bearer {token}"}
 
-        # 1. Edit a question: change text, bump marks (mismatch vs 20), move to Module 5 (outside [1,2])
+        # 1. Edit a question and verify standalone Paper DOCX download works cleanly
         edit_resp = client.put(
             f"/api/question-papers/{paper.id}/questions/q2b",
             json={
@@ -308,100 +308,39 @@ def test_live_audit_fixes_stale_data_includes_findings_and_async_zip_bundle():
         )
         assert edit_resp.status_code == 200, edit_resp.text
 
-        # 2. Live standalone Audit reflects edits immediately
-        audit_resp = client.get(f"/api/question-papers/{paper.id}/download-audit", headers=headers)
-        assert audit_resp.status_code == 200, audit_resp.text
-        audit_doc, audit_text = _docx_all_text(audit_resp.content)
+        # 2. Question Paper Studio GET/download/finalize NEVER attach or generate Audit data
+        get_resp = client.get(f"/api/question-papers/{paper.id}", headers=headers)
+        assert get_resp.status_code == 200
+        assert "audit_data" not in get_resp.json()
 
-        assert "STALE_AUDIT_SNAPSHOT_QUESTION_SHOULD_NOT_APPEAR" not in audit_text
-        assert "UPDATED_QUESTION: Evaluate quorum latency trade-offs" in audit_text
-        part_b_rows = _extract_audit_part_b_rows(audit_doc)
-        assert len(part_b_rows) == 5
-        q2b_audit = next(r for r in part_b_rows if r["sub_letter"] == "B" and "UPDATED_QUESTION" in r["question_text"])
-        assert q2b_audit["marks"] == "8"
-        assert q2b_audit["module_no"] == "5"
+        fin_resp = client.post(f"/api/question-paper/{course.id}/finalize?paper_id={paper.id}", headers=headers)
+        assert fin_resp.status_code == 200, fin_resp.text
+        fin_json = fin_resp.json()
+        assert fin_json["status"] == "finalized"
+        assert "audit_data_fed" not in fin_json
+        assert "audit_summary" not in fin_json
+        db.refresh(paper)
+        assert paper.audit_data == {}
 
-        assert "MSE2 Custom Midsem" in audit_text
-        assert "v2" in audit_text
-        assert "Built:" in audit_text
+        # 3. Audit & Paper+Audit bundle routes are removed (404/405)
+        for method, path in [
+            ("get", f"/api/question-papers/{paper.id}/download-audit"),
+            ("get", f"/api/question-paper/{course.id}/download-audit"),
+            ("post", f"/api/question-papers/{paper.id}/download-bundle-job"),
+            ("post", f"/api/question-paper/{course.id}/download-bundle-job"),
+            ("get", f"/api/question-papers/{paper.id}/download-bundle"),
+            ("get", f"/api/question-paper/{course.id}/download-bundle"),
+        ]:
+            r = getattr(client, method)(path, headers=headers)
+            assert r.status_code in (404, 405), f"Expected 404/405 on {method} {path}, got {r.status_code}"
 
-        # Approved DS COs used (not snapshot placeholder)
-        assert "Explain distributed consensus and logical clock ordering." in audit_text
-        assert "Design fault-tolerant replicated cloud storage architectures." in audit_text
-        assert "Evaluate serverless autoscaling policies under burst workloads." in audit_text
-        assert "Faculty to enter CO1" not in audit_text
-
-        # All 4 automated findings present
-        assert "CO3" in audit_text and "CO never assessed" in audit_text
-        assert "Total marks differ from scheme" in audit_text
-        assert "Modules outside exam window" in audit_text and "Mod 5" in audit_text
-        assert "Unbalanced Bloom" in audit_text
-
-        # 3. Async start -> poll -> download ZIP bundle delivers short safe names <= 60 chars
-        start_resp = client.post(f"/api/question-papers/{paper.id}/download-bundle-job", headers=headers)
-        assert start_resp.status_code == 200, start_resp.text
-        job_id = start_resp.json()["job_id"]
-
-        job_state = None
-        for _ in range(40):
-            poll_resp = client.get(f"/api/question-paper/export-jobs/{job_id}", headers=headers)
-            assert poll_resp.status_code == 200
-            job_state = poll_resp.json()
-            if job_state["status"] in ("complete", "failed"):
-                break
-            time.sleep(0.15)
-
-        assert job_state and job_state["status"] == "complete", job_state
-        expected_paper_name = "IT702_MSE2_v2_Paper.docx"
-        expected_audit_name = "IT702_MSE2_v2_Audit.docx"
-        assert job_state["paper_filename"] == expected_paper_name
-        assert job_state["audit_filename"] == expected_audit_name
-        assert len(expected_paper_name) <= 60 and len(expected_audit_name) <= 60
-
-        zip_resp = client.get(f"/api/question-paper/export-jobs/{job_id}/download", headers=headers)
-        assert zip_resp.status_code == 200, zip_resp.text
-        assert zip_resp.headers.get("content-type", "").startswith("application/zip")
-
-        with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
-            names = zf.namelist()
-            assert sorted(names) == sorted([expected_paper_name, expected_audit_name]), names
-            paper_doc, paper_text = _docx_all_text(zf.read(expected_paper_name))
-            bundle_audit_doc, bundle_audit_text = _docx_all_text(zf.read(expected_audit_name))
-
+        # 4. Question Paper DOCX download itself still works unchanged and reflects live edit
+        dl_resp = client.get(f"/api/question-papers/{paper.id}/download-docx?allow_blanks=true", headers=headers)
+        assert dl_resp.status_code == 200, dl_resp.text
+        paper_doc, paper_text = _docx_all_text(dl_resp.content)
         assert "UPDATED_QUESTION: Evaluate quorum latency trade-offs" in paper_text
         assert "Date: 05/10/2026" in paper_text
-        paper_qs = _extract_paper_questions(paper_doc)
-        audit_qs = _extract_audit_part_b_rows(bundle_audit_doc)
-        assert len(paper_qs) == len(audit_qs) == 5
-        assert [q["co_mapped"] for q in paper_qs] == [q["co_mapped"] for q in audit_qs]
-        assert "MSE2 Custom Midsem" in bundle_audit_text
-    finally:
-        db.close()
-
-
-def test_long_200char_course_name_streams_cleanly_in_memory_bundle():
-    """200-char course & paper names still download without Windows MAX_PATH errors."""
-    db = SessionLocal()
-    try:
-        owner, course, paper = _seed_course_ds_and_paper(db, long_names=True)
-        token = create_access_token(data={"sub": str(owner.id), "tv": owner.token_version})
-        headers = {"Authorization": f"Bearer {token}"}
-
-        resp = client.get(f"/api/question-papers/{paper.id}/download-bundle", headers=headers)
-        assert resp.status_code == 200, resp.text
-        disp = resp.headers.get("Content-Disposition", "")
-        assert "_Bundle.zip" in disp
-        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
-            names = zf.namelist()
-            assert len(names) == 2
-            for fn in names:
-                assert len(fn) <= 60, f"Filename too long: {fn}"
-                assert "/" not in fn and "\\" not in fn
-            paper_file = next(n for n in names if n.endswith("_Paper.docx"))
-            audit_file = next(n for n in names if n.endswith("_Audit.docx"))
-            p_doc, _ = _docx_all_text(zf.read(paper_file))
-            a_doc, _ = _docx_all_text(zf.read(audit_file))
-            assert len(_extract_paper_questions(p_doc)) == len(_extract_audit_part_b_rows(a_doc)) == 5
+        assert len(_extract_paper_questions(paper_doc)) == 5
     finally:
         db.close()
 

@@ -25,7 +25,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services.generators.base_generator import classify_bloom_from_verb, coerce_topics_list
+from app.services.generators.base_generator import classify_bloom_from_verb, coerce_topics_list, ensure_pbl_experiment_title
 
 _LOCAL_EMBEDDER = None
 _EMBEDDER_TRIED = False
@@ -733,17 +733,20 @@ def build_weekly_lecture_and_lab_plan(
 
     allocated_weeks = allocate_sequential_weekly_module_chunks(modules, total_weeks=15)
 
-    # Pack into EXACTLY 15 weekly lecture rows, each of `theory_hrs_wk` hours (total = L * 15)
+    # Pack into EXACTLY 15 weekly theory lecture rows, each of `theory_hrs_wk` hours (total = L * 15)
     weekly_lectures: List[Dict[str, Any]] = []
     total_lecture_hours = 0
     if theory_hrs_wk > 0:
         for slot in allocated_weeks:
-            wk = slot["week"]
+            wk = int(slot["week"])
             m_no = slot["module_no"]
             meta = mod_meta.get(m_no, {"co": f"CO{min(m_no, 6)}", "bloom": "Applying", "module_title": f"Module {m_no}"})
+            lec_start = ((wk - 1) * theory_hrs_wk) + 1
+            lec_end = wk * theory_hrs_wk
+            lec_lbl = f"{lec_start} (1 hr)" if theory_hrs_wk == 1 else f"{lec_start}-{lec_end} ({theory_hrs_wk} hrs)"
             weekly_lectures.append({
                 "week": str(wk),
-                "lec": f"Week {wk} ({theory_hrs_wk} hrs)",
+                "lec": lec_lbl,
                 "hours": theory_hrs_wk,
                 "mod": f"M{m_no}",
                 "topic": slot["topic"] or "--",
@@ -756,7 +759,7 @@ def build_weekly_lecture_and_lab_plan(
             })
             total_lecture_hours += theory_hrs_wk
 
-    # Weekly lab rows derived from paired P course practical hours (mapped by topic + intended module fallback!)
+    # Weekly PBL lab rows derived from paired P course practical hours (stored separately from Table 5 Lesson Plan)
     weekly_labs: List[Dict[str, Any]] = []
     total_lab_hours = 0
     if practical_hrs_wk > 0:
@@ -765,15 +768,18 @@ def build_weekly_lecture_and_lab_plan(
         lab_weeks = list(range(2, 14))  # 12 active lab weeks across 15-week semester
         if raw_practicals:
             for idx, p in enumerate(raw_practicals[:12]):
-                p_title = p.get("title") if isinstance(p, dict) else str(p)
+                raw_p_title = p.get("title") if isinstance(p, dict) else str(p)
+                p_topic = (p.get("topic") or raw_p_title) if isinstance(p, dict) else raw_p_title
                 p_extra = f"{p.get('topic') or ''} {p.get('objective') or ''}" if isinstance(p, dict) else ""
                 pref_m = p.get("module_no") if isinstance(p, dict) else None
                 m_no, co_id = map_item_to_module_and_co(
-                    f"{p_title} {p_extra}".strip(),
+                    f"{raw_p_title} {p_extra}".strip(),
                     modules,
                     mod_co_map,
                     preferred_module_no=pref_m,
                 )
+                meta_m = mod_meta.get(m_no, {})
+                pbl_title = ensure_pbl_experiment_title(raw_p_title, p_topic, str(meta_m.get("module_title") or ""), idx=idx)
                 wk = lab_weeks[min(idx, len(lab_weeks) - 1)]
                 weekly_labs.append({
                     "week": str(wk),
@@ -781,7 +787,9 @@ def build_weekly_lecture_and_lab_plan(
                     "lab_code": lab_code,
                     "hours": practical_hrs_wk,
                     "mod": f"M{m_no}",
-                    "topic": f"Lab {idx + 1}: {p_title}",
+                    "title": pbl_title,
+                    "topic": p_topic,
+                    "pbl": "Yes",
                     "co": co_id,
                     "bloom": co_bloom.get(co_id, "Applying"),
                     "is_lab": True,
@@ -791,16 +799,21 @@ def build_weekly_lecture_and_lab_plan(
             for idx, m in enumerate(modules[:10]):
                 m_no = int(m.get("module_no") or (idx + 1))
                 m_title = str(m.get("title") or f"Module {m_no}").strip()
+                topics = coerce_topics_list(m.get("topics"))
+                pick_topic = topics[0] if topics else m_title
                 mapped_cos = m.get("mapped_cos") or mod_co_map.get(str(m_no)) or [f"CO{min(m_no, 6)}"]
                 co_id = str(mapped_cos[0]).upper()
                 wk = lab_weeks[min(idx, len(lab_weeks) - 1)]
+                pbl_title = ensure_pbl_experiment_title(f"Build and validate {pick_topic}", pick_topic, m_title, idx=idx)
                 weekly_labs.append({
                     "week": str(wk),
                     "lab_no": idx + 1,
                     "lab_code": lab_code,
                     "hours": practical_hrs_wk,
                     "mod": f"M{m_no}",
-                    "topic": f"Lab {idx + 1}: Hands-on implementation for {m_title}",
+                    "title": pbl_title,
+                    "topic": pick_topic,
+                    "pbl": "Yes",
                     "co": co_id,
                     "bloom": co_bloom.get(co_id, "Applying"),
                     "is_lab": True,

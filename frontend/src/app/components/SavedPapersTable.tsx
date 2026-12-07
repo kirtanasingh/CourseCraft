@@ -1,12 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import {
-  ChevronDown,
   Copy,
   Download,
-  FileCheck,
   FileText,
   FolderOpen,
-  Loader2,
   Trash2,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
@@ -27,12 +24,8 @@ interface SavedPapersTableProps {
   papers: SavedPaperRow[];
   loading?: boolean;
   activePaperId: string | null;
-  bundleExportTarget: string | null;
-  auditExportTarget: string | null;
   onOpen: (paperId: string) => void;
   onDownloadPaper: (paperId: string) => void;
-  onDownloadAudit: (paperId: string) => void;
-  onDownloadPaperAndAudit: (paperId: string) => void;
   onDuplicate: (paperId: string) => void;
   onDelete: (paperId: string) => Promise<void> | void;
 }
@@ -48,31 +41,15 @@ export function SavedPapersTable({
   papers,
   loading = false,
   activePaperId,
-  bundleExportTarget,
-  auditExportTarget,
   onOpen,
   onDownloadPaper,
-  onDownloadAudit,
-  onDownloadPaperAndAudit,
   onDuplicate,
   onDelete,
 }: SavedPapersTableProps) {
   const T = useTheme();
   const CARD = T.cardStyle;
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const handleOutside = (ev: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(ev.target as Node)) {
-        setOpenMenuId(null);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, []);
 
   if (loading && (!papers || papers.length === 0)) {
     return (
@@ -115,7 +92,6 @@ export function SavedPapersTable({
 
   return (
     <div
-      ref={containerRef}
       className="p-4 sm:p-5 rounded-2xl border space-y-3"
       style={{ ...CARD, borderColor: T.border }}
       data-testid="saved-papers-table-card"
@@ -128,7 +104,7 @@ export function SavedPapersTable({
           </span>
         </div>
         <span className="text-xs" style={{ color: T.textSecondary }}>
-          Audit &amp; Paper + Audit always reflect the latest saved questions and marks
+          Downloads always reflect the latest saved questions and marks
         </span>
       </div>
 
@@ -149,9 +125,6 @@ export function SavedPapersTable({
           <tbody>
             {papers.map((sp) => {
               const isCurrent = activePaperId === sp.id;
-              const isBusyBundle = bundleExportTarget === sp.id;
-              const isBusyAudit = auditExportTarget === sp.id;
-              const isMenuOpen = openMenuId === sp.id;
               const isConfirmingDel = confirmDeleteId === sp.id;
               const isDeleting = deletingId === sp.id;
 
@@ -232,68 +205,21 @@ export function SavedPapersTable({
                           <FolderOpen className="w-3.5 h-3.5" /> Open
                         </button>
 
-                        <div className="relative inline-block">
-                          <button
-                            type="button"
-                            disabled={!sp.questions_count || isBusyBundle || isBusyAudit}
-                            onClick={() => setOpenMenuId(isMenuOpen ? null : sp.id)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                            style={{
-                              background: sp.questions_count ? T.accent : T.surfaceRaised,
-                              color: sp.questions_count ? T.textOnAccent : T.textMuted,
-                              opacity: sp.questions_count ? 1 : 0.5,
-                            }}
-                          >
-                            {isBusyBundle || isBusyAudit ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
-                            Download
-                            <ChevronDown className="w-3 h-3" />
-                          </button>
-
-                          {isMenuOpen && (
-                            <div
-                              className="cc-scale-in absolute right-0 mt-1 w-48 rounded-xl border shadow-lg py-1 z-30 text-left"
-                              style={{ background: T.surfaceRaised, borderColor: T.border }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onDownloadPaper(sp.id);
-                                }}
-                                className="w-full px-3 py-2 text-xs font-medium flex items-center gap-2 hover:opacity-80 cursor-pointer"
-                                style={{ color: T.text }}
-                              >
-                                <Download className="w-3.5 h-3.5" /> Download Paper (.docx)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onDownloadAudit(sp.id);
-                                }}
-                                className="w-full px-3 py-2 text-xs font-medium flex items-center gap-2 hover:opacity-80 cursor-pointer"
-                                style={{ color: T.text }}
-                              >
-                                <FileCheck className="w-3.5 h-3.5" /> Download Audit (.docx)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onDownloadPaperAndAudit(sp.id);
-                                }}
-                                className="w-full px-3 py-2 text-xs font-semibold flex items-center gap-2 hover:opacity-80 cursor-pointer"
-                                style={{ color: T.textAccent }}
-                              >
-                                <Download className="w-3.5 h-3.5" /> Download Paper + Audit
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          disabled={!sp.questions_count}
+                          onClick={() => onDownloadPaper(sp.id)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                          style={{
+                            background: sp.questions_count ? T.accent : T.surfaceRaised,
+                            color: sp.questions_count ? T.textOnAccent : T.textMuted,
+                            opacity: sp.questions_count ? 1 : 0.5,
+                          }}
+                          title="Download Question Paper (.docx)"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Paper
+                        </button>
 
                         <button
                           type="button"
