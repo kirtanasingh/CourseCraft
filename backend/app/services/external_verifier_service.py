@@ -40,6 +40,10 @@ from app.services.aap_section4_verifier import (
     discover_and_verify_section10_comparisons,
     compute_best_practices_from_universities,
     compute_module_best_resources,
+    _format_api_authors,
+    format_paper_pub_date,
+    get_recent_min_year,
+    is_valid_4d_paper_record,
     _groq_json,
 )
 
@@ -319,9 +323,8 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
         else:
             query_text = f"{course_name} {topic}".strip() if course_name and course_name.lower() not in topic.lower() else str(topic).strip()
         query = urllib.parse.quote_plus(query_text)
-        from datetime import datetime
-        _min_yr = datetime.now().year - 4
-        openalex_url = f"https://api.openalex.org/works?search={query}&filter=from_publication_date:{_min_yr}-01-01,language:en&per_page=5"
+        _min_yr = get_recent_min_year()
+        openalex_url = f"https://api.openalex.org/works?search={query}&filter=from_publication_date:{_min_yr}-01-01,language:en,type:article,has_doi:true&per_page=8"
         resp = fetch_url(openalex_url)
 
         audit_entry = {
@@ -343,26 +346,18 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                     title = (w.get("title") or "").strip()
                     if not title or title.lower() in seen_titles:
                         continue
-                    seen_titles.add(title.lower())
 
-                    # Authors
-                    author_list = []
-                    for a in w.get("authorships", []):
-                        aname = a.get("author", {}).get("display_name")
-                        if aname:
-                            author_list.append(aname)
-                    authors_str = ", ".join(author_list[:4]) if author_list else "Academic Researchers"
+                    authors_str = _format_api_authors(w.get("authorships", []), is_crossref=False)
+                    pub_disp, pub_yr_int = format_paper_pub_date(
+                        w.get("publication_date") or w.get("publication_year"),
+                        w.get("publication_year"),
+                    )
 
-                    # Year / Date
-                    pub_year = str(w.get("publication_year") or "2021")
-
-                    # Journal / Venue homepage
                     loc = w.get("primary_location") or {}
                     src = loc.get("source") or {}
-                    journal = src.get("display_name") or "--"
+                    journal = str(src.get("display_name") or "").strip()
                     journal_url = str(src.get("homepage_url") or "").strip()
 
-                    # Abstract & concise <=30-word problem statement
                     inv_abstract = w.get("abstract_inverted_index")
                     abstract_text = _reconstruct_openalex_abstract(inv_abstract)
                     stmt_clean = generate_student_problem_statement(
@@ -373,13 +368,15 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                     doi_raw = w.get("doi") or ""
                     source_url = doi_raw if doi_raw.startswith("http") else (landing_url if landing_url.startswith("http") else "")
 
-                    papers.append({
+                    cand = {
                         "paper_name": title,
                         "title": title,
                         "authors": authors_str,
-                        "published_date": pub_year,
+                        "published_date": pub_disp,
+                        "year": str(pub_yr_int) if pub_yr_int else "",
                         "journal": journal,
                         "journal_url": journal_url or source_url,
+                        "type": w.get("type") or "article",
                         "abstract": abstract_text,
                         "problem_statement": stmt_clean,
                         "problem_statement_word_count": len(stmt_clean.split()),
@@ -387,7 +384,11 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                         "available_in_library": "NA",
                         "url": source_url,
                         "verified": True,
-                    })
+                    }
+                    if not is_valid_4d_paper_record(cand, min_year=_min_yr):
+                        continue
+                    seen_titles.add(title.lower())
+                    papers.append(cand)
                     if len(papers) >= count:
                         break
             except Exception as e:
@@ -932,6 +933,18 @@ def _merge_registry_into_verified(
                 break
         verified_data[key] = cur
 
+    min_yr = get_recent_min_year()
+    verified_data["research_papers"] = [
+        p for p in (verified_data.get("research_papers") or [])
+        if is_valid_4d_paper_record(p, min_year=min_yr)
+    ]
+    if isinstance(reg_data, dict) and isinstance(reg_data.get("research_papers"), list):
+        reg_data = dict(reg_data)
+        reg_data["research_papers"] = [
+            p for p in reg_data["research_papers"]
+            if is_valid_4d_paper_record(p, min_year=min_yr)
+        ]
+
     _merge_list("textbooks", 2, 3, ("url", "title"))
     _merge_list("reference_books", 2, 3, ("url", "title"))
     _merge_list("ebooks", 2, 3, ("url", "title"))
@@ -960,27 +973,17 @@ def _merge_registry_into_verified(
 
     # 4.e always mirrors final verified 4.d research_papers 1:1
     final_papers = [p for p in (verified_data.get("research_papers") or []) if isinstance(p, dict)][:5]
-    if final_papers:
-        verified_data["problem_statements"] = [
-            {
-                "statement": str(p.get("problem_statement") or "").strip(),
-                "paper_title": str(p.get("title") or p.get("paper_name") or "").strip(),
-                "topic_score": p.get("topic_score", 2),
-                "used_in_quiz": "✔",
-                "used_in_assignment": "✔",
-            }
-            for p in final_papers
-            if str(p.get("problem_statement") or "").strip()
-        ]
-    elif len(verified_data.get("problem_statements") or []) < 2:
-        cur_ps = list(verified_data.get("problem_statements") or [])
-        seen_ps = {str(x.get("statement") or "").strip().lower() for x in cur_ps if isinstance(x, dict)}
-        for ps in (reg_data.get("problem_statements") or []):
-            st_txt = str(ps.get("statement") or "").strip() if isinstance(ps, dict) else ""
-            if st_txt and st_txt.lower() not in seen_ps:
-                cur_ps.append(dict(ps))
-                seen_ps.add(st_txt.lower())
-        verified_data["problem_statements"] = cur_ps[:5]
+    verified_data["problem_statements"] = [
+        {
+            "statement": str(p.get("problem_statement") or "").strip(),
+            "paper_title": str(p.get("title") or p.get("paper_name") or "").strip(),
+            "topic_score": p.get("topic_score", 2),
+            "used_in_quiz": "✔",
+            "used_in_assignment": "✔",
+        }
+        for p in final_papers
+        if str(p.get("problem_statement") or "").strip()
+    ]
 
     # Merge passing >50% 4.k courses (search/add more passing domain candidates if < 2 live passed; NEVER low-overlap fallback)
     _merge_list("top_university_courses", 2, 4, ("url", "course_name"))
@@ -1065,10 +1068,25 @@ def get_or_create_verified_context(
 
     if cached_data and isinstance(cached_data, dict):
         cached_is_ml = cached_data.get("_is_ml")
-        # Invalidate stale cross-course cache if non-ML course has ML data
-        if not is_ml and (cached_is_ml is True or any("machine learning" in str(p.get("title", "")).lower() for p in cached_data.get("research_papers", []))):
+        cached_papers = cached_data.get("research_papers")
+        min_yr_cache = get_recent_min_year()
+        has_invalid_4d_cache = isinstance(cached_papers, list) and any(
+            not is_valid_4d_paper_record(p, min_year=min_yr_cache)
+            for p in cached_papers
+        )
+        # Invalidate stale cross-course cache or pre-fix 4.d paper cache
+        if (
+            (not is_ml and (cached_is_ml is True or any("machine learning" in str(p.get("title", "")).lower() for p in (cached_papers or []))))
+            or (has_invalid_4d_cache and allow_network)
+        ):
             cached_data = None
         else:
+            if has_invalid_4d_cache:
+                cached_data = dict(cached_data)
+                cached_data["research_papers"] = [
+                    p for p in (cached_papers or [])
+                    if is_valid_4d_paper_record(p, min_year=min_yr_cache)
+                ]
             expires_at_str = cached_data.get("_expires_at")
             if expires_at_str:
                 try:
@@ -1079,7 +1097,7 @@ def get_or_create_verified_context(
                         not (cached_data.get(k) or [])
                         for k in ("companies", "technical_competitions", "certifications", "refresher_training", "mooc_courses", "web_links", "activity_comparisons")
                     )
-                    if datetime.now(timezone.utc) < exp_dt and not has_pending and not core_empty:
+                    if datetime.now(timezone.utc) < exp_dt and not has_pending and not core_empty and not has_invalid_4d_cache:
                         logger.info("Using cached external verification data for course %s (valid until %s)", course_id, expires_at_str)
                         return cached_data
                     if datetime.now(timezone.utc) < exp_dt and not has_pending:
@@ -1115,6 +1133,12 @@ def get_or_create_verified_context(
         raw_tbs_off = context.get("textbooks") or parsed_off.get("textbooks") or []
         raw_refs_off = parsed_off.get("references") or context.get("reference_books") or context.get("references") or []
         raw_ebs_off = context.get("ebooks") or context.get("e_books") or []
+        min_yr_off = get_recent_min_year()
+        clean_papers_off = [
+            enrich_research_paper(p)
+            for p in (context.get("research_papers") or [])
+            if is_valid_4d_paper_record(p, min_year=min_yr_off)
+        ]
 
         offline_ctx: Dict[str, Any] = {
             "_expires_at": (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat(),
@@ -1123,7 +1147,7 @@ def get_or_create_verified_context(
             "_domain_tags": reg_off.get("domain_tags") or [],
             "verified_at": datetime.now(timezone.utc).isoformat(),
             "textbooks": list(raw_tbs_off),
-            "research_papers": list(context.get("research_papers") or []),
+            "research_papers": clean_papers_off,
             "problem_statements": list(context.get("problem_statements") or []),
             "reference_books": list(raw_refs_off),
             "ebooks": list(raw_ebs_off),

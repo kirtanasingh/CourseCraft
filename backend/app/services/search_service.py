@@ -367,16 +367,39 @@ def _reconstruct_openalex_abstract(inverted_index: Optional[Dict[str, List[int]]
 
 
 def _fallback_papers(query: str, max_results: int = 6, *, fetch_fn: Optional[Callable[[str], Any]] = None) -> List[Dict[str, Any]]:
-    """OpenAlex -> Crossref -> arXiv -> Semantic Scholar keyless search."""
+    """OpenAlex -> Crossref -> arXiv -> Semantic Scholar keyless search with strict 7-year & DOI/date rules."""
+    from datetime import datetime
+    from app.services.aap_section4_verifier import (
+        _format_api_authors,
+        format_paper_pub_date,
+        get_recent_min_year,
+        is_blocked_non_paper_title,
+        is_blocked_non_paper_url,
+        is_valid_paper_authors,
+        is_valid_paper_journal,
+        normalize_author_name,
+    )
+
     out: List[Dict[str, Any]] = []
     seen_titles: set[str] = set()
     clean_q = re.sub(r"\b(?:recent research papers|site:\S+)\b", "", query, flags=re.IGNORECASE).strip() or query
+    current_year = datetime.now().year
+    min_year = get_recent_min_year(current_year)
 
     def _add(item: Dict[str, Any]) -> None:
-        t = str(item.get("title") or "").strip()
+        t = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()
         u = str(item.get("url") or "").strip()
         if not t or not u.startswith("http"):
             return
+        if is_blocked_non_paper_title(t) or is_blocked_non_paper_url(u):
+            return
+        pub_disp, pub_yr = format_paper_pub_date(item.get("published_date"), item.get("year"))
+        if pub_yr < min_year or pub_disp == "--":
+            return
+        if not is_valid_paper_authors(item.get("authors")) or not is_valid_paper_journal(item.get("journal")):
+            return
+        item["published_date"] = pub_disp
+        item["year"] = str(pub_yr)
         tk = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
         if tk and tk not in seen_titles:
             seen_titles.add(tk)
@@ -384,7 +407,7 @@ def _fallback_papers(query: str, max_results: int = 6, *, fetch_fn: Optional[Cal
 
     # 1. OpenAlex
     resp_oa = _http_get(
-        f"https://api.openalex.org/works?search={urllib.parse.quote_plus(clean_q)}&filter=type:article&per_page={max_results}",
+        f"https://api.openalex.org/works?search={urllib.parse.quote_plus(clean_q)}&filter=from_publication_date:{min_year}-01-01,language:en,type:article,has_doi:true&per_page={max_results * 2}",
         fetch_fn=fetch_fn,
     )
     if resp_oa and getattr(resp_oa, "status_code", 0) == 200:
@@ -393,17 +416,18 @@ def _fallback_papers(query: str, max_results: int = 6, *, fetch_fn: Optional[Cal
                 loc = w.get("primary_location") or {}
                 src = loc.get("source") or {}
                 abs_txt = _reconstruct_openalex_abstract(w.get("abstract_inverted_index"))
-                auths = ", ".join(a.get("author", {}).get("display_name", "") for a in (w.get("authorships") or [])[:3] if a.get("author"))
-                url = w.get("doi") or loc.get("landing_page_url") or w.get("id") or ""
-                if not str(url).startswith("http") and w.get("id"):
-                    url = str(w.get("id"))
+                auths = _format_api_authors(w.get("authorships") or [], is_crossref=False)
+                jname = str(src.get("display_name") or "").strip()
+                url = str(w.get("doi") or loc.get("landing_page_url") or "")
                 _add({
                     "title": str(w.get("title") or ""),
-                    "url": str(url),
-                    "content": f"{auths} ({w.get('publication_year') or '--'}) - {src.get('display_name') or 'OpenAlex'}. {abs_txt[:220]}".strip(),
-                    "authors": auths or "--",
-                    "year": str(w.get("publication_year") or "--"),
-                    "journal": src.get("display_name") or "--",
+                    "url": url,
+                    "content": f"{auths} ({w.get('publication_year') or ''}) - {jname}. {abs_txt[:220]}".strip(),
+                    "authors": auths,
+                    "published_date": str(w.get("publication_date") or w.get("publication_year") or ""),
+                    "year": str(w.get("publication_year") or ""),
+                    "journal": jname,
+                    "journal_url": str(src.get("homepage_url") or url),
                     "source": "OpenAlex",
                 })
         except Exception:
@@ -412,24 +436,30 @@ def _fallback_papers(query: str, max_results: int = 6, *, fetch_fn: Optional[Cal
     # 2. Crossref
     if len(out) < max_results:
         resp_cr = _http_get(
-            f"https://api.crossref.org/works?query={urllib.parse.quote_plus(clean_q)}&filter=type:journal-article,type:proceedings-article&rows={max_results}",
+            f"https://api.crossref.org/works?query={urllib.parse.quote_plus(clean_q)}&filter=from-pub-date:{min_year}-01-01,type:journal-article,type:proceedings-article&rows={max_results * 2}",
             fetch_fn=fetch_fn,
         )
         if resp_cr and getattr(resp_cr, "status_code", 0) == 200:
             try:
                 for w in ((resp_cr.json() or {}).get("message") or {}).get("items") or []:
                     title = ((w.get("title") or [""])[0] or "").strip()
-                    auths = ", ".join(f"{a.get('given', '')} {a.get('family', '')}".strip() for a in (w.get("author") or [])[:3])
+                    auths = _format_api_authors(w.get("author") or [], is_crossref=True)
                     doi = str(w.get("DOI") or "")
-                    url_c = w.get("URL") or (f"https://doi.org/{doi}" if doi else "")
-                    journal = ((w.get("container-title") or [""])[0] or "").strip() or "Crossref"
+                    url_c = f"https://doi.org/{doi}" if doi else str(w.get("URL") or "")
+                    journal = ((w.get("container-title") or [""])[0] or "").strip()
+                    issued = ((w.get("published-print") or w.get("published-online") or w.get("issued") or {}).get("date-parts") or [[""]])[0]
+                    iso_d = "-".join(f"{int(x):02d}" for x in issued[:3] if x) if issued and issued[0] else ""
+                    yr = str(issued[0]) if issued and issued[0] else ""
                     abs_txt = re.sub(r"<[^>]+>", " ", str(w.get("abstract") or "")).strip()
                     _add({
                         "title": title,
                         "url": str(url_c),
                         "content": f"{auths} - {journal}. {abs_txt[:220]}".strip(),
-                        "authors": auths or "--",
+                        "authors": auths,
+                        "published_date": iso_d or yr,
+                        "year": yr,
                         "journal": journal,
+                        "journal_url": str(w.get("URL") or url_c),
                         "source": "Crossref",
                     })
             except Exception:
@@ -448,38 +478,64 @@ def _fallback_papers(query: str, max_results: int = 6, *, fetch_fn: Optional[Cal
                 for entry in root.findall("atom:entry", ns):
                     title = re.sub(r"\s+", " ", (entry.findtext("atom:title", default="", namespaces=ns) or "")).strip()
                     url_ax = (entry.findtext("atom:id", default="", namespaces=ns) or "").strip()
+                    url_ax = re.sub(r"v\d+$", "", url_ax.replace("http://", "https://"))
+                    pub_ax = (entry.findtext("atom:published", default="", namespaces=ns) or "").strip()
                     summary = re.sub(r"\s+", " ", (entry.findtext("atom:summary", default="", namespaces=ns) or "")).strip()
-                    auths = ", ".join(
-                        a.findtext("atom:name", default="", namespaces=ns)
-                        for a in entry.findall("atom:author", ns)[:3]
-                    )
+                    raw_names = [
+                        normalize_author_name(a.findtext("atom:name", default="", namespaces=ns) or "")
+                        for a in entry.findall("atom:author", ns)
+                    ]
+                    raw_names = [n for n in raw_names if n]
+                    auths = f"{', '.join(raw_names[:3])}, et al." if len(raw_names) > 3 else ", ".join(raw_names)
                     _add({
                         "title": title,
                         "url": url_ax,
-                        "content": f"{auths} (arXiv). {summary[:220]}".strip(),
-                        "authors": auths or "--",
-                        "journal": "arXiv",
+                        "content": f"{auths} (arXiv preprint). {summary[:220]}".strip(),
+                        "authors": auths,
+                        "published_date": pub_ax[:10],
+                        "journal": "arXiv preprint",
+                        "journal_url": url_ax,
+                        "is_arxiv": True,
                         "source": "arXiv",
                     })
             except Exception:
                 pass
 
-    # 4. Semantic Scholar Graph API
+    # 4. Semantic Scholar Graph API (ONLY accept items with DOI or ArXiv ID, real venue, real date/authors)
     if len(out) < max_results:
         resp_s2 = _http_get(
-            f"https://api.semanticscholar.org/graph/v1/paper/search?query={urllib.parse.quote_plus(clean_q)}&limit={max_results}&fields=title,authors,year,venue,url,abstract",
+            f"https://api.semanticscholar.org/graph/v1/paper/search?query={urllib.parse.quote_plus(clean_q)}&year={min_year}-{current_year}&limit={max_results}&fields=title,authors,year,venue,publicationDate,externalIds,abstract",
             fetch_fn=fetch_fn,
         )
         if resp_s2 and getattr(resp_s2, "status_code", 0) == 200:
             try:
                 for p in (resp_s2.json() or {}).get("data") or []:
-                    auths = ", ".join(a.get("name", "") for a in (p.get("authors") or [])[:3] if a.get("name"))
+                    ext = p.get("externalIds") or {}
+                    doi_s2 = str(ext.get("DOI") or "").strip()
+                    arx_s2 = str(ext.get("ArXiv") or "").strip()
+                    if not doi_s2 and not arx_s2:
+                        continue
+                    link_s2 = f"https://doi.org/{doi_s2}" if doi_s2 else f"https://arxiv.org/abs/{arx_s2}"
+                    names = [
+                        normalize_author_name(str(a.get("name") or ""))
+                        for a in (p.get("authors") or [])
+                        if isinstance(a, dict) and a.get("name")
+                    ]
+                    names = [n for n in names if n]
+                    auths = f"{', '.join(names[:3])}, et al." if len(names) > 3 else ", ".join(names)
+                    venue_s2 = str(p.get("venue") or "").strip()
+                    is_arx_s2 = (not doi_s2 and bool(arx_s2)) or ("arxiv" in venue_s2.lower())
+                    j_lbl = "arXiv preprint" if is_arx_s2 else venue_s2
                     _add({
                         "title": str(p.get("title") or ""),
-                        "url": str(p.get("url") or ""),
-                        "content": f"{auths} ({p.get('year') or '--'}) - {p.get('venue') or 'Semantic Scholar'}. {str(p.get('abstract') or '')[:220]}".strip(),
-                        "authors": auths or "--",
-                        "journal": p.get("venue") or "Semantic Scholar",
+                        "url": link_s2,
+                        "content": f"{auths} ({p.get('year') or ''}) - {j_lbl}. {str(p.get('abstract') or '')[:220]}".strip(),
+                        "authors": auths,
+                        "published_date": str(p.get("publicationDate") or p.get("year") or ""),
+                        "year": str(p.get("year") or ""),
+                        "journal": j_lbl,
+                        "journal_url": link_s2 if is_arx_s2 else "",
+                        "is_arxiv": is_arx_s2,
                         "source": "Semantic Scholar",
                     })
             except Exception:

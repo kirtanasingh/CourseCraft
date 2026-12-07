@@ -64,12 +64,18 @@ def build_context_from_db(
 
     per_doc: dict[str, dict[str, Any]] = {k: {} for k in _DOC_SECTION_CONTEXT_KEYS}
     aap_override_keys: set[str] = set()
+    aap_faculty_edited_keys: set[str] = set()
 
     for section in sections:
         value = _effective_content(section)
         if value is None:
             continue
         doc_type = getattr(section, "document_type", None) or "aap"
+        if doc_type == "aap" and (
+            getattr(section, "faculty_override", False)
+            or getattr(section, "status", None) == "faculty_edited"
+        ):
+            aap_faculty_edited_keys.add(section.section_key)
         if doc_type == "aap" and (
             getattr(section, "faculty_override", False)
             or getattr(section, "updated_at", None) is not None
@@ -186,7 +192,9 @@ def build_context_from_db(
                 "future_courses",
                 "real_life_scenarios",
             ]:
-                if verified_data.get(vk):
+                if vk in ("research_papers", "problem_statements"):
+                    ctx[vk] = list(verified_data.get(vk) or [])
+                elif verified_data.get(vk):
                     ctx[vk] = verified_data[vk]
     except Exception as exc:
         logger.warning("Could not run external verification layer: %s", exc)
@@ -232,16 +240,34 @@ def build_context_from_db(
     sec4_ed = ctx.get("section_4_resources")
     if isinstance(sec4_ed, dict):
         is_s4_ov = "section_4_resources" in aap_override_keys
+        is_s4_faculty_ov = "section_4_resources" in aap_faculty_edited_keys
+        from app.services.aap_section4_verifier import is_valid_4d_paper_record
         for sk in (
             "textbooks", "reference_books", "ebooks", "research_papers", "problem_statements",
             "companies", "guest_speakers", "technical_competitions", "faculty_top_schools",
             "top_university_courses", "certifications", "refresher_training",
             "best_practices", "web_links", "mooc_courses",
         ):
-            if sk in sec4_ed and isinstance(sec4_ed[sk], list) and (is_s4_ov or sec4_ed[sk]):
+            if sk not in sec4_ed or not isinstance(sec4_ed[sk], list):
+                continue
+            if sk == "research_papers":
+                valid_ed = [p for p in sec4_ed["research_papers"] if is_valid_4d_paper_record(p)]
+                if is_s4_faculty_ov and valid_ed:
+                    ctx["research_papers"] = valid_ed
+                elif not ctx.get("verified_context") and valid_ed:
+                    ctx["research_papers"] = valid_ed
+            elif sk == "problem_statements":
+                if is_s4_faculty_ov and sec4_ed["problem_statements"]:
+                    ctx["problem_statements"] = sec4_ed["problem_statements"]
+                elif not ctx.get("verified_context") and sec4_ed["problem_statements"]:
+                    ctx["problem_statements"] = sec4_ed["problem_statements"]
+            elif is_s4_ov or sec4_ed[sk]:
                 ctx[sk] = sec4_ed[sk]
                 if sk == "reference_books":
                     ctx["references"] = sec4_ed[sk]
+    if isinstance(ctx.get("research_papers"), list):
+        from app.services.aap_section4_verifier import is_valid_4d_paper_record
+        ctx["research_papers"] = [p for p in ctx["research_papers"] if is_valid_4d_paper_record(p)]
     sec10_ed = ctx.get("section_10_activity_comparison")
     is_s10_ov = "section_10_activity_comparison" in aap_override_keys
     if isinstance(sec10_ed, dict) and isinstance(sec10_ed.get("activity_comparisons"), list):

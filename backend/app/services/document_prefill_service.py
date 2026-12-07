@@ -1209,7 +1209,12 @@ def _refresh_stale_doc_sections_if_needed(
                 recompute_keys.add("section_10_activity_comparison")
         s4 = existing_dict.get("section_4_resources")
         if s4 and not getattr(s4, "faculty_override", False) and isinstance(s4.content, dict):
-            if any(
+            from app.services.aap_section4_verifier import is_valid_4d_paper_record
+            has_invalid_papers = any(
+                not is_valid_4d_paper_record(p)
+                for p in (s4.content.get("research_papers") or [])
+            )
+            if has_invalid_papers or any(
                 not (s4.content.get(bk) or [])
                 for bk in (
                     "textbooks", "reference_books", "ebooks", "research_papers", "problem_statements",
@@ -1219,6 +1224,8 @@ def _refresh_stale_doc_sections_if_needed(
                 )
             ):
                 recompute_keys.add("section_4_resources")
+                if has_invalid_papers:
+                    recompute_keys.add("verification_audit")
         cf = existing_dict.get("course_foundations")
         if cf and not getattr(cf, "faculty_override", False) and isinstance(cf.content, dict):
             if not (cf.content.get("prerequisites") or []):

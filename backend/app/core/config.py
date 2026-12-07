@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     GROQ_MAX_COMPLETION_TOKENS: int = 1800
     GROQ_MAX_RETRIES: int = 2
     GROQ_USE_SERVER_JSON_MODE: bool = True
+    RECENT_YEARS: int = 7
 
     class Config:
         env_file = [".env", "backend/.env", str(Path(__file__).resolve().parent.parent.parent / ".env")]

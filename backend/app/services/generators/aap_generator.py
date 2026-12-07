@@ -1109,8 +1109,18 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     # 4.d Research Papers (Table 42) — <= 5 verified journal/conference papers (never pad!)
     # ==========================================
+    from app.services.aap_section4_verifier import (
+        format_paper_pub_date,
+        is_valid_4d_paper_record,
+        is_valid_paper_journal,
+    )
+
     raw_papers = context.get("research_papers", []) or []
-    papers = [enrich_research_paper(p) for p in raw_papers if isinstance(p, dict) and str(p.get("paper_name") or p.get("title") or "").strip()][:5]
+    papers = [
+        enrich_research_paper(p)
+        for p in raw_papers
+        if isinstance(p, dict) and is_valid_4d_paper_record(p)
+    ][:5]
     t42 = doc.tables[42]
     target_p_rows = max(1, len(papers))
     while len(t42.rows) - 2 < target_p_rows:
@@ -1123,24 +1133,26 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             _allow_row_auto_height(r)
             p_title = str(p.get("paper_name") or p.get("title") or "").strip()
             p_authors = _clean_dash(p.get("authors"), "--")
-            p_url = strip_tracking_params(p.get("url") or p.get("doi") or extract_first_url(str(p.get("journal") or "")) or "")
-            set_cell_hyperlink(r.cells[0], p_title, p_url, default=p_title)
+            p_url = strip_tracking_params(p.get("url") or p.get("doi") or "")
+            set_cell_hyperlink(r.cells[0], p_title, p_url, default=p_title, preserve_label=True)
             set_cell_text(r.cells[1], p_authors)
-            set_cell_text(r.cells[2], _clean_dash(p.get("published_date") or p.get("year"), "--"))
-            journal_raw = _clean_dash(p.get("journal") or p.get("published_in"), "--")
+            pub_disp, _ = format_paper_pub_date(p.get("published_date"), p.get("year"))
+            set_cell_text(r.cells[2], pub_disp)
+            journal_raw = _clean_dash(p.get("journal") or p.get("published_in"), "")
             j_url = strip_tracking_params(p.get("journal_url") or "")
             j_label = friendly_link_label(journal_raw, j_url or p_url) if extract_first_url(journal_raw) else journal_raw
-            if is_valid_http_url(j_url or p_url):
-                set_cell_hyperlink(r.cells[3], j_label, j_url or p_url, default=j_label)
+            if is_valid_paper_journal(j_label) and is_valid_http_url(j_url or p_url):
+                set_cell_hyperlink(r.cells[3], j_label, j_url or p_url, default=j_label, preserve_label=True)
             else:
-                set_cell_text(r.cells[3], j_label)
+                set_cell_text(r.cells[3], j_label if is_valid_paper_journal(j_label) else "--")
             if len(r.cells) > 4:
                 set_cell_text(r.cells[4], _clean_dash(p.get("problem_statement"), "--"))
             if len(r.cells) > 5:
                 set_cell_text(r.cells[5], _lib_dash(p.get("available_in_library")))
     else:
         r = t42.rows[2]
-        for cell in r.cells:
+        set_cell_text(r.cells[0], "No verified recent papers found")
+        for cell in r.cells[1:]:
             set_cell_text(cell, "--")
 
     # ==========================================
@@ -1170,7 +1182,7 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
                 "test": "✔" if (has_theory and idx % 2 == 1) else "",
                 "any_other": "",
             })
-    elif context.get("problem_statements"):
+    elif "research_papers" not in context and context.get("problem_statements"):
         for idx, ps in enumerate(context.get("problem_statements") or []):
             raw_s = ps.get("statement") or ps.get("problem_statement") if isinstance(ps, dict) else str(ps)
             p_stmts.append({

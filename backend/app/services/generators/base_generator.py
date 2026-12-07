@@ -144,24 +144,46 @@ def extract_first_url(text: Any) -> Optional[str]:
     return candidate if is_valid_http_url(candidate) else None
 
 
-def friendly_link_label(text: Optional[str], url: str, fallback_prefix: str = "Resource") -> str:
-    """Builds clean human-readable display text for a hyperlink instead of exposing raw long URLs."""
+_BANNED_LINK_LABELS = (
+    "resource",
+    "view paper",
+    "view source paper",
+    "course materials",
+    "link",
+)
+
+
+def friendly_link_label(text: Optional[str], url: str, fallback_prefix: str = "") -> str:
+    """Builds clean human-readable display text for a hyperlink without generic 'Resource (...)' placeholders."""
     cleaned = (text or "").strip()
     if cleaned:
         # Remove raw embedded URLs and trailing separator dashes/colons
         no_url = _URL_RE.sub("", cleaned)
         no_url = re.sub(r"\s*[—–\-:]+\s*(?:Online Edition|Course materials|OpenCourseWare verified syllabus|Link)?\s*$", "", no_url, flags=re.IGNORECASE)
         no_url = re.sub(r"^[\s—–\-:]+|[\s—–\-:]+$", "", no_url).strip()
-        if no_url and not is_valid_http_url(no_url):
+        low_lbl = no_url.lower()
+        is_banned = (
+            low_lbl in ("", "--", "na", "n/a", "none", "null")
+            or any(low_lbl == b or low_lbl.startswith(f"{b} (") for b in _BANNED_LINK_LABELS)
+        )
+        if no_url and not is_banned and not is_valid_http_url(no_url):
             return no_url
     try:
         parsed = urlparse(url)
-        host = parsed.netloc.replace("www.", "")
+        host = parsed.netloc.replace("www.", "").strip()
         if host:
-            return f"{fallback_prefix} ({host})"
+            if "arxiv.org" in host.lower():
+                return "arXiv preprint"
+            pref = (fallback_prefix or "").strip()
+            if pref and pref.lower() != "resource":
+                return f"{pref} ({host})"
+            return host
     except Exception:
         pass
-    return fallback_prefix
+    pref = (fallback_prefix or "").strip()
+    if pref and pref.lower() != "resource":
+        return pref
+    return url or "--"
 
 
 def _extract_run_style(cell: _Cell) -> Tuple[Optional[str], Optional[Any]]:

@@ -17,13 +17,24 @@ import pytest
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
+from app.core.config import settings
 from app.services.aap_deterministic_hydrator import hydrate_aap_context_deterministically
 from app.services.aap_section4_verifier import (
+    _format_api_authors,
     evaluate_university_courses_overlap,
     fetch_and_verify_papers_strict,
+    format_paper_pub_date,
     generate_student_problem_statement,
+    get_recent_min_year,
+    is_real_paper_candidate,
+    is_valid_4d_paper_record,
+    is_valid_paper_authors,
+    is_valid_paper_journal,
+    normalize_author_name,
 )
+from app.services.assembly_service import build_context_from_db
 from app.services.generators.aap_generator import fill_aap_template
+from app.services.generators.base_generator import friendly_link_label
 from app.services.resource_registry import classify_course_domains, resolve_registry_resources_for_course
 
 
@@ -55,6 +66,7 @@ BANNED_LEAKS = (
     "course materials",
     "view source paper",
     "view paper (doi)",
+    "resource (semanticscholar.org)",
     "analyze and apply insights",
     "analyze and implement key",
     "analyze and apply key",
@@ -63,6 +75,9 @@ BANNED_LEAKS = (
     "mit eecs faculty",
     "dates on official site",
     "application to.",
+    "[author not listed]",
+    "academia.edu",
+    "scribd.com",
 )
 
 
@@ -109,7 +124,10 @@ def test_problem_statement_bans_templates_and_mid_sentence_cutoffs():
     assert not re.search(r"\b(regarding|to|of|for|in|with)\.$", low)
 
 
-def test_fetch_papers_strict_rejects_pre_2022_theses_and_403_dois():
+def test_fetch_papers_strict_rejects_pre_7yr_theses_proceedings_and_403_dois():
+    min_yr = get_recent_min_year()
+    assert settings.RECENT_YEARS == 7
+
     def stub_fetch(url: str):
         if "api.openalex.org/sources/" in url:
             return _mock_resp(200, json_data={"homepage_url": "https://jmlr.org/tmlr/"}, url=url)
@@ -117,15 +135,48 @@ def test_fetch_papers_strict_rejects_pre_2022_theses_and_403_dois():
             return _mock_resp(200, json_data={
                 "results": [
                     {
-                        "title": "Old 2020 Paper on Bayesian Networks and Graphical Models",
-                        "publication_year": 2020,
-                        "publication_date": "2020-05-01",
+                        "title": "Outdated 2018 Paper on Bayesian Networks and Graphical Models",
+                        "publication_year": 2018,
+                        "publication_date": "2018-05-01",
                         "type": "article",
-                        "doi": "https://doi.org/10.1000/old2020",
-                        "cited_by_count": 500,
+                        "doi": "https://doi.org/10.1000/old2018",
+                        "cited_by_count": 900,
                         "primary_location": {"source": {"display_name": "JMLR", "type": "journal", "homepage_url": "https://jmlr.org"}},
                         "authorships": [{"author": {"display_name": "Old Author"}}],
                         "abstract_inverted_index": {"bayesian": [0], "networks": [1], "variational": [2], "inference": [3], "graphical": [4], "models": [5]},
+                    },
+                    {
+                        "title": "Boundary 2019 Paper on Directed Graphical Models and Variable Elimination",
+                        "publication_year": 2019,
+                        "publication_date": "2019-08-10",
+                        "type": "article",
+                        "doi": "https://doi.org/10.1000/ok2019",
+                        "cited_by_count": 300,
+                        "primary_location": {"source": {"display_name": "JMLR", "type": "journal", "homepage_url": "https://jmlr.org"}},
+                        "authorships": [{"author": {"display_name": "Wei, Jason"}, "institutions": [{"display_name": "Stanford University"}]}],
+                        "abstract_inverted_index": {"directed": [0], "graphical": [1], "models": [2], "bayesian": [3], "networks": [4], "variable": [5], "elimination": [6]},
+                    },
+                    {
+                        "title": "Proceedings of the 2024 International Conference on Graphical Models",
+                        "publication_year": 2024,
+                        "publication_date": "2024-03-01",
+                        "type": "proceedings-article",
+                        "doi": "https://doi.org/10.1000/proc2024",
+                        "cited_by_count": 200,
+                        "primary_location": {"source": {"display_name": "ICGM Proceedings", "type": "conference"}},
+                        "authorships": [{"author": {"display_name": "Editor Person"}}],
+                        "abstract_inverted_index": {"bayesian": [0], "networks": [1], "graphical": [2], "models": [3]},
+                    },
+                    {
+                        "title": "Tutorial Abstracts on Variational Inference and Bayesian Networks",
+                        "publication_year": 2024,
+                        "publication_date": "2024-04-01",
+                        "type": "article",
+                        "doi": "https://doi.org/10.1000/tut2024",
+                        "cited_by_count": 100,
+                        "primary_location": {"source": {"display_name": "ACL Anthology", "type": "conference"}},
+                        "authorships": [{"author": {"display_name": "Tutorial Chair"}}],
+                        "abstract_inverted_index": {"variational": [0], "inference": [1], "bayesian": [2], "networks": [3]},
                     },
                     {
                         "title": "PhD Thesis on Markov Random Fields and Variable Elimination",
@@ -174,29 +225,140 @@ def test_fetch_papers_strict_rejects_pre_2022_theses_and_403_dois():
             return _mock_resp(403, url=url)
         if "ok2024" in url:
             return _mock_resp(200, text="<html>Variational Inference Paper</html>", url="https://openreview.net/ok2024")
-        if "crossref.org" in url or "arxiv.org" in url:
-            return _mock_resp(200, json_data={"message": {"items": []}}, text="<feed></feed>", url=url)
+        if "ok2019" in url:
+            return _mock_resp(200, text="<html>Boundary 2019 Paper</html>", url="https://jmlr.org/ok2019")
+        if "crossref.org" in url or "arxiv.org" in url or "semanticscholar.org" in url:
+            return _mock_resp(200, json_data={"message": {"items": []}, "data": []}, text="<feed></feed>", url=url)
         return _mock_resp(404, url=url)
 
     papers, stmts, _ = fetch_and_verify_papers_strict(
         course_name="Probabilistic Graphical Model",
         modules=PGM_MODULES,
-        existing_papers=[{"title": "Stale 2019 Paper", "year": "2019", "url": "https://doi.org/10.1000/stale"}],
+        existing_papers=[
+            {"title": "Stale Undated Paper", "year": "", "url": "https://www.semanticscholar.org/paper/abc"},
+            {"title": "Pre-Window 2018 Existing", "year": "2018", "authors": "A. Author", "journal": "JMLR", "url": "https://doi.org/10.1000/x"},
+        ],
         count=5,
         allow_network=True,
         allow_llm=False,
         fetch_fn=stub_fetch,
     )
-    assert len(papers) == 1
-    p = papers[0]
-    assert int(p["year"]) >= 2022
-    assert p["authors"] == "Alice Smith, Bob Jones et al. (University of Oxford)"
-    assert p["published_date"] == "15 Jun 2024"
-    assert p["journal"] == "TMLR"
-    assert p["journal_url"] == "https://jmlr.org/tmlr/"
-    assert p["topic_score"] >= 2
-    assert stmts[0]["statement"] == p["problem_statement"]
-    assert len(p["problem_statement"].split()) <= 30
+    assert len(papers) == 2
+    by_yr = {p["year"]: p for p in papers}
+    assert "2024" in by_yr and "2019" in by_yr
+    p24 = by_yr["2024"]
+    assert int(p24["year"]) >= min_yr
+    assert p24["authors"] == "Alice Smith (University of Oxford), Bob Jones, Carol Lee, et al."
+    assert p24["published_date"] == "Jun 2024"
+    assert p24["journal"] == "TMLR"
+    assert p24["journal_url"] == "https://jmlr.org/tmlr/"
+    assert p24["topic_score"] >= 2
+    assert by_yr["2019"]["authors"] == "Jason Wei (Stanford University)"
+    assert by_yr["2019"]["published_date"] == "Aug 2019"
+    assert stmts[0]["statement"] == papers[0]["problem_statement"]
+    assert len(p24["problem_statement"].split()) <= 30
+
+
+def test_4d_screenshot_rejections_author_date_and_link_guards():
+    # Exact rejected titles & URLs from 4.d screenshot regression
+    rejected_cases = [
+        ("article", "Proceedings of the 2023 Conference on Empirical Methods in NLP", "https://doi.org/10.1000/a"),
+        ("article", "Tutorial Abstracts on Transformer Models", "https://doi.org/10.1000/b"),
+        ("article", "International Conference on Computational Linguistics", "https://doi.org/10.1000/c"),
+        ("article", "MorphPiece: Moving away from Statistical Language Representation", "https://www.academia.edu/117241954/MorphPiece"),
+        ("article", "NLP Lecture Notes on Tokenization", "https://www.scribd.com/document/12345/nlp"),
+        ("article", "Natural Language Processing ResearchGate Listing", "https://www.researchgate.net/topic/Natural-Language-Processing"),
+        ("article", "Tokenization Standards and Evaluation", "https://www.semanticscholar.org/paper/abc123"),
+        ("preprint", "Placeholder Fake ArXiv Paper", "https://arxiv.org/abs/xxxx.xxxxx"),
+    ]
+    for wtype, title, url in rejected_cases:
+        assert not is_real_paper_candidate(wtype, title, url), f"Should reject {title} ({url})"
+
+    # Surname, Firstname normalization & invalid author/date/journal gates
+    assert normalize_author_name("Wei, Jason") == "Jason Wei"
+    assert normalize_author_name("Şakar, Tolga") == "Tolga Şakar"
+    for bad_auth in ("Unknown", "Various", "[Author not listed]", "Et al.", "Bayram, Fincan", "--", ""):
+        assert not is_valid_paper_authors(bad_auth), f"Should reject author={bad_auth!r}"
+    assert is_valid_paper_authors("Alice Smith (MIT), Bob Jones, Carol Lee, et al.")
+    for bad_j in ("--", "NA", "Resource", "Resource (semanticscholar.org)", "View Paper", "https://example.com"):
+        assert not is_valid_paper_journal(bad_j), f"Should reject journal={bad_j!r}"
+
+    assert format_paper_pub_date("2023-08-14") == ("Aug 2023", 2023)
+    assert format_paper_pub_date("") == ("--", 0)
+
+    lbl = friendly_link_label("--", "https://www.semanticscholar.org/paper/abc")
+    assert "resource" not in lbl.lower()
+
+    # Record gate rejects missing date / Unknown authors / pre-min_year
+    assert not is_valid_4d_paper_record({
+        "title": "Valid Sounding Paper Title",
+        "url": "https://doi.org/10.1000/valid",
+        "authors": "Unknown",
+        "published_date": "--",
+        "journal": "Nature",
+    })
+    assert not is_valid_4d_paper_record({
+        "title": "Valid Sounding 2018 Paper",
+        "url": "https://doi.org/10.1000/old",
+        "authors": "Alice Smith",
+        "published_date": "May 2018",
+        "journal": "Nature",
+    })
+
+
+def test_4d_offline_empty_shows_clean_message_and_db_override_blocks_stale(tmp_path: Path):
+    # 1. If all supplied papers fail hard gate, Table 42 shows 'No verified recent papers found'
+    sf = {"confirmed": True, "course": {"code": "PEIT41T", "title": "Natural Language Processing", "theory_hours": 3, "credits": 3, "preferred_semester": 6}}
+    ds = {"header": {"course_code": "PEIT41T", "course_name": "Natural Language Processing"}, "modules": NLP_MODULES, "course_outcomes": [{"co_id": "CO1", "statement": "Apply NLP"}]}
+    ctx = hydrate_aap_context_deterministically(
+        confirmed_structure_facts=sf,
+        approved_ds_content=ds,
+        faculty_details={},
+        program="B.Tech IT",
+        academic_year="2026-27",
+    )
+    ctx["research_papers"] = [
+        {"title": "Proceedings of ACL", "url": "https://www.semanticscholar.org/paper/1", "authors": "Unknown", "published_date": "--", "journal": "--"},
+        {"title": "Old 2017 Survey", "url": "https://doi.org/10.1000/old", "authors": "Bob Jones", "published_date": "Jan 2017", "journal": "Nature"},
+    ]
+    out_empty = tmp_path / "empty_4d.docx"
+    fill_aap_template(ctx, out_empty)
+    d = docx.Document(str(out_empty))
+    assert d.tables[42].rows[2].cells[0].text.strip() == "No verified recent papers found"
+    assert d.tables[44].rows[2].cells[0].text.strip() == "--"
+
+    # 2. assembly_service build_context_from_db strips stale non-faculty-edited section_4_resources junk
+    mock_course = MagicMock()
+    mock_course.id = "00000000-0000-0000-0000-000000000041"
+    mock_course.course_code = "PEIT41T"
+    mock_course.course_name = "Natural Language Processing"
+    mock_course.program = "B.Tech IT"
+    mock_course.semester = 6
+    mock_course.academic_year = "2026-27"
+    mock_course.department = "IT"
+    mock_course.user_id = None
+    mock_course.context_snapshot = {"modules": NLP_MODULES}
+
+    stale_sec = MagicMock()
+    stale_sec.document_type = "aap"
+    stale_sec.section_key = "section_4_resources"
+    stale_sec.faculty_override = False
+    stale_sec.status = "prefilled"
+    stale_sec.updated_at = "2026-12-01T00:00:00Z"
+    stale_sec.content = {
+        "research_papers": [
+            {"title": "Tokenization Standards", "authors": "Bayram, Fincan", "published_date": None, "journal": None, "url": "https://www.semanticscholar.org/paper/x"},
+            {"title": "MorphPiece", "authors": "Unknown", "published_date": None, "journal": None, "url": "https://www.academia.edu/117241954/MorphPiece"},
+        ],
+        "problem_statements": [{"statement": "Analyze and apply insights regarding tokenization."}],
+    }
+    assembled = build_context_from_db(mock_course, [stale_sec], allow_external_network=False, db=None)
+    for p in assembled.get("research_papers") or []:
+        assert is_valid_4d_paper_record(p)
+        assert "academia.edu" not in p["url"]
+        assert "semanticscholar.org" not in p["url"]
+        assert p["authors"] != "Unknown" and p["authors"] != "Bayram, Fincan"
+        assert p["published_date"] != "--"
 
 
 def test_evaluate_4k_strict_50pct_rejects_partial_fallback():
@@ -254,8 +416,12 @@ def test_three_courses_offline_aap_docx_4dik_zero_leaks(tmp_path: Path, code: st
         allow_llm=False,
     )
     assert len(reg["research_papers"]) == 5
+    min_yr = get_recent_min_year()
     for p in reg["research_papers"]:
-        assert int(p["year"]) >= 2022
+        assert int(p["year"]) >= min_yr
+        assert p["published_date"] != "--"
+        assert is_valid_paper_authors(p["authors"])
+        assert is_valid_paper_journal(p["journal"])
         assert p.get("journal_url")
 
     sf = {"confirmed": True, "course": {"code": code, "title": title, "theory_hours": 3, "credits": 3, "preferred_semester": 6}}
@@ -286,9 +452,19 @@ def test_three_courses_offline_aap_docx_4dik_zero_leaks(tmp_path: Path, code: st
     # 4.d links on Col 0 (Title) and Col 3 (Journal)
     links_42 = _table_hyperlinks(d.tables[42])
     assert len(links_42) >= 10  # 5 titles + 5 journals
-    for ltxt, _ in links_42:
+    for ltxt, ltarget in links_42:
         assert "view source paper" not in ltxt.lower()
         assert "view paper" not in ltxt.lower()
+        assert not ltxt.lower().startswith("resource")
+        assert ltxt.strip() != "--"
+        assert "semanticscholar.org" not in ltarget.lower()
+        assert "academia.edu" not in ltarget.lower()
+        assert "scribd.com" not in ltarget.lower()
+    for r in d.tables[42].rows[2:]:
+        assert r.cells[1].text.strip() != "--"
+        assert r.cells[2].text.strip() != "--"
+        assert is_valid_paper_authors(r.cells[1].text.strip())
+        assert is_valid_paper_journal(r.cells[3].text.strip())
 
     # 4.i links: Col 3 exchange link display text must be a URL, never "Course Materials"
     links_52 = _table_hyperlinks(d.tables[52])

@@ -397,40 +397,48 @@ def resolve_registry_resources_for_course(
 
     out_papers: List[Dict[str, Any]] = []
     out_stmts: List[Dict[str, Any]] = []
-    from datetime import datetime
-    min_pub_year = datetime.now().year - 4
-    def _paper_year_int(entry: Dict[str, Any]) -> int:
-        m_y = re.search(r"\b(19\d{2}|20\d{2})\b", str(entry.get("published_date") or entry.get("year") or ""))
-        return int(m_y.group(1)) if m_y else 0
-    recent_papers = [
-        p for p in _dedupe_pick(all_tags, "seminal_papers", reg, query_tokens, 15)
-        if _paper_year_int(p) >= min_pub_year
-        and not any(bad in str(p.get("title") or "").lower() for bad in ("thesis", "dissertation", "lecture notes", "slides", "tutorial"))
-    ][:5]
-    for p in recent_papers:
+    from app.services.aap_section4_verifier import (
+        format_paper_pub_date,
+        get_recent_min_year,
+        is_valid_4d_paper_record,
+        normalize_author_name,
+    )
+    min_pub_year = get_recent_min_year()
+    for p in _dedupe_pick(all_tags, "seminal_papers", reg, query_tokens, 15):
+        if len(out_papers) >= 5:
+            break
         p_title = str(p.get("title") or "").strip()
         p_url = str(p.get("url") or "").strip()
         p_jurl = str(p.get("journal_url") or p_url or "").strip()
+        pub_disp, pub_yr_int = format_paper_pub_date(p.get("published_date") or p.get("year"), p.get("year"))
+        raw_auth = str(p.get("authors") or "").strip()
+        # Normalize registry author formatting if clean single name list
+        if raw_auth and "(" not in raw_auth and "," not in raw_auth:
+            raw_auth = normalize_author_name(raw_auth)
+        jname = str(p.get("journal") or "").strip()
         stmt = str(p.get("problem_statement") or "").strip()
         if not stmt or "analyze and implement key" in stmt.lower() or "analyze and apply insights" in stmt.lower():
             stmt = f"Addresses core modeling and empirical generalization challenges investigated in '{p_title[:75]}'." if p_title else f"Addresses open research problems in {course_name}."
-        pub_date = str(p.get("published_date") or p.get("year") or "--").strip()
-        out_papers.append({
+        cand_paper = {
             "title": p_title,
             "paper_name": p_title,
-            "authors": p.get("authors") or "--",
-            "year": str(_paper_year_int(p) or p.get("year") or "--"),
-            "published_date": pub_date,
-            "journal": str(p.get("journal") or "").strip() or "arXiv preprint",
-            "published_in": str(p.get("journal") or "").strip() or "arXiv preprint",
+            "authors": raw_auth,
+            "year": str(pub_yr_int) if pub_yr_int else "",
+            "published_date": pub_disp,
+            "journal": jname or "arXiv preprint",
+            "published_in": jname or "arXiv preprint",
             "journal_url": p_jurl,
             "url": p_url,
             "problem_statement": stmt,
             "available_in_library": "--",
             "citation_count": p.get("citation_count", 0),
             "topic_score": p.get("topic_score", 2),
+            "type": p.get("type") or "article",
             "verified": True,
-        })
+        }
+        if not is_valid_4d_paper_record(cand_paper, min_year=min_pub_year):
+            continue
+        out_papers.append(cand_paper)
         out_stmts.append({
             "statement": stmt,
             "used_in_quiz": "✔",

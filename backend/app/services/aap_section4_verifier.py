@@ -27,7 +27,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
+from app.core.config import settings
 from app.services.generators.base_generator import (
+    friendly_link_label,
     is_uploaded_notes_or_test_file,
     is_valid_http_url,
     parse_textbook_citation,
@@ -110,6 +112,236 @@ ALLOWED_PAPER_TYPES = {
     "preprint",
     "review",
 }
+
+_BLOCKED_NON_PAPER_TITLE_RE = re.compile(
+    r"(?:"
+    r"^proceedings\s+of\b|"
+    r"\bproceedings\s+of\s+(?:the\s+)?\d*|"
+    r"\bcompanion\s+proceedings\b|"
+    r"\btutorial\s+abstracts\b|"
+    r"\bbook\s+of\s+abstracts\b|"
+    r"^(?:\d+(?:st|nd|rd|th)\s+)?international\s+conference\s+on\b|"
+    r"^(?:annual\s+)?(?:symposium|workshop|conference)\s+on\b|"
+    r"\b(?:doctoral\s+consortium|poster\s+session|keynote\s+abstracts?|workshop\s+track|tracks?\s+listing)\b|"
+    r"\b(?:lecture\s+notes|course\s+slides|presentation\s+slides|ph\.?d\.?\s+thesis|master'?s?\s+thesis|dissertation|book\s+chapter|edited\s+volume|encyclopedia\s+of|handbook\s+of)\b|"
+    r"xxxx\.xxxxx"
+    r")",
+    re.IGNORECASE,
+)
+
+_BLOCKED_PAPER_HOSTS = (
+    "scribd.com",
+    "academia.edu",
+    "researchgate.net",
+    "semanticscholar.org",
+)
+
+_AUTHOR_SUFFIXES = frozenset({"jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "v", "phd", "md"})
+
+_BANNED_AUTHOR_TOKENS = frozenset({
+    "unknown",
+    "various",
+    "anonymous",
+    "none",
+    "na",
+    "n/a",
+    "--",
+    "author not listed",
+    "[author not listed]",
+    "not listed",
+    "et al",
+    "et al.",
+    "academic researchers",
+    "arxiv authors",
+    "course staff",
+    "editorial",
+})
+
+_BANNED_VENUE_STRINGS = frozenset({
+    "",
+    "--",
+    "na",
+    "n/a",
+    "none",
+    "null",
+    "unknown",
+    "various",
+    "crossref",
+    "openalex",
+    "semantic scholar",
+    "semanticscholar",
+    "resource",
+    "view paper",
+    "view source paper",
+    "course materials",
+    "link",
+})
+
+_VALID_ARXIV_ABS_RE = re.compile(
+    r"^https?://arxiv\.org/abs/(?:\d{4}\.\d{4,5}|[a-z\-]+/\d{7})(?:v\d+)?/?$",
+    re.IGNORECASE,
+)
+
+
+def get_recent_min_year(reference_year: Optional[int] = None) -> int:
+    """Returns inclusive lower-bound publication year for recent 4.d papers (current_year - RECENT_YEARS)."""
+    yr = int(reference_year) if reference_year is not None else datetime.now().year
+    window = max(1, int(getattr(settings, "RECENT_YEARS", 7) or 7))
+    return yr - window
+
+
+def normalize_author_name(raw_name: str) -> str:
+    """Converts 'Surname, Firstname' into 'Firstname Surname' while preserving valid suffixes."""
+    cleaned = re.sub(r"\s+", " ", str(raw_name or "")).strip(" ;.|")
+    if not cleaned:
+        return ""
+    if "," in cleaned:
+        parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+        if len(parts) == 2:
+            left, right = parts
+            right_low = right.lower().rstrip(".")
+            if right_low in _AUTHOR_SUFFIXES:
+                cleaned = f"{left} {right}".strip()
+            else:
+                cleaned = f"{right} {left}".strip()
+        elif len(parts) == 3 and parts[2].lower().rstrip(".") in _AUTHOR_SUFFIXES:
+            cleaned = f"{parts[1]} {parts[0]} {parts[2]}".strip()
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _is_surname_first_pair(segment: str) -> bool:
+    """Detects unnormalized two-token 'Surname, Firstname' strings outside institutions."""
+    no_inst = re.sub(r"\([^)]*\)", "", str(segment or "")).strip()
+    no_inst = re.sub(r",?\s*et\s+al\.?$", "", no_inst, flags=re.IGNORECASE).strip()
+    if "," not in no_inst:
+        return False
+    parts = [p.strip() for p in no_inst.split(",") if p.strip()]
+    if len(parts) == 2 and all(" " not in p and len(p) >= 2 for p in parts):
+        if parts[1].lower().rstrip(".") not in _AUTHOR_SUFFIXES:
+            return True
+    return False
+
+
+def is_valid_paper_authors(authors: Any) -> bool:
+    """Returns True only when authors contain real named researchers (never Unknown/Various/bare Et al.)."""
+    s = re.sub(r"\s+", " ", str(authors or "")).strip()
+    if not s or len(s) < 3:
+        return False
+    low = s.lower()
+    if low in _BANNED_AUTHOR_TOKENS or low.startswith("et al"):
+        return False
+    if any(bad in low for bad in ("unknown", "author not listed", "various", "academic researchers", "arxiv authors")):
+        return False
+    if _is_surname_first_pair(s):
+        return False
+    alpha_tokens = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", re.sub(r"\([^)]*\)", "", s))
+    return len(alpha_tokens) >= 2 and any(len(t) >= 2 for t in alpha_tokens)
+
+
+def is_valid_paper_journal(journal: Any) -> bool:
+    """Returns True when venue name is a real journal/conference/preprint name (never generic Resource/--)"""
+    j = re.sub(r"\s+", " ", str(journal or "")).strip()
+    if not j:
+        return False
+    low = j.lower()
+    if low in _BANNED_VENUE_STRINGS:
+        return False
+    if low.startswith("resource (") or low.startswith("view paper") or low.startswith("http://") or low.startswith("https://"):
+        return False
+    return True
+
+
+def is_blocked_non_paper_title(title: Any) -> bool:
+    """Returns True for proceedings volumes, tutorial abstracts, conference headers, theses, slides, chapters."""
+    t = re.sub(r"\s+", " ", str(title or "")).strip()
+    if not t or len(t) < 8:
+        return True
+    if _BLOCKED_NON_PAPER_TITLE_RE.search(t) or is_listing_title(t):
+        return True
+    return False
+
+
+def is_blocked_non_paper_url(url: Any) -> bool:
+    """Returns True for blocked scraper/listing hosts (scribd/academia/researchgate/s2), books, theses, or placeholders."""
+    raw = str(url or "").strip()
+    clean = strip_tracking_params(raw).lower()
+    if not is_valid_http_url(clean):
+        return True
+    try:
+        host = urllib.parse.urlparse(clean).netloc.lower().replace("www.", "")
+    except Exception:
+        return True
+    if any(host == bh or host.endswith(f".{bh}") for bh in _BLOCKED_PAPER_HOSTS):
+        return True
+    if "arxiv.org" in host and not _VALID_ARXIV_ABS_RE.match(clean):
+        return True
+    if any(bad in clean for bad in ("/book/", "/books/", "books.google", "openlibrary.org", "/thesis", "/dissertation", "/etd/", "/slides", "xxxx.xxxxx")):
+        return True
+    if is_search_or_listing_url(clean):
+        return True
+    return False
+
+
+def is_real_paper_candidate(work_type: str, title: Any, url: Any) -> bool:
+    """Canonical type + title + host gate for AAP 4.d real research papers."""
+    wt = str(work_type or "").lower().strip()
+    if wt in EXCLUDED_PAPER_TYPES or any(b in wt for b in ("book", "thesis", "dissertation", "monograph", "paratext", "erratum", "editorial", "proceedings-series")):
+        return False
+    if wt and wt not in ALLOWED_PAPER_TYPES:
+        return False
+    if is_blocked_non_paper_title(title):
+        return False
+    if is_blocked_non_paper_url(url):
+        return False
+    return True
+
+
+def format_paper_pub_date(raw_date: Any, raw_year: Any = None) -> Tuple[str, int]:
+    """Formats publication date as 'Mon YYYY' (or 'YYYY' if month unavailable) + integer year."""
+    s = re.sub(r"\s+", " ", str(raw_date or "")).strip()
+    y_str = re.sub(r"\s+", " ", str(raw_year or "")).strip()
+    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    m_iso = re.match(r"^((?:19|20)\d{2})-(\d{2})(?:-(\d{2}))?", s)
+    if m_iso:
+        yr = int(m_iso.group(1))
+        mo = int(m_iso.group(2))
+        if 1 <= mo <= 12:
+            return f"{months[mo - 1]} {yr}", yr
+        return str(yr), yr
+    m_mon_yr = re.search(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,.-]+((?:19|20)\d{2})\b", s, re.IGNORECASE)
+    if m_mon_yr:
+        mon_lbl = m_mon_yr.group(1)[:3].capitalize()
+        yr = int(m_mon_yr.group(2))
+        return f"{mon_lbl} {yr}", yr
+    m_yr = re.search(r"\b((?:19|20)\d{2})\b", s or y_str)
+    if m_yr:
+        yr = int(m_yr.group(1))
+        return str(yr), yr
+    return "--", 0
+
+
+def is_valid_4d_paper_record(paper: Any, *, min_year: Optional[int] = None) -> bool:
+    """Hard gate enforcing 7-year recency, valid API authors/date/journal, and non-blocked title/URL."""
+    if not isinstance(paper, dict):
+        return False
+    gate_year = min_year if min_year is not None else get_recent_min_year()
+    title = str(paper.get("paper_name") or paper.get("title") or "").strip()
+    url = str(paper.get("url") or paper.get("doi") or "").strip()
+    wtype = str(paper.get("type") or ("preprint" if paper.get("is_arxiv") else "article")).strip()
+    if not is_real_paper_candidate(wtype, title, url):
+        return False
+    _, pub_yr = format_paper_pub_date(paper.get("published_date"), paper.get("year"))
+    if pub_yr < gate_year:
+        return False
+    if not is_valid_paper_authors(paper.get("authors")):
+        return False
+    jname = str(paper.get("journal") or paper.get("published_in") or "").strip()
+    if not is_valid_paper_journal(jname):
+        return False
+    jurl = str(paper.get("journal_url") or url).strip()
+    if not is_valid_http_url(jurl) or is_blocked_non_paper_url(jurl):
+        return False
+    return True
 
 # Search/listing URL patterns & aggregator titles rejected for 4.p MOOCs & 4.l/4.m courses
 _SEARCH_LISTING_URL_PATTERNS = (
@@ -322,16 +554,27 @@ def reset_unreachable_hosts() -> None:
         _VERIFIER_UNREACHABLE_HOSTS.clear()
 
 
+_REDIRECTOR_HOSTS_EXEMPT_FROM_BLACKLIST = frozenset({
+    "doi.org",
+    "dx.doi.org",
+    "arxiv.org",
+    "export.arxiv.org",
+    "api.openalex.org",
+    "api.crossref.org",
+})
+
+
 def default_fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT_RETRIES) -> Optional[requests.Response]:
-    """HTTP GET with strict 4s connect/read timeout, clean User-Agent, redirects, and per-host circuit breaker."""
+    """HTTP GET with clean User-Agent, redirects, and per-host circuit breaker (never blacklists DOI redirectors)."""
     import time as _time
 
     clean_u = strip_tracking_params(url)
     if not is_valid_http_url(clean_u):
         return None
     host = urllib.parse.urlparse(clean_u).netloc.lower()
+    is_exempt_host = any(host == h or host.endswith(f".{h}") for h in _REDIRECTOR_HOSTS_EXEMPT_FROM_BLACKLIST)
     now = _time.monotonic()
-    if host:
+    if host and not is_exempt_host:
         with _VERIFIER_HOST_LOCK:
             exp = _VERIFIER_UNREACHABLE_HOSTS.get(host)
             if exp is not None:
@@ -343,17 +586,18 @@ def default_fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int =
         "Accept": "text/html,application/json,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     }
-    t_val = min(float(timeout or DEFAULT_TIMEOUT), 4.0)
+    t_conn = min(float(timeout or DEFAULT_TIMEOUT), 4.5)
+    t_read = 6.5 if is_exempt_host else min(float(timeout or DEFAULT_TIMEOUT), 4.0)
     max_attempts = max(1, int(retries) + 1)
     for attempt in range(max_attempts):
         try:
-            return requests.get(clean_u, headers=headers, timeout=(t_val, t_val), allow_redirects=True)
+            return requests.get(clean_u, headers=headers, timeout=(t_conn, t_read), allow_redirects=True)
         except (requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError) as exc:
             if attempt + 1 < max_attempts:
                 _time.sleep(0.25)
                 continue
             logger.debug("Circuit breaker (%.0fs) for unreachable/slow host %s on %s: %s", _VERIFIER_HOST_COOLDOWN_SECS, host, clean_u, exc)
-            if host:
+            if host and not is_exempt_host:
                 with _VERIFIER_HOST_LOCK:
                     _VERIFIER_UNREACHABLE_HOSTS[host] = _time.monotonic() + _VERIFIER_HOST_COOLDOWN_SECS
             return None
@@ -1510,6 +1754,9 @@ _BANNED_PS_FRAGMENTS = (
     "analyze and apply insights",
     "analyze and implement key",
     "analyze and apply key",
+    "contains tutorials",
+    "contains proceedings",
+    "proceedings of the",
 )
 
 _TRAILING_STOPWORDS = frozenset({
@@ -1633,60 +1880,76 @@ def generate_student_problem_statement(
 
 
 def _format_api_authors(authorships: List[Any], *, is_crossref: bool = False) -> str:
-    """Builds accurate author list + first author's institution strictly from OpenAlex/Crossref API data."""
-    names: List[str] = []
-    first_inst = ""
+    """Formats up to 3 API authors as 'Firstname Lastname (Institution)', + 'et al.' when > 3."""
+    formatted: List[str] = []
     if is_crossref:
-        for idx, a in enumerate(authorships or []):
+        for a in authorships or []:
             if not isinstance(a, dict):
                 continue
-            full = f"{a.get('given', '')} {a.get('family', '')}".strip()
-            if full:
-                names.append(full)
-            if idx == 0:
-                affs = a.get("affiliation") or []
-                if affs and isinstance(affs[0], dict):
-                    first_inst = str(affs[0].get("name") or "").strip().split(",")[0].strip()
+            given = str(a.get("given") or "").strip()
+            family = str(a.get("family") or "").strip()
+            raw_full = f"{given} {family}".strip() if (given or family) else str(a.get("name") or "").strip()
+            clean_name = normalize_author_name(raw_full)
+            if not clean_name or clean_name.lower() in _BANNED_AUTHOR_TOKENS:
+                continue
+            inst = ""
+            affs = a.get("affiliation") or []
+            if affs and isinstance(affs[0], dict):
+                raw_aff = str(affs[0].get("name") or "").strip()
+                # Take crisp organization name without postal clutter
+                inst = re.split(r"[;,]", raw_aff)[0].strip()[:80]
+            formatted.append(f"{clean_name} ({inst})" if inst else clean_name)
     else:
-        for idx, a in enumerate(authorships or []):
+        for a in authorships or []:
             if not isinstance(a, dict):
                 continue
-            full = str((a.get("author") or {}).get("display_name") or "").strip()
-            if full:
-                names.append(full)
-            if idx == 0:
-                insts = a.get("institutions") or []
-                if insts and isinstance(insts[0], dict):
-                    first_inst = str(insts[0].get("display_name") or "").strip()
-    if not names:
-        return "--"
-    base = f"{names[0]}, {names[1]} et al." if len(names) > 3 else ", ".join(names)
-    if first_inst:
-        return f"{base} ({first_inst})"
-    return base
+            raw_full = str((a.get("author") or {}).get("display_name") or "").strip()
+            clean_name = normalize_author_name(raw_full)
+            if not clean_name or clean_name.lower() in _BANNED_AUTHOR_TOKENS:
+                continue
+            inst = ""
+            insts = a.get("institutions") or []
+            if insts and isinstance(insts[0], dict):
+                inst = str(insts[0].get("display_name") or "").strip()[:80]
+            formatted.append(f"{clean_name} ({inst})" if inst else clean_name)
+    if not formatted:
+        return ""
+    if len(formatted) > 3:
+        return f"{', '.join(formatted[:3])}, et al."
+    return ", ".join(formatted)
 
 
 def _format_pub_date(raw_date: Any, raw_year: Any = None) -> Tuple[str, int]:
-    """Formats publication date (full ISO or Month Year or Year) and extracts integer year."""
-    s = str(raw_date or "").strip()
-    y_str = str(raw_year or "").strip()
-    m_iso = re.match(r"^((?:19|20)\d{2})-(\d{2})(?:-(\d{2}))?", s)
-    if m_iso:
-        yr = int(m_iso.group(1))
-        mo = int(m_iso.group(2))
-        day = m_iso.group(3)
-        months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-        mo_lbl = months[mo - 1] if 1 <= mo <= 12 else ""
-        if day and mo_lbl:
-            return f"{int(day):02d} {mo_lbl} {yr}", yr
-        if mo_lbl:
-            return f"{mo_lbl} {yr}", yr
-        return str(yr), yr
-    m_yr = re.search(r"\b((?:19|20)\d{2})\b", s or y_str)
-    if m_yr:
-        yr = int(m_yr.group(1))
-        return (s if len(s) > 4 else str(yr)), yr
-    return "--", 0
+    """Formats publication date as 'Mon YYYY' (or 'YYYY' if month unavailable) and extracts integer year."""
+    return format_paper_pub_date(raw_date, raw_year)
+
+
+def _paper_search_queries(course_name: str, ds_topics: List[str], modules: List[Dict[str, Any]]) -> List[str]:
+    """Builds course, module, topic-pair, and synonym-widened search queries for 4.d discovery."""
+    queries: List[str] = [course_name]
+    for m in modules or []:
+        if isinstance(m, dict) and str(m.get("title") or "").strip():
+            m_title = str(m.get("title")).strip()
+            queries.append(f"{course_name} {m_title}".strip())
+    for idx in range(0, min(len(ds_topics), 12), 2):
+        pair = " ".join(ds_topics[idx: idx + 2]).strip()
+        if pair:
+            queries.append(f"{course_name} {pair}".strip())
+            queries.append(pair)
+    # Widened domain/topic synonyms so narrow queries never leave fewer than 5 valid recent papers
+    c_low = f"{course_name} {' '.join(ds_topics)}".lower()
+    _synonym_map = (
+        ("natural language processing", ["computational linguistics", "large language models", "transformer text", "syntax semantics"]),
+        ("probabilistic graphical", ["bayesian network inference", "markov random field", "variational inference graphical", "factor graph learning"]),
+        ("machine learning", ["supervised classification ensemble", "gradient boosting neural", "feature selection generalization", "support vector regression"]),
+        ("deep learning", ["neural network optimization", "transformer representation learning"]),
+        ("operating system", ["kernel scheduling concurrency", "virtual memory file systems"]),
+        ("database", ["query optimization transaction", "relational nosql indexing"]),
+    )
+    for trigger, expansions in _synonym_map:
+        if trigger in c_low:
+            queries.extend(expansions)
+    return list(dict.fromkeys(q for q in queries if q and q.strip()))
 
 
 def fetch_and_verify_papers_strict(
@@ -1700,16 +1963,17 @@ def fetch_and_verify_papers_strict(
     fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
-    Fetches & filters recent (latest 5 years: >= current_year - 4) journal/conference papers
-    from OpenAlex + Crossref (with recent arXiv preprint fallback only if < count), verifies HTTP 200 DOIs,
-    resolves journal homepages, enforces >= 2 DS topic matches, and ranks by relevance & citations.
+    Fetches & filters recent (latest RECENT_YEARS=7 years: >= current_year - RECENT_YEARS)
+    real journal/conference papers (or arXiv preprints with arXiv ID) from OpenAlex, Crossref,
+    Semantic Scholar (DOI/arXiv required), and arXiv; verifies HTTP 200 DOI/paper URLs,
+    formats authors & 'Mon YYYY' dates strictly from API data, resolves journal homepages,
+    enforces >= 2 DS topic matches, and ranks by relevance & citations.
     """
-    from datetime import datetime
     from concurrent.futures import ThreadPoolExecutor
 
     fetcher = fetch_fn or default_fetch_url
     current_year = datetime.now().year
-    min_year = current_year - 4  # 2022 in 2026
+    min_year = get_recent_min_year(current_year)
     ds_topics = extract_ds_topic_lines(modules)
     if not ds_topics:
         ds_topics = [course_name]
@@ -1718,42 +1982,41 @@ def fetch_and_verify_papers_strict(
     seen_titles: set[str] = set()
     _src_home_cache: Dict[str, str] = {}
 
-    def _is_journal_or_conf_paper(work_type: str, title: str, url: str) -> bool:
-        wt = str(work_type or "").lower().strip()
-        if wt in EXCLUDED_PAPER_TYPES or any(b in wt for b in ("book", "thesis", "dissertation", "monograph", "paratext", "erratum", "editorial")):
-            return False
-        if wt and wt not in ALLOWED_PAPER_TYPES:
-            return False
-        u_low = str(url or "").lower()
-        t_low = str(title or "").lower()
-        if any(bad in u_low for bad in ("/book/", "/books/", "books.google", "openlibrary.org", "/thesis", "/dissertation", "/etd/", "/slides")):
-            return False
-        if is_search_or_listing_url(u_low) or is_listing_title(title):
-            return False
-        if any(bad in t_low for bad in ("proceedings of the whole", "handbook of ", "encyclopedia of ", "lecture notes", "snapshots of ", "thesis", "dissertation", "slides", "tutorial")):
-            return False
-        return True
-
     def _consider_candidate(c: Dict[str, Any], source_name: str) -> None:
         title = re.sub(r"\s+", " ", str(c.get("title") or c.get("paper_name") or "")).strip()
+        url = strip_tracking_params(c.get("url") or c.get("doi") or "")
+        wtype = str(c.get("type") or ("preprint" if c.get("is_arxiv") else "article"))
+
         if not title or len(title) < 8:
             return
         t_key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
         if t_key in seen_titles:
             return
-        # Enforce 5-year recency strictly (2022–2026)
+
+        # 1. Real paper gate (type + title blocklist + blocked listing hosts)
+        if not is_real_paper_candidate(wtype, title, url):
+            logs.append(make_log_row("4.d", title, url, "filtered", "no", source_name, False, f"Rejected non-paper type={wtype} or blocked title/host"))
+            return
+
+        # 2. Enforce 7-year recency strictly (2019–2026) and real date (never '--')
         pub_disp, pub_yr = _format_pub_date(c.get("published_date"), c.get("year"))
-        if pub_yr < min_year:
-            logs.append(make_log_row("4.d", title, str(c.get("url") or ""), "filtered", "no", source_name, False, f"Rejected outdated paper year={pub_yr} (< {min_year})"))
+        if pub_yr < min_year or pub_disp == "--":
+            logs.append(make_log_row("4.d", title, url, "filtered", "no", source_name, False, f"Rejected outdated or undated paper year={pub_yr} (< {min_year})"))
+            return
+
+        # 3. API Authors & Journal validation (never Unknown/Various/Surname,Firstname/Resource)
+        auth_val = str(c.get("authors") or "").strip()
+        if not is_valid_paper_authors(auth_val):
+            logs.append(make_log_row("4.d", title, url, "filtered", "no", source_name, False, f"Rejected invalid/missing API authors='{auth_val}'"))
+            return
+
+        jname = str(c.get("journal") or c.get("published_in") or "").strip()
+        if not is_valid_paper_journal(jname):
+            logs.append(make_log_row("4.d", title, url, "filtered", "no", source_name, False, f"Rejected missing/generic journal='{jname}'"))
             return
 
         abstract = str(c.get("abstract") or "").strip()
         if "derived from original" in abstract.lower() and "using ai" in abstract.lower():
-            return
-        url = strip_tracking_params(c.get("url") or c.get("doi") or "")
-        wtype = str(c.get("type") or "article")
-        if not _is_journal_or_conf_paper(wtype, title, url) or not is_valid_http_url(url):
-            logs.append(make_log_row("4.d", title, url, "filtered", "no", source_name, False, f"Rejected non-paper type={wtype}"))
             return
 
         score, matched = score_paper_against_topics(title, abstract or title, ds_topics)
@@ -1762,15 +2025,20 @@ def fetch_and_verify_papers_strict(
             logs.append(make_log_row("4.d", title, url, 200, "yes", source_name, False, f"Topic score {score} < {min_req}"))
             return
 
+        jurl = strip_tracking_params(str(c.get("journal_url") or url).strip())
+        if not is_valid_http_url(jurl) or is_blocked_non_paper_url(jurl):
+            jurl = url
+
         seen_titles.add(t_key)
         candidates.append({
             "paper_name": title,
             "title": title,
-            "authors": str(c.get("authors") or "--"),
+            "authors": auth_val,
             "published_date": pub_disp,
             "year": str(pub_yr),
-            "journal": str(c.get("journal") or "--"),
-            "journal_url": str(c.get("journal_url") or url),
+            "journal": jname,
+            "published_in": jname,
+            "journal_url": jurl,
             "source_id": str(c.get("source_id") or ""),
             "abstract": abstract,
             "topic_score": score,
@@ -1778,37 +2046,28 @@ def fetch_and_verify_papers_strict(
             "matched_topics": matched,
             "url": url,
             "is_arxiv": bool(c.get("is_arxiv")),
+            "type": wtype,
             "available_in_library": "--",
             "verified": True,
             "source": source_name,
         })
 
-    # Re-evaluate pre-existing papers against strict 2022+ & non-thesis filters
+    # Re-evaluate pre-existing papers against strict 7-year & non-paper filters
     for ep in existing_papers or []:
         if isinstance(ep, dict):
             _consider_candidate(ep, str(ep.get("source") or "existing"))
 
-    # Build rich queries: course title + module topic pairs + expanded individual high-signal keywords
+    # Query OpenAlex, Crossref, Semantic Scholar (DOI/arXiv only), then arXiv across widened topic synonyms
     if allow_network and len(candidates) < count:
-        queries: List[str] = [course_name]
-        for idx in range(0, min(len(ds_topics), 12), 2):
-            pair = " ".join(ds_topics[idx: idx + 2])
-            if pair:
-                queries.append(f"{course_name} {pair}".strip())
-                queries.append(pair)
-        # Widened synonym queries from module titles
-        for m in modules or []:
-            if isinstance(m, dict) and str(m.get("title") or "").strip():
-                queries.append(f"{course_name} {str(m.get('title')).strip()}")
-        dedup_queries = list(dict.fromkeys(q for q in queries if q.strip()))
+        dedup_queries = _paper_search_queries(course_name, ds_topics, modules or [])
 
-        for q_text in dedup_queries[:8]:
-            if len(candidates) >= count * 4:
+        for q_text in dedup_queries[:10]:
+            if len(candidates) >= count * 10:
                 break
             oa_flt = f"from_publication_date:{min_year}-01-01,language:en,type:article,has_doi:true"
             oa_urls = [
-                f"https://api.openalex.org/works?filter={oa_flt},title_and_abstract.search:{urllib.parse.quote_plus(q_text)}&per_page=10",
-                f"https://api.openalex.org/works?search={urllib.parse.quote_plus(q_text)}&filter={oa_flt}&sort=cited_by_count:desc&per_page=10",
+                f"https://api.openalex.org/works?filter={oa_flt},title_and_abstract.search:{urllib.parse.quote_plus(q_text)}&sort=cited_by_count:desc&per_page=15",
+                f"https://api.openalex.org/works?search={urllib.parse.quote_plus(q_text)}&filter={oa_flt}&sort=cited_by_count:desc&per_page=15",
             ]
             for oa_url in oa_urls:
                 resp = fetcher(oa_url)
@@ -1856,7 +2115,7 @@ def fetch_and_verify_papers_strict(
                         logger.debug("OpenAlex parse failed: %s", exc)
 
             if len(candidates) < count * 2:
-                cr_url = f"https://api.crossref.org/works?query={urllib.parse.quote_plus(q_text)}&filter=from-pub-date:{min_year}-01-01,type:journal-article&rows=6"
+                cr_url = f"https://api.crossref.org/works?query={urllib.parse.quote_plus(q_text)}&filter=from-pub-date:{min_year}-01-01,type:journal-article,type:proceedings-article&rows=6"
                 resp_c = fetcher(cr_url)
                 if resp_c and resp_c.status_code == 200:
                     try:
@@ -1888,53 +2147,102 @@ def fetch_and_verify_papers_strict(
                     except Exception as exc:
                         logger.debug("Crossref parse failed: %s", exc)
 
+            if len(candidates) < count * 2:
+                s2_url = (
+                    f"https://api.semanticscholar.org/graph/v1/paper/search?"
+                    f"query={urllib.parse.quote_plus(q_text)}&year={min_year}-{current_year}&limit=6"
+                    "&fields=title,authors,year,venue,publicationDate,externalIds,abstract,citationCount"
+                )
+                resp_s2 = fetcher(s2_url)
+                if resp_s2 and getattr(resp_s2, "status_code", 0) == 200:
+                    try:
+                        for w in (resp_s2.json() or {}).get("data") or []:
+                            ext = w.get("externalIds") or {}
+                            doi_s2 = str(ext.get("DOI") or "").strip()
+                            arx_s2 = str(ext.get("ArXiv") or "").strip()
+                            if not doi_s2 and not arx_s2:
+                                continue  # Reject bare semanticscholar.org listing/paper pages without DOI/arXiv
+                            link_s2 = f"https://doi.org/{doi_s2}" if doi_s2 else f"https://arxiv.org/abs/{arx_s2}"
+                            s2_names = [
+                                normalize_author_name(str(a.get("name") or ""))
+                                for a in (w.get("authors") or [])
+                                if isinstance(a, dict) and str(a.get("name") or "").strip()
+                            ]
+                            s2_names = [n for n in s2_names if n and n.lower() not in _BANNED_AUTHOR_TOKENS]
+                            if not s2_names:
+                                continue
+                            auth_s2 = f"{', '.join(s2_names[:3])}, et al." if len(s2_names) > 3 else ", ".join(s2_names)
+                            venue_s2 = str(w.get("venue") or "").strip()
+                            is_arx_s2 = (not doi_s2 and bool(arx_s2)) or ("arxiv" in venue_s2.lower())
+                            _consider_candidate({
+                                "title": str(w.get("title") or "").strip(),
+                                "authors": auth_s2,
+                                "published_date": str(w.get("publicationDate") or w.get("year") or ""),
+                                "year": w.get("year"),
+                                "journal": "arXiv preprint" if is_arx_s2 else venue_s2,
+                                "journal_url": link_s2 if is_arx_s2 else "",
+                                "abstract": str(w.get("abstract") or "").strip(),
+                                "citation_count": int(w.get("citationCount") or 0),
+                                "type": "preprint" if is_arx_s2 else "article",
+                                "url": link_s2,
+                                "is_arxiv": is_arx_s2,
+                            }, "Semantic Scholar")
+                    except Exception as exc:
+                        logger.debug("Semantic Scholar parse failed: %s", exc)
+
         # Recent arXiv preprint fallback ONLY if peer-reviewed candidates < count
         non_arx = [c for c in candidates if not c.get("is_arxiv")]
         if len(non_arx) < count:
-            arx_url = f"http://export.arxiv.org/api/query?search_query=all:{urllib.parse.quote_plus(course_name)}&max_results=8&sortBy=relevance"
-            resp_ax = fetcher(arx_url)
-            if resp_ax and getattr(resp_ax, "status_code", 0) == 200:
-                try:
-                    for ent in re.findall(r"<entry>(.*?)</entry>", resp_ax.text, re.DOTALL):
-                        t_m = re.search(r"<title>(.*?)</title>", ent, re.DOTALL)
-                        pub_m = re.search(r"<published>(.*?)</published>", ent, re.DOTALL)
-                        id_m = re.search(r"<id>(.*?)</id>", ent, re.DOTALL)
-                        sum_m = re.search(r"<summary>(.*?)</summary>", ent, re.DOTALL)
-                        names_ax = re.findall(r"<name>(.*?)</name>", ent)
-                        t_ax = re.sub(r"\s+", " ", t_m.group(1)).strip() if t_m else ""
-                        p_ax = pub_m.group(1).strip() if pub_m else ""
-                        u_ax = id_m.group(1).strip().replace("http://", "https://") if id_m else ""
-                        abs_ax = re.sub(r"\s+", " ", sum_m.group(1)).strip() if sum_m else ""
-                        a_str_ax = f"{names_ax[0]}, {names_ax[1]} et al." if len(names_ax) > 3 else ", ".join(names_ax)
-                        _consider_candidate({
-                            "title": t_ax,
-                            "authors": a_str_ax or "--",
-                            "published_date": p_ax[:10],
-                            "journal": "arXiv preprint",
-                            "journal_url": u_ax,
-                            "abstract": abs_ax,
-                            "type": "article",
-                            "url": u_ax,
-                            "is_arxiv": True,
-                        }, "arXiv")
-                except Exception as exc:
-                    logger.debug("arXiv fallback parse failed: %s", exc)
+            for ax_q in dedup_queries[:2]:
+                arx_url = f"http://export.arxiv.org/api/query?search_query=all:{urllib.parse.quote_plus(ax_q)}&max_results=8&sortBy=relevance"
+                resp_ax = fetcher(arx_url)
+                if resp_ax and getattr(resp_ax, "status_code", 0) == 200:
+                    try:
+                        for ent in re.findall(r"<entry>(.*?)</entry>", resp_ax.text, re.DOTALL):
+                            t_m = re.search(r"<title>(.*?)</title>", ent, re.DOTALL)
+                            pub_m = re.search(r"<published>(.*?)</published>", ent, re.DOTALL)
+                            id_m = re.search(r"<id>(.*?)</id>", ent, re.DOTALL)
+                            sum_m = re.search(r"<summary>(.*?)</summary>", ent, re.DOTALL)
+                            names_ax = [normalize_author_name(n) for n in re.findall(r"<name>(.*?)</name>", ent) if normalize_author_name(n)]
+                            t_ax = re.sub(r"\s+", " ", t_m.group(1)).strip() if t_m else ""
+                            p_ax = pub_m.group(1).strip() if pub_m else ""
+                            u_ax = id_m.group(1).strip().replace("http://", "https://") if id_m else ""
+                            u_ax = re.sub(r"v\d+$", "", u_ax)
+                            abs_ax = re.sub(r"\s+", " ", sum_m.group(1)).strip() if sum_m else ""
+                            if not names_ax:
+                                continue
+                            a_str_ax = f"{', '.join(names_ax[:3])}, et al." if len(names_ax) > 3 else ", ".join(names_ax)
+                            _consider_candidate({
+                                "title": t_ax,
+                                "authors": a_str_ax,
+                                "published_date": p_ax[:10],
+                                "journal": "arXiv preprint",
+                                "journal_url": u_ax,
+                                "abstract": abs_ax,
+                                "type": "preprint",
+                                "url": u_ax,
+                                "is_arxiv": True,
+                            }, "arXiv")
+                    except Exception as exc:
+                        logger.debug("arXiv fallback parse failed: %s", exc)
 
     # Penalize biomedical/clinical/neuroimaging papers when course is non-medical unless query specifically matched course title
     _course_low = course_name.lower()
     _non_bio_course = not any(b in _course_low for b in ("bio", "med", "health", "clinical", "neuro", "life"))
     _clinical_noise = ("lifespan", "brain charts", "cancer", "tumor", "patient", "clinical diagnosis", "disease prediction", "retinal")
 
-    def _paper_rank_key(x: Dict[str, Any]) -> Tuple[int, int, int, int]:
+    def _paper_rank_key(x: Dict[str, Any]) -> Tuple[int, int, int, int, int, int]:
         t_ab = f"{x.get('title', '')} {x.get('abstract', '')}".lower()
         is_non_bio_noise = _non_bio_course and any(n in t_ab for n in _clinical_noise) and not any(w in x.get("title", "").lower() for w in _significant_tokens(course_name))
         title_hits = len(_significant_tokens(course_name) & _significant_tokens(x.get("title", "")))
+        yr_num = int(x.get("year") or 0) if str(x.get("year") or "").isdigit() else 0
         return (
             1 if not x.get("is_arxiv") else 0,
             0 if is_non_bio_noise else 1,
             min(2, title_hits),
             int(x.get("topic_score") or 0),
             int(x.get("citation_count") or 0),
+            yr_num,
         )
 
     candidates.sort(key=_paper_rank_key, reverse=True)
@@ -1963,20 +2271,81 @@ def fetch_and_verify_papers_strict(
                         _src_home_cache[src_id] = jurl
                     except Exception:
                         pass
-        if not is_valid_http_url(jurl):
-            jurl = resolved_landing or u
+        if not is_valid_http_url(jurl) or is_blocked_non_paper_url(jurl):
+            jurl = resolved_landing if not is_blocked_non_paper_url(resolved_landing) else u
         p["journal_url"] = strip_tracking_params(jurl)
         return True, p
 
     selected: List[Dict[str, Any]] = []
+    probed_titles: set[str] = set()
     if allow_network and candidates:
-        probe_pool = candidates[: min(len(candidates), count * 3)]
+        batch_sz = max(10, count * 3)
         with ThreadPoolExecutor(max_workers=6) as ex:
-            for ok_p, p_obj in ex.map(_verify_doi_and_journal, probe_pool):
-                if ok_p:
-                    selected.append(p_obj)
-                    if len(selected) >= count:
-                        break
+            for start in range(0, min(len(candidates), count * 12), batch_sz):
+                if len(selected) >= count:
+                    break
+                batch = [c for c in candidates[start: start + batch_sz] if c["title"] not in probed_titles]
+                for c in batch:
+                    probed_titles.add(c["title"])
+                for ok_p, p_obj in ex.map(_verify_doi_and_journal, batch):
+                    if ok_p:
+                        selected.append(p_obj)
+                        if len(selected) >= count:
+                            break
+
+        # If fewer than `count` DOIs returned HTTP 200 (e.g. publisher Cloudflare 403/timeout), top up via recent arXiv preprints
+        if len(selected) < count:
+            pre_arx_count = len(candidates)
+            for ax_q in _paper_search_queries(course_name, ds_topics, modules or [])[:3]:
+                if len(candidates) - pre_arx_count >= count * 4:
+                    break
+                arx_url = (
+                    f"http://export.arxiv.org/api/query?"
+                    f"search_query=all:{urllib.parse.quote_plus(ax_q)}+AND+submittedDate:[{min_year}01010000+TO+{current_year}12312359]"
+                    "&max_results=10&sortBy=relevance"
+                )
+                resp_ax = fetcher(arx_url)
+                if resp_ax and getattr(resp_ax, "status_code", 0) == 200:
+                    try:
+                        for ent in re.findall(r"<entry>(.*?)</entry>", resp_ax.text, re.DOTALL):
+                            t_m = re.search(r"<title>(.*?)</title>", ent, re.DOTALL)
+                            pub_m = re.search(r"<published>(.*?)</published>", ent, re.DOTALL)
+                            id_m = re.search(r"<id>(.*?)</id>", ent, re.DOTALL)
+                            sum_m = re.search(r"<summary>(.*?)</summary>", ent, re.DOTALL)
+                            names_ax = [normalize_author_name(n) for n in re.findall(r"<name>(.*?)</name>", ent) if normalize_author_name(n)]
+                            t_ax = re.sub(r"\s+", " ", t_m.group(1)).strip() if t_m else ""
+                            p_ax = pub_m.group(1).strip() if pub_m else ""
+                            u_ax = id_m.group(1).strip().replace("http://", "https://") if id_m else ""
+                            u_ax = re.sub(r"v\d+$", "", u_ax)
+                            abs_ax = re.sub(r"\s+", " ", sum_m.group(1)).strip() if sum_m else ""
+                            if not names_ax:
+                                continue
+                            a_str_ax = f"{', '.join(names_ax[:3])}, et al." if len(names_ax) > 3 else ", ".join(names_ax)
+                            _consider_candidate({
+                                "title": t_ax,
+                                "authors": a_str_ax,
+                                "published_date": p_ax[:10],
+                                "journal": "arXiv preprint",
+                                "journal_url": u_ax,
+                                "abstract": abs_ax,
+                                "type": "preprint",
+                                "url": u_ax,
+                                "is_arxiv": True,
+                            }, "arXiv")
+                    except Exception as exc:
+                        logger.debug("arXiv late fallback parse failed: %s", exc)
+            extra_cands = sorted(
+                [c for c in candidates[pre_arx_count:] if c["title"] not in probed_titles],
+                key=_paper_rank_key,
+                reverse=True,
+            )
+            if extra_cands:
+                with ThreadPoolExecutor(max_workers=6) as ex:
+                    for ok_p, p_obj in ex.map(_verify_doi_and_journal, extra_cands[: count * 3]):
+                        if ok_p:
+                            selected.append(p_obj)
+                            if len(selected) >= count:
+                                break
     else:
         selected = candidates[:count]
 

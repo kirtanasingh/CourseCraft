@@ -47,8 +47,8 @@ def test_phase_d_section_4_resources_and_links(tmp_path: Path):
             {"title": "Operating Systems: Three Easy Pieces", "authors": "Remzi & Andrea Arpaci-Dusseau", "publisher": "OSTEP", "url": "https://pages.cs.wisc.edu/~remzi/OSTEP/"},
         ],
         "research_papers": [
-            {"title": "The UNIX Time-Sharing System", "authors": "Ritchie, Thompson", "year": "1974", "journal": "CACM", "url": "https://doi.org/10.1145/361011.361061", "problem_statement": "Design a compact multi-user OS with hierarchical file systems."},
-            {"title": "Lottery Scheduling: Flexible Proportional-Share Resource Management", "authors": "Waldspurger, Weihl", "year": "1994", "journal": "OSDI", "url": "https://doi.org/10.5555/1267638.1267639", "problem_statement": "Allocate CPU shares proportionally with randomized tickets."},
+            {"title": "Modern Linux Scheduler Scalability on Many-Core Systems", "authors": "Jean-Pierre Lozi", "year": "2023", "published_date": "May 2023", "journal": "ACM Transactions on Computer Systems", "url": "https://doi.org/10.1145/3581234.3581235", "problem_statement": "Balance multi-core scheduler runqueues without excessive lock contention."},
+            {"title": "Proportional-Share Resource Management for Cloud Kernels", "authors": "Remzi Arpaci-Dusseau", "year": "2022", "published_date": "Oct 2022", "journal": "USENIX OSDI", "url": "https://doi.org/10.5555/1267638.1267639", "problem_statement": "Allocate CPU shares proportionally with randomized tickets."},
         ],
         "companies": [
             {"name": "Red Hat", "url": "https://www.redhat.com"},
@@ -82,7 +82,7 @@ def test_phase_d_section_4_resources_and_links(tmp_path: Path):
     # 2. 4.d Research papers: 2 verified papers kept (never padded with "Faculty to add")
     t42 = doc.tables[42]
     assert len(t42.rows) == 4  # 2 headers + 2 verified papers
-    assert "UNIX Time-Sharing" in t42.rows[2].cells[0].text
+    assert "Linux Scheduler" in t42.rows[2].cells[0].text
     assert "faculty to" not in "\n".join(c.text for r in t42.rows for c in r.cells).lower()
 
     # 3. 4.e Problem statements: one-line each + "✔" ticks (no NA)
