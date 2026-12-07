@@ -15,6 +15,7 @@ import {
   Layers,
   TrendingUp,
   History,
+  FileSpreadsheet,
   X,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
@@ -24,9 +25,10 @@ import { getDisplayName, getUserInitials } from "../lib/userUtils";
 const NAV_FACULTY = [
   { path: "/dashboard",         label: "Dashboard",         icon: LayoutDashboard },
   { path: "/upload",            label: "New Course",        icon: Plus            },
-  { path: "/detailed-syllabus", label: "Detailed Syllabus", icon: BookOpenCheck   },
-  { path: "/question-paper",    label: "Question Paper",    icon: FileQuestion    },
-  { path: "/send-for-review",   label: "Send for Review",   icon: Send            },
+  { path: "/detailed-syllabus", label: "Detailed Syllabus",    icon: BookOpenCheck   },
+  { path: "/question-paper",    label: "Question Paper",       icon: FileQuestion    },
+  { path: "/assignments",       label: "Assignment Generator", icon: FileSpreadsheet },
+  { path: "/send-for-review",   label: "Send for Review",      icon: Send            },
   { path: "/analytics",         label: "Analytics",         icon: BarChart3       },
 ];
 

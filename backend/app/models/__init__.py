@@ -11,4 +11,5 @@ from app.models import (  # noqa: F401
     question_paper,
     activity_event,
     review,
+    assignment,
 )

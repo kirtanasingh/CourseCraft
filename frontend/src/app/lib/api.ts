@@ -2366,3 +2366,137 @@ export const notificationsApi = {
   markAllRead: () =>
     authorizedRequest<{ status: string }>("/api/notifications/read-all", { method: "POST" }),
 };
+
+// ---------------------------------------------------------------------------
+// Assignment Generator (Phase 1)
+// ---------------------------------------------------------------------------
+
+export type AssignmentDivisionInput = {
+  division_name: string;
+  student_count: number;
+};
+
+export type AssignmentDivisionRecord = {
+  id: string;
+  division_index: number;
+  division_name: string;
+  student_count: number;
+};
+
+export type AssignmentItemRecord = {
+  id: string;
+  division_id: string;
+  global_index: number;
+  division_student_index: number;
+  student_identifier: string;
+  tuple_json?: Record<string, string> | null;
+  tuple_hash?: string | null;
+  difficulty_tier?: number | null;
+  current_version: number;
+  status: string;
+};
+
+export type AssignmentBatchListItem = {
+  id: string;
+  course_id: string;
+  course_code: string;
+  course_name: string;
+  title: string;
+  assignment_type?: string | null;
+  module_scope?: string | null;
+  co_target?: string | null;
+  mode: string;
+  total_marks?: number | null;
+  marks_suggested: boolean;
+  marks_source?: string | null;
+  duration: string;
+  issue_date?: string | null;
+  deadline_date?: string | null;
+  allocator_seed: number;
+  status: string;
+  total_students: number;
+  divisions: AssignmentDivisionRecord[];
+  created_at?: string | null;
+};
+
+export type AssignmentBatchDetail = AssignmentBatchListItem & {
+  items: AssignmentItemRecord[];
+  allocator_stats?: Record<string, unknown> | null;
+  design_json?: Record<string, unknown> | null;
+  error?: string | null;
+};
+
+export type CourseAssignmentSummary = {
+  course_id: string;
+  course_code: string;
+  course_name: string;
+  semester: string;
+  program?: string | null;
+  department?: string | null;
+  academic_year?: string | null;
+  credits?: number | null;
+  teaching_hours?: number | null;
+  has_approved_detailed_syllabus: boolean;
+  has_draft_detailed_syllabus: boolean;
+  has_confirmed_structure: boolean;
+  modules_count: number;
+  modules: Array<{ module_number?: number | null; title: string; hours?: number | null }>;
+  cos_count: number;
+  co_codes: string[];
+  los_count: number;
+  verified_resources_count: number;
+  isa_marks?: number | null;
+  default_total_marks?: number | null;
+  marks_suggested: boolean;
+  marks_source: string;
+  suggested_title: string;
+  suggested_module_scope: string;
+  suggested_duration: string;
+  missing_notes: string[];
+};
+
+export type CreateAssignmentBatchPayload = {
+  course_id: string;
+  divisions: AssignmentDivisionInput[];
+  title?: string;
+  assignment_type?: string;
+  module_scope?: string;
+  co_target?: string;
+  mode?: string;
+  total_marks?: number;
+  duration?: string;
+  issue_date?: string;
+  deadline_date?: string;
+  allocator_seed?: number;
+};
+
+export const assignmentsApi = {
+  getCourseInfo: (courseId: string) =>
+    authorizedRequest<CourseAssignmentSummary>(
+      `/api/assignments/courses/${encodeURIComponent(courseId)}/info`,
+      { method: "GET" }
+    ),
+
+  createBatch: (payload: CreateAssignmentBatchPayload) =>
+    authorizedRequest<AssignmentBatchDetail>("/api/assignments/batches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listBatches: () =>
+    authorizedRequest<AssignmentBatchListItem[]>("/api/assignments/batches", {
+      method: "GET",
+    }),
+
+  getBatch: (batchId: string) =>
+    authorizedRequest<AssignmentBatchDetail>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}`,
+      { method: "GET" }
+    ),
+
+  deleteBatch: (batchId: string) =>
+    authorizedRequest<void>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}`,
+      { method: "DELETE" }
+    ),
+};

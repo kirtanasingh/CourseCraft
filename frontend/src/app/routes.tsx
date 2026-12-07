@@ -16,6 +16,7 @@ import { OutputScreen } from "./screens/OutputScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { QuestionPaperScreen } from "./screens/QuestionPaperScreen";
 import { DetailedSyllabusStudioScreen } from "./screens/DetailedSyllabusStudioScreen";
+import { AssignmentGeneratorScreen } from "./screens/AssignmentGeneratorScreen";
 import { SignupScreen } from "./screens/SignupScreen";
 import { QuickEditScreen } from "./screens/QuickEditScreen";
 import { LiveClassScreen } from "./screens/LiveClassScreen";
@@ -65,6 +66,16 @@ function DetailedSyllabusRoute() {
   );
 }
 
+function AssignmentGeneratorRoute() {
+  return (
+    <FacultyOnlyRoute>
+      <ErrorBoundary title="Assignment Generator failed to load">
+        <AssignmentGeneratorScreen />
+      </ErrorBoundary>
+    </FacultyOnlyRoute>
+  );
+}
+
 export const router = createBrowserRouter([
   {
     path: "/",
@@ -98,6 +109,7 @@ export const router = createBrowserRouter([
       { path: "analytics",         element: <FacultyOnlyRoute><AnalyticsScreen /></FacultyOnlyRoute> },
       { path: "detailed-syllabus", Component: DetailedSyllabusRoute },
       { path: "question-paper",    Component: QuestionPaperRoute },
+      { path: "assignments",       Component: AssignmentGeneratorRoute },
       { path: "send-for-review",   element: <FacultyOnlyRoute><SendForReviewScreen /></FacultyOnlyRoute> },
       { path: "clusters/manage",   element: <MentorOnlyRoute><MentorClustersScreen manageOnly /></MentorOnlyRoute> },
       { path: "quick-edit",        element: <FacultyOnlyRoute><QuickEditScreen /></FacultyOnlyRoute> },
