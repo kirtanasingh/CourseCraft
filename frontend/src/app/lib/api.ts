@@ -2489,6 +2489,8 @@ export type AssignmentBatchDetail = AssignmentBatchListItem & {
   allocator_stats?: Record<string, unknown> | null;
   design_json?: AssignmentDesignJson | null;
   validation_report?: AssignmentValidationReport | null;
+  content_validation_report?: AssignmentValidationReport | null;
+  content_progress?: Record<string, number> | null;
   error?: string | null;
 };
 
@@ -2497,10 +2499,20 @@ export type AssignmentJobStatus = {
   batch_id: string;
   mode: string;
   status: "queued" | "running" | "complete" | "failed" | string;
-  step: "queued" | "analysing_syllabus" | "designing" | "allocating" | "validating" | "complete" | "failed" | string;
+  step:
+    | "queued"
+    | "analysing_syllabus"
+    | "designing"
+    | "allocating"
+    | "validating"
+    | "writing_assignments"
+    | "complete"
+    | "failed"
+    | string;
   progress: number;
   current_message: string;
   batch_status: string;
+  counters?: Record<string, number> | null;
   error?: string | null;
 };
 
@@ -2519,6 +2531,10 @@ export type BankRowRecord = {
   student_identifier: string;
   current_version: number;
   status: string;
+  error?: string | null;
+  has_content?: boolean;
+  total_estimated_hours?: number | null;
+  scenario_preview?: string | null;
   difficulty_tier?: number | null;
   tuple_values: Record<string, string>;
 };
@@ -2537,6 +2553,8 @@ export type PersonalisationBankResponse = {
   capacity: number;
   extensions_applied: string[];
   validation_report?: AssignmentValidationReport | null;
+  content_validation_report?: AssignmentValidationReport | null;
+  content_progress?: Record<string, number> | null;
   rows: BankRowRecord[];
 };
 
@@ -2545,6 +2563,99 @@ export type SingleStudentRegenerateResponse = {
   batch_status: string;
   item: AssignmentItemRecord;
   validation_report?: AssignmentValidationReport | null;
+  content_validation_report?: AssignmentValidationReport | null;
+};
+
+export type StudentAssignmentTask = {
+  requirement_name: string;
+  marks: number;
+  co_mapping: string[];
+  task_text: string;
+  sub_questions: string[];
+  estimated_hours: number;
+};
+
+export type StudentAssignmentCommonPart = {
+  title: string;
+  course_code: string;
+  course_name: string;
+  semester?: string | null;
+  program?: string | null;
+  department?: string | null;
+  assignment_type: string;
+  mode: string;
+  duration: string;
+  issue_date?: string | null;
+  deadline_date?: string | null;
+  total_marks: number;
+  scope?: {
+    module_scope?: string;
+    topics_in_scope?: string[];
+    cos_covered?: string[];
+  };
+  write_in_fields?: {
+    name_label: string;
+    roll_no_label: string;
+    blank_line: string;
+  };
+  general_instructions: string[];
+  marks_table: Array<{
+    index: number;
+    name: string;
+    description: string;
+    marks: number;
+    co_mapping: string[];
+  }>;
+  rubric: Array<{
+    name: string;
+    marks: number;
+    full_marks: string;
+    partial_marks: string;
+    zero_marks: string;
+  }>;
+  deliverables: string[];
+  submission_format: string[];
+  verified_references: Array<{ id?: string; kind?: string; title: string; authors?: string; url?: string }>;
+};
+
+export type StudentAssignmentPersonalPart = {
+  student_identifier: string;
+  assigned_tuple: Record<string, string>;
+  scenario: string;
+  tasks: StudentAssignmentTask[];
+  individual_requirements: string[];
+  total_estimated_hours: number;
+  grounding_source_ids?: string[];
+};
+
+export type StudentAssignmentContent = {
+  common: StudentAssignmentCommonPart;
+  personal: StudentAssignmentPersonalPart;
+};
+
+export type ItemVersionDetail = {
+  version: number;
+  created_by_action: string;
+  created_at?: string | null;
+  tuple_json?: Record<string, string> | null;
+  difficulty_tier?: number | null;
+  scenario_text?: string | null;
+  content?: StudentAssignmentContent | null;
+};
+
+export type AssignmentItemPreview = {
+  item_id: string;
+  batch_id: string;
+  division_name: string;
+  student_identifier: string;
+  current_version: number;
+  selected_version: number;
+  status: string;
+  error?: string | null;
+  tuple_json?: Record<string, string> | null;
+  difficulty_tier?: number | null;
+  content?: StudentAssignmentContent | null;
+  versions: ItemVersionDetail[];
 };
 
 export type CourseAssignmentSummary = {
@@ -2639,6 +2750,21 @@ export const assignmentsApi = {
       { method: "POST", body: JSON.stringify({}) }
     ),
 
+  generateContent: (
+    batchId: string,
+    opts?: { sync?: boolean; include_design_and_allocate?: boolean }
+  ) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/generate`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
+  regenerateFailed: (batchId: string, opts?: { sync?: boolean }) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/regenerate-failed`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
   getJobStatus: (batchId: string) =>
     authorizedRequest<AssignmentJobStatus>(
       `/api/assignments/batches/${encodeURIComponent(batchId)}/job-status`,
@@ -2661,9 +2787,21 @@ export const assignmentsApi = {
     );
   },
 
-  regenerateStudent: (batchId: string, itemId: string) =>
+  getItemPreview: (batchId: string, itemId: string, version?: number) => {
+    const qs = version ? `?version=${encodeURIComponent(String(version))}` : "";
+    return authorizedRequest<AssignmentItemPreview>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}${qs}`,
+      { method: "GET" }
+    );
+  },
+
+  regenerateStudent: (
+    batchId: string,
+    itemId: string,
+    mode: "variation_only" | "content_only" | "variation_and_content" = "variation_only"
+  ) =>
     authorizedRequest<SingleStudentRegenerateResponse>(
       `/api/assignments/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/regenerate`,
-      { method: "POST" }
+      { method: "POST", body: JSON.stringify({ mode }) }
     ),
 };

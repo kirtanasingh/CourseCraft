@@ -592,7 +592,7 @@ def run_design_step_for_batch(
     Pure orchestration without committing half-saved DB state.
     """
     syllabus_dims = build_syllabus_dimensions(grounding)
-    resolved_marks = int(batch_total_marks or grounding.isa_marks or 15)
+    resolved_marks = int(batch_total_marks or grounding.isa_marks or 20)
     call_fn = llm_call_fn or request_groq_completion
 
     model_name = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))

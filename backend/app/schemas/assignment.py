@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -118,6 +118,9 @@ class AssignmentItemResponse(BaseModel):
     difficulty_tier: Optional[float] = None
     current_version: int
     status: str
+    error: Optional[str] = None
+    has_content: bool = False
+    scenario_text: Optional[str] = None
 
 
 class AssignmentBatchListItemResponse(BaseModel):
@@ -151,6 +154,8 @@ class AssignmentBatchDetailResponse(AssignmentBatchListItemResponse):
     allocator_stats: Optional[Dict[str, Any]] = None
     design_json: Optional[Dict[str, Any]] = None
     validation_report: Optional[Dict[str, Any]] = None
+    content_validation_report: Optional[Dict[str, Any]] = None
+    content_progress: Optional[Dict[str, int]] = None
     error: Optional[str] = None
 
 
@@ -164,6 +169,15 @@ class AllocateBatchRequest(BaseModel):
     sync: bool = False
 
 
+class GenerateContentRequest(BaseModel):
+    sync: bool = False
+    include_design_and_allocate: bool = False
+
+
+class RegenerateItemRequest(BaseModel):
+    mode: Literal["variation_only", "content_only", "variation_and_content"] = "variation_only"
+
+
 class AssignmentJobStatusResponse(BaseModel):
     job_id: str
     batch_id: uuid.UUID
@@ -173,6 +187,7 @@ class AssignmentJobStatusResponse(BaseModel):
     progress: int
     current_message: str
     batch_status: str
+    counters: Optional[Dict[str, int]] = None
     error: Optional[str] = None
 
 
@@ -191,6 +206,10 @@ class BankRowResponse(BaseModel):
     student_identifier: str
     current_version: int
     status: str
+    error: Optional[str] = None
+    has_content: bool = False
+    total_estimated_hours: Optional[float] = None
+    scenario_preview: Optional[str] = None
     difficulty_tier: Optional[float] = None
     tuple_values: Dict[str, str] = Field(default_factory=dict)
 
@@ -209,6 +228,8 @@ class PersonalisationBankResponse(BaseModel):
     capacity: int = 0
     extensions_applied: List[str] = Field(default_factory=list)
     validation_report: Optional[Dict[str, Any]] = None
+    content_validation_report: Optional[Dict[str, Any]] = None
+    content_progress: Optional[Dict[str, int]] = None
     rows: List[BankRowResponse] = Field(default_factory=list)
 
 
@@ -217,3 +238,31 @@ class SingleStudentRegenerateResponse(BaseModel):
     batch_status: str
     item: AssignmentItemResponse
     validation_report: Optional[Dict[str, Any]] = None
+    content_validation_report: Optional[Dict[str, Any]] = None
+
+
+class ItemVersionDetailResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version: int
+    created_by_action: str
+    created_at: Optional[datetime] = None
+    tuple_json: Optional[Dict[str, str]] = None
+    difficulty_tier: Optional[float] = None
+    scenario_text: Optional[str] = None
+    content: Optional[Dict[str, Any]] = None
+
+
+class AssignmentItemPreviewResponse(BaseModel):
+    item_id: uuid.UUID
+    batch_id: uuid.UUID
+    division_name: str
+    student_identifier: str
+    current_version: int
+    selected_version: int
+    status: str
+    error: Optional[str] = None
+    tuple_json: Optional[Dict[str, str]] = None
+    difficulty_tier: Optional[float] = None
+    content: Optional[Dict[str, Any]] = None
+    versions: List[ItemVersionDetailResponse] = Field(default_factory=list)

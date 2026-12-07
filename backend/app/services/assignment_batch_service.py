@@ -31,7 +31,7 @@ from app.schemas.assignment import (
 from app.services.assignment_grounding_service import extract_course_grounding
 from app.services.review_workflow_service import get_user_roles
 
-SUGGESTED_DEFAULT_MARKS = 15
+SUGGESTED_DEFAULT_MARKS = 20
 
 
 def format_student_identifier(division_name: str, student_index: int) -> str:

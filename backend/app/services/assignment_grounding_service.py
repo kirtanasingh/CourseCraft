@@ -22,6 +22,8 @@ from app.api.routes.structure import load_saved_structure_facts_for_course
 from app.models.aap_section import AAPSection
 from app.models.course import Course
 from app.models.detailed_syllabus import DetailedSyllabus
+from app.models.document_chunk import DocumentChunk
+from app.models.question_paper import ReferenceMaterial
 
 _NOISE_PATTERNS = (
     "faculty to enter",
@@ -474,3 +476,108 @@ def build_syllabus_dimensions(grounding: CourseGroundingPayload) -> List[Dict[st
         )
 
     return dims
+
+
+def extract_reference_passages_for_course(
+    db: Session,
+    course_id: Any,
+) -> List[Dict[str, str]]:
+    """
+    Collect short text passages from extracted course reference materials (`ReferenceMaterial`)
+    or course `DocumentChunk` records, preserving stable `source_id`s for provenance.
+    Returns [] when no extracted reference materials exist for the course.
+    """
+    passages: List[Dict[str, str]] = []
+    seen_snippets: set[str] = set()
+
+    materials = (
+        db.query(ReferenceMaterial)
+        .filter(ReferenceMaterial.course_id == course_id)
+        .order_by(ReferenceMaterial.created_at.desc())
+        .all()
+    )
+    for mat in materials:
+        if mat.chunks and isinstance(mat.chunks, list):
+            for idx, ch in enumerate(mat.chunks):
+                if not isinstance(ch, dict):
+                    continue
+                txt = re.sub(r"\s+", " ", str(ch.get("text") or ch.get("content") or "")).strip()
+                if len(txt) < 30 or _is_noise_text(txt):
+                    continue
+                snippet = txt[:280].strip()
+                sig = snippet[:120].lower()
+                if sig in seen_snippets:
+                    continue
+                seen_snippets.add(sig)
+                passages.append(
+                    {
+                        "source_id": f"refmat:{mat.id}:c{idx}",
+                        "title": mat.filename,
+                        "text": snippet,
+                    }
+                )
+        elif mat.extracted_text and isinstance(mat.extracted_text, str):
+            txt = re.sub(r"\s+", " ", mat.extracted_text).strip()
+            if len(txt) >= 30 and not _is_noise_text(txt):
+                snippet = txt[:280].strip()
+                sig = snippet[:120].lower()
+                if sig not in seen_snippets:
+                    seen_snippets.add(sig)
+                    passages.append(
+                        {
+                            "source_id": f"refmat:{mat.id}:full",
+                            "title": mat.filename,
+                            "text": snippet,
+                        }
+                    )
+
+    if not passages:
+        doc_chunks = (
+            db.query(DocumentChunk)
+            .filter(DocumentChunk.course_id == course_id)
+            .order_by(DocumentChunk.chunk_index.asc())
+            .limit(40)
+            .all()
+        )
+        for ch in doc_chunks:
+            txt = re.sub(r"\s+", " ", str(ch.content or "")).strip()
+            if len(txt) < 30 or _is_noise_text(txt):
+                continue
+            snippet = txt[:280].strip()
+            sig = snippet[:120].lower()
+            if sig in seen_snippets:
+                continue
+            seen_snippets.add(sig)
+            passages.append(
+                {
+                    "source_id": f"chunk:{ch.id}",
+                    "title": ch.source_path or ch.source_type,
+                    "text": snippet,
+                }
+            )
+
+    return passages
+
+
+def select_relevant_passages(
+    passages: List[Dict[str, str]],
+    *,
+    anchor_topic: str,
+    pair_topic: str = "",
+    limit: int = 2,
+) -> List[Dict[str, str]]:
+    """Rank extracted course reference passages against a student's anchor/pair topics."""
+    if not passages or limit <= 0:
+        return []
+    query_blob = f"{anchor_topic} {pair_topic}".lower()
+    keywords = [w for w in re.findall(r"[a-z0-9]{3,}", query_blob) if w not in {"and", "the", "for", "with"}]
+    scored: List[Tuple[int, int, Dict[str, str]]] = []
+    for idx, p in enumerate(passages):
+        text_low = f"{p.get('title', '')} {p.get('text', '')}".lower()
+        hits = sum(1 for kw in set(keywords) if kw in text_low)
+        scored.append((hits, -idx, p))
+    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    relevant = [p for hits, _, p in scored if hits > 0][:limit]
+    if not relevant and passages:
+        relevant = passages[: min(limit, len(passages))]
+    return relevant

@@ -237,6 +237,7 @@ def request_groq_completion(
     retries = settings.GROQ_MAX_RETRIES if max_retries is None else max_retries
     last_error: Exception | None = None
     metrics = get_agent_metrics()
+    use_server_json = bool(json_mode and settings.GROQ_USE_SERVER_JSON_MODE)
 
     for attempt in range(retries + 1):
         try:
@@ -248,7 +249,7 @@ def request_groq_completion(
                 "max_completion_tokens": completion_tokens,
                 "tool_choice": "none",
             }
-            if json_mode and settings.GROQ_USE_SERVER_JSON_MODE:
+            if use_server_json:
                 kwargs["response_format"] = {"type": "json_object"}
             if "gpt-oss" in model:
                 # Reasoning tokens share the completion budget; keep them
@@ -278,6 +279,13 @@ def request_groq_completion(
                 "[GROQ_ERR] model=%s attempt=%d/%d status=%s err=%s",
                 model, attempt + 1, retries + 1, getattr(error, "status_code", None), str(error)[:200],
             )
+            err_low = str(error).lower()
+            if getattr(error, "status_code", None) == 400 and "json_validate_failed" in err_low and use_server_json and attempt < retries:
+                # Server-side JSON validator rejected model output (e.g. gpt-oss unicode/quotes):
+                # fall back immediately to standard completion + client _parse_json_object/json_repair.
+                use_server_json = False
+                metrics["api_retries"] += 1
+                continue
             if attempt >= retries or not _is_retryable_groq_error(error):
                 break
             metrics["api_retries"] += 1

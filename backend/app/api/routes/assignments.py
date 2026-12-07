@@ -1,5 +1,5 @@
 """
-Assignment Generator API routes (Phase 1 + Phase 2).
+Assignment Generator API routes (Phase 1 + Phase 2 + Phase 3).
 
 Endpoints mounted under /api/assignments:
   GET    /courses/{course_id}/info                  Auto-fetch course, COs/LOs, resources & ISA defaults
@@ -11,13 +11,17 @@ Endpoints mounted under /api/assignments:
 Phase 2 endpoints (Personalisation Engine):
   POST   /batches/{batch_id}/design                 Run Design Step (1 LLM call + code validation, bg job or sync)
   POST   /batches/{batch_id}/allocate               Run Allocator + max-3-round extension + Fairness Validator
-  POST   /batches/{batch_id}/run                    Run full Phase 2 pipeline (Analyse -> Design -> Allocate -> Validate)
-  GET    /batches/{batch_id}/job-status             Poll Phase 2 progress + stuck-job watchdog
-  GET    /batches/{batch_id}/bank                   Paginated, filtered & searchable Personalisation Bank
-  POST   /batches/{batch_id}/items/{item_id}/regenerate  Regenerate ONE student's unused equivalent-tier tuple
+  POST   /batches/{batch_id}/run                    Run Phase 2 pipeline (Analyse -> Design -> Allocate -> Validate)
 
-Phase 3+ Stubs (return HTTP 501 explicitly until Phase 3 implementation):
-  POST   /batches/{batch_id}/generate
+Phase 3 endpoints (Per-Student Grounded Content):
+  POST   /batches/{batch_id}/generate               Generate per-student scenarios/tasks (async job or sync)
+  POST   /batches/{batch_id}/regenerate-failed      Retry ONLY failed/missing student assignments cleanly
+  GET    /batches/{batch_id}/job-status             Poll Phase 2/3 job progress + live counters + stuck-job watchdog
+  GET    /batches/{batch_id}/bank                   Paginated, filtered & searchable Personalisation Bank + Content Status
+  GET    /batches/{batch_id}/items/{item_id}        Full preview for ONE student + version history selector
+  POST   /batches/{batch_id}/items/{item_id}/regenerate  Regenerate ONE student (variation_only | content_only | variation_and_content)
+
+Phase 4 Stubs (return HTTP 501 explicitly until Phase 4 implementation):
   GET    /batches/{batch_id}/download-zip
   GET    /batches/{batch_id}/download-excel
   GET    /items/{item_id}/pdf
@@ -34,7 +38,12 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.models.assignment import AssignmentBatch, AssignmentDivision, AssignmentItem
+from app.models.assignment import (
+    AssignmentBatch,
+    AssignmentDivision,
+    AssignmentItem,
+    AssignmentItemVersion,
+)
 from app.models.course import Course
 from app.models.user import User
 from app.schemas.assignment import (
@@ -42,13 +51,17 @@ from app.schemas.assignment import (
     AssignmentBatchCreateRequest,
     AssignmentBatchDetailResponse,
     AssignmentBatchListItemResponse,
+    AssignmentItemPreviewResponse,
     AssignmentItemResponse,
     AssignmentJobStatusResponse,
     BankDimensionHeader,
     BankRowResponse,
     CourseAssignmentSummaryResponse,
     DesignStepRequest,
+    GenerateContentRequest,
+    ItemVersionDetailResponse,
     PersonalisationBankResponse,
+    RegenerateItemRequest,
     SingleStudentRegenerateResponse,
 )
 from app.services.assignment_allocation_service import (
@@ -61,10 +74,10 @@ from app.services.assignment_batch_service import (
     create_assignment_batch,
     get_owned_batch,
     get_owned_course_for_assignment,
-    render_batch_documents_stub,
     render_item_pdf_stub,
     require_faculty_role,
 )
+from app.services.assignment_content_service import regenerate_single_student_content_action
 from app.services.assignment_job_service import (
     enqueue_assignment_job,
     execute_assignment_job_sync,
@@ -72,6 +85,47 @@ from app.services.assignment_job_service import (
 )
 
 router = APIRouter(prefix="/assignments", tags=["assignments"])
+
+
+def _status_display_label(status: str, batch: Optional[AssignmentBatch] = None) -> str:
+    if status == "assignments_ready":
+        return "Assignments ready"
+    if status == "assignments_partial":
+        cnt = (batch.content_progress or {}) if batch else {}
+        ready_n = cnt.get("ready", 0)
+        failed_n = cnt.get("failed", 0)
+        tot_n = cnt.get("total", getattr(batch, "total_students", 0))
+        return f"{ready_n}/{tot_n} ready, {failed_n} failed"
+    if status == "content_failed":
+        return "Content generation failed"
+    if status == "writing_assignments":
+        cnt = (batch.content_progress or {}) if batch else {}
+        return f"Writing assignments ({cnt.get('ready', 0)}/{getattr(batch, 'total_students', 0)})"
+    if status == "allocation_ready":
+        return "Allocation ready"
+    if status == "allocation_failed":
+        return "Validation failed"
+    if status == "design_failed":
+        return "Design failed"
+    return status
+
+
+def _serialize_item(it: AssignmentItem) -> AssignmentItemResponse:
+    return AssignmentItemResponse(
+        id=it.id,
+        division_id=it.division_id,
+        global_index=it.global_index,
+        division_student_index=it.division_student_index,
+        student_identifier=it.student_identifier,
+        tuple_json=it.tuple_json,
+        tuple_hash=it.tuple_hash,
+        difficulty_tier=it.difficulty_tier,
+        current_version=it.current_version,
+        status=it.status,
+        error=it.error,
+        has_content=bool(it.content_json),
+        scenario_text=it.scenario_text,
+    )
 
 
 def _serialize_batch_list_item(batch: AssignmentBatch, course: Course | None) -> AssignmentBatchListItemResponse:
@@ -122,10 +176,12 @@ def _serialize_batch_detail(batch: AssignmentBatch, course: Course | None, *, in
         design_version=int(batch.design_version or 0),
         total_students=batch.total_students,
         divisions=list(batch.divisions or []),
-        items=list(batch.items or []) if include_items else [],
+        items=[_serialize_item(it) for it in (batch.items or [])] if include_items else [],
         allocator_stats=batch.allocator_stats,
         design_json=batch.design_json,
         validation_report=batch.validation_report,
+        content_validation_report=batch.content_validation_report,
+        content_progress=batch.content_progress,
         error=batch.error,
         created_at=batch.created_at,
     )
@@ -206,11 +262,6 @@ def delete_batch(
     return None
 
 
-# ---------------------------------------------------------------------------
-# Phase 2 Endpoints: Design, Allocation, Fairness, Regeneration & Bank
-# ---------------------------------------------------------------------------
-
-
 def _assert_confirm_if_allocated_or_designed(db: Session, batch: AssignmentBatch, body: DesignStepRequest) -> None:
     has_existing = bool(batch.design_json) or int(batch.design_version or 0) > 0
     has_alloc = (
@@ -229,6 +280,21 @@ def _assert_confirm_if_allocated_or_designed(db: Session, batch: AssignmentBatch
         )
 
 
+def _to_job_response(info: Any, batch_uuid: uuid.UUID) -> AssignmentJobStatusResponse:
+    return AssignmentJobStatusResponse(
+        job_id=info.job_id,
+        batch_id=batch_uuid,
+        mode=info.mode,
+        status=info.status,
+        step=info.step,
+        progress=info.progress,
+        current_message=info.current_message,
+        batch_status=info.batch_status,
+        counters=info.counters,
+        error=info.error,
+    )
+
+
 @router.post("/batches/{batch_id}/design", response_model=AssignmentJobStatusResponse)
 def start_design_step(
     batch_id: uuid.UUID,
@@ -240,21 +306,8 @@ def start_design_step(
     req = body or DesignStepRequest()
     _assert_confirm_if_allocated_or_designed(db, batch, req)
 
-    if req.sync:
-        info = execute_assignment_job_sync(str(batch.id), mode="design")
-    else:
-        info = enqueue_assignment_job(db, batch, mode="design")
-    return AssignmentJobStatusResponse(
-        job_id=info.job_id,
-        batch_id=batch.id,
-        mode=info.mode,
-        status=info.status,
-        step=info.step,
-        progress=info.progress,
-        current_message=info.current_message,
-        batch_status=info.batch_status,
-        error=info.error,
-    )
+    info = execute_assignment_job_sync(str(batch.id), mode="design") if req.sync else enqueue_assignment_job(db, batch, mode="design")
+    return _to_job_response(info, batch.id)
 
 
 @router.post("/batches/{batch_id}/allocate", response_model=AssignmentJobStatusResponse)
@@ -272,22 +325,8 @@ def start_allocation_step(
         )
 
     req = body or AllocateBatchRequest()
-    if req.sync:
-        info = execute_assignment_job_sync(str(batch.id), mode="allocate")
-    else:
-        info = enqueue_assignment_job(db, batch, mode="allocate")
-
-    return AssignmentJobStatusResponse(
-        job_id=info.job_id,
-        batch_id=batch.id,
-        mode=info.mode,
-        status=info.status,
-        step=info.step,
-        progress=info.progress,
-        current_message=info.current_message,
-        batch_status=info.batch_status,
-        error=info.error,
-    )
+    info = execute_assignment_job_sync(str(batch.id), mode="allocate") if req.sync else enqueue_assignment_job(db, batch, mode="allocate")
+    return _to_job_response(info, batch.id)
 
 
 @router.post("/batches/{batch_id}/run", response_model=AssignmentJobStatusResponse)
@@ -302,22 +341,62 @@ def run_full_phase2_pipeline(
     req = body or DesignStepRequest()
     _assert_confirm_if_allocated_or_designed(db, batch, req)
 
-    if req.sync:
-        info = execute_assignment_job_sync(str(batch.id), mode="full_phase2")
-    else:
-        info = enqueue_assignment_job(db, batch, mode="full_phase2")
+    info = execute_assignment_job_sync(str(batch.id), mode="full_phase2") if req.sync else enqueue_assignment_job(db, batch, mode="full_phase2")
+    return _to_job_response(info, batch.id)
 
-    return AssignmentJobStatusResponse(
-        job_id=info.job_id,
-        batch_id=batch.id,
-        mode=info.mode,
-        status=info.status,
-        step=info.step,
-        progress=info.progress,
-        current_message=info.current_message,
-        batch_status=info.batch_status,
-        error=info.error,
+
+@router.post("/batches/{batch_id}/generate", response_model=AssignmentJobStatusResponse)
+def start_phase3_content_generation(
+    batch_id: uuid.UUID,
+    body: Optional[GenerateContentRequest] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Phase 3: Generate per-student assignment scenarios, tasks & sub-questions in batches.
+    Runs `content` directly when allocations are ready, or `full_phase3` if design/allocation has not run yet.
+    """
+    batch = get_owned_batch(db, batch_id, user)
+    req = body or GenerateContentRequest()
+
+    has_alloc = (
+        isinstance(batch.design_json, dict)
+        and bool(batch.design_json.get("dimensions"))
+        and db.query(AssignmentItem)
+        .filter(AssignmentItem.batch_id == batch.id, AssignmentItem.tuple_json.is_(None))
+        .first()
+        is None
     )
+    if has_alloc and not req.include_design_and_allocate:
+        mode = "content"
+    elif req.include_design_and_allocate:
+        mode = "full_phase3"
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Batch allocations are not complete. Run Phase 2 Design & Allocation first or pass include_design_and_allocate=true.",
+        )
+
+    info = execute_assignment_job_sync(str(batch.id), mode=mode) if req.sync else enqueue_assignment_job(db, batch, mode=mode)
+    return _to_job_response(info, batch.id)
+
+
+@router.post("/batches/{batch_id}/regenerate-failed", response_model=AssignmentJobStatusResponse)
+def regenerate_failed_assignments(
+    batch_id: uuid.UUID,
+    body: Optional[AllocateBatchRequest] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Retry ONLY content_failed / unfinished students without touching finished students."""
+    batch = get_owned_batch(db, batch_id, user)
+    req = body or AllocateBatchRequest()
+    info = (
+        execute_assignment_job_sync(str(batch.id), mode="regenerate_failed")
+        if req.sync
+        else enqueue_assignment_job(db, batch, mode="regenerate_failed")
+    )
+    return _to_job_response(info, batch.id)
 
 
 @router.get("/batches/{batch_id}/job-status", response_model=AssignmentJobStatusResponse)
@@ -328,17 +407,7 @@ def poll_assignment_job_status(
 ):
     batch = get_owned_batch(db, batch_id, user)
     info = get_assignment_job_status(db, batch)
-    return AssignmentJobStatusResponse(
-        job_id=info.job_id,
-        batch_id=batch.id,
-        mode=info.mode,
-        status=info.status,
-        step=info.step,
-        progress=info.progress,
-        current_message=info.current_message,
-        batch_status=info.batch_status,
-        error=info.error,
-    )
+    return _to_job_response(info, batch.id)
 
 
 @router.get("/batches/{batch_id}/bank", response_model=PersonalisationBankResponse)
@@ -351,7 +420,7 @@ def get_personalisation_bank(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Server-side paginated, searchable & division-filtered Personalisation Bank."""
+    """Server-side paginated, searchable & division-filtered Personalisation Bank + Content status."""
     batch = get_owned_batch(db, batch_id, user)
     divisions = (
         db.query(AssignmentDivision)
@@ -373,7 +442,7 @@ def get_personalisation_bank(
             return PersonalisationBankResponse(
                 batch_id=batch.id,
                 batch_status=batch.status,
-                status_label="Allocation ready" if batch.status == "allocation_ready" else batch.status,
+                status_label=_status_display_label(batch.status, batch),
                 total_students=batch.total_students,
                 filtered_total=0,
                 page=page,
@@ -384,6 +453,8 @@ def get_personalisation_bank(
                 capacity=int((batch.design_json or {}).get("combinatorial_capacity") or 0),
                 extensions_applied=list((batch.design_json or {}).get("extensions_applied") or []),
                 validation_report=batch.validation_report,
+                content_validation_report=batch.content_validation_report,
+                content_progress=batch.content_progress,
                 rows=[],
             )
         q = q.filter(AssignmentItem.division_id == matched_div_id)
@@ -419,32 +490,35 @@ def get_personalisation_bank(
         if isinstance(d, dict)
     ]
 
-    rows = [
-        BankRowResponse(
-            item_id=it.id,
-            global_index=it.global_index,
-            division_id=it.division_id,
-            division_name=div_name_by_id.get(it.division_id, ""),
-            division_student_index=it.division_student_index,
-            student_identifier=it.student_identifier,
-            current_version=it.current_version,
-            status=it.status,
-            difficulty_tier=it.difficulty_tier,
-            tuple_values=dict(it.tuple_json or {}),
+    rows: List[BankRowResponse] = []
+    for it in page_items:
+        cjson = it.content_json if isinstance(it.content_json, dict) else {}
+        personal = cjson.get("personal") if isinstance(cjson.get("personal"), dict) else {}
+        tot_hrs = personal.get("total_estimated_hours")
+        scen_prev = (it.scenario_text or personal.get("scenario") or "")[:140] or None
+        rows.append(
+            BankRowResponse(
+                item_id=it.id,
+                global_index=it.global_index,
+                division_id=it.division_id,
+                division_name=div_name_by_id.get(it.division_id, ""),
+                division_student_index=it.division_student_index,
+                student_identifier=it.student_identifier,
+                current_version=it.current_version,
+                status=it.status,
+                error=it.error,
+                has_content=bool(it.content_json),
+                total_estimated_hours=float(tot_hrs) if tot_hrs is not None else None,
+                scenario_preview=scen_prev,
+                difficulty_tier=it.difficulty_tier,
+                tuple_values=dict(it.tuple_json or {}),
+            )
         )
-        for it in page_items
-    ]
-
-    status_label = (
-        "Allocation ready"
-        if batch.status == "allocation_ready"
-        else ("Validation failed" if batch.status == "allocation_failed" else batch.status)
-    )
 
     return PersonalisationBankResponse(
         batch_id=batch.id,
         batch_status=batch.status,
-        status_label=status_label,
+        status_label=_status_display_label(batch.status, batch),
         total_students=batch.total_students,
         filtered_total=filtered_total,
         page=safe_page,
@@ -455,7 +529,52 @@ def get_personalisation_bank(
         capacity=int(design.get("combinatorial_capacity") or 0),
         extensions_applied=list(design.get("extensions_applied") or []),
         validation_report=batch.validation_report,
+        content_validation_report=batch.content_validation_report,
+        content_progress=batch.content_progress,
         rows=rows,
+    )
+
+
+@router.get("/batches/{batch_id}/items/{item_id}", response_model=AssignmentItemPreviewResponse)
+def get_student_item_preview(
+    batch_id: uuid.UUID,
+    item_id: uuid.UUID,
+    version: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Return full assignment content + version history for ONE student preview drawer."""
+    batch = get_owned_batch(db, batch_id, user)
+    item = (
+        db.query(AssignmentItem)
+        .filter(AssignmentItem.id == item_id, AssignmentItem.batch_id == batch.id)
+        .first()
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="Assignment item not found")
+    div = db.get(AssignmentDivision, item.division_id)
+    versions = (
+        db.query(AssignmentItemVersion)
+        .filter(AssignmentItemVersion.item_id == item.id)
+        .order_by(AssignmentItemVersion.version.desc())
+        .all()
+    )
+    selected_ver = version or int(item.current_version or 1)
+    chosen_row = next((v for v in versions if v.version == selected_ver), None) or (versions[0] if versions else None)
+
+    return AssignmentItemPreviewResponse(
+        item_id=item.id,
+        batch_id=batch.id,
+        division_name=div.division_name if div else "",
+        student_identifier=item.student_identifier,
+        current_version=item.current_version,
+        selected_version=chosen_row.version if chosen_row else item.current_version,
+        status=item.status,
+        error=item.error,
+        tuple_json=chosen_row.tuple_json if (chosen_row and chosen_row.tuple_json) else item.tuple_json,
+        difficulty_tier=chosen_row.difficulty_tier if (chosen_row and chosen_row.difficulty_tier is not None) else item.difficulty_tier,
+        content=chosen_row.content if chosen_row else item.content_json,
+        versions=[ItemVersionDetailResponse.model_validate(v) for v in versions],
     )
 
 
@@ -463,43 +582,43 @@ def get_personalisation_bank(
 def regenerate_student_item(
     batch_id: uuid.UUID,
     item_id: uuid.UUID,
+    body: Optional[RegenerateItemRequest] = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     batch = get_owned_batch(db, batch_id, user)
+    req_mode = body.mode if body else "variation_only"
+
     try:
-        updated_batch, updated_item = regenerate_single_student(db, batch, item_id)
+        if req_mode == "content_only":
+            updated_batch, updated_item = regenerate_single_student_content_action(
+                db, batch, item_id, change_variation=False
+            )
+        elif req_mode == "variation_and_content":
+            updated_batch, updated_item = regenerate_single_student_content_action(
+                db, batch, item_id, change_variation=True
+            )
+        else:
+            updated_batch, updated_item = regenerate_single_student(db, batch, item_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CapacityExceededError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except AllocationExecutionError as exc:
+    except (AllocationExecutionError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return SingleStudentRegenerateResponse(
         batch_id=updated_batch.id,
         batch_status=updated_batch.status,
-        item=AssignmentItemResponse.model_validate(updated_item),
+        item=_serialize_item(updated_item),
         validation_report=updated_batch.validation_report,
+        content_validation_report=updated_batch.content_validation_report,
     )
 
 
 # ---------------------------------------------------------------------------
-# Phase 3+ Stub Endpoints (Documents, ZIP, Excel, PDF)
+# Phase 4 Stub Endpoints (DOCX, ZIP, Excel, PDF)
 # ---------------------------------------------------------------------------
-
-
-@router.post("/batches/{batch_id}/generate")
-def stub_generate_documents(
-    batch_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    batch = get_owned_batch(db, batch_id, user)
-    try:
-        render_batch_documents_stub(batch.id)
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
 
 
 @router.get("/batches/{batch_id}/download-zip")
@@ -509,7 +628,7 @@ def stub_download_zip(
     user: User = Depends(get_current_user),
 ):
     _ = get_owned_batch(db, batch_id, user)
-    raise HTTPException(status_code=501, detail="Phase 3: Batch ZIP download is not implemented yet.")
+    raise HTTPException(status_code=501, detail="Phase 4: Batch ZIP download is not implemented yet.")
 
 
 @router.get("/batches/{batch_id}/download-excel")
@@ -519,7 +638,7 @@ def stub_download_excel(
     user: User = Depends(get_current_user),
 ):
     _ = get_owned_batch(db, batch_id, user)
-    raise HTTPException(status_code=501, detail="Phase 3: Teacher Excel bank export is not implemented yet.")
+    raise HTTPException(status_code=501, detail="Phase 4: Teacher Excel bank export is not implemented yet.")
 
 
 @router.get("/items/{item_id}/pdf")

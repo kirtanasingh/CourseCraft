@@ -7,6 +7,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
+  ExternalLink,
+  Eye,
   FileArchive,
   FileSpreadsheet,
   FileText,
@@ -20,6 +23,7 @@ import {
   Sparkles,
   Trash2,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,6 +37,7 @@ import {
   courseApi,
   type AssignmentBatchDetail,
   type AssignmentBatchListItem,
+  type AssignmentItemPreview,
   type AssignmentJobStatus,
   type CourseAssignmentSummary,
   type CourseListItem,
@@ -41,11 +46,12 @@ import {
 
 const MAX_BATCH_STUDENTS = 1000;
 
-const PHASE2_PROGRESS_STEPS: Array<{ key: string; label: string }> = [
+const PIPELINE_PROGRESS_STEPS: Array<{ key: string; label: string }> = [
   { key: "analysing_syllabus", label: "Analysing syllabus" },
   { key: "designing", label: "Designing" },
   { key: "allocating", label: "Allocating" },
-  { key: "validating", label: "Validating" },
+  { key: "validating", label: "Validating tuples" },
+  { key: "writing_assignments", label: "Writing assignments" },
 ];
 
 interface DivisionDraftRow {
@@ -54,8 +60,28 @@ interface DivisionDraftRow {
   student_count: string;
 }
 
-function getBatchDisplayLabel(status: string): string {
+function getBatchDisplayLabel(
+  status: string,
+  contentProgress?: Record<string, number> | null,
+  totalStudents?: number | null
+): string {
+  const ready = Number(contentProgress?.ready ?? 0);
+  const failed = Number(contentProgress?.failed ?? 0);
+  const total = Number(contentProgress?.total ?? totalStudents ?? 0);
+
   switch (status) {
+    case "assignments_ready":
+      return "Assignments ready";
+    case "assignments_partial":
+      return contentProgress && total > 0
+        ? `${ready}/${total} ready, ${failed} failed`
+        : "Partial / Review validation";
+    case "content_failed":
+      return contentProgress && total > 0
+        ? `${ready}/${total} ready, ${failed} failed`
+        : "Content generation failed";
+    case "writing_assignments":
+      return total > 0 ? `Writing (${ready}/${total})…` : "Writing assignments…";
     case "allocation_ready":
       return "Allocation ready";
     case "allocation_failed":
@@ -117,6 +143,15 @@ export function AssignmentGeneratorScreen() {
   const [bankSearchInput, setBankSearchInput] = useState("");
   const [bankSearch, setBankSearch] = useState("");
   const [regeneratingItemId, setRegeneratingItemId] = useState<string | null>(null);
+  const [regeneratingMode, setRegeneratingMode] = useState<
+    "variation_only" | "content_only" | "variation_and_content" | null
+  >(null);
+
+  // Phase 3 Student Assignment Preview Drawer State
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<AssignmentItemPreview | null>(null);
 
   const stopPolling = () => {
     if (pollTimerRef.current !== null) {
@@ -292,9 +327,18 @@ export function AssignmentGeneratorScreen() {
           setBatches(list);
           await fetchBank(batchId, 1, bankPageSize, bankDivision, bankSearch);
           if (st.status === "complete") {
-            toast.success(st.current_message || "Personalisation complete.");
+            if (detail.status === "assignments_partial" || detail.status === "content_failed") {
+              const p = detail.content_progress;
+              const ready = p?.ready ?? 0;
+              const failed = p?.failed ?? 0;
+              toast.warning(
+                `Partial content: ${ready}/${detail.total_students} ready, ${failed} failed. Use Regenerate failed to retry.`
+              );
+            } else {
+              toast.success(st.current_message || "Generation complete.");
+            }
           } else {
-            toast.error(st.error || st.current_message || "Personalisation failed.");
+            toast.error(st.error || st.current_message || "Generation failed.");
           }
         }
       } catch {
@@ -411,26 +455,86 @@ export function AssignmentGeneratorScreen() {
     }
   };
 
-  const handleRegenerateSingleStudent = async (itemId: string) => {
+  const handleGenerateContent = async () => {
+    if (!activeBatch) return;
+    try {
+      const st = await assignmentsApi.generateContent(activeBatch.id, {
+        include_design_and_allocate: activeBatch.status === "created" || activeBatch.status === "designed",
+      });
+      setJobStatus(st);
+      setActiveBatch((prev) => (prev ? { ...prev, status: st.batch_status } : prev));
+      startJobPolling(activeBatch.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to start per-student assignment writing.");
+    }
+  };
+
+  const handleRegenerateFailed = async () => {
+    if (!activeBatch) return;
+    try {
+      const st = await assignmentsApi.regenerateFailed(activeBatch.id);
+      setJobStatus(st);
+      setActiveBatch((prev) => (prev ? { ...prev, status: st.batch_status } : prev));
+      startJobPolling(activeBatch.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to regenerate failed student assignments.");
+    }
+  };
+
+  const openStudentPreview = async (itemId: string, version?: number) => {
+    if (!activeBatch) return;
+    setPreviewOpen(true);
+    setPreviewItemId(itemId);
+    setPreviewLoading(true);
+    try {
+      const data = await assignmentsApi.getItemPreview(activeBatch.id, itemId, version);
+      setPreviewData(data);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load student assignment preview.");
+      if (!previewData) {
+        setPreviewOpen(false);
+      }
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleRegenerateSingleStudent = async (
+    itemId: string,
+    mode: "variation_only" | "content_only" | "variation_and_content" = "variation_only"
+  ) => {
     if (!activeBatch) return;
     setRegeneratingItemId(itemId);
+    setRegeneratingMode(mode);
     try {
-      const res = await assignmentsApi.regenerateStudent(activeBatch.id, itemId);
+      const res = await assignmentsApi.regenerateStudent(activeBatch.id, itemId, mode);
       setActiveBatch((prev) =>
         prev
           ? {
               ...prev,
               status: res.batch_status,
               validation_report: res.validation_report ?? prev.validation_report,
+              content_validation_report: res.content_validation_report ?? prev.content_validation_report,
             }
           : prev
       );
       await fetchBank(activeBatch.id, bankPage, bankPageSize, bankDivision, bankSearch);
-      toast.success(`${res.item.student_identifier} updated to v${res.item.current_version}.`);
+      if (previewOpen && previewItemId === itemId) {
+        const refreshed = await assignmentsApi.getItemPreview(activeBatch.id, itemId);
+        setPreviewData(refreshed);
+      }
+      const actionLabel =
+        mode === "content_only"
+          ? "Content regenerated"
+          : mode === "variation_and_content"
+          ? "Variation & content regenerated"
+          : "Variation updated";
+      toast.success(`${res.item.student_identifier}: ${actionLabel} (v${res.item.current_version}).`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to regenerate student tuple.");
+      toast.error(err instanceof Error ? err.message : "Failed to regenerate student assignment.");
     } finally {
       setRegeneratingItemId(null);
+      setRegeneratingMode(null);
     }
   };
 
@@ -438,6 +542,9 @@ export function AssignmentGeneratorScreen() {
     stopPolling();
     setLoadingBatchDetail(true);
     setConfirmRegenOpen(false);
+    setPreviewOpen(false);
+    setPreviewData(null);
+    setPreviewItemId(null);
     try {
       const detail = await assignmentsApi.getBatch(batchId, false);
       setActiveBatch(detail);
@@ -445,7 +552,11 @@ export function AssignmentGeneratorScreen() {
       setBankDivision("");
       setBankSearchInput("");
       setBankSearch("");
-      if (detail.status === "designing" || detail.status === "allocating") {
+      if (
+        detail.status === "designing" ||
+        detail.status === "allocating" ||
+        detail.status === "writing_assignments"
+      ) {
         startJobPolling(detail.id);
       } else {
         setJobStatus(null);
@@ -466,6 +577,8 @@ export function AssignmentGeneratorScreen() {
         setActiveBatch(null);
         setBankData(null);
         setJobStatus(null);
+        setPreviewOpen(false);
+        setPreviewData(null);
       }
       toast.success("Assignment batch deleted.");
     } catch (err) {
@@ -476,32 +589,55 @@ export function AssignmentGeneratorScreen() {
   const isRunningJob =
     activeBatch?.status === "designing" ||
     activeBatch?.status === "allocating" ||
+    activeBatch?.status === "writing_assignments" ||
     jobStatus?.status === "queued" ||
     jobStatus?.status === "running";
 
   const design = activeBatch?.design_json ?? null;
   const validation = bankData?.validation_report ?? activeBatch?.validation_report ?? null;
+  const contentValidation =
+    bankData?.content_validation_report ?? activeBatch?.content_validation_report ?? null;
+  const contentProgress = bankData?.content_progress ?? activeBatch?.content_progress ?? null;
   const hasExistingDesignOrAlloc = Boolean(
     activeBatch && (activeBatch.design_version > 0 || activeBatch.design_json)
   );
+  const canWriteAssignments = Boolean(
+    activeBatch &&
+      (activeBatch.status === "allocation_ready" ||
+        activeBatch.status === "assignments_partial" ||
+        activeBatch.status === "assignments_ready" ||
+        activeBatch.status === "content_failed")
+  );
+  const hasFailedContentItems =
+    Number(contentProgress?.failed ?? 0) > 0 ||
+    (activeBatch?.status === "content_failed" && !contentProgress);
 
   const activeStepIndex = useMemo(() => {
     const s = jobStatus?.step || "";
-    const idx = PHASE2_PROGRESS_STEPS.findIndex((x) => x.key === s);
-    if (s === "complete") return PHASE2_PROGRESS_STEPS.length;
+    const idx = PIPELINE_PROGRESS_STEPS.findIndex((x) => x.key === s);
+    if (s === "complete") return PIPELINE_PROGRESS_STEPS.length;
     return idx;
   }, [jobStatus?.step]);
 
   const statusTone = useMemo(() => {
     const s = activeBatch?.status || "created";
+    if (s === "assignments_ready" && contentValidation?.overall_ready) return T.status.success;
+    if (s === "assignments_partial") return T.status.warning;
     if (s === "allocation_ready" && validation?.overall_ready) return T.status.success;
-    if (s === "design_failed" || s === "allocation_failed") return T.status.danger;
-    if (s === "designing" || s === "allocating") return T.status.running;
+    if (s === "design_failed" || s === "allocation_failed" || s === "content_failed") return T.status.danger;
+    if (s === "designing" || s === "allocating" || s === "writing_assignments") return T.status.running;
     return T.status.info;
-  }, [activeBatch?.status, validation?.overall_ready, T.status]);
+  }, [activeBatch?.status, validation?.overall_ready, contentValidation?.overall_ready, T.status]);
 
   const samplePreviewRows = useMemo(() => {
-    if (!bankData || bankData.rows.length === 0 || activeBatch?.status !== "allocation_ready") return [];
+    if (!bankData || bankData.rows.length === 0) return [];
+    if (
+      activeBatch?.status !== "allocation_ready" &&
+      activeBatch?.status !== "assignments_ready" &&
+      activeBatch?.status !== "assignments_partial"
+    ) {
+      return [];
+    }
     return bankData.rows.slice(0, 3);
   }, [bankData, activeBatch?.status]);
 
@@ -538,11 +674,11 @@ export function AssignmentGeneratorScreen() {
                   borderColor: T.status.info.border,
                 }}
               >
-                Phase 2: Personalisation Engine &amp; Fairness Validator
+                Phase 3: Per-Student Content &amp; Preview
               </span>
             </div>
             <p className="text-sm" style={{ color: T.textSecondary }}>
-              Design syllabus-grounded assignments, allocate unique fair combinations per student across divisions, inspect the searchable Personalisation Bank, and validate fairness before Phase 3 document rendering.
+              Design syllabus-grounded assignments, allocate fair combinations across divisions, generate personalised per-student tasks, validate fidelity &amp; similarity, and inspect each student's preview before Phase 4 document export.
             </p>
           </div>
 
@@ -993,7 +1129,7 @@ export function AssignmentGeneratorScreen() {
                       borderColor: statusTone.border,
                     }}
                   >
-                    {getBatchDisplayLabel(activeBatch.status)}
+                    {getBatchDisplayLabel(activeBatch.status, contentProgress, activeBatch.total_students)}
                   </span>
                 </div>
 
@@ -1011,7 +1147,7 @@ export function AssignmentGeneratorScreen() {
                       ) : (
                         <Sparkles className="h-4 w-4 mr-1.5" />
                       )}
-                      Generate
+                      Generate Tuples
                     </Button>
                   ) : (
                     <>
@@ -1026,6 +1162,45 @@ export function AssignmentGeneratorScreen() {
                           Allocate &amp; Validate
                         </Button>
                       )}
+                      {canWriteAssignments && (
+                        <Button
+                          type="button"
+                          data-testid="write-assignments-btn"
+                          onClick={handleGenerateContent}
+                          disabled={isRunningJob}
+                          variant={activeBatch.status === "assignments_ready" ? "outline" : "default"}
+                          style={
+                            activeBatch.status === "assignments_ready"
+                              ? undefined
+                              : { background: T.accent, color: T.textOnAccent }
+                          }
+                        >
+                          {isRunningJob ? (
+                            <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-4 w-4 mr-1.5" />
+                          )}
+                          {activeBatch.status === "assignments_ready"
+                            ? "Re-write Assignments"
+                            : "Write Assignments"}
+                        </Button>
+                      )}
+                      {hasFailedContentItems && (
+                        <Button
+                          type="button"
+                          data-testid="regenerate-failed-btn"
+                          onClick={handleRegenerateFailed}
+                          disabled={isRunningJob}
+                          style={{
+                            background: T.status.warning.bg,
+                            color: T.status.warning.text,
+                            border: `1px solid ${T.status.warning.border}`,
+                          }}
+                        >
+                          <RefreshCw className="h-4 w-4 mr-1.5" />
+                          Regenerate failed ({Number(contentProgress?.failed ?? 0)})
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="outline"
@@ -1038,18 +1213,14 @@ export function AssignmentGeneratorScreen() {
                     </>
                   )}
 
-                  {/* Phase 3 Disabled Export Placeholders */}
-                  <Button type="button" size="sm" variant="outline" disabled title="Documents are Phase 3">
-                    <FileText className="h-3.5 w-3.5 mr-1.5" />
-                    Docs (Phase 3)
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled title="ZIP export is Phase 3">
+                  {/* Phase 4 Disabled Export Placeholders */}
+                  <Button type="button" size="sm" variant="outline" disabled title="ZIP export is Phase 4">
                     <FileArchive className="h-3.5 w-3.5 mr-1.5" />
-                    ZIP (Phase 3)
+                    ZIP (Phase 4)
                   </Button>
-                  <Button type="button" size="sm" variant="outline" disabled title="Excel bank export is Phase 3">
+                  <Button type="button" size="sm" variant="outline" disabled title="Excel bank export is Phase 4">
                     <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
-                    Excel (Phase 3)
+                    Excel (Phase 4)
                   </Button>
                 </div>
 
@@ -1086,7 +1257,7 @@ export function AssignmentGeneratorScreen() {
                   </div>
                 )}
 
-                {/* Progress Steps (Analysing syllabus -> Designing -> Allocating -> Validating) */}
+                {/* Progress Steps (Analysing syllabus -> Designing -> Allocating -> Validating -> Writing assignments) */}
                 {(isRunningJob || jobStatus) && (
                   <div
                     data-testid="phase2-progress-panel"
@@ -1095,13 +1266,13 @@ export function AssignmentGeneratorScreen() {
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold" style={{ color: T.text }}>
-                        {jobStatus?.current_message || "Running Phase 2 pipeline…"}
+                        {jobStatus?.current_message || "Running generation pipeline…"}
                       </span>
                       <span style={{ color: T.textMuted }}>{jobStatus?.progress ?? 10}%</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {PHASE2_PROGRESS_STEPS.map((st, idx) => {
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      {PIPELINE_PROGRESS_STEPS.map((st, idx) => {
                         const isDone = activeStepIndex > idx || jobStatus?.status === "complete";
                         const isActive = activeStepIndex === idx && jobStatus?.status !== "failed";
                         const stepStyle = isDone
@@ -1109,6 +1280,10 @@ export function AssignmentGeneratorScreen() {
                           : isActive
                           ? T.status.running
                           : T.status.neutral;
+                        const labelText =
+                          st.key === "writing_assignments" && jobStatus?.counters?.total
+                            ? `${st.label} (${jobStatus.counters.ready ?? 0}/${jobStatus.counters.total})`
+                            : st.label;
                         return (
                           <div
                             key={st.key}
@@ -1126,11 +1301,57 @@ export function AssignmentGeneratorScreen() {
                             ) : (
                               <span className="h-2 w-2 rounded-full border shrink-0" style={{ borderColor: stepStyle.text }} />
                             )}
-                            <span className="truncate">{st.label}</span>
+                            <span className="truncate">{labelText}</span>
                           </div>
                         );
                       })}
                     </div>
+
+                    {jobStatus?.counters && Number(jobStatus.counters.total ?? 0) > 0 && (
+                      <div className="flex flex-wrap gap-2 text-[11px]">
+                        <span
+                          className="rounded-md border px-2 py-0.5"
+                          style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
+                        >
+                          Queued: {jobStatus.counters.queued ?? 0}
+                        </span>
+                        <span
+                          className="rounded-md border px-2 py-0.5"
+                          style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
+                        >
+                          Generating: {jobStatus.counters.generating ?? 0}
+                        </span>
+                        <span
+                          className="rounded-md border px-2 py-0.5"
+                          style={{
+                            borderColor: T.status.success.border,
+                            color: T.status.success.text,
+                            background: T.status.success.bg,
+                          }}
+                        >
+                          Ready: {jobStatus.counters.ready ?? 0}
+                        </span>
+                        <span
+                          className="rounded-md border px-2 py-0.5"
+                          style={{
+                            borderColor:
+                              Number(jobStatus.counters.failed ?? 0) > 0 ? T.status.danger.border : T.border,
+                            color:
+                              Number(jobStatus.counters.failed ?? 0) > 0 ? T.status.danger.text : T.textSecondary,
+                            background:
+                              Number(jobStatus.counters.failed ?? 0) > 0 ? T.status.danger.bg : T.cardBg,
+                          }}
+                        >
+                          Failed: {jobStatus.counters.failed ?? 0}
+                        </span>
+                        <span
+                          className="rounded-md border px-2 py-0.5"
+                          style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
+                        >
+                          Cache hits: {jobStatus.counters.cache_hits ?? 0} · LLM calls: {jobStatus.counters.llm_calls ?? 0}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1175,15 +1396,19 @@ export function AssignmentGeneratorScreen() {
                     </div>
                   </div>
                   <div className="rounded-xl border p-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
-                    <div className="text-[11px]" style={{ color: T.textMuted }}>Allocation Status</div>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>Status</div>
                     <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
-                      {getBatchDisplayLabel(activeBatch.status)}
+                      {getBatchDisplayLabel(activeBatch.status, contentProgress, activeBatch.total_students)}
                     </div>
                   </div>
                   <div className="rounded-xl border p-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
-                    <div className="text-[11px]" style={{ color: T.textMuted }}>Uniqueness</div>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>
+                      {contentProgress ? "Content Ready" : "Uniqueness"}
+                    </div>
                     <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
-                      {validation
+                      {contentProgress
+                        ? `${contentProgress.ready ?? 0}/${contentProgress.total ?? activeBatch.total_students} ready · ${contentProgress.failed ?? 0} failed`
+                        : validation
                         ? `${validation.summary.unique_tuples}/${validation.summary.total_students} unique`
                         : "Pending allocation"}
                     </div>
@@ -1199,6 +1424,53 @@ export function AssignmentGeneratorScreen() {
                     </div>
                   </div>
                 </div>
+
+                {/* Phase 3 Content Validation Report */}
+                {contentValidation && (
+                  <div data-testid="content-validation-report" className="space-y-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold" style={{ color: T.text }}>
+                        Per-Student Content Validation Report ({contentValidation.status_label})
+                      </span>
+                      <span style={{ color: T.textMuted }}>
+                        {(contentValidation.summary as Record<string, unknown>)?.max_pairwise_similarity !== undefined
+                          ? `Max Jaccard ${String((contentValidation.summary as Record<string, unknown>).max_pairwise_similarity)} · Effort median ${String((contentValidation.summary as Record<string, unknown>).effort_median_hours ?? "—")}h`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {contentValidation.checks.map((chk) => {
+                        const tone =
+                          chk.status === "pass"
+                            ? T.status.success
+                            : chk.status === "warn"
+                            ? T.status.warning
+                            : T.status.danger;
+                        return (
+                          <div
+                            key={chk.name}
+                            className="rounded-lg border px-3 py-2 text-[11px] flex items-start gap-2"
+                            style={{ background: tone.bg, color: tone.text, borderColor: tone.border }}
+                          >
+                            {chk.status === "pass" ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            ) : chk.status === "warn" ? (
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            ) : (
+                              <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            )}
+                            <div>
+                              <div className="font-semibold uppercase tracking-wide text-[10px]">
+                                {chk.name.replace(/_/g, " ")} ({chk.status})
+                              </div>
+                              <div className="mt-0.5">{chk.message}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Validation Checks Report */}
                 {validation && (
@@ -1367,18 +1639,42 @@ export function AssignmentGeneratorScreen() {
                     {samplePreviewRows.map((row) => (
                       <div
                         key={row.item_id}
-                        className="rounded-xl border p-3 text-xs space-y-1.5"
+                        className="rounded-xl border p-3 text-xs space-y-1.5 flex flex-col justify-between"
                         style={{ borderColor: T.border, background: T.surfaceSunken }}
                       >
-                        <div className="font-semibold" style={{ color: T.text }}>{row.student_identifier}</div>
                         <div className="space-y-1">
-                          {Object.entries(row.tuple_values).map(([k, v]) => (
-                            <div key={k} className="text-[11px]">
-                              <span style={{ color: T.textMuted }}>{k}: </span>
-                              <span style={{ color: T.textSecondary }}>{v}</span>
-                            </div>
-                          ))}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold" style={{ color: T.text }}>{row.student_identifier}</span>
+                            {row.total_estimated_hours ? (
+                              <span className="text-[10px]" style={{ color: T.textMuted }}>
+                                ~{row.total_estimated_hours}h
+                              </span>
+                            ) : null}
+                          </div>
+                          {row.scenario_preview && (
+                            <p className="text-[11px] line-clamp-2" style={{ color: T.textSecondary }}>
+                              {row.scenario_preview}
+                            </p>
+                          )}
+                          <div className="space-y-0.5 pt-0.5">
+                            {Object.entries(row.tuple_values).map(([k, v]) => (
+                              <div key={k} className="text-[11px]">
+                                <span style={{ color: T.textMuted }}>{k}: </span>
+                                <span style={{ color: T.textSecondary }}>{v}</span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full mt-2 h-7 text-[11px]"
+                          onClick={() => openStudentPreview(row.item_id)}
+                        >
+                          <Eye className="h-3 w-3 mr-1" />
+                          Preview Assignment
+                        </Button>
                       </div>
                     ))}
                   </div>
@@ -1470,52 +1766,115 @@ export function AssignmentGeneratorScreen() {
                               </div>
                             </th>
                           ))}
-                          <th className="px-3 py-2 font-semibold">Ver / Tier</th>
-                          <th className="px-3 py-2 font-semibold text-right">Action</th>
+                          <th className="px-3 py-2 font-semibold">Status / Ver</th>
+                          <th className="px-3 py-2 font-semibold text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: T.border }}>
-                        {bankData.rows.map((row) => (
-                          <tr key={row.item_id} style={{ color: T.text }}>
-                            <td className="px-3 py-2 whitespace-nowrap">{row.global_index}</td>
-                            <td className="px-3 py-2 whitespace-nowrap">{row.division_name}</td>
-                            <td className="px-3 py-2 whitespace-nowrap font-medium">{row.student_identifier}</td>
-                            {bankData.dimensions.map((d) => (
-                              <td key={d.name} className="px-3 py-2 max-w-[200px]">
-                                <span style={{ color: row.tuple_values[d.name] ? T.text : T.textMuted }}>
-                                  {row.tuple_values[d.name] || "Pending"}
-                                </span>
-                              </td>
-                            ))}
-                            <td className="px-3 py-2 whitespace-nowrap" style={{ color: T.textSecondary }}>
-                              v{row.current_version}
-                              {row.difficulty_tier !== null && row.difficulty_tier !== undefined
-                                ? ` · ${row.difficulty_tier.toFixed(1)}`
-                                : ""}
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap text-right">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={
-                                  activeBatch.status === "created" ||
-                                  activeBatch.status === "designed" ||
-                                  isRunningJob ||
-                                  regeneratingItemId === row.item_id
-                                }
-                                onClick={() => handleRegenerateSingleStudent(row.item_id)}
-                                title="Regenerate unused equivalent-tier combination"
-                              >
-                                {regeneratingItemId === row.item_id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <RefreshCw className="h-3 w-3" />
+                        {bankData.rows.map((row) => {
+                          const rowTone =
+                            row.status === "content_ready"
+                              ? T.status.success
+                              : row.status === "content_failed"
+                              ? T.status.danger
+                              : T.status.neutral;
+                          return (
+                            <tr key={row.item_id} style={{ color: T.text }}>
+                              <td className="px-3 py-2 whitespace-nowrap">{row.global_index}</td>
+                              <td className="px-3 py-2 whitespace-nowrap">{row.division_name}</td>
+                              <td className="px-3 py-2 whitespace-nowrap">
+                                <div className="font-medium">{row.student_identifier}</div>
+                                {row.scenario_preview && (
+                                  <div
+                                    className="text-[10px] truncate max-w-[160px]"
+                                    style={{ color: T.textMuted }}
+                                    title={row.scenario_preview}
+                                  >
+                                    {row.scenario_preview}
+                                  </div>
                                 )}
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
+                              </td>
+                              {bankData.dimensions.map((d) => (
+                                <td key={d.name} className="px-3 py-2 max-w-[200px]">
+                                  <span style={{ color: row.tuple_values[d.name] ? T.text : T.textMuted }}>
+                                    {row.tuple_values[d.name] || "Pending"}
+                                  </span>
+                                </td>
+                              ))}
+                              <td className="px-3 py-2 whitespace-nowrap" style={{ color: T.textSecondary }}>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className="rounded px-1.5 py-0.5 text-[10px] font-medium border"
+                                    style={{
+                                      background: rowTone.bg,
+                                      color: rowTone.text,
+                                      borderColor: rowTone.border,
+                                    }}
+                                  >
+                                    {row.status === "content_ready"
+                                      ? "Ready"
+                                      : row.status === "content_failed"
+                                      ? "Failed"
+                                      : row.status === "allocated"
+                                      ? "Tuple"
+                                      : row.status}
+                                  </span>
+                                  <span>v{row.current_version}</span>
+                                </div>
+                                <div className="text-[10px] mt-0.5" style={{ color: T.textMuted }}>
+                                  {row.difficulty_tier !== null && row.difficulty_tier !== undefined
+                                    ? `Tier ${row.difficulty_tier.toFixed(1)}`
+                                    : ""}
+                                  {row.total_estimated_hours ? ` · ~${row.total_estimated_hours}h` : ""}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    data-testid={`preview-row-${row.global_index}`}
+                                    disabled={activeBatch.status === "created" || activeBatch.status === "designed"}
+                                    onClick={() => openStudentPreview(row.item_id)}
+                                    title="Preview full student assignment"
+                                  >
+                                    <Eye className="h-3 w-3 mr-1" />
+                                    Preview
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={
+                                      activeBatch.status === "created" ||
+                                      activeBatch.status === "designed" ||
+                                      isRunningJob ||
+                                      regeneratingItemId === row.item_id
+                                    }
+                                    onClick={() =>
+                                      handleRegenerateSingleStudent(
+                                        row.item_id,
+                                        row.has_content ? "content_only" : "variation_only"
+                                      )
+                                    }
+                                    title={
+                                      row.has_content
+                                        ? "Regenerate personalised content for this student"
+                                        : "Regenerate unused equivalent-tier combination"
+                                    }
+                                  >
+                                    {regeneratingItemId === row.item_id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <RefreshCw className="h-3 w-3" />
+                                    )}
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1550,6 +1909,378 @@ export function AssignmentGeneratorScreen() {
                   </div>
                 )}
               </div>
+        </div>
+      )}
+
+      {/* Phase 3 Student Assignment Preview Drawer */}
+      {previewOpen && (
+        <div
+          data-testid="student-preview-drawer"
+          className="fixed inset-0 z-50 flex justify-end backdrop-blur-sm"
+          style={{ background: `color-mix(in srgb, ${T.text} 35%, transparent)` }}
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div
+            className="h-full w-full max-w-3xl overflow-y-auto border-l flex flex-col"
+            style={{ background: T.cardBg, borderColor: T.cardBorder, color: T.text }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div
+              className="sticky top-0 z-10 border-b px-6 py-4 space-y-3"
+              style={{ background: T.cardBg, borderColor: T.border }}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-xs font-medium" style={{ color: T.textAccent }}>
+                    {previewData?.division_name || "Division"} · {previewData?.student_identifier || "Loading…"}
+                    {previewData?.difficulty_tier !== null && previewData?.difficulty_tier !== undefined
+                      ? ` · Tier ${previewData.difficulty_tier.toFixed(1)}`
+                      : ""}
+                  </div>
+                  <h3 className="text-base font-semibold mt-0.5" style={{ color: T.text }}>
+                    {previewData?.content?.common?.title || activeBatch?.title || "Student Assignment Preview"}
+                  </h3>
+                </div>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => setPreviewOpen(false)}
+                  aria-label="Close preview"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+
+              {/* Action Bar inside Preview Drawer */}
+              {previewData && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs flex items-center gap-1.5" style={{ color: T.textSecondary }}>
+                    <span>Version:</span>
+                    <select
+                      aria-label="Version selector"
+                      value={previewData.selected_version}
+                      onChange={(e) => openStudentPreview(previewData.item_id, Number(e.target.value))}
+                      className="h-7 rounded-md border px-2 text-xs"
+                      style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
+                    >
+                      {previewData.versions.map((v) => (
+                        <option key={v.version} value={v.version}>
+                          v{v.version} ({v.created_by_action})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isRunningJob || regeneratingItemId === previewData.item_id}
+                    onClick={() => handleRegenerateSingleStudent(previewData.item_id, "content_only")}
+                  >
+                    {regeneratingItemId === previewData.item_id && regeneratingMode === "content_only" ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    Regenerate content
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isRunningJob || regeneratingItemId === previewData.item_id}
+                    onClick={() => handleRegenerateSingleStudent(previewData.item_id, "variation_and_content")}
+                  >
+                    {regeneratingItemId === previewData.item_id && regeneratingMode === "variation_and_content" ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    Change variation
+                  </Button>
+
+                  <Button type="button" size="sm" variant="outline" disabled title="PDF export is Phase 4">
+                    <FileText className="h-3.5 w-3.5 mr-1" />
+                    PDF (Phase 4)
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* Drawer Body */}
+            <div className="p-6 space-y-6 text-xs leading-relaxed">
+              {previewLoading && !previewData ? (
+                <div className="flex items-center justify-center py-12 gap-2" style={{ color: T.textMuted }}>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading assignment content…
+                </div>
+              ) : previewData?.error && !previewData.content ? (
+                <div
+                  className="rounded-xl border p-4 space-y-2"
+                  style={{
+                    background: T.status.danger.bg,
+                    color: T.status.danger.text,
+                    borderColor: T.status.danger.border,
+                  }}
+                >
+                  <div className="font-semibold">Generation failed for this student slot</div>
+                  <div>{previewData.error}</div>
+                </div>
+              ) : !previewData?.content ? (
+                <div className="space-y-4">
+                  <div
+                    className="rounded-xl border p-4 space-y-2"
+                    style={{ background: T.surfaceSunken, borderColor: T.border }}
+                  >
+                    <div className="font-semibold" style={{ color: T.text }}>
+                      Assigned Tuple (Content Not Written Yet)
+                    </div>
+                    <p style={{ color: T.textSecondary }}>
+                      Click <strong>Write Assignments</strong> in the batch controls to generate this student&apos;s full personalised assignment.
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5 pt-2 sm:grid-cols-2">
+                      {Object.entries(previewData?.tuple_json ?? {}).map(([k, v]) => (
+                        <div key={k} className="rounded-lg border px-2.5 py-1.5" style={{ borderColor: T.border, background: T.cardBg }}>
+                          <span style={{ color: T.textMuted }}>{k}: </span>
+                          <span className="font-medium" style={{ color: T.text }}>{v}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                (() => {
+                  const c = previewData.content!;
+                  const common = c.common;
+                  const personal = c.personal;
+                  return (
+                    <>
+                      {/* Common Header + Student Write-In Box */}
+                      <div
+                        className="rounded-xl border p-4 space-y-3"
+                        style={{ background: T.surfaceSunken, borderColor: T.border }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-sm" style={{ color: T.text }}>
+                              {common.course_code} — {common.course_name}
+                            </div>
+                            <div style={{ color: T.textSecondary }}>
+                              {common.assignment_type} · {common.mode} · {common.duration} ·{" "}
+                              <strong>{common.total_marks} Marks</strong>
+                            </div>
+                          </div>
+                          {personal.total_estimated_hours ? (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                              style={{
+                                background: T.status.info.bg,
+                                color: T.status.info.text,
+                                borderColor: T.status.info.border,
+                              }}
+                            >
+                              <Clock className="h-3 w-3" />
+                              Est. {personal.total_estimated_hours}h
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div
+                          className="grid grid-cols-1 gap-2 rounded-lg border px-3 py-2 sm:grid-cols-3"
+                          style={{ background: T.cardBg, borderColor: T.border }}
+                        >
+                          <div>
+                            <span style={{ color: T.textMuted }}>Name: </span>
+                            <span>{common.write_in_fields?.blank_line || "______________________"}</span>
+                          </div>
+                          <div>
+                            <span style={{ color: T.textMuted }}>Roll No.: </span>
+                            <span>{common.write_in_fields?.blank_line || "______________________"}</span>
+                          </div>
+                          <div>
+                            <span style={{ color: T.textMuted }}>Slot: </span>
+                            <span className="font-semibold">{personal.student_identifier}</span>
+                          </div>
+                        </div>
+
+                        {/* Assigned Combination Chips */}
+                        <div className="flex flex-wrap gap-1.5">
+                          {Object.entries(personal.assigned_tuple).map(([k, v]) => (
+                            <span
+                              key={k}
+                              className="rounded-md border px-2 py-0.5 text-[11px]"
+                              style={{ background: T.cardBg, borderColor: T.border, color: T.textSecondary }}
+                            >
+                              <strong style={{ color: T.text }}>{k}:</strong> {v}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Personalised Scenario */}
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                          Personalised Scenario
+                        </div>
+                        <div
+                          className="rounded-xl border p-4"
+                          style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
+                        >
+                          {personal.scenario}
+                        </div>
+                      </div>
+
+                      {/* Numbered Tasks + Sub-questions */}
+                      <div className="space-y-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                          Personalised Tasks &amp; Mark Distribution
+                        </div>
+                        {personal.tasks.map((task, idx) => (
+                          <div
+                            key={`${task.requirement_name}-${idx}`}
+                            className="rounded-xl border p-4 space-y-2"
+                            style={{ background: T.cardBg, borderColor: T.border }}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="font-semibold text-sm" style={{ color: T.text }}>
+                                {idx + 1}. {task.requirement_name}
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <span
+                                  className="rounded-full border px-2 py-0.5 font-semibold"
+                                  style={{
+                                    background: T.status.info.bg,
+                                    color: T.status.info.text,
+                                    borderColor: T.status.info.border,
+                                  }}
+                                >
+                                  {task.marks} Marks {task.co_mapping?.length ? `· ${task.co_mapping.join(", ")}` : ""}
+                                </span>
+                                <span style={{ color: T.textMuted }}>~{task.estimated_hours}h</span>
+                              </div>
+                            </div>
+                            <p style={{ color: T.textSecondary }}>{task.task_text}</p>
+                            {task.sub_questions?.length > 0 && (
+                              <ul className="list-disc pl-5 space-y-1" style={{ color: T.text }}>
+                                {task.sub_questions.map((sq, sIdx) => (
+                                  <li key={sIdx}>{sq}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Individual Requirements */}
+                      {personal.individual_requirements?.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                            Individual Requirements
+                          </div>
+                          <ul
+                            className="rounded-xl border p-4 list-disc pl-8 space-y-1"
+                            style={{ background: T.surfaceSunken, borderColor: T.border, color: T.textSecondary }}
+                          >
+                            {personal.individual_requirements.map((ir, idx) => (
+                              <li key={idx}>{ir}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {/* Common Deliverables, Format & Rubric */}
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="rounded-xl border p-3.5 space-y-1.5" style={{ borderColor: T.border }}>
+                          <div className="font-semibold" style={{ color: T.text }}>Deliverables</div>
+                          <ul className="list-disc pl-5 space-y-0.5" style={{ color: T.textSecondary }}>
+                            {(common.deliverables ?? []).map((d, i) => (
+                              <li key={i}>{d}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="rounded-xl border p-3.5 space-y-1.5" style={{ borderColor: T.border }}>
+                          <div className="font-semibold" style={{ color: T.text }}>Submission Format</div>
+                          <ul className="list-disc pl-5 space-y-0.5" style={{ color: T.textSecondary }}>
+                            {(common.submission_format ?? []).map((f, i) => (
+                              <li key={i}>{f}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {/* Rubric */}
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                          Common Grading Rubric ({common.total_marks} Marks)
+                        </div>
+                        <div className="overflow-x-auto rounded-xl border" style={{ borderColor: T.border }}>
+                          <table className="w-full text-left text-[11px]">
+                            <thead style={{ background: T.surfaceSunken, color: T.textSecondary }}>
+                              <tr>
+                                <th className="px-3 py-2 font-semibold">Criterion</th>
+                                <th className="px-3 py-2 font-semibold">Marks</th>
+                                <th className="px-3 py-2 font-semibold">Full / Partial / Zero</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y" style={{ borderColor: T.border }}>
+                              {(common.rubric ?? []).map((rb) => (
+                                <tr key={rb.name}>
+                                  <td className="px-3 py-2 font-medium align-top">{rb.name}</td>
+                                  <td className="px-3 py-2 whitespace-nowrap align-top">{rb.marks}m</td>
+                                  <td className="px-3 py-2 align-top space-y-0.5" style={{ color: T.textSecondary }}>
+                                    <div><strong>Full:</strong> {rb.full_marks}</div>
+                                    <div><strong>Partial:</strong> {rb.partial_marks}</div>
+                                    <div><strong>Zero:</strong> {rb.zero_marks}</div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* Verified References */}
+                      {(common.verified_references ?? []).length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                            Verified Course References
+                          </div>
+                          <div className="space-y-1">
+                            {common.verified_references.map((ref, idx) => (
+                              <div
+                                key={`${ref.title}-${idx}`}
+                                className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2"
+                                style={{ borderColor: T.border, background: T.surfaceSunken }}
+                              >
+                                <span style={{ color: T.textSecondary }}>
+                                  {ref.title} {ref.authors ? `— ${ref.authors}` : ""}
+                                </span>
+                                {ref.url && (
+                                  <a
+                                    href={ref.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 shrink-0 font-medium hover:underline"
+                                    style={{ color: T.textAccent }}
+                                  >
+                                    Link <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

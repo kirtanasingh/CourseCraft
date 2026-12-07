@@ -55,7 +55,9 @@ class AssignmentJobInfo:
     current_message: str
     batch_status: str = "created"
     error: Optional[str] = None
+    counters: Optional[Dict[str, int]] = None
     pid: int = field(default_factory=os.getpid)
+    dispatched_via_celery: bool = False
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
@@ -107,6 +109,7 @@ def _update_job(
     current_message: Optional[str] = None,
     batch_status: Optional[str] = None,
     error: Optional[str] = None,
+    counters: Optional[Dict[str, int]] = None,
     completed: bool = False,
 ) -> Optional[AssignmentJobInfo]:
     with _JOBS_LOCK:
@@ -125,6 +128,8 @@ def _update_job(
             job.batch_status = batch_status
         if error is not None:
             job.error = error
+        if counters is not None:
+            job.counters = counters
         if completed:
             job.completed_at = datetime.now(timezone.utc).isoformat()
     _persist_job(job)
@@ -137,6 +142,7 @@ def execute_assignment_job_sync(
     mode: str,
     job_id: Optional[str] = None,
     llm_call_fn: Optional[Callable[..., Any]] = None,
+    dispatched_via_celery: bool = False,
 ) -> AssignmentJobInfo:
     """
     Execute a Phase 2 assignment job (`design`, `allocate`, or `full_phase2`) synchronously
@@ -164,13 +170,14 @@ def execute_assignment_job_sync(
                     progress=5,
                     current_message="Starting Phase 2 pipeline...",
                     batch_status=batch.status,
+                    dispatched_via_celery=dispatched_via_celery,
                 )
             _RUNNING_THREADS.add(jid)
 
         batch.job_id = jid
         failed_design_phase = False
 
-        if mode in ("design", "full_phase2"):
+        if mode in ("design", "full_phase2", "full_phase3"):
             failed_design_phase = True
             batch.status = "designing"
             batch.error = None
@@ -179,7 +186,7 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="analysing_syllabus",
-                progress=15,
+                progress=10 if mode == "full_phase3" else 15,
                 current_message="Analysing course syllabus, COs, LOs & Programme Structure...",
                 batch_status="designing",
             )
@@ -190,7 +197,7 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="designing",
-                progress=42,
+                progress=25 if mode == "full_phase3" else 42,
                 current_message="Designing assignment brief, criterion rubrics & personalisation dimensions...",
                 batch_status="designing",
             )
@@ -208,7 +215,7 @@ def execute_assignment_job_sync(
             persist_validated_design_to_batch(db, batch, design, invalidate_allocations=True)
             failed_design_phase = False
 
-        if mode in ("allocate", "full_phase2"):
+        if mode in ("allocate", "full_phase2", "full_phase3"):
             batch.status = "allocating"
             batch.error = None
             db.commit()
@@ -216,7 +223,7 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="allocating",
-                progress=72,
+                progress=45 if mode == "full_phase3" else 72,
                 current_message=f"Allocating unique balanced combinations for {batch.total_students} students...",
                 batch_status="allocating",
             )
@@ -226,7 +233,7 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="validating",
-                progress=92,
+                progress=55 if mode == "full_phase3" else 92,
                 current_message="Finalizing fairness, coverage & uniqueness report...",
                 batch_status=batch.status,
             )
@@ -243,12 +250,85 @@ def execute_assignment_job_sync(
                 error=batch.error,
                 completed=True,
             )
-        else:
-            final_msg = (
-                "Allocation ready (documents will be generated in Phase 3)."
-                if batch.status == "allocation_ready"
-                else "Assignment design ready for allocation."
+            assert info is not None
+            return info
+
+        if mode in ("content", "regenerate_failed", "full_phase3"):
+            from app.services.assignment_content_service import (
+                regenerate_failed_batch_items,
+                run_batch_content_generation,
             )
+
+            batch.status = "writing_assignments"
+            batch.error = None
+            db.commit()
+            base_pct = 60 if mode == "full_phase3" else 15
+            span_pct = 35 if mode == "full_phase3" else 80
+
+            def _content_progress_cb(cnt: Dict[str, int], msg_txt: str) -> None:
+                done_n = int(cnt.get("ready", 0)) + int(cnt.get("failed", 0))
+                tot_n = max(1, int(cnt.get("total", 1)))
+                pct = min(96, base_pct + int(span_pct * done_n / tot_n))
+                _update_job(
+                    jid,
+                    status="running",
+                    step="writing_assignments",
+                    progress=pct,
+                    current_message=msg_txt,
+                    batch_status="writing_assignments",
+                    counters=cnt,
+                )
+
+            _update_job(
+                jid,
+                status="running",
+                step="writing_assignments",
+                progress=base_pct,
+                current_message=f"Writing assignments (0/{batch.total_students})...",
+                batch_status="writing_assignments",
+            )
+            if mode == "regenerate_failed":
+                regenerate_failed_batch_items(db, batch, llm_call_fn=llm_call_fn)
+            else:
+                run_batch_content_generation(
+                    db,
+                    batch,
+                    llm_call_fn=llm_call_fn,
+                    progress_cb=_content_progress_cb,
+                )
+
+        db.refresh(batch)
+        if batch.status in ("allocation_failed", "content_failed"):
+            info = _update_job(
+                jid,
+                status="failed",
+                step="failed",
+                progress=100,
+                current_message=batch.error or "Generation failed.",
+                batch_status=batch.status,
+                error=batch.error,
+                counters=batch.content_progress,
+                completed=True,
+            )
+        elif batch.status == "assignments_partial":
+            info = _update_job(
+                jid,
+                status="complete",
+                step="complete",
+                progress=100,
+                current_message=batch.error or "Partial assignments generated.",
+                batch_status=batch.status,
+                error=batch.error,
+                counters=batch.content_progress,
+                completed=True,
+            )
+        else:
+            if batch.status == "assignments_ready":
+                final_msg = "Assignments ready (documents will be rendered in Phase 4)."
+            elif batch.status == "allocation_ready":
+                final_msg = "Allocation ready (assignments ready to write in Phase 3)."
+            else:
+                final_msg = "Assignment design ready for allocation."
             info = _update_job(
                 jid,
                 status="complete",
@@ -257,6 +337,7 @@ def execute_assignment_job_sync(
                 current_message=final_msg,
                 batch_status=batch.status,
                 error=None,
+                counters=batch.content_progress,
                 completed=True,
             )
         assert info is not None
@@ -271,15 +352,26 @@ def execute_assignment_job_sync(
             if batch_row:
                 if mode == "design" or batch_row.status == "designing" or isinstance(exc, DesignGenerationError):
                     batch_row.status = "design_failed"
+                elif mode in ("content", "regenerate_failed") or batch_row.status == "writing_assignments":
+                    ready_cnt = int((batch_row.content_progress or {}).get("ready") or 0)
+                    batch_row.status = "assignments_partial" if ready_cnt > 0 else "content_failed"
                 else:
                     batch_row.status = "allocation_failed"
                 batch_row.error = err_msg
                 db.commit()
                 final_bstatus = batch_row.status
             else:
-                final_bstatus = "design_failed" if mode == "design" else "allocation_failed"
+                final_bstatus = (
+                    "design_failed"
+                    if mode == "design"
+                    else ("content_failed" if mode in ("content", "regenerate_failed") else "allocation_failed")
+                )
         except Exception:
-            final_bstatus = "design_failed" if mode == "design" else "allocation_failed"
+            final_bstatus = (
+                "design_failed"
+                if mode == "design"
+                else ("content_failed" if mode in ("content", "regenerate_failed") else "allocation_failed")
+            )
 
         info = _update_job(
             jid,
@@ -321,30 +413,38 @@ def enqueue_assignment_job(
 ) -> AssignmentJobInfo:
     """Enqueue an async Phase 2 job (Celery when available, else daemon thread)."""
     job_id = str(uuid.uuid4())
-    initial_status = "designing" if mode in ("design", "full_phase2") else "allocating"
+    initial_status = (
+        "designing"
+        if mode in ("design", "full_phase2", "full_phase3")
+        else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
+    )
+    initial_step = (
+        "analysing_syllabus"
+        if mode in ("design", "full_phase2", "full_phase3")
+        else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
+    )
     batch.status = initial_status
     batch.job_id = job_id
     batch.error = None
     db.commit()
     db.refresh(batch)
 
+    use_celery = _has_live_celery_worker()
     job = AssignmentJobInfo(
         job_id=job_id,
         batch_id=str(batch.id),
         user_id=str(batch.user_id),
         mode=mode,
         status="queued",
-        step="analysing_syllabus" if mode in ("design", "full_phase2") else "allocating",
+        step=initial_step,
         progress=5,
-        current_message="Queued Phase 2 personalisation pipeline...",
+        current_message=f"Queued {mode} assignment job...",
         batch_status=initial_status,
+        counters=batch.content_progress,
+        dispatched_via_celery=use_celery,
     )
-    with _JOBS_LOCK:
-        _ACTIVE_JOBS[job_id] = job
-        _RUNNING_THREADS.add(job_id)
-    _persist_job(job)
-
-    if _has_live_celery_worker():
+    if use_celery:
+        _persist_job(job)
         try:
             from app.tasks.assignment_tasks import run_assignment_phase2_task
 
@@ -352,6 +452,12 @@ def enqueue_assignment_job(
             return job
         except Exception as exc:
             logger.warning("Celery enqueue failed for assignment job %s; falling back to thread: %s", job_id, exc)
+            job.dispatched_via_celery = False
+
+    with _JOBS_LOCK:
+        _ACTIVE_JOBS[job_id] = job
+        _RUNNING_THREADS.add(job_id)
+    _persist_job(job)
 
     t = threading.Thread(
         target=execute_assignment_job_sync,
@@ -373,15 +479,7 @@ def get_assignment_job_status(db: Session, batch: AssignmentBatch) -> Assignment
         with _JOBS_LOCK:
             in_mem = _ACTIVE_JOBS.get(jid)
             is_thread_alive = jid in _RUNNING_THREADS
-        if in_mem is not None:
-            # Check in-memory staleness
-            try:
-                upd = datetime.fromisoformat(in_mem.updated_at.replace("Z", "+00:00"))
-                age = (datetime.now(timezone.utc) - upd).total_seconds()
-            except Exception:
-                age = 0.0
-            if in_mem.status in ("queued", "running") and not is_thread_alive and age > STALE_JOB_SECONDS:
-                return _mark_job_stalled(db, batch, in_mem)
+        if in_mem is not None and is_thread_alive:
             return in_mem
 
         path = _job_file_path(jid)
@@ -390,13 +488,13 @@ def get_assignment_job_status(db: Session, batch: AssignmentBatch) -> Assignment
                 data = json.loads(path.read_text(encoding="utf-8"))
                 disk_job = AssignmentJobInfo(**data)
                 if disk_job.status in ("queued", "running"):
-                    # Backend process restarted while no Celery worker owns it (or exceeded timeout)
                     try:
                         upd = datetime.fromisoformat(disk_job.updated_at.replace("Z", "+00:00"))
                         age = (datetime.now(timezone.utc) - upd).total_seconds()
                     except Exception:
                         age = STALE_JOB_SECONDS + 1
-                    if disk_job.pid != os.getpid() or age > STALE_JOB_SECONDS:
+                    stalled_pid = (not disk_job.dispatched_via_celery) and (disk_job.pid != os.getpid())
+                    if stalled_pid or age > STALE_JOB_SECONDS:
                         return _mark_job_stalled(db, batch, disk_job)
                 return disk_job
             except Exception as exc:
@@ -409,15 +507,19 @@ def get_assignment_job_status(db: Session, batch: AssignmentBatch) -> Assignment
     msg = batch.error or "Ready."
     if batch.status == "created":
         derived_status, derived_step, derived_pct, msg = "queued", "queued", 0, "Batch created. Ready to generate personalisation."
-    elif batch.status in ("designing", "allocating"):
+    elif batch.status in ("designing", "allocating", "writing_assignments"):
         # Stalled state with no active worker or snapshot -> recover cleanly
         return _mark_batch_stalled_without_snapshot(db, batch)
-    elif batch.status in ("design_failed", "allocation_failed"):
+    elif batch.status in ("design_failed", "allocation_failed", "content_failed"):
         derived_status, derived_step, derived_pct = "failed", "failed", 100
+    elif batch.status == "assignments_partial":
+        derived_status, derived_step, derived_pct = "complete", "complete", 100
+    elif batch.status == "assignments_ready":
+        derived_status, derived_step, derived_pct, msg = "complete", "complete", 100, "Assignments ready (documents will be rendered in Phase 4)."
     elif batch.status == "designed":
         derived_status, derived_step, derived_pct, msg = "complete", "designed", 60, "Design validated. Ready for allocation."
     elif batch.status == "allocation_ready":
-        derived_status, derived_step, derived_pct, msg = "complete", "complete", 100, "Allocation ready (documents will be generated in Phase 3)."
+        derived_status, derived_step, derived_pct, msg = "complete", "complete", 100, "Allocation ready (assignments ready to write in Phase 3)."
 
     return AssignmentJobInfo(
         job_id=jid or str(batch.id),
@@ -430,13 +532,21 @@ def get_assignment_job_status(db: Session, batch: AssignmentBatch) -> Assignment
         current_message=msg,
         batch_status=batch.status,
         error=batch.error,
+        counters=batch.content_progress,
     )
 
 
 def _mark_job_stalled(db: Session, batch: AssignmentBatch, job: AssignmentJobInfo) -> AssignmentJobInfo:
     stall_msg = "Background job stalled or backend restarted during processing. Please retry."
-    if batch.status in ("designing", "allocating"):
-        batch.status = "design_failed" if batch.status == "designing" else "allocation_failed"
+    if batch.status in ("designing", "allocating", "writing_assignments"):
+        if batch.status == "designing":
+            batch.status = "design_failed"
+        elif batch.status == "allocating":
+            batch.status = "allocation_failed"
+        else:
+            ready_cnt = int((batch.content_progress or {}).get("ready") or 0)
+            batch.status = "assignments_partial" if ready_cnt > 0 else "content_failed"
+            stall_msg = "Content generation paused/stalled on restart. Finished students are preserved — click Regenerate failed to resume."
         batch.error = stall_msg
         db.commit()
         db.refresh(batch)
@@ -447,6 +557,7 @@ def _mark_job_stalled(db: Session, batch: AssignmentBatch, job: AssignmentJobInf
     job.batch_status = batch.status
     job.error = stall_msg
     job.current_message = stall_msg
+    job.counters = batch.content_progress
     job.completed_at = datetime.now(timezone.utc).isoformat()
     _persist_job(job)
     return job
@@ -454,7 +565,14 @@ def _mark_job_stalled(db: Session, batch: AssignmentBatch, job: AssignmentJobInf
 
 def _mark_batch_stalled_without_snapshot(db: Session, batch: AssignmentBatch) -> AssignmentJobInfo:
     stall_msg = "Generation job stalled without an active worker. Please retry."
-    batch.status = "design_failed" if batch.status == "designing" else "allocation_failed"
+    if batch.status == "designing":
+        batch.status = "design_failed"
+    elif batch.status == "allocating":
+        batch.status = "allocation_failed"
+    else:
+        ready_cnt = int((batch.content_progress or {}).get("ready") or 0)
+        batch.status = "assignments_partial" if ready_cnt > 0 else "content_failed"
+        stall_msg = "Content generation paused/stalled without active worker. Click Regenerate failed to resume remaining items."
     batch.error = stall_msg
     db.commit()
     db.refresh(batch)
@@ -469,5 +587,6 @@ def _mark_batch_stalled_without_snapshot(db: Session, batch: AssignmentBatch) ->
         current_message=stall_msg,
         batch_status=batch.status,
         error=stall_msg,
+        counters=batch.content_progress,
         completed_at=datetime.now(timezone.utc).isoformat(),
     )

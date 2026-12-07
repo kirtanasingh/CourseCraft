@@ -50,6 +50,8 @@ class AssignmentBatch(Base):
     allocator_seed = Column(Integer, nullable=False)
     allocator_stats = Column(JSON, nullable=True)
     validation_report = Column(JSON, nullable=True)
+    content_validation_report = Column(JSON, nullable=True)
+    content_progress = Column(JSON, nullable=True)
 
     status = Column(String(64), nullable=False, default="created", server_default="created")
     total_students = Column(Integer, nullable=False)
@@ -117,6 +119,8 @@ class AssignmentItem(Base):
     tuple_hash = Column(String(64), nullable=True, index=True)
     difficulty_tier = Column(Float, nullable=True)
     scenario_text = Column(Text, nullable=True)
+    content_json = Column(JSON, nullable=True)
+    content_hash = Column(String(64), nullable=True, index=True)
 
     current_version = Column(Integer, nullable=False, default=1, server_default="1")
     status = Column(String(64), nullable=False, default="pending_design", server_default="pending_design")
@@ -151,6 +155,8 @@ class AssignmentItemVersion(Base):
     tuple_hash = Column(String(64), nullable=True)
     difficulty_tier = Column(Float, nullable=True)
     scenario_text = Column(Text, nullable=True)
+    content = Column(JSON, nullable=True)
+    content_hash = Column(String(64), nullable=True, index=True)
     design_snapshot = Column(JSON, nullable=True)
     docx_path = Column(String(500), nullable=True)
     pdf_path = Column(String(500), nullable=True)
