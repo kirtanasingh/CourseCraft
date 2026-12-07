@@ -37,3 +37,4 @@ celery_app.conf.update(
 
 celery_app.autodiscover_tasks(["app.tasks"])
 import app.tasks.generation_tasks
+import app.tasks.assignment_tasks

@@ -392,9 +392,9 @@ def test_assignment_rbac_and_phase2_stubs():
         assert client.delete(f"/api/assignments/batches/{batch_id}", headers=h2).status_code == 403
         assert client.get("/api/assignments/batches", headers=h2).json() == []
 
-        # Phase 2 stubs -> 501 for owner
-        assert client.post(f"/api/assignments/batches/{batch_id}/design", headers=h1).status_code == 501
-        assert client.post(f"/api/assignments/batches/{batch_id}/allocate", headers=h1).status_code == 501
+        # Allocate before Design -> 400 (Phase 2 active route)
+        assert client.post(f"/api/assignments/batches/{batch_id}/allocate", headers=h1).status_code == 400
+        # Phase 3 stubs -> 501 for owner
         assert client.post(f"/api/assignments/batches/{batch_id}/generate", headers=h1).status_code == 501
         assert client.get(f"/api/assignments/batches/{batch_id}/download-zip", headers=h1).status_code == 501
         assert client.get(f"/api/assignments/batches/{batch_id}/download-excel", headers=h1).status_code == 501

@@ -45,8 +45,11 @@ class AssignmentBatch(Base):
     extra_options = Column(JSON, nullable=True)
 
     design_json = Column(JSON, nullable=True)
+    design_version = Column(Integer, nullable=False, default=0, server_default="0")
+    design_history = Column(JSON, nullable=True)
     allocator_seed = Column(Integer, nullable=False)
     allocator_stats = Column(JSON, nullable=True)
+    validation_report = Column(JSON, nullable=True)
 
     status = Column(String(64), nullable=False, default="created", server_default="created")
     total_students = Column(Integer, nullable=False)

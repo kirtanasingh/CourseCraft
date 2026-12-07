@@ -2414,16 +2414,137 @@ export type AssignmentBatchListItem = {
   deadline_date?: string | null;
   allocator_seed: number;
   status: string;
+  design_version: number;
   total_students: number;
   divisions: AssignmentDivisionRecord[];
   created_at?: string | null;
 };
 
+export type AssignmentValidationCheck = {
+  name: string;
+  severity: "hard" | "warn";
+  status: "pass" | "fail" | "warn";
+  message: string;
+  numbers?: Record<string, unknown>;
+};
+
+export type AssignmentValidationReport = {
+  overall_ready: boolean;
+  status_label: string;
+  summary: {
+    total_students: number;
+    unique_tuples: number;
+    dimensions: number;
+    passed_hard: number;
+    failed_hard: number;
+    avg_neighbor_diff: number;
+    min_neighbor_diff: number;
+    mean_tier: number;
+    worst_tier_deviation: number;
+    tier_tolerance: number;
+  };
+  checks: AssignmentValidationCheck[];
+};
+
+export type AssignmentDesignRequirement = {
+  name: string;
+  description: string;
+  marks: number;
+  co_mapping: string[];
+  rubric: {
+    full_marks: string;
+    partial_marks: string;
+    zero_marks: string;
+  };
+};
+
+export type AssignmentDesignDimension = {
+  name: string;
+  kind: "syllabus" | "llm" | "numeric" | string;
+  values: Array<{ value: string; difficulty?: string; tier?: number }>;
+};
+
+export type AssignmentDesignJson = {
+  assignment_type: string;
+  title: string;
+  scope?: {
+    module_scope?: string;
+    topics_in_scope?: string[];
+    cos_covered?: string[];
+  };
+  mode: string;
+  duration: string;
+  total_marks: number;
+  deliverables?: string[];
+  submission_format?: string[];
+  requirements?: AssignmentDesignRequirement[];
+  dimensions?: AssignmentDesignDimension[];
+  references?: Array<{ id?: string; kind?: string; title: string; url?: string }>;
+  combinatorial_capacity?: number;
+  extensions_applied?: string[];
+};
+
 export type AssignmentBatchDetail = AssignmentBatchListItem & {
   items: AssignmentItemRecord[];
   allocator_stats?: Record<string, unknown> | null;
-  design_json?: Record<string, unknown> | null;
+  design_json?: AssignmentDesignJson | null;
+  validation_report?: AssignmentValidationReport | null;
   error?: string | null;
+};
+
+export type AssignmentJobStatus = {
+  job_id: string;
+  batch_id: string;
+  mode: string;
+  status: "queued" | "running" | "complete" | "failed" | string;
+  step: "queued" | "analysing_syllabus" | "designing" | "allocating" | "validating" | "complete" | "failed" | string;
+  progress: number;
+  current_message: string;
+  batch_status: string;
+  error?: string | null;
+};
+
+export type BankDimensionHeader = {
+  name: string;
+  kind: string;
+  values_count: number;
+};
+
+export type BankRowRecord = {
+  item_id: string;
+  global_index: number;
+  division_id: string;
+  division_name: string;
+  division_student_index: number;
+  student_identifier: string;
+  current_version: number;
+  status: string;
+  difficulty_tier?: number | null;
+  tuple_values: Record<string, string>;
+};
+
+export type PersonalisationBankResponse = {
+  batch_id: string;
+  batch_status: string;
+  status_label: string;
+  total_students: number;
+  filtered_total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  divisions: AssignmentDivisionRecord[];
+  dimensions: BankDimensionHeader[];
+  capacity: number;
+  extensions_applied: string[];
+  validation_report?: AssignmentValidationReport | null;
+  rows: BankRowRecord[];
+};
+
+export type SingleStudentRegenerateResponse = {
+  batch_id: string;
+  batch_status: string;
+  item: AssignmentItemRecord;
+  validation_report?: AssignmentValidationReport | null;
 };
 
 export type CourseAssignmentSummary = {
@@ -2488,9 +2609,9 @@ export const assignmentsApi = {
       method: "GET",
     }),
 
-  getBatch: (batchId: string) =>
+  getBatch: (batchId: string, includeItems = false) =>
     authorizedRequest<AssignmentBatchDetail>(
-      `/api/assignments/batches/${encodeURIComponent(batchId)}`,
+      `/api/assignments/batches/${encodeURIComponent(batchId)}?include_items=${includeItems}`,
       { method: "GET" }
     ),
 
@@ -2498,5 +2619,51 @@ export const assignmentsApi = {
     authorizedRequest<void>(
       `/api/assignments/batches/${encodeURIComponent(batchId)}`,
       { method: "DELETE" }
+    ),
+
+  runPhase2: (batchId: string, opts?: { regenerate?: boolean; confirm_invalidate?: boolean }) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/run`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
+  runDesign: (batchId: string, opts?: { regenerate?: boolean; confirm_invalidate?: boolean }) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/design`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
+  runAllocate: (batchId: string) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/allocate`,
+      { method: "POST", body: JSON.stringify({}) }
+    ),
+
+  getJobStatus: (batchId: string) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/job-status`,
+      { method: "GET" }
+    ),
+
+  getBank: (
+    batchId: string,
+    params?: { page?: number; page_size?: number; division?: string; search?: string }
+  ) => {
+    const q = new URLSearchParams();
+    if (params?.page) q.set("page", String(params.page));
+    if (params?.page_size) q.set("page_size", String(params.page_size));
+    if (params?.division) q.set("division", params.division);
+    if (params?.search) q.set("search", params.search);
+    const qs = q.toString();
+    return authorizedRequest<PersonalisationBankResponse>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/bank${qs ? `?${qs}` : ""}`,
+      { method: "GET" }
+    );
+  },
+
+  regenerateStudent: (batchId: string, itemId: string) =>
+    authorizedRequest<SingleStudentRegenerateResponse>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/regenerate`,
+      { method: "POST" }
     ),
 };

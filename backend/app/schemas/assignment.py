@@ -140,6 +140,7 @@ class AssignmentBatchListItemResponse(BaseModel):
     deadline_date: Optional[str] = None
     allocator_seed: int
     status: str
+    design_version: int = 0
     total_students: int
     divisions: List[AssignmentDivisionResponse] = Field(default_factory=list)
     created_at: Optional[datetime] = None
@@ -149,4 +150,70 @@ class AssignmentBatchDetailResponse(AssignmentBatchListItemResponse):
     items: List[AssignmentItemResponse] = Field(default_factory=list)
     allocator_stats: Optional[Dict[str, Any]] = None
     design_json: Optional[Dict[str, Any]] = None
+    validation_report: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+
+
+class DesignStepRequest(BaseModel):
+    regenerate: bool = False
+    confirm_invalidate: bool = False
+    sync: bool = False
+
+
+class AllocateBatchRequest(BaseModel):
+    sync: bool = False
+
+
+class AssignmentJobStatusResponse(BaseModel):
+    job_id: str
+    batch_id: uuid.UUID
+    mode: str
+    status: str
+    step: str
+    progress: int
+    current_message: str
+    batch_status: str
+    error: Optional[str] = None
+
+
+class BankDimensionHeader(BaseModel):
+    name: str
+    kind: str
+    values_count: int
+
+
+class BankRowResponse(BaseModel):
+    item_id: uuid.UUID
+    global_index: int
+    division_id: uuid.UUID
+    division_name: str
+    division_student_index: int
+    student_identifier: str
+    current_version: int
+    status: str
+    difficulty_tier: Optional[float] = None
+    tuple_values: Dict[str, str] = Field(default_factory=dict)
+
+
+class PersonalisationBankResponse(BaseModel):
+    batch_id: uuid.UUID
+    batch_status: str
+    status_label: str
+    total_students: int
+    filtered_total: int
+    page: int
+    page_size: int
+    total_pages: int
+    divisions: List[AssignmentDivisionResponse] = Field(default_factory=list)
+    dimensions: List[BankDimensionHeader] = Field(default_factory=list)
+    capacity: int = 0
+    extensions_applied: List[str] = Field(default_factory=list)
+    validation_report: Optional[Dict[str, Any]] = None
+    rows: List[BankRowResponse] = Field(default_factory=list)
+
+
+class SingleStudentRegenerateResponse(BaseModel):
+    batch_id: uuid.UUID
+    batch_status: str
+    item: AssignmentItemResponse
+    validation_report: Optional[Dict[str, Any]] = None

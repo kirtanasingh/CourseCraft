@@ -110,7 +110,11 @@ def _normalize_dimensions(
                 tier = float(v.tier)
             elif isinstance(v, dict):
                 val_str = str(v.get("value") or "").strip()
-                tier = float(v.get("tier", 1.0))
+                diff_label = str(v.get("difficulty") or "").strip().lower()
+                if "tier" in v and v["tier"] is not None:
+                    tier = float(v["tier"])
+                else:
+                    tier = {"easy": 1.0, "medium": 2.0, "hard": 3.0}.get(diff_label, 1.0)
             else:
                 val_str = str(v).strip()
                 tier = 1.0
@@ -301,18 +305,118 @@ def _exact_balanced_fill_fallback(
     raise RuntimeError("Failed to find duplicate-free balanced allocation.")
 
 
+def _balance_student_tiers(
+    rows: List[List[str]],
+    tier_lookup: List[Dict[str, float]],
+    rng: random.Random,
+    *,
+    passes: int = 5,
+) -> None:
+    """Reduce per-student total tier variance via unique-preserving column swaps."""
+    n = len(rows)
+    if n < 2:
+        return
+    num_dims = len(rows[0])
+    row_tiers = [sum(tier_lookup[j][rows[i][j]] for j in range(num_dims)) for i in range(n)]
+    mean_tier = sum(row_tiers) / n
+    seen = {tuple(r) for r in rows}
+
+    for _ in range(passes):
+        order = sorted(range(n), key=lambda idx: abs(row_tiers[idx] - mean_tier), reverse=True)
+        improved_any = False
+        for i in order:
+            if abs(row_tiers[i] - mean_tier) <= 0.55:
+                break
+            # Scan opposite-side rows first so outliers converge rapidly even for large N
+            opp = sorted(
+                range(n),
+                key=lambda m: (row_tiers[m] - mean_tier) if row_tiers[i] > mean_tier else -(row_tiers[m] - mean_tier),
+            )
+            partner_candidates = opp[: min(n, 80)]
+            improved = False
+            for j in range(num_dims):
+                for m in partner_candidates:
+                    if m == i or rows[i][j] == rows[m][j]:
+                        continue
+                    delta = tier_lookup[j][rows[m][j]] - tier_lookup[j][rows[i][j]]
+                    new_ti = row_tiers[i] + delta
+                    new_tm = row_tiers[m] - delta
+                    before_max = max(abs(row_tiers[i] - mean_tier), abs(row_tiers[m] - mean_tier))
+                    after_max = max(abs(new_ti - mean_tier), abs(new_tm - mean_tier))
+                    before_sq = (row_tiers[i] - mean_tier) ** 2 + (row_tiers[m] - mean_tier) ** 2
+                    after_sq = (new_ti - mean_tier) ** 2 + (new_tm - mean_tier) ** 2
+                    if after_max > before_max + 1e-6 or after_sq >= before_sq - 1e-6:
+                        continue
+
+                    old_i = tuple(rows[i])
+                    old_m = tuple(rows[m])
+                    cand_i = list(rows[i])
+                    cand_m = list(rows[m])
+                    cand_i[j], cand_m[j] = cand_m[j], cand_i[j]
+                    new_i = tuple(cand_i)
+                    new_m = tuple(cand_m)
+                    if new_i == new_m or new_i in seen or new_m in seen:
+                        continue
+
+                    seen.remove(old_i)
+                    seen.remove(old_m)
+                    seen.add(new_i)
+                    seen.add(new_m)
+                    rows[i][j], rows[m][j] = rows[m][j], rows[i][j]
+                    row_tiers[i] = new_ti
+                    row_tiers[m] = new_tm
+                    improved = True
+                    improved_any = True
+                    break
+                if improved:
+                    break
+            # Unblock an outlier row stuck behind tuple collisions via a zero-tier-delta column shuffle
+            if not improved and abs(row_tiers[i] - mean_tier) > 1.05:
+                for j in range(num_dims):
+                    for m in [rng.randrange(n) for _ in range(min(n, 24))]:
+                        if m == i or rows[i][j] == rows[m][j]:
+                            continue
+                        if abs(tier_lookup[j][rows[m][j]] - tier_lookup[j][rows[i][j]]) > 1e-6:
+                            continue
+                        old_i = tuple(rows[i])
+                        old_m = tuple(rows[m])
+                        cand_i = list(rows[i])
+                        cand_m = list(rows[m])
+                        cand_i[j], cand_m[j] = cand_m[j], cand_i[j]
+                        new_i = tuple(cand_i)
+                        new_m = tuple(cand_m)
+                        if new_i != new_m and new_i not in seen and new_m not in seen:
+                            seen.remove(old_i)
+                            seen.remove(old_m)
+                            seen.add(new_i)
+                            seen.add(new_m)
+                            rows[i][j], rows[m][j] = rows[m][j], rows[i][j]
+                            improved_any = True
+                            break
+        if not improved_any:
+            break
+
+
 def _maximize_neighbor_distances(
     rows: List[List[str]],
     rng: random.Random,
     *,
     passes: int = 3,
+    tier_lookup: Optional[List[Dict[str, float]]] = None,
 ) -> None:
-    """Run local within-column swaps improving neighbor Hamming distance while preserving uniqueness."""
+    """Run local within-column swaps improving neighbor Hamming distance while preserving uniqueness & tier fairness."""
     n = len(rows)
     if n < 2:
         return
     num_dims = len(rows[0])
     seen = {tuple(r) for r in rows}
+    row_tiers = (
+        [sum(tier_lookup[j][rows[i][j]] for j in range(num_dims)) for i in range(n)]
+        if tier_lookup
+        else None
+    )
+    mean_tier = (sum(row_tiers) / n) if row_tiers else 0.0
+    cur_worst_dev = max((abs(t - mean_tier) for t in row_tiers), default=0.0) if row_tiers else 0.0
 
     for _ in range(passes):
         indices = list(range(n))
@@ -330,6 +434,13 @@ def _maximize_neighbor_distances(
                 for m in partner_candidates:
                     if m == i or abs(m - i) <= 1 or rows[i][j] == rows[m][j]:
                         continue
+                    if row_tiers is not None and tier_lookup is not None:
+                        delta = tier_lookup[j][rows[m][j]] - tier_lookup[j][rows[i][j]]
+                        new_dev = max(abs(row_tiers[i] + delta - mean_tier), abs(row_tiers[m] - delta - mean_tier))
+                        old_dev = max(abs(row_tiers[i] - mean_tier), abs(row_tiers[m] - mean_tier))
+                        if new_dev > max(1.0, cur_worst_dev, old_dev) + 1e-6:
+                            continue
+
                     old_i = tuple(rows[i])
                     old_m = tuple(rows[m])
                     new_i_list = list(rows[i])
@@ -349,6 +460,10 @@ def _maximize_neighbor_distances(
                         seen.remove(old_m)
                         seen.add(new_i)
                         seen.add(new_m)
+                        if row_tiers is not None and tier_lookup is not None:
+                            delta = tier_lookup[j][rows[i][j]] - tier_lookup[j][rows[m][j]]
+                            row_tiers[i] += delta
+                            row_tiers[m] -= delta
                         break
                     else:
                         rows[i][j], rows[m][j] = rows[m][j], rows[i][j]
@@ -397,11 +512,11 @@ def allocate_student_tuples(
     if rows is None:
         rows = _exact_balanced_fill_fallback(dims, pools, random.Random(f"{seed}:fallback"))
 
-    _maximize_neighbor_distances(rows, random.Random(f"{seed}:neighbors"))
-
     tier_lookup: List[Dict[str, float]] = [
         {dv.value: dv.tier for dv in d.values} for d in dims
     ]
+    _balance_student_tiers(rows, tier_lookup, random.Random(f"{seed}:tiers"))
+    _maximize_neighbor_distances(rows, random.Random(f"{seed}:neighbors"), tier_lookup=tier_lookup)
     dim_names = [d.name for d in dims]
 
     slots: List[AllocatedSlot] = []
@@ -483,45 +598,86 @@ def regenerate_student_tuple(
         )
 
     current_item = existing_tuples[target_index]
+    current_tuple = tuple(str(current_item.get(name, "")) for name in dim_names)
     if target_tier is None:
         target_tier = sum(
-            tier_lookup[j].get(str(current_item.get(dim_names[j], "")), 1.0)
+            tier_lookup[j].get(current_tuple[j], 1.0)
             for j in range(len(dims))
         )
 
+    n_total = len(existing_tuples)
+    # Count remaining occurrences per dimension after removing target_index
+    rem_counts: List[Counter[str]] = [Counter() for _ in dims]
+    for idx, row_dict in enumerate(existing_tuples):
+        if idx == target_index:
+            continue
+        for j, name in enumerate(dim_names):
+            rem_counts[j][str(row_dict.get(name, ""))] += 1
+
+    bounds = [
+        (n_total // len(d.values), (n_total // len(d.values)) + (1 if n_total % len(d.values) else 0))
+        for d in dims
+    ]
+
+    def _balance_penalty(combo: Tuple[str, ...]) -> int:
+        pen = 0
+        for j in range(len(dims)):
+            new_c = rem_counts[j][combo[j]] + 1
+            lo, hi = bounds[j]
+            if new_c < lo:
+                pen += lo - new_c
+            elif new_c > hi:
+                pen += new_c - hi
+        return pen
+
     rng = random.Random(f"{seed}:regen:{target_index}:{len(existing_tuples)}")
-    candidates: List[Tuple[float, Tuple[str, ...]]] = []
+    candidates: List[Tuple[int, float, Tuple[str, ...]]] = []
 
     if capacity <= 2500:
         for combo in itertools.product(*([dv.value for dv in d.values] for d in dims)):
             if combo in used_keys:
                 continue
             tier_val = sum(tier_lookup[j][combo[j]] for j in range(len(dims)))
-            candidates.append((abs(tier_val - target_tier), combo))
+            candidates.append((_balance_penalty(combo), abs(tier_val - target_tier), combo))
         rng.shuffle(candidates)
     else:
         seen_samples: set[Tuple[str, ...]] = set()
-        for _ in range(300):
+        # First sample values keeping each dimension inside [floor, ceil] bounds
+        eligible_per_dim: List[List[str]] = []
+        for j, d in enumerate(dims):
+            _, hi = bounds[j]
+            elig = [dv.value for dv in d.values if (rem_counts[j][dv.value] + 1) <= hi]
+            eligible_per_dim.append(elig or [dv.value for dv in d.values])
+
+        for _ in range(250):
+            combo = tuple(rng.choice(eligible_per_dim[j]) for j in range(len(dims)))
+            if combo in used_keys or combo in seen_samples:
+                continue
+            seen_samples.add(combo)
+            tier_val = sum(tier_lookup[j][combo[j]] for j in range(len(dims)))
+            candidates.append((_balance_penalty(combo), abs(tier_val - target_tier), combo))
+
+        for _ in range(150):
             combo = tuple(rng.choice(d.values).value for d in dims)
             if combo in used_keys or combo in seen_samples:
                 continue
             seen_samples.add(combo)
             tier_val = sum(tier_lookup[j][combo[j]] for j in range(len(dims)))
-            candidates.append((abs(tier_val - target_tier), combo))
+            candidates.append((_balance_penalty(combo), abs(tier_val - target_tier), combo))
+
         if not candidates:
-            # Deterministic exhaustive scan fallback until first free tuple is found
             for combo in itertools.product(*([dv.value for dv in d.values] for d in dims)):
                 if combo not in used_keys:
                     tier_val = sum(tier_lookup[j][combo[j]] for j in range(len(dims)))
-                    candidates.append((abs(tier_val - target_tier), combo))
+                    candidates.append((_balance_penalty(combo), abs(tier_val - target_tier), combo))
                     if len(candidates) >= 32:
                         break
 
     if not candidates:
         raise RuntimeError("Could not find an unused replacement tuple.")
 
-    candidates.sort(key=lambda pair: pair[0])
-    chosen = candidates[0][1]
+    candidates.sort(key=lambda triple: (triple[0], triple[1]))
+    chosen = candidates[0][2]
     ordered_dict = {dim_names[j]: chosen[j] for j in range(len(dims))}
     chosen_tier = round(sum(tier_lookup[j][chosen[j]] for j in range(len(dims))), 3)
 

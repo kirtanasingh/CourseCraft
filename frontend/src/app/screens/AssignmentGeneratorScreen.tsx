@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   FileArchive,
   FileSpreadsheet,
@@ -11,10 +13,14 @@ import {
   Info,
   Loader2,
   Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
   Users,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "../components/ui/sonner";
@@ -27,16 +33,44 @@ import {
   courseApi,
   type AssignmentBatchDetail,
   type AssignmentBatchListItem,
+  type AssignmentJobStatus,
   type CourseAssignmentSummary,
   type CourseListItem,
+  type PersonalisationBankResponse,
 } from "../lib/api";
 
 const MAX_BATCH_STUDENTS = 1000;
+
+const PHASE2_PROGRESS_STEPS: Array<{ key: string; label: string }> = [
+  { key: "analysing_syllabus", label: "Analysing syllabus" },
+  { key: "designing", label: "Designing" },
+  { key: "allocating", label: "Allocating" },
+  { key: "validating", label: "Validating" },
+];
 
 interface DivisionDraftRow {
   key: string;
   division_name: string;
   student_count: string;
+}
+
+function getBatchDisplayLabel(status: string): string {
+  switch (status) {
+    case "allocation_ready":
+      return "Allocation ready";
+    case "allocation_failed":
+      return "Validation failed";
+    case "design_failed":
+      return "Design failed";
+    case "designed":
+      return "Design ready";
+    case "designing":
+      return "Designing…";
+    case "allocating":
+      return "Allocating…";
+    default:
+      return "Batch created";
+  }
 }
 
 export function AssignmentGeneratorScreen() {
@@ -68,6 +102,74 @@ export function AssignmentGeneratorScreen() {
   const [activeBatch, setActiveBatch] = useState<AssignmentBatchDetail | null>(null);
   const [loadingBatchDetail, setLoadingBatchDetail] = useState(false);
 
+  // Phase 2 Live Pipeline State
+  const [jobStatus, setJobStatus] = useState<AssignmentJobStatus | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const [designPreviewOpen, setDesignPreviewOpen] = useState(false);
+  const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
+
+  // Server-side Paginated Personalisation Bank State
+  const [bankData, setBankData] = useState<PersonalisationBankResponse | null>(null);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankPage, setBankPage] = useState(1);
+  const [bankPageSize, setBankPageSize] = useState(25);
+  const [bankDivision, setBankDivision] = useState("");
+  const [bankSearchInput, setBankSearchInput] = useState("");
+  const [bankSearch, setBankSearch] = useState("");
+  const [regeneratingItemId, setRegeneratingItemId] = useState<string | null>(null);
+
+  const stopPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopPolling();
+  }, []);
+
+  // Debounce search filter
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setBankPage(1);
+      setBankSearch(bankSearchInput);
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [bankSearchInput]);
+
+  const fetchBank = async (
+    batchId: string,
+    page = bankPage,
+    pageSize = bankPageSize,
+    div = bankDivision,
+    srch = bankSearch
+  ) => {
+    setBankLoading(true);
+    try {
+      const res = await assignmentsApi.getBank(batchId, {
+        page,
+        page_size: pageSize,
+        division: div || undefined,
+        search: srch || undefined,
+      });
+      setBankData(res);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load Personalisation Bank.");
+    } finally {
+      setBankLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeBatch?.id) {
+      setBankData(null);
+      return;
+    }
+    void fetchBank(activeBatch.id, bankPage, bankPageSize, bankDivision, bankSearch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBatch?.id, activeBatch?.status, activeBatch?.design_version, bankPage, bankPageSize, bankDivision, bankSearch]);
+
   const loadInitialData = async () => {
     setLoadingCourses(true);
     try {
@@ -81,8 +183,13 @@ export function AssignmentGeneratorScreen() {
         setSelectedCourseId(courseList[0].id);
       }
       if (batchList.length > 0 && !activeBatch) {
-        const detail = await assignmentsApi.getBatch(batchList[0].id).catch(() => null);
-        if (detail) setActiveBatch(detail);
+        const detail = await assignmentsApi.getBatch(batchList[0].id, false).catch(() => null);
+        if (detail) {
+          setActiveBatch(detail);
+          if (detail.status === "designing" || detail.status === "allocating") {
+            startJobPolling(detail.id);
+          }
+        }
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load courses.");
@@ -169,6 +276,35 @@ export function AssignmentGeneratorScreen() {
     };
   }, [divisions]);
 
+  const startJobPolling = (batchId: string) => {
+    stopPolling();
+    const tick = async () => {
+      try {
+        const st = await assignmentsApi.getJobStatus(batchId);
+        setJobStatus(st);
+        if (st.status === "complete" || st.status === "failed") {
+          stopPolling();
+          const [detail, list] = await Promise.all([
+            assignmentsApi.getBatch(batchId, false),
+            assignmentsApi.listBatches().catch(() => batches),
+          ]);
+          setActiveBatch(detail);
+          setBatches(list);
+          await fetchBank(batchId, 1, bankPageSize, bankDivision, bankSearch);
+          if (st.status === "complete") {
+            toast.success(st.current_message || "Personalisation complete.");
+          } else {
+            toast.error(st.error || st.current_message || "Personalisation failed.");
+          }
+        }
+      } catch {
+        // transient poll error ignored silently
+      }
+    };
+    void tick();
+    pollTimerRef.current = window.setInterval(() => void tick(), 900);
+  };
+
   const handleAddDivision = () => {
     const nextNum = divisions.length + 1;
     setDivisions((prev) => [
@@ -187,9 +323,7 @@ export function AssignmentGeneratorScreen() {
   };
 
   const handleDivisionChange = (key: string, field: "division_name" | "student_count", value: string) => {
-    setDivisions((prev) =>
-      prev.map((d) => (d.key === key ? { ...d, [field]: value } : d))
-    );
+    setDivisions((prev) => prev.map((d) => (d.key === key ? { ...d, [field]: value } : d)));
   };
 
   const handleCreateBatch = async () => {
@@ -227,10 +361,15 @@ export function AssignmentGeneratorScreen() {
       });
 
       setActiveBatch(created);
+      setJobStatus(null);
+      setBankPage(1);
+      setBankDivision("");
+      setBankSearchInput("");
+      setBankSearch("");
       const updatedList = await assignmentsApi.listBatches();
       setBatches(updatedList);
       toast.success(
-        `Created batch with ${created.total_students} anonymous student slots across ${created.divisions.length} division(s).`
+        `Created batch (${created.total_students} anonymous student slots). Click Generate to run Phase 2 personalisation.`
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create assignment batch.");
@@ -239,11 +378,78 @@ export function AssignmentGeneratorScreen() {
     }
   };
 
-  const handleSelectBatch = async (batchId: string) => {
-    setLoadingBatchDetail(true);
+  const handleTriggerPhase2 = async (confirmInvalidate = false) => {
+    if (!activeBatch) return;
+    setConfirmRegenOpen(false);
     try {
-      const detail = await assignmentsApi.getBatch(batchId);
+      const st = await assignmentsApi.runPhase2(activeBatch.id, {
+        regenerate: confirmInvalidate,
+        confirm_invalidate: confirmInvalidate,
+      });
+      setJobStatus(st);
+      setActiveBatch((prev) => (prev ? { ...prev, status: st.batch_status } : prev));
+      startJobPolling(activeBatch.id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not start Phase 2 generation.";
+      if (msg.toLowerCase().includes("invalidate")) {
+        setConfirmRegenOpen(true);
+      } else {
+        toast.error(msg);
+      }
+    }
+  };
+
+  const handleAllocateOnly = async () => {
+    if (!activeBatch) return;
+    try {
+      const st = await assignmentsApi.runAllocate(activeBatch.id);
+      setJobStatus(st);
+      setActiveBatch((prev) => (prev ? { ...prev, status: st.batch_status } : prev));
+      startJobPolling(activeBatch.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to run allocation.");
+    }
+  };
+
+  const handleRegenerateSingleStudent = async (itemId: string) => {
+    if (!activeBatch) return;
+    setRegeneratingItemId(itemId);
+    try {
+      const res = await assignmentsApi.regenerateStudent(activeBatch.id, itemId);
+      setActiveBatch((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: res.batch_status,
+              validation_report: res.validation_report ?? prev.validation_report,
+            }
+          : prev
+      );
+      await fetchBank(activeBatch.id, bankPage, bankPageSize, bankDivision, bankSearch);
+      toast.success(`${res.item.student_identifier} updated to v${res.item.current_version}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to regenerate student tuple.");
+    } finally {
+      setRegeneratingItemId(null);
+    }
+  };
+
+  const handleSelectBatch = async (batchId: string) => {
+    stopPolling();
+    setLoadingBatchDetail(true);
+    setConfirmRegenOpen(false);
+    try {
+      const detail = await assignmentsApi.getBatch(batchId, false);
       setActiveBatch(detail);
+      setBankPage(1);
+      setBankDivision("");
+      setBankSearchInput("");
+      setBankSearch("");
+      if (detail.status === "designing" || detail.status === "allocating") {
+        startJobPolling(detail.id);
+      } else {
+        setJobStatus(null);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load batch details.");
     } finally {
@@ -256,7 +462,10 @@ export function AssignmentGeneratorScreen() {
       await assignmentsApi.deleteBatch(batchId);
       setBatches((prev) => prev.filter((b) => b.id !== batchId));
       if (activeBatch?.id === batchId) {
+        stopPolling();
         setActiveBatch(null);
+        setBankData(null);
+        setJobStatus(null);
       }
       toast.success("Assignment batch deleted.");
     } catch (err) {
@@ -264,10 +473,40 @@ export function AssignmentGeneratorScreen() {
     }
   };
 
-  const previewItems = activeBatch?.items ?? [];
+  const isRunningJob =
+    activeBatch?.status === "designing" ||
+    activeBatch?.status === "allocating" ||
+    jobStatus?.status === "queued" ||
+    jobStatus?.status === "running";
+
+  const design = activeBatch?.design_json ?? null;
+  const validation = bankData?.validation_report ?? activeBatch?.validation_report ?? null;
+  const hasExistingDesignOrAlloc = Boolean(
+    activeBatch && (activeBatch.design_version > 0 || activeBatch.design_json)
+  );
+
+  const activeStepIndex = useMemo(() => {
+    const s = jobStatus?.step || "";
+    const idx = PHASE2_PROGRESS_STEPS.findIndex((x) => x.key === s);
+    if (s === "complete") return PHASE2_PROGRESS_STEPS.length;
+    return idx;
+  }, [jobStatus?.step]);
+
+  const statusTone = useMemo(() => {
+    const s = activeBatch?.status || "created";
+    if (s === "allocation_ready" && validation?.overall_ready) return T.status.success;
+    if (s === "design_failed" || s === "allocation_failed") return T.status.danger;
+    if (s === "designing" || s === "allocating") return T.status.running;
+    return T.status.info;
+  }, [activeBatch?.status, validation?.overall_ready, T.status]);
+
+  const samplePreviewRows = useMemo(() => {
+    if (!bankData || bankData.rows.length === 0 || activeBatch?.status !== "allocation_ready") return [];
+    return bankData.rows.slice(0, 3);
+  }, [bankData, activeBatch?.status]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-12">
+    <div className="mx-auto max-w-7xl space-y-6 pb-12">
       <Toaster position="top-right" richColors />
 
       {/* Page Header */}
@@ -281,10 +520,10 @@ export function AssignmentGeneratorScreen() {
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <div
                 className="flex h-9 w-9 items-center justify-center rounded-xl"
-                style={{ background: `${T.accent}18`, color: T.textAccent }}
+                style={{ background: T.status.info.bg, color: T.textAccent }}
               >
                 <FileSpreadsheet className="h-5 w-5" />
               </div>
@@ -299,11 +538,11 @@ export function AssignmentGeneratorScreen() {
                   borderColor: T.status.info.border,
                 }}
               >
-                Phase 1: Batch &amp; Anonymous Cohort Setup
+                Phase 2: Personalisation Engine &amp; Fairness Validator
               </span>
             </div>
             <p className="text-sm" style={{ color: T.textSecondary }}>
-              Select a course and define divisions with student counts. CourseCraft auto-fetches syllabus scope, COs/LOs, verified resources, and ISA marks—with zero student PII collected or stored.
+              Design syllabus-grounded assignments, allocate unique fair combinations per student across divisions, inspect the searchable Personalisation Bank, and validate fairness before Phase 3 document rendering.
             </p>
           </div>
 
@@ -322,16 +561,12 @@ export function AssignmentGeneratorScreen() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Course + Divisions Form */}
-        <div className="space-y-6 lg:col-span-7">
-          {/* Step 1: Course Selection + Auto-fetched Course Info */}
+        {/* Left: Batch Creation & Saved Batches */}
+        <div className="space-y-6 lg:col-span-5">
+          {/* 1. Select Course */}
           <div
             className="rounded-2xl border p-5 space-y-4"
-            style={{
-              background: T.cardBg,
-              borderColor: T.cardBorder,
-              boxShadow: T.cardShadow,
-            }}
+            style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -375,11 +610,7 @@ export function AssignmentGeneratorScreen() {
                   value={selectedCourseId}
                   onChange={(e) => setSelectedCourseId(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border px-3 py-2.5 text-sm focus:outline-none"
-                  style={{
-                    background: T.surfaceSunken,
-                    borderColor: T.border,
-                    color: T.text,
-                  }}
+                  style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
                 >
                   {courses.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -391,14 +622,10 @@ export function AssignmentGeneratorScreen() {
               </div>
             )}
 
-            {/* Compact Auto-fetched Course Info Card */}
             {courseInfo && (
               <div
                 className="rounded-xl border p-4 space-y-3"
-                style={{
-                  background: T.surfaceSunken,
-                  borderColor: T.border,
-                }}
+                style={{ background: T.surfaceSunken, borderColor: T.border }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -416,46 +643,31 @@ export function AssignmentGeneratorScreen() {
                         .join(" · ") || "Department metadata pending"}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {courseInfo.has_approved_detailed_syllabus ? (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
-                        style={{
-                          background: T.status.success.bg,
-                          color: T.status.success.text,
-                          borderColor: T.status.success.border,
-                        }}
-                      >
-                        <CheckCircle2 className="h-3 w-3" />
-                        Approved Syllabus
-                      </span>
-                    ) : courseInfo.has_draft_detailed_syllabus ? (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
-                        style={{
-                          background: T.status.info.bg,
-                          color: T.status.info.text,
-                          borderColor: T.status.info.border,
-                        }}
-                      >
-                        Draft Syllabus
-                      </span>
-                    ) : (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
-                        style={{
-                          background: T.status.warning.bg,
-                          color: T.status.warning.text,
-                          borderColor: T.status.warning.border,
-                        }}
-                      >
-                        No Detailed Syllabus
-                      </span>
-                    )}
-                  </div>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+                    style={
+                      courseInfo.has_approved_detailed_syllabus
+                        ? {
+                            background: T.status.success.bg,
+                            color: T.status.success.text,
+                            borderColor: T.status.success.border,
+                          }
+                        : {
+                            background: T.status.warning.bg,
+                            color: T.status.warning.text,
+                            borderColor: T.status.warning.border,
+                          }
+                    }
+                  >
+                    {courseInfo.has_approved_detailed_syllabus
+                      ? "Approved Syllabus"
+                      : courseInfo.has_draft_detailed_syllabus
+                      ? "Draft Syllabus"
+                      : "Partial Metadata"}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-4 gap-2">
                   <div className="rounded-lg border px-2.5 py-2" style={{ borderColor: T.border, background: T.surface }}>
                     <div className="text-[11px]" style={{ color: T.textMuted }}>Modules</div>
                     <div className="text-sm font-semibold" style={{ color: T.text }}>{courseInfo.modules_count}</div>
@@ -469,7 +681,7 @@ export function AssignmentGeneratorScreen() {
                     <div className="text-sm font-semibold" style={{ color: T.text }}>{courseInfo.los_count}</div>
                   </div>
                   <div className="rounded-lg border px-2.5 py-2" style={{ borderColor: T.border, background: T.surface }}>
-                    <div className="text-[11px]" style={{ color: T.textMuted }}>Verified Links</div>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>Verified</div>
                     <div className="text-sm font-semibold" style={{ color: T.text }}>{courseInfo.verified_resources_count}</div>
                   </div>
                 </div>
@@ -495,20 +707,16 @@ export function AssignmentGeneratorScreen() {
             )}
           </div>
 
-          {/* Step 2: Cohort Divisions */}
+          {/* 2. Cohort Divisions */}
           <div
             className="rounded-2xl border p-5 space-y-4"
-            style={{
-              background: T.cardBg,
-              borderColor: T.cardBorder,
-              boxShadow: T.cardShadow,
-            }}
+            style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4" style={{ color: T.textAccent }} />
                 <h2 className="text-sm font-semibold" style={{ color: T.text }}>
-                  2. Cohort Divisions &amp; Student Counts
+                  2. Cohort Divisions &amp; Counts
                 </h2>
               </div>
               <span
@@ -526,8 +734,8 @@ export function AssignmentGeneratorScreen() {
 
             <div className="space-y-2.5">
               {divisions.map((div, index) => (
-                <div key={div.key} className="flex flex-wrap items-end gap-2.5 sm:flex-nowrap">
-                  <div className="flex-1 min-w-[160px]">
+                <div key={div.key} className="flex flex-wrap items-end gap-2 sm:flex-nowrap">
+                  <div className="flex-1 min-w-[140px]">
                     <Label htmlFor={`div-name-${index}`} className="text-[11px]" style={{ color: T.textMuted }}>
                       Division Name
                     </Label>
@@ -539,7 +747,7 @@ export function AssignmentGeneratorScreen() {
                       className="mt-1"
                     />
                   </div>
-                  <div className="w-36">
+                  <div className="w-28">
                     <Label htmlFor={`div-count-${index}`} className="text-[11px]" style={{ color: T.textMuted }}>
                       Students
                     </Label>
@@ -550,7 +758,6 @@ export function AssignmentGeneratorScreen() {
                       max={MAX_BATCH_STUDENTS}
                       value={div.student_count}
                       onChange={(e) => handleDivisionChange(div.key, "student_count", e.target.value)}
-                      placeholder="60"
                       className="mt-1"
                     />
                   </div>
@@ -562,7 +769,6 @@ export function AssignmentGeneratorScreen() {
                     onClick={() => handleRemoveDivision(div.key)}
                     title="Remove division"
                     aria-label={`Remove ${div.division_name}`}
-                    className="shrink-0"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -570,15 +776,10 @@ export function AssignmentGeneratorScreen() {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <Button type="button" variant="outline" size="sm" onClick={handleAddDivision}>
-                <Plus className="h-4 w-4 mr-1.5" />
-                Add Division
-              </Button>
-              <span className="text-xs" style={{ color: T.textMuted }}>
-                Student write-in headers (&ldquo;Name: ____ Roll No: ____&rdquo;) are added at render time.
-              </span>
-            </div>
+            <Button type="button" variant="outline" size="sm" onClick={handleAddDivision}>
+              <Plus className="h-4 w-4 mr-1.5" />
+              Add Division
+            </Button>
 
             {divisionValidation.errors.length > 0 && (
               <div
@@ -596,19 +797,15 @@ export function AssignmentGeneratorScreen() {
             )}
           </div>
 
-          {/* Step 3: Collapsed Optional Assignment Details */}
+          {/* 3. Collapsed Optional Assignment Details */}
           <div
             className="rounded-2xl border overflow-hidden"
-            style={{
-              background: T.cardBg,
-              borderColor: T.cardBorder,
-              boxShadow: T.cardShadow,
-            }}
+            style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
           >
             <button
               type="button"
               onClick={() => setDetailsOpen((o) => !o)}
-              className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors"
+              className="flex w-full items-center justify-between px-5 py-4 text-left"
               style={{ color: T.text }}
             >
               <div className="flex items-center gap-2">
@@ -616,10 +813,7 @@ export function AssignmentGeneratorScreen() {
                 <span className="text-sm font-semibold">Assignment details (auto-filled, optional)</span>
               </div>
               <div className="flex items-center gap-2 text-xs" style={{ color: T.textMuted }}>
-                <span>
-                  Marks: {totalMarks || courseInfo?.default_total_marks || "—"}
-                  {courseInfo?.marks_suggested !== false && !totalMarks ? " (suggested)" : ""}
-                </span>
+                <span>Marks: {totalMarks || courseInfo?.default_total_marks || "—"}</span>
                 {detailsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </div>
             </button>
@@ -631,104 +825,46 @@ export function AssignmentGeneratorScreen() {
                     <Label htmlFor="assign-title" className="text-xs" style={{ color: T.textSecondary }}>
                       Assignment Title
                     </Label>
-                    <Input
-                      id="assign-title"
-                      value={titleOverride}
-                      onChange={(e) => setTitleOverride(e.target.value)}
-                      placeholder="Auto-filled from course"
-                      className="mt-1"
-                    />
+                    <Input id="assign-title" value={titleOverride} onChange={(e) => setTitleOverride(e.target.value)} className="mt-1" />
                   </div>
                   <div>
                     <Label htmlFor="assign-type" className="text-xs" style={{ color: T.textSecondary }}>
-                      Assignment Type (leave blank for AI recommendation in Phase 2)
+                      Assignment Type
                     </Label>
-                    <Input
-                      id="assign-type"
-                      value={assignmentType}
-                      onChange={(e) => setAssignmentType(e.target.value)}
-                      placeholder="e.g. Case Study, Mind Map, Mini-Project"
-                      className="mt-1"
-                    />
+                    <Input id="assign-type" value={assignmentType} onChange={(e) => setAssignmentType(e.target.value)} placeholder="AI chooses if blank" className="mt-1" />
                   </div>
                   <div>
                     <Label htmlFor="assign-scope" className="text-xs" style={{ color: T.textSecondary }}>
                       Module Scope
                     </Label>
-                    <Input
-                      id="assign-scope"
-                      value={moduleScope}
-                      onChange={(e) => setModuleScope(e.target.value)}
-                      placeholder="Auto-filled from syllabus modules"
-                      className="mt-1"
-                    />
+                    <Input id="assign-scope" value={moduleScope} onChange={(e) => setModuleScope(e.target.value)} className="mt-1" />
                   </div>
                   <div>
                     <Label htmlFor="assign-marks" className="text-xs" style={{ color: T.textSecondary }}>
-                      Total Marks{" "}
-                      <span style={{ color: T.textMuted }}>
-                        ({courseInfo?.marks_source === "programme_structure_isa" ? "from ISA scheme" : "suggested"})
-                      </span>
+                      Total Marks ({courseInfo?.marks_source === "programme_structure_isa" ? "ISA scheme" : "suggested"})
                     </Label>
-                    <Input
-                      id="assign-marks"
-                      type="number"
-                      min={1}
-                      max={500}
-                      value={totalMarks}
-                      onChange={(e) => setTotalMarks(e.target.value)}
-                      placeholder="Suggested"
-                      className="mt-1"
-                    />
+                    <Input id="assign-marks" type="number" min={1} max={500} value={totalMarks} onChange={(e) => setTotalMarks(e.target.value)} className="mt-1" />
                   </div>
                   <div>
                     <Label htmlFor="assign-duration" className="text-xs" style={{ color: T.textSecondary }}>
-                      Duration
+                      Duration (relative)
                     </Label>
-                    <Input
-                      id="assign-duration"
-                      value={duration}
-                      onChange={(e) => setDuration(e.target.value)}
-                      placeholder="1 week from date of issue"
-                      className="mt-1"
-                    />
+                    <Input id="assign-duration" value={duration} onChange={(e) => setDuration(e.target.value)} className="mt-1" />
                   </div>
                   <div>
                     <Label htmlFor="assign-co" className="text-xs" style={{ color: T.textSecondary }}>
-                      Target CO (optional)
+                      Target CO(s) (optional)
                     </Label>
-                    <Input
-                      id="assign-co"
-                      value={coTarget}
-                      onChange={(e) => setCoTarget(e.target.value)}
-                      placeholder={courseInfo?.co_codes?.join(", ") || "Auto-selected"}
-                      className="mt-1"
-                    />
+                    <Input id="assign-co" value={coTarget} onChange={(e) => setCoTarget(e.target.value)} placeholder={courseInfo?.co_codes?.join(", ") || "Auto-selected"} className="mt-1" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <Label htmlFor="assign-issue" className="text-xs" style={{ color: T.textSecondary }}>
-                        Issue Date (optional)
-                      </Label>
-                      <Input
-                        id="assign-issue"
-                        value={issueDate}
-                        onChange={(e) => setIssueDate(e.target.value)}
-                        placeholder="Optional"
-                        className="mt-1"
-                      />
+                      <Label htmlFor="assign-issue" className="text-xs" style={{ color: T.textSecondary }}>Issue Date</Label>
+                      <Input id="assign-issue" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} placeholder="Optional" className="mt-1" />
                     </div>
                     <div>
-                      <Label htmlFor="assign-deadline" className="text-xs" style={{ color: T.textSecondary }}>
-                        Deadline (optional)
-                      </Label>
-                      <Input
-                        id="assign-deadline"
-                        value={deadlineDate}
-                        onChange={(e) => setDeadlineDate(e.target.value)}
-                        placeholder="Optional"
-                        className="mt-1"
-                      />
+                      <Label htmlFor="assign-deadline" className="text-xs" style={{ color: T.textSecondary }}>Deadline</Label>
+                      <Input id="assign-deadline" value={deadlineDate} onChange={(e) => setDeadlineDate(e.target.value)} placeholder="Optional" className="mt-1" />
                     </div>
                   </div>
                 </div>
@@ -746,167 +882,30 @@ export function AssignmentGeneratorScreen() {
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Creating Anonymous Batch…
+                Creating Batch…
               </>
             ) : (
               <>
-                <Sparkles className="h-4 w-4 mr-2" />
+                <Plus className="h-4 w-4 mr-2" />
                 Create Assignment Batch ({divisionValidation.totalStudents} Students)
               </>
             )}
           </Button>
-        </div>
 
-        {/* Right: Active Batch Preview & Saved Batches */}
-        <div className="space-y-6 lg:col-span-5">
-          {activeBatch ? (
-            <div
-              className="rounded-2xl border p-5 space-y-4"
-              style={{
-                background: T.cardBg,
-                borderColor: T.cardBorder,
-                boxShadow: T.cardShadow,
-              }}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-medium" style={{ color: T.textAccent }}>
-                    {activeBatch.course_code || "Course"} · Seed #{activeBatch.allocator_seed}
-                  </div>
-                  <h3 className="text-base font-semibold mt-0.5" style={{ color: T.text }}>
-                    {activeBatch.title}
-                  </h3>
-                  <div className="text-xs mt-1" style={{ color: T.textSecondary }}>
-                    {activeBatch.total_students} slots · {activeBatch.total_marks ?? "—"} marks
-                    {activeBatch.marks_suggested ? " (suggested)" : ""} · {activeBatch.duration}
-                  </div>
-                </div>
-                <span
-                  className="rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-                  style={{
-                    background: T.status.info.bg,
-                    color: T.status.info.text,
-                    borderColor: T.status.info.border,
-                  }}
-                >
-                  {activeBatch.status}
-                </span>
-              </div>
-
-              {/* Divisions Summary */}
-              <div className="flex flex-wrap gap-1.5">
-                {activeBatch.divisions.map((div) => (
-                  <span
-                    key={div.id}
-                    className="rounded-lg border px-2.5 py-1 text-xs"
-                    style={{
-                      background: T.surfaceSunken,
-                      borderColor: T.border,
-                      color: T.text,
-                    }}
-                  >
-                    {div.division_name}: <strong>{div.student_count}</strong>
-                  </span>
-                ))}
-              </div>
-
-              {/* Phase 2 Disabled Placeholders */}
-              <div
-                className="rounded-xl border p-3 space-y-2"
-                style={{ background: T.surfaceSunken, borderColor: T.border }}
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
-                  Phase 2 Generation &amp; Exports (Upcoming)
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" disabled title="Implemented in Phase 2">
-                    <Sparkles className="h-3.5 w-3.5 mr-1.5" />
-                    Design &amp; Generate
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled title="Implemented in Phase 2">
-                    <FileArchive className="h-3.5 w-3.5 mr-1.5" />
-                    Download ZIP
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled title="Implemented in Phase 2">
-                    <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
-                    Excel Bank
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled title="Implemented in Phase 2+">
-                    <FileText className="h-3.5 w-3.5 mr-1.5" />
-                    PDF on Demand
-                  </Button>
-                </div>
-              </div>
-
-              {/* Generated Anonymous Student Identifiers */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold" style={{ color: T.text }}>
-                    Generated Anonymous Identifiers ({previewItems.length})
-                  </span>
-                  {loadingBatchDetail && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                </div>
-                <div
-                  className="max-h-72 overflow-y-auto rounded-xl border divide-y"
-                  style={{ borderColor: T.border, background: T.surfaceSunken }}
-                >
-                  {previewItems.slice(0, 50).map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between px-3 py-2 text-xs"
-                      style={{ borderColor: T.border }}
-                    >
-                      <span className="font-medium" style={{ color: T.text }}>
-                        #{item.global_index} · {item.student_identifier}
-                      </span>
-                      <span style={{ color: T.textMuted }}>{item.status}</span>
-                    </div>
-                  ))}
-                  {previewItems.length > 50 && (
-                    <div className="px-3 py-2 text-center text-[11px]" style={{ color: T.textMuted }}>
-                      Showing first 50 of {previewItems.length} persisted anonymous student slots…
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              className="rounded-2xl border p-6 text-center space-y-2"
-              style={{
-                background: T.cardBg,
-                borderColor: T.cardBorder,
-                boxShadow: T.cardShadow,
-              }}
-            >
-              <FileSpreadsheet className="h-8 w-8 mx-auto" style={{ color: T.textMuted }} />
-              <div className="text-sm font-medium" style={{ color: T.text }}>
-                No Batch Selected
-              </div>
-              <p className="text-xs" style={{ color: T.textSecondary }}>
-                Add your cohort divisions on the left and click <strong>Create Assignment Batch</strong> to persist anonymous student identifiers.
-              </p>
-            </div>
-          )}
-
-          {/* Saved Batches List */}
+          {/* Saved Assignment Batches List */}
           <div
             className="rounded-2xl border p-5 space-y-3"
-            style={{
-              background: T.cardBg,
-              borderColor: T.cardBorder,
-              boxShadow: T.cardShadow,
-            }}
+            style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
           >
             <h3 className="text-sm font-semibold" style={{ color: T.text }}>
               Saved Assignment Batches ({batches.length})
             </h3>
             {batches.length === 0 ? (
               <p className="text-xs" style={{ color: T.textMuted }}>
-                You have not created any assignment batches yet.
+                No assignment batches created yet.
               </p>
             ) : (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
+              <div className="space-y-2 max-h-72 overflow-y-auto">
                 {batches.map((b) => {
                   const isSelected = activeBatch?.id === b.id;
                   return (
@@ -915,20 +914,17 @@ export function AssignmentGeneratorScreen() {
                       className="flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors"
                       style={{
                         borderColor: isSelected ? T.accentBorder : T.border,
-                        background: isSelected ? `${T.accent}10` : T.surfaceSunken,
+                        background: isSelected ? T.status.info.bg : T.surfaceSunken,
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => handleSelectBatch(b.id)}
-                        className="flex-1 text-left"
-                      >
+                      <button type="button" onClick={() => handleSelectBatch(b.id)} className="flex-1 text-left min-w-0">
                         <div className="text-xs font-semibold truncate" style={{ color: T.text }}>
                           {b.title}
                         </div>
-                        <div className="text-[11px] mt-0.5" style={{ color: T.textSecondary }}>
-                          {b.course_code || b.course_name} · {b.total_students} students ·{" "}
-                          {b.divisions.length} division(s)
+                        <div className="text-[11px] mt-0.5 flex flex-wrap items-center gap-1.5" style={{ color: T.textSecondary }}>
+                          <span>{b.course_code || b.course_name}</span>
+                          <span>· {b.total_students} students</span>
+                          <span>· {getBatchDisplayLabel(b.status)}</span>
                         </div>
                       </button>
                       <Button
@@ -948,7 +944,614 @@ export function AssignmentGeneratorScreen() {
             )}
           </div>
         </div>
+
+        {/* Right: Results Panel, Progress Stepper, Design Preview & Paginated Personalisation Bank */}
+        <div className="space-y-6 lg:col-span-7">
+          {!activeBatch ? (
+            <div
+              className="rounded-2xl border p-10 text-center space-y-3"
+              style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
+            >
+              <FileSpreadsheet className="h-10 w-10 mx-auto" style={{ color: T.textMuted }} />
+              <div className="text-base font-semibold" style={{ color: T.text }}>
+                Select or Create an Assignment Batch
+              </div>
+              <p className="text-xs max-w-md mx-auto" style={{ color: T.textSecondary }}>
+                Choose a course and set division counts on the left to register anonymous student slots, then click{" "}
+                <strong>Generate</strong> to design and allocate fair personalised tuples.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Batch Summary + Action Controls */}
+              <div
+                className="rounded-2xl border p-5 space-y-4"
+                style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium" style={{ color: T.textAccent }}>
+                      <span>{activeBatch.course_code || "Course"}</span>
+                      <span>· Seed #{activeBatch.allocator_seed}</span>
+                      {activeBatch.design_version > 0 && <span>· Design v{activeBatch.design_version}</span>}
+                    </div>
+                    <h3 className="text-lg font-semibold mt-0.5" style={{ color: T.text }}>
+                      {activeBatch.title}
+                    </h3>
+                    <div className="text-xs mt-1" style={{ color: T.textSecondary }}>
+                      {activeBatch.total_students} students · {activeBatch.total_marks ?? "—"} marks
+                      {activeBatch.marks_suggested ? " (suggested)" : ""} · {activeBatch.duration}
+                    </div>
+                  </div>
+
+                  <span
+                    data-testid="batch-status-badge"
+                    className="rounded-full border px-3 py-1 text-xs font-semibold"
+                    style={{
+                      background: statusTone.bg,
+                      color: statusTone.text,
+                      borderColor: statusTone.border,
+                    }}
+                  >
+                    {getBatchDisplayLabel(activeBatch.status)}
+                  </span>
+                </div>
+
+                {/* Action Buttons Row */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {!hasExistingDesignOrAlloc ? (
+                    <Button
+                      type="button"
+                      onClick={() => handleTriggerPhase2(false)}
+                      disabled={isRunningJob || loadingBatchDetail}
+                      style={{ background: T.accent, color: T.textOnAccent }}
+                    >
+                      {isRunningJob ? (
+                        <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-4 w-4 mr-1.5" />
+                      )}
+                      Generate
+                    </Button>
+                  ) : (
+                    <>
+                      {activeBatch.status === "designed" && (
+                        <Button
+                          type="button"
+                          onClick={handleAllocateOnly}
+                          disabled={isRunningJob}
+                          style={{ background: T.accent, color: T.textOnAccent }}
+                        >
+                          <Sparkles className="h-4 w-4 mr-1.5" />
+                          Allocate &amp; Validate
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setConfirmRegenOpen(true)}
+                        disabled={isRunningJob}
+                      >
+                        <RefreshCw className="h-4 w-4 mr-1.5" />
+                        Regenerate design
+                      </Button>
+                    </>
+                  )}
+
+                  {/* Phase 3 Disabled Export Placeholders */}
+                  <Button type="button" size="sm" variant="outline" disabled title="Documents are Phase 3">
+                    <FileText className="h-3.5 w-3.5 mr-1.5" />
+                    Docs (Phase 3)
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" disabled title="ZIP export is Phase 3">
+                    <FileArchive className="h-3.5 w-3.5 mr-1.5" />
+                    ZIP (Phase 3)
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" disabled title="Excel bank export is Phase 3">
+                    <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                    Excel (Phase 3)
+                  </Button>
+                </div>
+
+                {/* Explicit Confirmation Prompt before Regenerating Design (invalidates allocations) */}
+                {confirmRegenOpen && (
+                  <div
+                    className="rounded-xl border p-3.5 space-y-2.5"
+                    style={{
+                      background: T.status.warning.bg,
+                      color: T.status.warning.text,
+                      borderColor: T.status.warning.border,
+                    }}
+                  >
+                    <div className="flex items-start gap-2 text-xs font-medium">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <span>
+                        Regenerating the assignment design will invalidate existing allocations for all{" "}
+                        {activeBatch.total_students} students and re-run allocation &amp; fairness checks. Design version history will be preserved.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => handleTriggerPhase2(true)}
+                        style={{ background: T.accent, color: T.textOnAccent }}
+                      >
+                        Confirm Regenerate
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setConfirmRegenOpen(false)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Progress Steps (Analysing syllabus -> Designing -> Allocating -> Validating) */}
+                {(isRunningJob || jobStatus) && (
+                  <div
+                    data-testid="phase2-progress-panel"
+                    className="rounded-xl border p-4 space-y-3"
+                    style={{ background: T.surfaceSunken, borderColor: T.border }}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold" style={{ color: T.text }}>
+                        {jobStatus?.current_message || "Running Phase 2 pipeline…"}
+                      </span>
+                      <span style={{ color: T.textMuted }}>{jobStatus?.progress ?? 10}%</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {PHASE2_PROGRESS_STEPS.map((st, idx) => {
+                        const isDone = activeStepIndex > idx || jobStatus?.status === "complete";
+                        const isActive = activeStepIndex === idx && jobStatus?.status !== "failed";
+                        const stepStyle = isDone
+                          ? T.status.success
+                          : isActive
+                          ? T.status.running
+                          : T.status.neutral;
+                        return (
+                          <div
+                            key={st.key}
+                            className="flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium"
+                            style={{
+                              background: stepStyle.bg,
+                              color: stepStyle.text,
+                              borderColor: stepStyle.border,
+                            }}
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            ) : isActive ? (
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                            ) : (
+                              <span className="h-2 w-2 rounded-full border shrink-0" style={{ borderColor: stepStyle.text }} />
+                            )}
+                            <span className="truncate">{st.label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Error Banner */}
+                {activeBatch.error && (
+                  <div
+                    className="rounded-xl border p-3.5 text-xs flex items-start gap-2"
+                    style={{
+                      background: T.status.danger.bg,
+                      color: T.status.danger.text,
+                      borderColor: T.status.danger.border,
+                    }}
+                  >
+                    <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{activeBatch.error}</span>
+                  </div>
+                )}
+
+                {/* Extension Loop Applied Banner */}
+                {design?.extensions_applied && design.extensions_applied.length > 0 && (
+                  <div
+                    className="rounded-xl border p-3 text-xs space-y-1"
+                    style={{
+                      background: T.status.info.bg,
+                      color: T.status.info.text,
+                      borderColor: T.status.info.border,
+                    }}
+                  >
+                    <div className="font-semibold">Capacity Extension Applied Automatically</div>
+                    {design.extensions_applied.map((note, idx) => (
+                      <div key={idx}>{note}</div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Status Metrics Grid */}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-xl border p-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>Divisions</div>
+                    <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
+                      {activeBatch.divisions.map((d) => `${d.division_name}: ${d.student_count}`).join(" · ")}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border p-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>Allocation Status</div>
+                    <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
+                      {getBatchDisplayLabel(activeBatch.status)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border p-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>Uniqueness</div>
+                    <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
+                      {validation
+                        ? `${validation.summary.unique_tuples}/${validation.summary.total_students} unique`
+                        : "Pending allocation"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border p-3" style={{ borderColor: T.border, background: T.surfaceSunken }}>
+                    <div className="text-[11px]" style={{ color: T.textMuted }}>Coverage &amp; Capacity</div>
+                    <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
+                      {validation
+                        ? `${validation.summary.passed_hard}/${validation.summary.passed_hard + validation.summary.failed_hard} hard checks · cap ${design?.combinatorial_capacity ?? 0}`
+                        : design?.combinatorial_capacity
+                        ? `Capacity: ${design.combinatorial_capacity}`
+                        : "—"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Validation Checks Report */}
+                {validation && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold" style={{ color: T.text }}>
+                        Fairness &amp; Uniqueness Validation Report
+                      </span>
+                      <span style={{ color: T.textMuted }}>
+                        Neighbor Hamming avg {validation.summary.avg_neighbor_diff}/{validation.summary.dimensions} · Tier dev {validation.summary.worst_tier_deviation} &le; {validation.summary.tier_tolerance}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {validation.checks.map((chk) => {
+                        const tone =
+                          chk.status === "pass"
+                            ? T.status.success
+                            : chk.status === "warn"
+                            ? T.status.warning
+                            : T.status.danger;
+                        return (
+                          <div
+                            key={chk.name}
+                            className="rounded-lg border px-3 py-2 text-[11px] flex items-start gap-2"
+                            style={{ background: tone.bg, color: tone.text, borderColor: tone.border }}
+                          >
+                            {chk.status === "pass" ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            ) : chk.status === "warn" ? (
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            ) : (
+                              <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            )}
+                            <div>
+                              <div className="font-semibold uppercase tracking-wide text-[10px]">
+                                {chk.name.replace(/_/g, " ")} ({chk.status})
+                              </div>
+                              <div className="mt-0.5">{chk.message}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
+
+      {activeBatch && (
+        <div className="space-y-6">
+              {/* Collapsible Design Preview */}
+              {design && (
+                <div
+                  className="rounded-2xl border overflow-hidden"
+                  style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDesignPreviewOpen((o) => !o)}
+                    className="flex w-full items-center justify-between px-5 py-4 text-left"
+                    style={{ color: T.text }}
+                  >
+                    <div>
+                      <div className="text-sm font-semibold">
+                        Design Preview: {design.assignment_type} · {design.total_marks} marks
+                      </div>
+                      <div className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                        {design.requirements?.length ?? 0} requirements · {design.dimensions?.length ?? 0} dimensions · Capacity{" "}
+                        {design.combinatorial_capacity ?? 0}
+                      </div>
+                    </div>
+                    {designPreviewOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+
+                  {designPreviewOpen && (
+                    <div className="border-t p-5 space-y-5" style={{ borderColor: T.border }}>
+                      {/* Dimensions Grid */}
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                          Personalisation Dimensions (Combinatorial Capacity: {design.combinatorial_capacity})
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {(design.dimensions ?? []).map((dim) => (
+                            <div
+                              key={dim.name}
+                              className="rounded-xl border p-3 text-xs space-y-1"
+                              style={{ borderColor: T.border, background: T.surfaceSunken }}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold" style={{ color: T.text }}>{dim.name}</span>
+                                <span
+                                  className="rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase"
+                                  style={{
+                                    background: T.status.info.bg,
+                                    color: T.status.info.text,
+                                    borderColor: T.status.info.border,
+                                  }}
+                                >
+                                  {dim.kind} · {dim.values.length}
+                                </span>
+                              </div>
+                              <div className="text-[11px] truncate" style={{ color: T.textSecondary }}>
+                                {dim.values.slice(0, 4).map((v) => v.value).join(", ")}
+                                {dim.values.length > 4 ? ` (+${dim.values.length - 4} more)` : ""}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Requirements + Criterion-Specific Rubric Table */}
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                          Requirements &amp; Criterion-Specific Rubric ({design.total_marks} Marks)
+                        </div>
+                        <div className="overflow-x-auto rounded-xl border" style={{ borderColor: T.border }}>
+                          <table className="w-full text-left text-xs">
+                            <thead style={{ background: T.surfaceSunken, color: T.textSecondary }}>
+                              <tr>
+                                <th className="px-3 py-2 font-semibold">Requirement</th>
+                                <th className="px-3 py-2 font-semibold">Marks / CO</th>
+                                <th className="px-3 py-2 font-semibold">Full Marks</th>
+                                <th className="px-3 py-2 font-semibold">Partial / Zero</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y" style={{ borderColor: T.border }}>
+                              {(design.requirements ?? []).map((req) => (
+                                <tr key={req.name} style={{ color: T.text }}>
+                                  <td className="px-3 py-2.5 align-top">
+                                    <div className="font-semibold">{req.name}</div>
+                                    <div className="text-[11px] mt-0.5" style={{ color: T.textSecondary }}>{req.description}</div>
+                                  </td>
+                                  <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                                    <div className="font-semibold">{req.marks}m</div>
+                                    <div className="text-[11px]" style={{ color: T.textMuted }}>{req.co_mapping?.join(", ")}</div>
+                                  </td>
+                                  <td className="px-3 py-2.5 align-top text-[11px]">{req.rubric?.full_marks}</td>
+                                  <td className="px-3 py-2.5 align-top text-[11px]" style={{ color: T.textSecondary }}>
+                                    <div><strong>Partial:</strong> {req.rubric?.partial_marks}</div>
+                                    <div className="mt-1"><strong>Zero:</strong> {req.rubric?.zero_marks}</div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Optional Sample 3 Students Preview */}
+              {samplePreviewRows.length > 0 && (
+                <div
+                  className="rounded-2xl border p-5 space-y-3"
+                  style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
+                >
+                  <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                    Sample Student Allocations (Preview)
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                    {samplePreviewRows.map((row) => (
+                      <div
+                        key={row.item_id}
+                        className="rounded-xl border p-3 text-xs space-y-1.5"
+                        style={{ borderColor: T.border, background: T.surfaceSunken }}
+                      >
+                        <div className="font-semibold" style={{ color: T.text }}>{row.student_identifier}</div>
+                        <div className="space-y-1">
+                          {Object.entries(row.tuple_values).map(([k, v]) => (
+                            <div key={k} className="text-[11px]">
+                              <span style={{ color: T.textMuted }}>{k}: </span>
+                              <span style={{ color: T.textSecondary }}>{v}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Paginated Personalisation Bank */}
+              <div
+                data-testid="personalisation-bank-panel"
+                className="rounded-2xl border p-5 space-y-4"
+                style={{ background: T.cardBg, borderColor: T.cardBorder, boxShadow: T.cardShadow }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold" style={{ color: T.text }}>
+                      Personalisation Bank
+                    </h3>
+                    <div className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                      {bankData ? `${bankData.filtered_total} matching rows (${bankData.total_students} total)` : "Loading…"}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: T.textMuted }} />
+                      <Input
+                        value={bankSearchInput}
+                        onChange={(e) => setBankSearchInput(e.target.value)}
+                        placeholder="Search ID or topic…"
+                        className="pl-8 h-8 w-44 text-xs"
+                      />
+                    </div>
+                    <select
+                      aria-label="Filter by division"
+                      value={bankDivision}
+                      onChange={(e) => {
+                        setBankPage(1);
+                        setBankDivision(e.target.value);
+                      }}
+                      className="h-8 rounded-lg border px-2 text-xs"
+                      style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
+                    >
+                      <option value="">All Divisions</option>
+                      {activeBatch.divisions.map((d) => (
+                        <option key={d.id} value={d.division_name}>
+                          {d.division_name} ({d.student_count})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Rows per page"
+                      value={bankPageSize}
+                      onChange={(e) => {
+                        setBankPage(1);
+                        setBankPageSize(Number(e.target.value));
+                      }}
+                      className="h-8 rounded-lg border px-2 text-xs"
+                      style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
+                    >
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                      <option value={100}>100 / page</option>
+                    </select>
+                  </div>
+                </div>
+
+                {bankLoading ? (
+                  <div className="flex items-center gap-2 py-8 justify-center text-xs" style={{ color: T.textMuted }}>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading Personalisation Bank page…
+                  </div>
+                ) : !bankData || bankData.rows.length === 0 ? (
+                  <div className="py-8 text-center text-xs" style={{ color: T.textMuted }}>
+                    No rows match your current filter.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border" style={{ borderColor: T.border }}>
+                    <table className="w-full text-left text-xs">
+                      <thead style={{ background: T.surfaceSunken, color: T.textSecondary }}>
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">#</th>
+                          <th className="px-3 py-2 font-semibold">Division</th>
+                          <th className="px-3 py-2 font-semibold">Student ID</th>
+                          {bankData.dimensions.map((d) => (
+                            <th key={d.name} className="px-3 py-2 font-semibold">
+                              <div>{d.name}</div>
+                              <div className="text-[10px] font-normal uppercase" style={{ color: T.textMuted }}>
+                                {d.kind} ({d.values_count})
+                              </div>
+                            </th>
+                          ))}
+                          <th className="px-3 py-2 font-semibold">Ver / Tier</th>
+                          <th className="px-3 py-2 font-semibold text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y" style={{ borderColor: T.border }}>
+                        {bankData.rows.map((row) => (
+                          <tr key={row.item_id} style={{ color: T.text }}>
+                            <td className="px-3 py-2 whitespace-nowrap">{row.global_index}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">{row.division_name}</td>
+                            <td className="px-3 py-2 whitespace-nowrap font-medium">{row.student_identifier}</td>
+                            {bankData.dimensions.map((d) => (
+                              <td key={d.name} className="px-3 py-2 max-w-[200px]">
+                                <span style={{ color: row.tuple_values[d.name] ? T.text : T.textMuted }}>
+                                  {row.tuple_values[d.name] || "Pending"}
+                                </span>
+                              </td>
+                            ))}
+                            <td className="px-3 py-2 whitespace-nowrap" style={{ color: T.textSecondary }}>
+                              v{row.current_version}
+                              {row.difficulty_tier !== null && row.difficulty_tier !== undefined
+                                ? ` · ${row.difficulty_tier.toFixed(1)}`
+                                : ""}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  activeBatch.status === "created" ||
+                                  activeBatch.status === "designed" ||
+                                  isRunningJob ||
+                                  regeneratingItemId === row.item_id
+                                }
+                                onClick={() => handleRegenerateSingleStudent(row.item_id)}
+                                title="Regenerate unused equivalent-tier combination"
+                              >
+                                {regeneratingItemId === row.item_id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="h-3 w-3" />
+                                )}
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Pagination Bar */}
+                {bankData && bankData.total_pages > 1 && (
+                  <div className="flex items-center justify-between pt-1 text-xs" style={{ color: T.textSecondary }}>
+                    <span>
+                      Page {bankData.page} of {bankData.total_pages}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={bankData.page <= 1}
+                        onClick={() => setBankPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={bankData.page >= bankData.total_pages}
+                        onClick={() => setBankPage((p) => Math.min(bankData.total_pages, p + 1))}
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+        </div>
+      )}
     </div>
   );
 }
