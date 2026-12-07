@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   BookOpen,
@@ -62,10 +63,11 @@ interface DivisionDraftRow {
 
 function getBatchDisplayLabel(
   status: string,
-  contentProgress?: Record<string, number> | null,
+  contentProgress?: Record<string, unknown> | null,
   totalStudents?: number | null
 ): string {
   const ready = Number(contentProgress?.ready ?? 0);
+  const att = Number(contentProgress?.needs_attention ?? 0);
   const failed = Number(contentProgress?.failed ?? 0);
   const total = Number(contentProgress?.total ?? totalStudents ?? 0);
 
@@ -74,11 +76,11 @@ function getBatchDisplayLabel(
       return "Assignments ready";
     case "assignments_partial":
       return contentProgress && total > 0
-        ? `${ready}/${total} ready, ${failed} failed`
+        ? `${ready}/${total} ready, ${att} needs_attention, ${failed} failed`
         : "Partial / Review validation";
     case "content_failed":
       return contentProgress && total > 0
-        ? `${ready}/${total} ready, ${failed} failed`
+        ? `${ready}/${total} ready, ${att} needs_attention, ${failed} failed`
         : "Content generation failed";
     case "writing_assignments":
       return total > 0 ? `Writing (${ready}/${total})…` : "Writing assignments…";
@@ -330,9 +332,10 @@ export function AssignmentGeneratorScreen() {
             if (detail.status === "assignments_partial" || detail.status === "content_failed") {
               const p = detail.content_progress;
               const ready = p?.ready ?? 0;
+              const needsAtt = p?.needs_attention ?? 0;
               const failed = p?.failed ?? 0;
               toast.warning(
-                `Partial content: ${ready}/${detail.total_students} ready, ${failed} failed. Use Regenerate failed to retry.`
+                `Partial content: ${ready}/${detail.total_students} ready, ${needsAtt} needs attention, ${failed} failed. Use Regenerate failed to retry.`
               );
             } else {
               toast.success(st.current_message || "Generation complete.");
@@ -608,9 +611,10 @@ export function AssignmentGeneratorScreen() {
         activeBatch.status === "assignments_ready" ||
         activeBatch.status === "content_failed")
   );
+  const needsRetryCount =
+    Number(contentProgress?.needs_attention ?? 0) + Number(contentProgress?.failed ?? 0);
   const hasFailedContentItems =
-    Number(contentProgress?.failed ?? 0) > 0 ||
-    (activeBatch?.status === "content_failed" && !contentProgress);
+    needsRetryCount > 0 || (activeBatch?.status === "content_failed" && !contentProgress);
 
   const activeStepIndex = useMemo(() => {
     const s = jobStatus?.step || "";
@@ -1198,7 +1202,7 @@ export function AssignmentGeneratorScreen() {
                           }}
                         >
                           <RefreshCw className="h-4 w-4 mr-1.5" />
-                          Regenerate failed ({Number(contentProgress?.failed ?? 0)})
+                          Regenerate failed ({needsRetryCount})
                         </Button>
                       )}
                       <Button
@@ -1281,8 +1285,8 @@ export function AssignmentGeneratorScreen() {
                           ? T.status.running
                           : T.status.neutral;
                         const labelText =
-                          st.key === "writing_assignments" && jobStatus?.counters?.total
-                            ? `${st.label} (${jobStatus.counters.ready ?? 0}/${jobStatus.counters.total})`
+                          st.key === "writing_assignments" && Number(jobStatus?.counters?.total ?? 0) > 0
+                            ? `${st.label} (${Number(jobStatus?.counters?.ready ?? 0)}/${Number(jobStatus?.counters?.total ?? 0)})`
                             : st.label;
                         return (
                           <div
@@ -1313,13 +1317,13 @@ export function AssignmentGeneratorScreen() {
                           className="rounded-md border px-2 py-0.5"
                           style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
                         >
-                          Queued: {jobStatus.counters.queued ?? 0}
+                          Queued: {Number(jobStatus.counters.queued ?? 0)}
                         </span>
                         <span
                           className="rounded-md border px-2 py-0.5"
                           style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
                         >
-                          Generating: {jobStatus.counters.generating ?? 0}
+                          Generating: {Number(jobStatus.counters.generating ?? 0)}
                         </span>
                         <span
                           className="rounded-md border px-2 py-0.5"
@@ -1329,7 +1333,20 @@ export function AssignmentGeneratorScreen() {
                             background: T.status.success.bg,
                           }}
                         >
-                          Ready: {jobStatus.counters.ready ?? 0}
+                          Ready: {Number(jobStatus.counters.ready ?? 0)}
+                        </span>
+                        <span
+                          className="rounded-md border px-2 py-0.5"
+                          style={{
+                            borderColor:
+                              Number(jobStatus.counters.needs_attention ?? 0) > 0 ? T.status.warning.border : T.border,
+                            color:
+                              Number(jobStatus.counters.needs_attention ?? 0) > 0 ? T.status.warning.text : T.textSecondary,
+                            background:
+                              Number(jobStatus.counters.needs_attention ?? 0) > 0 ? T.status.warning.bg : T.cardBg,
+                          }}
+                        >
+                          Needs attention: {Number(jobStatus.counters.needs_attention ?? 0)}
                         </span>
                         <span
                           className="rounded-md border px-2 py-0.5"
@@ -1342,14 +1359,29 @@ export function AssignmentGeneratorScreen() {
                               Number(jobStatus.counters.failed ?? 0) > 0 ? T.status.danger.bg : T.cardBg,
                           }}
                         >
-                          Failed: {jobStatus.counters.failed ?? 0}
+                          Failed: {Number(jobStatus.counters.failed ?? 0)}
                         </span>
                         <span
                           className="rounded-md border px-2 py-0.5"
                           style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
                         >
-                          Cache hits: {jobStatus.counters.cache_hits ?? 0} · LLM calls: {jobStatus.counters.llm_calls ?? 0}
+                          Cache hits: {Number(jobStatus.counters.cache_hits ?? 0)} · LLM calls: {Number(jobStatus.counters.llm_calls ?? 0)} · Retries: {Number(jobStatus.counters.retries ?? 0)}
                         </span>
+                        {(jobStatus.counters.eta_seconds !== null && jobStatus.counters.eta_seconds !== undefined && Number(jobStatus.counters.eta_seconds) > 0) ? (
+                          <span
+                            className="rounded-md border px-2 py-0.5 font-medium"
+                            style={{ borderColor: T.status.info.border, color: T.status.info.text, background: T.status.info.bg }}
+                          >
+                            ETA ~{Math.round(Number(jobStatus.counters.eta_seconds))}s ({Number(jobStatus.counters.sec_per_student ?? 0).toFixed(2)}s/student)
+                          </span>
+                        ) : Number(jobStatus.counters.elapsed_seconds ?? 0) > 0 ? (
+                          <span
+                            className="rounded-md border px-2 py-0.5"
+                            style={{ borderColor: T.border, color: T.textSecondary, background: T.cardBg }}
+                          >
+                            Elapsed: {Number(jobStatus.counters.elapsed_seconds).toFixed(1)}s ({Number(jobStatus.counters.sec_per_student ?? 0).toFixed(2)}s/student)
+                          </span>
+                        ) : null}
                       </div>
                     )}
                   </div>
@@ -1407,7 +1439,7 @@ export function AssignmentGeneratorScreen() {
                     </div>
                     <div className="text-xs font-semibold mt-0.5" style={{ color: T.text }}>
                       {contentProgress
-                        ? `${contentProgress.ready ?? 0}/${contentProgress.total ?? activeBatch.total_students} ready · ${contentProgress.failed ?? 0} failed`
+                        ? `${Number(contentProgress.ready ?? 0)}/${Number(contentProgress.total ?? activeBatch.total_students)} ready · ${Number(contentProgress.needs_attention ?? 0)} needs_attention · ${Number(contentProgress.failed ?? 0)} failed`
                         : validation
                         ? `${validation.summary.unique_tuples}/${validation.summary.total_students} unique`
                         : "Pending allocation"}
@@ -1434,7 +1466,7 @@ export function AssignmentGeneratorScreen() {
                       </span>
                       <span style={{ color: T.textMuted }}>
                         {(contentValidation.summary as Record<string, unknown>)?.max_pairwise_similarity !== undefined
-                          ? `Max Jaccard ${String((contentValidation.summary as Record<string, unknown>).max_pairwise_similarity)} · Effort median ${String((contentValidation.summary as Record<string, unknown>).effort_median_hours ?? "—")}h`
+                          ? `Personal Jaccard med ${String((contentValidation.summary as Record<string, unknown>).similarity_median ?? "—")} / p95 ${String((contentValidation.summary as Record<string, unknown>).similarity_p95 ?? "—")} / max ${String((contentValidation.summary as Record<string, unknown>).max_pairwise_similarity)} · Words med ${String((contentValidation.summary as Record<string, unknown>).word_count_median ?? "—")}`
                           : ""}
                       </span>
                     </div>
@@ -1773,9 +1805,11 @@ export function AssignmentGeneratorScreen() {
                       <tbody className="divide-y" style={{ borderColor: T.border }}>
                         {bankData.rows.map((row) => {
                           const rowTone =
-                            row.status === "content_ready"
+                            row.status === "ready" || row.status === "content_ready"
                               ? T.status.success
-                              : row.status === "content_failed"
+                              : row.status === "needs_attention"
+                              ? T.status.warning
+                              : row.status === "failed" || row.status === "content_failed"
                               ? T.status.danger
                               : T.status.neutral;
                           return (
@@ -1811,9 +1845,11 @@ export function AssignmentGeneratorScreen() {
                                       borderColor: rowTone.border,
                                     }}
                                   >
-                                    {row.status === "content_ready"
+                                    {row.status === "ready" || row.status === "content_ready"
                                       ? "Ready"
-                                      : row.status === "content_failed"
+                                      : row.status === "needs_attention"
+                                      ? "Needs attention"
+                                      : row.status === "failed" || row.status === "content_failed"
                                       ? "Failed"
                                       : row.status === "allocated"
                                       ? "Tuple"
@@ -1912,14 +1948,16 @@ export function AssignmentGeneratorScreen() {
         </div>
       )}
 
-      {/* Phase 3 Student Assignment Preview Drawer */}
-      {previewOpen && (
-        <div
-          data-testid="student-preview-drawer"
-          className="fixed inset-0 z-50 flex justify-end backdrop-blur-sm"
-          style={{ background: `color-mix(in srgb, ${T.text} 35%, transparent)` }}
-          onClick={() => setPreviewOpen(false)}
-        >
+      {/* Phase 3 Student Assignment Preview Drawer (portaled to document.body so parent animations never trap fixed positioning) */}
+      {previewOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            data-testid="student-preview-drawer"
+            className="fixed inset-0 z-50 flex justify-end backdrop-blur-sm"
+            style={{ background: `color-mix(in srgb, ${T.text} 35%, transparent)` }}
+            onClick={() => setPreviewOpen(false)}
+          >
           <div
             className="h-full w-full max-w-3xl overflow-y-auto border-l flex flex-col"
             style={{ background: T.cardBg, borderColor: T.cardBorder, color: T.text }}
@@ -2121,6 +2159,29 @@ export function AssignmentGeneratorScreen() {
                         </div>
                       </div>
 
+                      {/* Code-generated Structured Block: Your personalised parameters */}
+                      <div className="space-y-1.5" data-testid="personalised-parameters-block">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
+                          {personal.personalised_parameters_title || "Your personalised parameters"}
+                        </div>
+                        <div
+                          className="rounded-xl border divide-y text-xs"
+                          style={{ background: T.surfaceSunken, borderColor: T.border }}
+                        >
+                          {(personal.personalised_parameters && personal.personalised_parameters.length > 0
+                            ? personal.personalised_parameters
+                            : Object.entries(personal.assigned_tuple).map(([k, v]) => ({ dimension: k, value: v }))
+                          ).map((entry) => (
+                            <div key={entry.dimension} className="flex flex-wrap items-baseline justify-between gap-2 px-3.5 py-2">
+                              <span className="font-semibold" style={{ color: T.text }}>
+                                {entry.dimension}
+                              </span>
+                              <span style={{ color: T.textSecondary }}>{entry.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
                       {/* Personalised Scenario */}
                       <div className="space-y-1.5">
                         <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: T.textMuted }}>
@@ -2281,8 +2342,9 @@ export function AssignmentGeneratorScreen() {
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

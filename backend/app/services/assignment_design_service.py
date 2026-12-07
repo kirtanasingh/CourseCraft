@@ -88,6 +88,33 @@ def _is_placeholder(val: str) -> bool:
     return any(tok == low or tok in low for tok in _BAD_PLACEHOLDERS if tok != "none") or low == "none"
 
 
+def canonicalize_dimension_phrase(val: str) -> str:
+    """
+    Convert an LLM/numeric dimension value into a short, unambiguous verbatim display phrase:
+    - Normalizes Unicode hyphens/dashes (‑, –, —) to ASCII '-'
+    - Strips parenthetical example clauses like '(e.g., TensorFlow, PyTorch)'
+    - Expands inequality symbols (<, <=, ≤, >, >=, ≥) to explicit English phrases
+      ('under ', 'at most ', 'over ', 'at least ') and 'A-B' ranges on large numbers to 'A to B'
+    """
+    s = re.sub(r"[\u2010-\u2015\u2212]", "-", str(val or ""))
+    # Strip parenthetical examples: (e.g., ...), (such as ...), (like ...), (i.e., ...)
+    s = re.sub(r"\(\s*(?:e\.g\.|i\.e\.|such as|like|including)(?=\W|$)[^)]*\)", "", s, flags=re.I)
+    # Collapse wrapper labels like "Small (<=5k rows)" -> "at most 5,000 rows"
+    m_wrap = re.match(r"^(?:small|medium|large|compact|mini)\s*\(([^)]+)\)\s*$", s.strip(), flags=re.I)
+    if m_wrap:
+        s = m_wrap.group(1)
+    # Expand shorthand k counts like 5k -> 5,000
+    s = re.sub(r"\b(\d+(?:\.\d+)?)\s*k\b", lambda m: f"{int(float(m.group(1)) * 1000):,}", s, flags=re.I)
+    # Convert inequality prefixes cleanly
+    s = re.sub(r"(?:<=|≤)\s*", "at most ", s)
+    s = re.sub(r"<\s*", "under ", s)
+    s = re.sub(r"(?:>=|≥)\s*", "at least ", s)
+    s = re.sub(r">\s*", "over ", s)
+    # Convert numeric range dashes like "5,001-20,000" -> "5,001 to 20,000"
+    s = re.sub(r"(\d[\d,]*)\s*-\s*(\d[\d,]*)", r"\1 to \2", s)
+    return re.sub(r"\s+", " ", s).strip(" ,;:")
+
+
 def _fuzzy_dedupe_values(
     raw_values: List[Any],
     *,
@@ -98,14 +125,17 @@ def _fuzzy_dedupe_values(
 
     for item in raw_values:
         if isinstance(item, dict):
-            val_str = _clean_text(item.get("value") or item.get("label") or item.get("name"))
+            raw_val_str = _clean_text(item.get("value") or item.get("label") or item.get("name"))
+            explicit_verb = _clean_text(item.get("verbatim_phrase") or "")
             raw_diff = _clean_text(item.get("difficulty") or "").lower()
             raw_tier = item.get("tier")
         else:
-            val_str = _clean_text(item)
+            raw_val_str = _clean_text(item)
+            explicit_verb = ""
             raw_diff = "medium"
             raw_tier = None
 
+        val_str = canonicalize_dimension_phrase(explicit_verb or raw_val_str)
         if not val_str or _is_placeholder(val_str):
             continue
         if is_numeric and not re.search(r"\d", val_str):
@@ -135,7 +165,14 @@ def _fuzzy_dedupe_values(
         else:
             diff_label, tier_val = "medium", 2.0
 
-        deduped.append({"value": val_str, "difficulty": diff_label, "tier": tier_val})
+        deduped.append(
+            {
+                "value": val_str,
+                "verbatim_phrase": val_str,
+                "difficulty": diff_label,
+                "tier": tier_val,
+            }
+        )
 
     return deduped
 
@@ -569,7 +606,7 @@ YOUR TASK: Return ONE strict JSON object with these exact keys:
 RULES:
 1. CRITICAL: Sum of requirements[*].marks MUST equal {total_marks} exactly.
 2. CRITICAL: Every requirement's rubric.full_marks, rubric.partial_marks, and rubric.zero_marks MUST be distinct and specific to THAT requirement — NEVER repeat generic text across rows.
-3. Produce 2 to 4 rich "llm" dimensions tailored specifically to {grounding.course_name} (each having 6 to 18 distinct specific values tagged with difficulty "easy", "medium", or "hard"). You may optionally add 1 "numeric" dimension (e.g., threshold / dataset scale / latency budget) if mathematically fitting for the course.
+3. Produce 2 to 4 rich "llm" dimensions tailored specifically to {grounding.course_name} (each having 6 to 18 distinct concise values of 2–7 words tagged with difficulty "easy", "medium", or "hard"). Write short verbatim plain-English phrases WITHOUT parenthetical example lists like "(e.g., ...)" and WITHOUT inequality symbols ("<", "≤") — write explicit words like "under 5,000 rows" or "at most 2 hidden layers". You may optionally add 1 "numeric" dimension if mathematically fitting for the course.
 4. Keep duration strictly relative (e.g. "1 week from date of issue"). No absolute dates.
 5. For "references", ONLY cite verified ids from the VERIFIED REFERENCES list above (or [] if NONE).
 """

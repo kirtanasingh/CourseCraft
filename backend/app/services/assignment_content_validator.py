@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from app.agents.base import _parse_json_object, request_groq_completion
 from app.core.config import settings
 
-CONTENT_JACCARD_THRESHOLD = 0.65
+CONTENT_JACCARD_THRESHOLD = 0.50
 
 _STOPWORDS = {
     "the", "and", "for", "with", "into", "from", "that", "this", "using", "based",
@@ -59,7 +59,25 @@ def _norm_text(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(s or "").lower()).strip()
 
 
+def _narrative_fidelity_text(content: Optional[Dict[str, Any]]) -> str:
+    """Narrative scenario + task prompts only (explicitly excludes code-generated `personalised_parameters` block & checklist)."""
+    if not isinstance(content, dict):
+        return ""
+    personal = content.get("personal") or {}
+    if not isinstance(personal, dict):
+        return ""
+    parts: List[str] = [str(personal.get("scenario") or "")]
+    for t in personal.get("tasks") or []:
+        if isinstance(t, dict):
+            parts.append(str(t.get("requirement_name") or ""))
+            parts.append(str(t.get("task_text") or ""))
+            for sq in t.get("sub_questions") or []:
+                parts.append(str(sq))
+    return " ".join(p for p in parts if p).strip()
+
+
 def _item_personal_text(content: Optional[Dict[str, Any]]) -> str:
+    """Personal narrative text only (`scenario`, `tasks`, `individual_requirements`; excludes `common` & structured block)."""
     if not isinstance(content, dict):
         return ""
     personal = content.get("personal") or {}
@@ -118,10 +136,18 @@ _ACRONYM_MAP = {
     "dl": "deep learning",
     "ai": "artificial intelligence",
     "svm": "support vector machine",
+    "svd": "singular value decomposition",
     "rnn": "recurrent neural network",
     "lstm": "long short term memory",
     "seq2seq": "sequence learning",
     "evaluation": "evaluate",
+}
+
+_UNIT_GROUPS = {
+    "count": {"rows", "row", "records", "record", "entries", "entry", "samples", "sample", "sentences", "sentence", "tokens", "token", "words", "word", "documents", "document", "items", "item", "tweets", "posts"},
+    "memory": {"mb", "gb", "kb", "ram", "memory"},
+    "time": {"second", "seconds", "sec", "ms", "millisecond", "milliseconds", "minute", "minutes", "min", "hour", "hours"},
+    "structure": {"layer", "layers", "depth", "estimator", "estimators", "tree", "trees", "parameter", "parameters", "dim", "dims"},
 }
 
 
@@ -136,75 +162,165 @@ def _expand_acronyms(norm_str: str) -> str:
 
 
 def _token_present(tok: str, content_words: set[str], norm_content: str) -> bool:
-    if tok in content_words or tok in norm_content:
+    """
+    Strict token presence check:
+    - Tokens <= 4 chars (e.g. 'svm', 'svd', 'pos', 'nlp') NEVER prefix-stem; exact word or approved acronym only.
+    - Tokens >= 5 chars may match shared >=5-char stem (e.g. 'modelling'/'modeling', 'classification'/'classify').
+    """
+    if tok in content_words:
         return True
-    if tok in _ACRONYM_MAP and _ACRONYM_MAP[tok] in norm_content:
+    if tok in _ACRONYM_MAP and re.search(rf"\b{re.escape(_ACRONYM_MAP[tok])}\b", norm_content):
         return True
     if len(tok) >= 5:
         stem = tok[:5]
         if any(w.startswith(stem) for w in content_words if len(w) >= 5):
             return True
-    elif len(tok) == 4:
-        if any(w.startswith(tok) for w in content_words if len(w) >= 4):
+    return False
+
+
+def _split_num_unit(s: str) -> str:
+    return re.sub(r"(\d)([a-z])", r"\1 \2", str(s or "").lower())
+
+
+def _unit_group_for_text(norm_part: str) -> Optional[str]:
+    """Identify the semantic unit group attached directly to the number(s) in `norm_part` (e.g. '35ms per document' -> 'time', not 'count')."""
+    toks = re.findall(r"\d+(?:\.\d+)?|[a-z]+", _split_num_unit(norm_part))
+    for i, t in enumerate(toks):
+        if re.fullmatch(r"\d+(?:\.\d+)?", t):
+            for offset in (1, -1, 2, -2):
+                j = i + offset
+                if 0 <= j < len(toks):
+                    for grp in ("time", "memory", "structure", "count"):
+                        if toks[j] in _UNIT_GROUPS[grp]:
+                            return grp
+    pw = set(toks)
+    for grp in ("time", "memory", "structure", "count"):
+        if pw & _UNIT_GROUPS[grp]:
+            return grp
+    return None
+
+
+def _strip_snake_ids(cleaned_lower: str) -> str:
+    # Avoid treating code identifiers like `case_48291`, `unit_31`, `fold_61` as numeric constraint values
+    return re.sub(r"\b[a-z]+_\d+\b", " ", cleaned_lower)
+
+
+def _extract_compatible_numbers(raw_lower: str, unit_grp: Optional[str]) -> List[float]:
+    """
+    Extract numbers near compatible unit words (e.g. 100,000 before 'rows', 512 before 'MB', 35 before 'ms')
+    to avoid mistaking unrelated counts/IDs for dataset size OR letting '100,000 rows' pass 'under 25,000 rows'.
+    """
+    cleaned = re.sub(r"[\u2010-\u2015\u2212]", "-", raw_lower)
+    cleaned = _strip_snake_ids(cleaned)
+    cleaned = re.sub(r"(\d+(?:\.\d+)?)\s*k\b", lambda m: str(int(float(m.group(1)) * 1000)), cleaned)
+    cleaned = cleaned.replace(",", "")
+    tokens = re.findall(r"\d+(?:\.\d+)?|[a-z]+", cleaned)
+    compat_words = _UNIT_GROUPS.get(unit_grp, set()) if unit_grp else set()
+    matched: List[float] = []
+    for idx, tok in enumerate(tokens):
+        if re.fullmatch(r"\d+(?:\.\d+)?", tok):
+            window = tokens[max(0, idx - 4) : min(len(tokens), idx + 5)]
+            if not compat_words or any(w in compat_words for w in window):
+                try:
+                    matched.append(float(tok))
+                except ValueError:
+                    pass
+    return matched
+
+
+def _has_contradictory_comparator(raw_lower: str, target_dir: str, unit_grp: Optional[str]) -> bool:
+    """Detect opposite-direction numeric comparators near compatible numbers (e.g. 'over 25,000 rows' vs 'under 25,000 rows')."""
+    cleaned = re.sub(r"[\u2010-\u2015\u2212]", "-", raw_lower)
+    cleaned = _strip_snake_ids(cleaned)
+    cleaned = re.sub(r"(\d+(?:\.\d+)?)\s*k\b", lambda m: str(int(float(m.group(1)) * 1000)), cleaned).replace(",", "")
+    compat_words = _UNIT_GROUPS.get(unit_grp, set()) if unit_grp else set()
+    upper_cue = r"(?:<=|≤|<|\bunder\b|\bbelow\b|\bless\s+than\b|\bfewer\s+than\b|\bat\s+most\b|\bmaximum\b|\bmax\b|\bceiling\b)"
+    lower_cue = r"(?:>=|≥|>|\bover\b|\babove\b|\bmore\s+than\b|\bgreater\s+than\b|\bat\s+least\b|\bminimum\b|\bmin\b|\bexceed(?:ing|s)?\b)"
+    opp_pat = lower_cue if target_dir == "upper" else upper_cue
+    for m in re.finditer(rf"{opp_pat}\s+(?:around|about|approx\.?|roughly\s+)?\d+(?:\.\d+)?", cleaned):
+        tail = cleaned[m.end() : m.end() + 35]
+        if not compat_words or any(w in compat_words for w in re.findall(r"[a-z]+", tail)[:4]):
             return True
     return False
 
 
 def _value_matches_normalized(val: str, norm_content: str, raw_lower: str) -> bool:
-    """Fast deterministic substring + stem/acronym + range numeric check for a single dimension value."""
+    """Strict deterministic phrase, bound-preserving numeric, and token/approved-alias matcher."""
     norm_expanded = _expand_acronyms(norm_content)
     content_words = set(norm_expanded.split())
+    raw_clean = re.sub(r"[\u2010-\u2015\u2212]", "-", raw_lower)
+
     sub_parts = [p.strip() for p in re.split(r"\u2194|<->|↔", val) if p.strip()]
     for part in sub_parts:
-        nv = _expand_acronyms(_norm_text(part))
+        part_clean = re.sub(r"[\u2010-\u2015\u2212]", "-", part)
+        nv = _expand_acronyms(_norm_text(part_clean))
         if not nv:
             continue
-        if nv in norm_expanded:
+
+        # Check numeric constraints FIRST so contradictory unit numbers (e.g. '100,000 rows' vs 'under 25,000 rows') FAIL!
+        part_k_norm = re.sub(r"(\d+(?:\.\d+)?)\s*k\b", lambda m: str(int(float(m.group(1)) * 1000)), part_clean.lower()).replace(",", "")
+        nums_str = re.findall(r"\d+(?:\.\d+)?", part_k_norm)
+        unit_grp = _unit_group_for_text(part_clean)
+        if nums_str:
+            part_nums = [float(x) for x in nums_str]
+            compat_nums = _extract_compatible_numbers(raw_clean, unit_grp)
+            unit_words = _UNIT_GROUPS.get(unit_grp, set()) if unit_grp else set()
+            raw_unit_words = set(_norm_text(_split_num_unit(raw_clean)).split())
+            has_unit_word = True if not unit_words else bool(raw_unit_words & unit_words)
+
+            is_upper = len(part_nums) == 1 and bool(re.search(r"(<|<=|≤|\bunder\b|\bbelow\b|\bless\b|\bfewer\b|\bat most\b|\bmax\b|\bmaximum\b|\bceiling\b)", part_k_norm))
+            is_lower = len(part_nums) == 1 and bool(re.search(r"(>|>=|≥|\bover\b|\babove\b|\bmore\b|\bexceed|\bat least\b|\bmin\b|\bminimum\b|\bfloor\b)", part_k_norm))
+            is_range = len(part_nums) == 2 and bool(re.search(r"\d+(?:\.\d+)?\s*(?:-|to|and)\s*\d+(?:\.\d+)?", part_k_norm))
+
+            if is_upper:
+                upper = part_nums[0]
+                if not has_unit_word or not compat_nums:
+                    return False
+                if _has_contradictory_comparator(raw_clean, "upper", unit_grp):
+                    return False
+                if any(x > upper for x in compat_nums):
+                    return False
+                if any(0 < x <= upper for x in compat_nums):
+                    continue
+                return False
+
+            if is_lower:
+                lower = part_nums[0]
+                if not has_unit_word or not compat_nums:
+                    return False
+                if _has_contradictory_comparator(raw_clean, "lower", unit_grp):
+                    return False
+                if any(x < lower for x in compat_nums):
+                    return False
+                if any(x >= lower for x in compat_nums):
+                    continue
+                return False
+
+            if is_range:
+                lo, hi = min(part_nums[0], part_nums[1]), max(part_nums[0], part_nums[1])
+                if not has_unit_word or not compat_nums:
+                    return False
+                if any(lo <= x <= hi for x in compat_nums):
+                    continue
+                return False
+
+            # Exact standalone number(s) required (excluding snake_case identifiers); then verify unit + topic words
+            all_raw_nums = set(_extract_compatible_numbers(raw_clean, None))
+            if not (has_unit_word and all(n in all_raw_nums for n in part_nums)):
+                return False
+            # Number requirement satisfied; fall through to exact-phrase / token check below!
+
+        # Exact normalized phrase substring match for non-numeric phrases
+        if re.search(rf"\b{re.escape(nv)}\b", norm_expanded):
             continue
 
-        # Handle numeric constraints & ranges cleanly (<1,000 sentences, 5k rows, <=10 layers)
-        compact_val = re.sub(r"(\d+(?:\.\d+)?)\s*k\b", lambda m: str(int(float(m.group(1)) * 1000)), re.sub(r"[\s,]+", "", part.lower()))
-        compact_text = re.sub(r"(\d+(?:\.\d+)?)\s*k\b", lambda m: str(int(float(m.group(1)) * 1000)), re.sub(r"[\s,]+", "", raw_lower))
-        nums_str = re.findall(r"\d+(?:\.\d+)?", compact_val)
-        _size_adjs = {"small", "medium", "large", "compact", "rows", "entries", "records", "samples", "sentences", "tokens", "words", "documents", "items", "dataset", "scale"}
-        words = [w for w in nv.split() if len(w) >= 3 and not w.isdigit() and w not in _STOPWORDS and w not in _size_adjs]
-        if nums_str:
-            num_ok = all(n in compact_text for n in nums_str)
-            if not num_ok and len(nums_str) == 1 and ("<" in part or "≤" in part or "under" in nv or "less" in nv or "below" in nv or "fewer" in nv):
-                try:
-                    upper = float(nums_str[0])
-                    text_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", compact_text)]
-                    if any(1 < x <= upper for x in text_nums):
-                        num_ok = True
-                except ValueError:
-                    pass
-            if not num_ok and len(nums_str) == 1 and (">" in part or "≥" in part or "over" in nv or "above" in nv or "more" in nv or "exceed" in nv or "at least" in nv):
-                try:
-                    lower = float(nums_str[0])
-                    text_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", compact_text)]
-                    if any(x >= lower for x in text_nums):
-                        num_ok = True
-                except ValueError:
-                    pass
-            if not num_ok and len(nums_str) == 2 and ("-" in part or "–" in part or "—" in part or "to" in nv):
-                try:
-                    lo, hi = float(nums_str[0]), float(nums_str[1])
-                    if lo > hi:
-                        lo, hi = hi, lo
-                    text_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", compact_text)]
-                    if any(lo <= x <= hi for x in text_nums):
-                        num_ok = True
-                except ValueError:
-                    pass
-            if num_ok and (not words or any(_token_present(w, content_words, norm_expanded) for w in words)):
-                continue
-
+        # Strict non-numeric token fallback (every token exact for len<=3, >=75% for len>=4)
         tokens = [w for w in nv.split() if len(w) >= 3 and w not in _STOPWORDS]
         if not tokens:
             tokens = nv.split()
         if tokens:
             hits = sum(1 for tok in tokens if _token_present(tok, content_words, norm_expanded))
-            needed = len(tokens) if len(tokens) <= 2 else max(2, int(0.6 * len(tokens) + 0.99))
+            needed = len(tokens) if len(tokens) <= 3 else max(3, int(0.75 * len(tokens) + 0.99))
             if hits >= needed:
                 continue
         return False
@@ -364,16 +480,24 @@ Return strict JSON:
     return incoherent
 
 
+def _percentile(sorted_vals: List[float], q: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, max(0, int(q * (len(sorted_vals) - 1) + 0.5)))
+    return round(float(sorted_vals[idx]), 4)
+
+
 def compute_content_uniqueness(
     items: Sequence[Any],
     *,
     threshold: float = CONTENT_JACCARD_THRESHOLD,
 ) -> Dict[str, Any]:
     """
-    Fast 3-word shingle Jaccard similarity across all ready student items.
-    Uses rare-shingle inverted index pruning so N=1000 computes cleanly in < 200ms.
+    Fast 3-word shingle Jaccard similarity across PERSONAL parts only (`scenario` + `tasks` + `individual_requirements`;
+    strictly excludes `common` and code-generated `personalised_parameters`).
+    Computes exact distribution (`median`, `p95`, `max`) and top-5 pairs when n <= 250, and bounded sampling at N=1000 in < 1s.
     """
-    shingle_sets: List[Tuple[str, set[Tuple[str, str, str]]]] = []
+    shingle_sets: List[Tuple[str, set[Tuple[str, str, str]], str]] = []
     inverted: Dict[Tuple[str, str, str], List[int]] = defaultdict(list)
 
     for it in items:
@@ -383,66 +507,90 @@ def compute_content_uniqueness(
         words = _norm_text(txt).split()
         shingles = {(words[k], words[k + 1], words[k + 2]) for k in range(max(0, len(words) - 2))}
         idx = len(shingle_sets)
-        shingle_sets.append((sid, shingles))
+        shingle_sets.append((sid, shingles, txt))
         for sh in shingles:
             inverted[sh].append(idx)
 
     n = len(shingle_sets)
-    candidate_counts: Dict[Tuple[int, int], int] = defaultdict(int)
-    # Ignore very common 3-grams shared by > 25% of cohort when enumerating candidate pairs, then compute exact Jaccard
-    max_bucket = max(4, min(80, int(0.35 * n) + 1)) if n > 10 else max(2, n)
-    for sh, idxs in inverted.items():
-        if 2 <= len(idxs) <= max_bucket:
-            for a_pos in range(len(idxs)):
-                ia = idxs[a_pos]
-                for b_pos in range(a_pos + 1, len(idxs)):
-                    ib = idxs[b_pos]
-                    candidate_counts[(ia, ib)] += 1
+    scored_pairs: List[Tuple[float, int, int]] = []
+    violations: List[Dict[str, Any]] = []
+    seen_pairs: set[Tuple[int, int]] = set()
 
-    # Always sample top overlapping pairs + compare adjacent pairs directly
-    pairs_to_score: set[Tuple[int, int]] = {
-        pair for pair, cnt in sorted(candidate_counts.items(), key=lambda kv: kv[1], reverse=True)[: min(4000, max(500, n * 6))]
-    }
-    for i in range(n - 1):
-        pairs_to_score.add((i, i + 1))
+    if n <= 250:
+        # Exact all-pairs distribution (e.g. N=160 -> 12,720 pairs in ~60ms)
+        for ia in range(n):
+            sid_a, sa, _ = shingle_sets[ia]
+            if not sa:
+                continue
+            for ib in range(ia + 1, n):
+                sid_b, sb, _ = shingle_sets[ib]
+                if not sb:
+                    continue
+                inter = len(sa & sb)
+                sim = round(inter / len(sa | sb), 4) if inter else 0.0
+                scored_pairs.append((sim, ia, ib))
+                if sim > threshold:
+                    violations.append({"pair": [sid_a, sid_b], "similarity": sim})
+    else:
+        # Candidate-bucketed max detection + uniform sample pairs for distribution at N=1000
+        candidate_counts: Dict[Tuple[int, int], int] = defaultdict(int)
+        max_bucket = max(4, min(80, int(0.35 * n) + 1))
+        for sh, idxs in inverted.items():
+            if 2 <= len(idxs) <= max_bucket:
+                for a_pos in range(len(idxs)):
+                    ia = idxs[a_pos]
+                    for b_pos in range(a_pos + 1, len(idxs)):
+                        ib = idxs[b_pos]
+                        candidate_counts[(ia, ib)] += 1
 
-    # For tiny/moderate batches without rare shingles (e.g. exact duplicate injection in tests!), also scan common buckets if needed
-    if not pairs_to_score and n <= 200:
+        pairs_to_score: set[Tuple[int, int]] = {
+            pair for pair, _ in sorted(candidate_counts.items(), key=lambda kv: kv[1], reverse=True)[: min(4000, max(500, n * 6))]
+        }
+        stride = max(1, (n * (n - 1) // 2) // 2500)
+        step = 0
         for i in range(n):
             for j in range(i + 1, n):
-                pairs_to_score.add((i, j))
+                if j == i + 1 or (step % stride == 0):
+                    pairs_to_score.add((i, j))
+                step += 1
 
-    # Additionally check identical/near-identical content hashes or common buckets if bucket pruned
-    for sh, idxs in inverted.items():
-        if len(idxs) > max_bucket and len(pairs_to_score) < 6000:
-            for k in range(len(idxs) - 1):
-                pairs_to_score.add((idxs[k], idxs[k + 1]))
+        for ia, ib in pairs_to_score:
+            if (ia, ib) in seen_pairs:
+                continue
+            seen_pairs.add((ia, ib))
+            sid_a, sa, _ = shingle_sets[ia]
+            sid_b, sb, _ = shingle_sets[ib]
+            if not sa or not sb:
+                continue
+            inter = len(sa & sb)
+            sim = round(inter / len(sa | sb), 4) if inter else 0.0
+            scored_pairs.append((sim, ia, ib))
+            if sim > threshold:
+                violations.append({"pair": [sid_a, sid_b], "similarity": sim})
 
-    max_sim = 0.0
-    max_pair: List[str] = []
-    violations: List[Dict[str, Any]] = []
-
-    for ia, ib in pairs_to_score:
-        sid_a, sa = shingle_sets[ia]
-        sid_b, sb = shingle_sets[ib]
-        if not sa or not sb:
-            continue
-        inter = len(sa & sb)
-        if not inter:
-            continue
-        union = len(sa | sb)
-        sim = round(inter / union, 4)
-        if sim > max_sim:
-            max_sim = sim
-            max_pair = [sid_a, sid_b]
-        if sim > threshold:
-            violations.append({"pair": [sid_a, sid_b], "similarity": sim})
-
+    scored_pairs.sort(key=lambda t: t[0], reverse=True)
+    sim_vals_sorted = sorted(t[0] for t in scored_pairs) if scored_pairs else [0.0]
+    top5_pairs = [
+        {
+            "pair": [shingle_sets[ia][0], shingle_sets[ib][0]],
+            "similarity": sim,
+            "text_a": shingle_sets[ia][2][:600],
+            "text_b": shingle_sets[ib][2][:600],
+        }
+        for sim, ia, ib in scored_pairs[:5]
+    ]
+    max_sim = scored_pairs[0][0] if scored_pairs else 0.0
+    max_pair = [shingle_sets[scored_pairs[0][1]][0], shingle_sets[scored_pairs[0][2]][0]] if scored_pairs else []
     violations.sort(key=lambda v: v["similarity"], reverse=True)
+
     return {
         "threshold": threshold,
+        "pair_count": len(scored_pairs),
+        "similarity_median": _percentile(sim_vals_sorted, 0.5),
+        "similarity_p95": _percentile(sim_vals_sorted, 0.95),
         "max_pairwise_similarity": round(max_sim, 4),
         "max_pair": max_pair,
+        "top5_pairs": top5_pairs,
         "violations": violations[:20],
         "violations_count": len(violations),
     }
@@ -516,49 +664,85 @@ def validate_batch_content(
     for doi in _DOI_RE.findall(allowed_corpus_blob):
         allowed_dois.add(doi.lower())
 
-    ready_count = 0
-    failed_count = 0
     schema_issues: List[str] = []
+    schema_bad_sids: set[str] = set()
     grounding_issues: List[str] = []
+    grounding_bad_sids: set[str] = set()
     norm_fidelity_fail_candidates: List[Dict[str, Any]] = []
     fidelity_passed_ids: set[str] = set()
+    param_block_passed_ids: set[str] = set()
+    param_block_missing: List[str] = []
+
+    usable_sids: set[str] = set()
+    failed_no_content_sids: set[str] = set()
     effort_hours_list: List[Tuple[str, float]] = []
+    personal_wc_list: List[Tuple[str, int]] = []
+    subq_shapes_by_sid: Dict[str, Tuple[int, ...]] = {}
+    tier_sums_list: List[float] = []
+    deliverable_counts_list: List[int] = []
+
+    dim_tier_lookup: Dict[Tuple[str, str], float] = {}
+    for d in (design.get("dimensions") or []):
+        dname = str(d.get("name") or "")
+        for v in (d.get("values") or []):
+            if isinstance(v, dict):
+                dim_tier_lookup[(dname, str(v.get("value") or ""))] = float(v.get("tier") or 2.0)
 
     all_student_ids = {str(getattr(it, "student_identifier", "")) for it in sorted_items}
+    item_reason_map: Dict[str, List[str]] = defaultdict(list)
 
     for it in sorted_items:
         sid = str(getattr(it, "student_identifier", ""))
         st = str(getattr(it, "status", ""))
         content = getattr(it, "content_json", None)
 
-        if st != "content_ready" or not isinstance(content, dict):
-            failed_count += 1
+        if st in ("failed", "content_failed") or not isinstance(content, dict):
+            failed_no_content_sids.add(sid)
+            item_reason_map[sid].append(getattr(it, "error", None) or f"Missing usable content (status={st})")
             schema_issues.append(f"{sid}: missing ready content (status={st})")
+            schema_bad_sids.add(sid)
             continue
 
         common = content.get("common")
         personal = content.get("personal")
         if not isinstance(common, dict) or not isinstance(personal, dict):
-            failed_count += 1
+            failed_no_content_sids.add(sid)
+            item_reason_map[sid].append("Invalid common/personal schema")
             schema_issues.append(f"{sid}: invalid common/personal content schema")
+            schema_bad_sids.add(sid)
             continue
+
+        usable_sids.add(sid)
 
         # Parity check against design
         if int(common.get("total_marks") or -1) != expected_total_marks:
-            schema_issues.append(f"{sid}: total_marks tampered ({common.get('total_marks')} != {expected_total_marks})")
+            msg = f"{sid}: total_marks tampered ({common.get('total_marks')} != {expected_total_marks})"
+            schema_issues.append(msg)
+            schema_bad_sids.add(sid)
+            item_reason_map[sid].append(msg)
         common_marks_tbl = [
             (str(m.get("name") or ""), int(m.get("marks") or 0))
             for m in (common.get("marks_table") or [])
             if isinstance(m, dict)
         ]
         if common_marks_tbl != expected_marks_table:
-            schema_issues.append(f"{sid}: marks_table order/values altered from design")
+            msg = f"{sid}: marks_table order/values altered from design"
+            schema_issues.append(msg)
+            schema_bad_sids.add(sid)
+            item_reason_map[sid].append(msg)
         if common.get("rubric") != expected_rubric:
-            schema_issues.append(f"{sid}: common rubric altered from design")
+            msg = f"{sid}: common rubric altered from design"
+            schema_issues.append(msg)
+            schema_bad_sids.add(sid)
+            item_reason_map[sid].append(msg)
 
         tasks = personal.get("tasks") or []
+        subq_shape: List[int] = []
         if len(tasks) != len(design_reqs):
-            schema_issues.append(f"{sid}: tasks count {len(tasks)} != {len(design_reqs)}")
+            msg = f"{sid}: tasks count {len(tasks)} != {len(design_reqs)}"
+            schema_issues.append(msg)
+            schema_bad_sids.add(sid)
+            item_reason_map[sid].append(msg)
         else:
             task_pairs = [
                 (str(t.get("requirement_name") or ""), int(t.get("marks") or 0))
@@ -566,19 +750,40 @@ def validate_batch_content(
                 if isinstance(t, dict)
             ]
             if task_pairs != expected_marks_table:
-                schema_issues.append(f"{sid}: task requirement order/marks tampered")
+                msg = f"{sid}: task requirement order/marks tampered"
+                schema_issues.append(msg)
+                schema_bad_sids.add(sid)
+                item_reason_map[sid].append(msg)
             for idx_t, t in enumerate(tasks):
                 sq = t.get("sub_questions") if isinstance(t, dict) else None
                 if not isinstance(sq, list) or not (1 <= len(sq) <= 3):
-                    schema_issues.append(f"{sid}: task {idx_t + 1} must have 1-3 sub_questions")
+                    msg = f"{sid}: task {idx_t + 1} must have 1-3 sub_questions"
+                    schema_issues.append(msg)
+                    schema_bad_sids.add(sid)
+                    item_reason_map[sid].append(msg)
+                    subq_shape.append(0)
+                else:
+                    subq_shape.append(len(sq))
+
+        if subq_shape:
+            subq_shapes_by_sid[sid] = tuple(subq_shape)
 
         scen_words = len(str(personal.get("scenario") or "").split())
         if scen_words == 0 or scen_words > 105:
-            schema_issues.append(f"{sid}: scenario word count {scen_words} out of valid bounds (1..90 targeted)")
+            msg = f"{sid}: scenario word count {scen_words} out of valid bounds (1..90 targeted)"
+            schema_issues.append(msg)
+            schema_bad_sids.add(sid)
+            item_reason_map[sid].append(msg)
 
-        ready_count += 1
+        # Tier sum & deliverable count proxies
+        t_json = getattr(it, "tuple_json", None) or {}
+        if isinstance(t_json, dict) and t_json:
+            tier_sums_list.append(
+                round(sum(dim_tier_lookup.get((str(k), str(v)), 2.0) for k, v in t_json.items()), 2)
+            )
+        deliverable_counts_list.append(len(common.get("deliverables") or []))
 
-        # Effort total
+        # Effort total (INFORMATIONAL ONLY)
         try:
             tot_hrs = round(
                 sum(float(t.get("estimated_hours") or 0) for t in tasks if isinstance(t, dict)),
@@ -588,30 +793,59 @@ def validate_batch_content(
             tot_hrs = 0.0
         effort_hours_list.append((sid, tot_hrs))
 
-        # Grounding & fabrication checks
+        # Grounding & fabrication checks (personal narrative only)
         personal_txt = _item_personal_text(content)
+        personal_wc_list.append((sid, len(personal_txt.split())))
         low_p = personal_txt.lower()
         for bad_phr in _FORBIDDEN_PHRASES:
             if bad_phr in low_p:
-                grounding_issues.append(f"{sid}: forbidden phrase '{bad_phr}'")
+                msg = f"{sid}: forbidden phrase '{bad_phr}'"
+                grounding_issues.append(msg)
+                grounding_bad_sids.add(sid)
+                item_reason_map[sid].append(msg)
         for fab in scan_for_fabricated_references(
             personal_txt,
             allowed_urls=allowed_urls,
             allowed_dois=allowed_dois,
             allowed_corpus_blob=allowed_corpus_blob,
         ):
-            grounding_issues.append(f"{sid}: {fab}")
+            msg = f"{sid}: {fab}"
+            grounding_issues.append(msg)
+            grounding_bad_sids.add(sid)
+            item_reason_map[sid].append(msg)
         for other_id in all_student_ids:
             if other_id and other_id != sid and other_id.lower() in low_p:
-                grounding_issues.append(f"{sid}: leaked another student identifier '{other_id}'")
+                msg = f"{sid}: leaked another student identifier '{other_id}'"
+                grounding_issues.append(msg)
+                grounding_bad_sids.add(sid)
+                item_reason_map[sid].append(msg)
 
-        # Tuple fidelity normalized check
+        # 1) Code-generated Structured Parameter Block check (`Your personalised parameters`)
         tuple_dict = getattr(it, "tuple_json", None) or {}
-        norm_c = _norm_text(personal_txt)
+        p_block = personal.get("personalised_parameters") or []
+        block_map = {
+            str(entry.get("dimension") or ""): str(entry.get("value") or "")
+            for entry in p_block
+            if isinstance(entry, dict)
+        }
+        block_ok = bool(tuple_dict) and all(
+            str(k) in block_map and _norm_text(block_map[str(k)]) == _norm_text(str(v))
+            for k, v in tuple_dict.items()
+        )
+        if block_ok:
+            param_block_passed_ids.add(sid)
+        else:
+            param_block_missing.append(sid)
+            item_reason_map[sid].append("Structured 'Your personalised parameters' block missing or mismatched")
+
+        # 2) Narrative Tuple Fidelity (EXCLUDES structured block & checklist — scans ONLY scenario + tasks!)
+        narr_txt = _narrative_fidelity_text(content)
+        norm_narr = _norm_text(narr_txt)
+        low_narr = narr_txt.lower()
         missing_vals = [
             str(v)
             for v in tuple_dict.values()
-            if str(v).strip() and not _value_matches_normalized(str(v), norm_c, low_p)
+            if str(v).strip() and not _value_matches_normalized(str(v), norm_narr, low_narr)
         ]
         if not missing_vals:
             fidelity_passed_ids.add(sid)
@@ -620,11 +854,11 @@ def validate_batch_content(
                 {
                     "student_identifier": sid,
                     "missing_values": missing_vals,
-                    "text": personal_txt,
+                    "text": narr_txt,
                 }
             )
 
-    # Judge paraphrase fallback only when needed
+    # Judge paraphrase fallback only when needed (still strictly narrative text only!)
     judge_verdicts: Dict[str, bool] = {}
     if run_llm_judge and norm_fidelity_fail_candidates:
         judge_verdicts = _llm_judge_tuple_fidelity(norm_fidelity_fail_candidates, llm_call_fn=llm_judge_fn)
@@ -638,59 +872,128 @@ def validate_batch_content(
         for c in norm_fidelity_fail_candidates
         if c["student_identifier"] not in fidelity_passed_ids
     ]
+    for ff in fidelity_failed:
+        item_reason_map[ff["student_identifier"]].append(
+            f"Narrative omitted assigned parameter(s): {ff['missing_values']}"
+        )
 
-    # Uniqueness of content
+    # Uniqueness on personal parts ONLY
     uniq_res = compute_content_uniqueness([it for it in sorted_items if getattr(it, "content_json", None)])
 
-    # Workload equivalence
-    if effort_hours_list:
-        hrs_vals = [h for _, h in effort_hours_list]
-        median_hrs = round(float(statistics.median(hrs_vals)), 2)
-        tolerance_hrs = round(max(1.5, 0.35 * median_hrs), 2)
-        worst_dev = 0.0
-        worst_student = ""
-        effort_outliers: List[str] = []
-        for sid, h in effort_hours_list:
-            dev = round(abs(h - median_hrs), 2)
-            if dev >= worst_dev:
-                worst_dev = dev
-                worst_student = sid
-            if dev > tolerance_hrs or h <= 0:
-                effort_outliers.append(f"{sid} ({h}h vs median {median_hrs}h)")
-        max_practical = _parse_duration_max_practical_hours(str(getattr(batch, "duration", "1 week")))
-        feasibility_ok = (0.5 <= median_hrs <= (max_practical or 16.0))
+    # Real Workload Equivalence (Sub-question structure + Word count ±30% of median + tier_sum + deliverables)
+    wc_outliers: List[str] = []
+    wc_bad_sids: set[str] = set()
+    struct_mismatches: List[str] = []
+    struct_bad_sids: set[str] = set()
+
+    if subq_shapes_by_sid:
+        shape_counts: Dict[Tuple[int, ...], int] = defaultdict(int)
+        for shp in subq_shapes_by_sid.values():
+            shape_counts[shp] += 1
+        modal_shape = max(shape_counts.items(), key=lambda kv: kv[1])[0]
+        for sid, shp in subq_shapes_by_sid.items():
+            if shp != modal_shape:
+                struct_bad_sids.add(sid)
+                msg = f"{sid} sub_questions={list(shp)} != batch mode {list(modal_shape)}"
+                struct_mismatches.append(msg)
+                item_reason_map[sid].append(f"Structure mismatch ({list(shp)} vs {list(modal_shape)})")
     else:
-        median_hrs, tolerance_hrs, worst_dev, worst_student = 0.0, 1.5, 0.0, ""
-        effort_outliers = ["No ready items to measure effort"]
+        modal_shape = ()
+
+    if personal_wc_list:
+        wcs_sorted = sorted(w for _, w in personal_wc_list)
+        wc_min = int(wcs_sorted[0])
+        wc_med = round(float(statistics.median(wcs_sorted)), 1)
+        wc_p95 = int(_percentile([float(x) for x in wcs_sorted], 0.95))
+        wc_max = int(wcs_sorted[-1])
+        wc_low = round(0.70 * wc_med, 1)
+        wc_high = round(1.30 * wc_med, 1)
+        for sid, wc in personal_wc_list:
+            if wc_med > 0 and (wc < wc_low or wc > wc_high):
+                wc_bad_sids.add(sid)
+                msg = f"{sid} ({wc} words vs [{wc_low}, {wc_high}], median {wc_med})"
+                wc_outliers.append(msg)
+                item_reason_map[sid].append(f"Word count outlier: {wc}w (median {wc_med}w ±30%)")
+    else:
+        wc_min, wc_med, wc_p95, wc_max, wc_low, wc_high = 0, 0.0, 0, 0, 0.0, 0.0
+
+    # Tier sum distribution
+    tier_sorted = sorted(tier_sums_list) if tier_sums_list else [0.0]
+    tier_dist = {
+        "min": round(tier_sorted[0], 2),
+        "median": round(float(statistics.median(tier_sorted)), 2),
+        "p95": _percentile(tier_sorted, 0.95),
+        "max": round(tier_sorted[-1], 2),
+    }
+
+    # Informational LLM hour estimates
+    if effort_hours_list:
+        hrs_sorted = sorted(h for _, h in effort_hours_list)
+        hrs_min = round(hrs_sorted[0], 2)
+        median_hrs = round(float(statistics.median(hrs_sorted)), 2)
+        hrs_p95 = _percentile(hrs_sorted, 0.95)
+        hrs_max = round(hrs_sorted[-1], 2)
+        tolerance_hrs = round(max(1.5, 0.35 * median_hrs), 2)
+        worst_dev = round(max(abs(h - median_hrs) for _, h in effort_hours_list), 2)
+        max_practical = _parse_duration_max_practical_hours(str(getattr(batch, "duration", "1 week")))
+        feasibility_ok = 0.5 <= median_hrs <= (max_practical or 16.0)
+    else:
+        hrs_min, median_hrs, hrs_p95, hrs_max, tolerance_hrs, worst_dev = 0.0, 0.0, 0.0, 0.0, 1.5, 0.0
         feasibility_ok = True
         max_practical = 16.0
+    hours_dist = {"min": hrs_min, "median": median_hrs, "p95": hrs_p95, "max": hrs_max}
 
     incoherent_issues = incoherent_map or {}
+    for isid, ireason in incoherent_issues.items():
+        item_reason_map[isid].append(f"Incoherent tuple: {ireason}")
+
+    # Canonical Per-Item Status Classification (`ready` / `needs_attention` / `failed`)
+    item_outcomes: Dict[str, Tuple[str, Optional[str]]] = {}
+    ready_count = 0
+    needs_attention_count = 0
+    failed_count = 0
+    for it in sorted_items:
+        sid = str(getattr(it, "student_identifier", ""))
+        if sid in failed_no_content_sids:
+            failed_count += 1
+            item_outcomes[sid] = ("failed", "; ".join(item_reason_map.get(sid) or ["Generation failed"])[:450])
+        elif item_reason_map.get(sid):
+            needs_attention_count += 1
+            item_outcomes[sid] = ("needs_attention", "; ".join(item_reason_map[sid])[:450])
+        else:
+            ready_count += 1
+            item_outcomes[sid] = ("ready", None)
+
+    usable_count = len(usable_sids)
+    workload_ok = bool(personal_wc_list) and not struct_mismatches and not wc_outliers and usable_count == n_students
 
     checks: List[Dict[str, Any]] = [
         {
             "name": "schema_and_design_parity",
             "severity": "hard",
-            "status": "pass" if (ready_count == n_students and failed_count == 0 and not schema_issues) else "fail",
+            "status": "pass" if (usable_count == n_students and failed_count == 0 and not schema_issues) else "fail",
             "message": (
-                f"All {ready_count}/{n_students} assignments complete with exact design marks/rubric parity."
-                if (ready_count == n_students and failed_count == 0 and not schema_issues)
-                else f"{ready_count}/{n_students} ready, {failed_count} failed; schema/parity issues: {len(schema_issues)} ({'; '.join(schema_issues[:3])})"
+                f"All {usable_count}/{n_students} assignments have complete schema & exact design marks/rubric parity."
+                if (usable_count == n_students and failed_count == 0 and not schema_issues)
+                else f"{usable_count}/{n_students} usable, {failed_count} failed; schema/parity issues: {len(schema_issues)} ({'; '.join(schema_issues[:3])})"
             ),
-            "numbers": {"ready": ready_count, "failed": failed_count, "total": n_students, "issues": len(schema_issues)},
+            "numbers": {"usable": usable_count, "ready": ready_count, "needs_attention": needs_attention_count, "failed": failed_count, "total": n_students, "issues": len(schema_issues)},
         },
         {
             "name": "tuple_fidelity",
             "severity": "hard",
-            "status": "pass" if (len(fidelity_passed_ids) == n_students and not fidelity_failed) else "fail",
+            "status": "pass" if (len(param_block_passed_ids) == n_students and len(fidelity_passed_ids) == n_students and not fidelity_failed) else "fail",
             "message": (
-                f"Tuple fidelity passed for {len(fidelity_passed_ids)}/{n_students} students."
-                if (len(fidelity_passed_ids) == n_students and not fidelity_failed)
-                else f"Tuple fidelity passed {len(fidelity_passed_ids)}/{n_students}; failed: {[f['student_identifier'] for f in fidelity_failed[:4]]}"
+                f"Parameter block {len(param_block_passed_ids)}/{n_students}; Narrative fidelity passed {len(fidelity_passed_ids)}/{n_students}."
+                if (len(param_block_passed_ids) == n_students and len(fidelity_passed_ids) == n_students and not fidelity_failed)
+                else f"Parameter block {len(param_block_passed_ids)}/{n_students}; Narrative fidelity {len(fidelity_passed_ids)}/{n_students} — failed: {[f['student_identifier'] for f in fidelity_failed[:4]]}"
             ),
             "numbers": {
+                "parameter_block_count": len(param_block_passed_ids),
+                "narrative_passed_count": len(fidelity_passed_ids),
                 "passed_count": len(fidelity_passed_ids),
                 "total_students": n_students,
+                "param_block_missing": param_block_missing[:10],
                 "failed_items": fidelity_failed[:10],
             },
         },
@@ -710,27 +1013,32 @@ def validate_batch_content(
             "severity": "hard",
             "status": "pass" if uniq_res["violations_count"] == 0 else "fail",
             "message": (
-                f"Max pairwise 3-shingle Jaccard={uniq_res['max_pairwise_similarity']} <= {uniq_res['threshold']} (pair={uniq_res['max_pair']})."
+                f"Personal text Jaccard: med={uniq_res['similarity_median']}, p95={uniq_res['similarity_p95']}, max={uniq_res['max_pairwise_similarity']} <= {uniq_res['threshold']} (pair={uniq_res['max_pair']})."
                 if uniq_res["violations_count"] == 0
-                else f"Near-duplicate content detected: {uniq_res['violations_count']} pair(s) > {uniq_res['threshold']} (max={uniq_res['max_pairwise_similarity']}, pair={uniq_res['max_pair']})."
+                else f"Near-duplicate personal content: {uniq_res['violations_count']} pair(s) > {uniq_res['threshold']} (max={uniq_res['max_pairwise_similarity']}, pair={uniq_res['max_pair']})."
             ),
             "numbers": uniq_res,
         },
         {
             "name": "workload_equivalence",
             "severity": "hard",
-            "status": "pass" if (bool(effort_hours_list) and not effort_outliers and worst_dev <= tolerance_hrs) else "fail",
+            "status": "pass" if workload_ok else "fail",
             "message": (
-                f"Effort median={median_hrs}h, tolerance=±{tolerance_hrs}h, worst deviation={worst_dev}h ({worst_student})."
-                if (bool(effort_hours_list) and not effort_outliers and worst_dev <= tolerance_hrs)
-                else f"Workload outlier(s): {effort_outliers[:4]} (median={median_hrs}h, tolerance=±{tolerance_hrs}h, worst={worst_dev}h)."
+                f"Structure identical (sub-questions={list(modal_shape)}, deliverables={deliverable_counts_list[0] if deliverable_counts_list else 0}); words min/med/p95/max={wc_min}/{wc_med}/{wc_p95}/{wc_max} within ±30% [{wc_low}, {wc_high}]; info hours={hrs_min}/{median_hrs}/{hrs_p95}/{hrs_max}h."
+                if workload_ok
+                else f"Workload/structure outlier(s): struct={struct_mismatches[:3]} words={wc_outliers[:3]} (median={wc_med}w ±30%=[{wc_low}, {wc_high}])."
             ),
             "numbers": {
-                "median_hours": median_hrs,
-                "tolerance_hours": tolerance_hrs,
-                "worst_deviation_hours": worst_dev,
-                "worst_student": worst_student,
-                "outliers_count": len(effort_outliers),
+                "modal_subq_shape": list(modal_shape),
+                "struct_mismatches_count": len(struct_mismatches),
+                "struct_mismatches": struct_mismatches[:10],
+                "word_counts": {"min": wc_min, "median": wc_med, "p95": wc_p95, "max": wc_max, "low": wc_low, "high": wc_high},
+                "word_outliers_count": len(wc_outliers),
+                "word_outliers": wc_outliers[:10],
+                "deliverables_count": deliverable_counts_list[0] if deliverable_counts_list else 0,
+                "tier_sum": tier_dist,
+                "hours_informational": hours_dist,
+                "outliers_count": len(struct_mismatches) + len(wc_outliers),
             },
         },
         {
@@ -738,11 +1046,11 @@ def validate_batch_content(
             "severity": "warn",
             "status": "pass" if feasibility_ok else "warn",
             "message": (
-                f"Median effort {median_hrs}h is feasible within stated duration budget (~{max_practical}h)."
+                f"Informational hour estimate min/med/p95/max={hrs_min}/{median_hrs}/{hrs_p95}/{hrs_max}h (budget ~{max_practical}h)."
                 if feasibility_ok
-                else f"Median effort {median_hrs}h may exceed practical student budget (~{max_practical}h) for duration '{getattr(batch, 'duration', '')}'."
+                else f"Informational median effort {median_hrs}h may exceed practical budget (~{max_practical}h) for '{getattr(batch, 'duration', '')}'."
             ),
-            "numbers": {"median_hours": median_hrs, "max_practical_hours": max_practical},
+            "numbers": {**hours_dist, "max_practical_hours": max_practical},
         },
         {
             "name": "grounding_and_no_fabrication",
@@ -760,21 +1068,40 @@ def validate_batch_content(
     hard_checks = [c for c in checks if c["severity"] == "hard"]
     passed_hard = sum(1 for c in hard_checks if c["status"] == "pass")
     failed_hard = sum(1 for c in hard_checks if c["status"] != "pass")
-    overall_ready = (ready_count == n_students and failed_count == 0 and failed_hard == 0)
+    overall_ready = (
+        ready_count == n_students
+        and needs_attention_count == 0
+        and failed_count == 0
+        and failed_hard == 0
+    )
 
     return {
         "overall_ready": overall_ready,
-        "status_label": "Assignments ready" if overall_ready else f"{ready_count}/{n_students} ready, {failed_count} failed",
+        "status_label": (
+            "Assignments ready"
+            if overall_ready
+            else f"{ready_count}/{n_students} ready, {needs_attention_count} needs_attention, {failed_count} failed"
+        ),
+        "item_outcomes": item_outcomes,
         "summary": {
             "total_students": n_students,
             "ready": ready_count,
+            "needs_attention": needs_attention_count,
             "failed": failed_count,
             "passed_hard": passed_hard,
             "failed_hard": failed_hard,
+            "parameter_block_passed": len(param_block_passed_ids),
             "fidelity_passed": len(fidelity_passed_ids),
+            "similarity_median": uniq_res["similarity_median"],
+            "similarity_p95": uniq_res["similarity_p95"],
             "max_pairwise_similarity": uniq_res["max_pairwise_similarity"],
             "max_pair": uniq_res["max_pair"],
             "similarity_threshold": uniq_res["threshold"],
+            "top5_pairs": uniq_res["top5_pairs"],
+            "word_count_median": wc_med,
+            "word_count_range": [wc_low, wc_high],
+            "tier_sum": tier_dist,
+            "hours_distribution": hours_dist,
             "effort_median_hours": median_hrs,
             "effort_tolerance_hours": tolerance_hrs,
             "effort_worst_deviation": worst_dev,

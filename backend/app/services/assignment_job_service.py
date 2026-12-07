@@ -288,7 +288,12 @@ def execute_assignment_job_sync(
                 batch_status="writing_assignments",
             )
             if mode == "regenerate_failed":
-                regenerate_failed_batch_items(db, batch, llm_call_fn=llm_call_fn)
+                regenerate_failed_batch_items(
+                    db,
+                    batch,
+                    llm_call_fn=llm_call_fn,
+                    progress_cb=_content_progress_cb,
+                )
             else:
                 run_batch_content_generation(
                     db,
@@ -354,7 +359,8 @@ def execute_assignment_job_sync(
                     batch_row.status = "design_failed"
                 elif mode in ("content", "regenerate_failed") or batch_row.status == "writing_assignments":
                     ready_cnt = int((batch_row.content_progress or {}).get("ready") or 0)
-                    batch_row.status = "assignments_partial" if ready_cnt > 0 else "content_failed"
+                    att_cnt = int((batch_row.content_progress or {}).get("needs_attention") or 0)
+                    batch_row.status = "assignments_partial" if (ready_cnt > 0 or att_cnt > 0) else "content_failed"
                 else:
                     batch_row.status = "allocation_failed"
                 batch_row.error = err_msg
@@ -545,7 +551,8 @@ def _mark_job_stalled(db: Session, batch: AssignmentBatch, job: AssignmentJobInf
             batch.status = "allocation_failed"
         else:
             ready_cnt = int((batch.content_progress or {}).get("ready") or 0)
-            batch.status = "assignments_partial" if ready_cnt > 0 else "content_failed"
+            att_cnt = int((batch.content_progress or {}).get("needs_attention") or 0)
+            batch.status = "assignments_partial" if (ready_cnt > 0 or att_cnt > 0) else "content_failed"
             stall_msg = "Content generation paused/stalled on restart. Finished students are preserved — click Regenerate failed to resume."
         batch.error = stall_msg
         db.commit()
@@ -571,7 +578,8 @@ def _mark_batch_stalled_without_snapshot(db: Session, batch: AssignmentBatch) ->
         batch.status = "allocation_failed"
     else:
         ready_cnt = int((batch.content_progress or {}).get("ready") or 0)
-        batch.status = "assignments_partial" if ready_cnt > 0 else "content_failed"
+        att_cnt = int((batch.content_progress or {}).get("needs_attention") or 0)
+        batch.status = "assignments_partial" if (ready_cnt > 0 or att_cnt > 0) else "content_failed"
         stall_msg = "Content generation paused/stalled without active worker. Click Regenerate failed to resume remaining items."
     batch.error = stall_msg
     db.commit()

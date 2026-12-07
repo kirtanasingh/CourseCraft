@@ -45,11 +45,16 @@ from app.services.assignment_content_service import (
 )
 from app.services.assignment_content_validator import (
     CONTENT_JACCARD_THRESHOLD,
+    _norm_text,
+    _value_matches_normalized,
     compute_content_uniqueness,
     scan_for_fabricated_references,
     validate_batch_content,
 )
-from app.services.assignment_design_service import persist_validated_design_to_batch
+from app.services.assignment_design_service import (
+    canonicalize_dimension_phrase,
+    persist_validated_design_to_batch,
+)
 from app.services.assignment_job_service import get_assignment_job_status
 
 client = TestClient(app)
@@ -402,11 +407,14 @@ def test_phase3_batch_parse_repair_single_student_fallback_and_marks_override():
         all_items = db.query(AssignmentItem).filter(AssignmentItem.batch_id == batch.id).all()
         assert len(all_items) == 5
         for it in all_items:
-            assert it.status == "content_ready"
+            assert it.status == "ready"
             c = it.content_json
             assert c["common"]["total_marks"] == 15
             assert [t["marks"] for t in c["personal"]["tasks"]] == [5, 5, 5]
             assert len(c["common"]["rubric"]) == 3
+            assert c["personal"].get("personalised_parameters_title") == "Your personalised parameters"
+            assert isinstance(c["personal"].get("personalised_parameters"), list)
+            assert len(c["personal"]["personalised_parameters"]) >= 1
     finally:
         db.close()
 
@@ -463,7 +471,7 @@ def test_phase3_scan_fabricated_references_and_tamper_bites():
             verified_references=batch.design_json["references"],
             run_llm_judge=False,
         )
-        assert rep_ok["overall_ready"] is True
+        assert rep_ok["overall_ready"] is True, json.dumps(rep_ok, indent=2)
 
         # BITE 1: Swap item 0 and item 1 contents (assigned tuples mismatch -> tuple_fidelity FAIL!)
         orig_0 = json.loads(json.dumps(items[0].content_json))
@@ -502,19 +510,37 @@ def test_phase3_scan_fabricated_references_and_tamper_bites():
         # Restore item 3
         items[3].content_json = orig_3
 
-        # BITE 3: Effort outlier on item 4's task estimated_hours -> workload_equivalence FAIL!
-        items[4].content_json["personal"]["tasks"][0]["estimated_hours"] = 20.0
-        rep_eff = validate_batch_content(
+        # BITE 3a: Doubled personal word count (> +30% of median) -> workload_equivalence FAIL!
+        orig_scenario_4 = items[4].content_json["personal"]["scenario"]
+        items[4].content_json["personal"]["scenario"] = orig_scenario_4 + " " + " ".join(f"extra_scope_token_{k}" for k in range(260))
+        rep_wc = validate_batch_content(
             batch=batch,
             items=items,
             grounding_topics=["Tokenization", "POS Tagging"],
             verified_references=batch.design_json["references"],
             run_llm_judge=False,
         )
-        chk_wl = next(c for c in rep_eff["checks"] if c["name"] == "workload_equivalence")
-        assert chk_wl["status"] == "fail"
-        assert rep_eff["overall_ready"] is False
-        items[4].content_json["personal"]["tasks"][0]["estimated_hours"] = 1.6
+        chk_wc = next(c for c in rep_wc["checks"] if c["name"] == "workload_equivalence")
+        assert chk_wc["status"] == "fail"
+        assert chk_wc["numbers"]["word_outliers_count"] >= 1
+        assert rep_wc["overall_ready"] is False
+        items[4].content_json["personal"]["scenario"] = orig_scenario_4
+
+        # BITE 3b: Mismatched sub-question count on item 4's task 0 -> workload_equivalence FAIL!
+        orig_subq_4 = list(items[4].content_json["personal"]["tasks"][0]["sub_questions"])
+        items[4].content_json["personal"]["tasks"][0]["sub_questions"] = orig_subq_4[:1]
+        rep_subq = validate_batch_content(
+            batch=batch,
+            items=items,
+            grounding_topics=["Tokenization", "POS Tagging"],
+            verified_references=batch.design_json["references"],
+            run_llm_judge=False,
+        )
+        chk_subq = next(c for c in rep_subq["checks"] if c["name"] == "workload_equivalence")
+        assert chk_subq["status"] == "fail"
+        assert chk_subq["numbers"]["struct_mismatches_count"] >= 1
+        assert rep_subq["overall_ready"] is False
+        items[4].content_json["personal"]["tasks"][0]["sub_questions"] = orig_subq_4
 
         # BITE 4: Marks tamper in common/task -> schema_and_design_parity FAIL!
         items[5].content_json["personal"]["tasks"][0]["marks"] = 99
@@ -590,6 +616,10 @@ def test_phase3_tuple_fidelity_quoted_evidence_judge():
         paraphrase_anchor = "hospital emergency admission triage note stream"
         items[0].tuple_json[first_dim_key] = "Clinical emergency intake summaries with custom codes"
         items[0].content_json["personal"]["assigned_tuple"] = dict(items[0].tuple_json)
+        for p_entry in items[0].content_json["personal"].get("personalised_parameters") or []:
+            if isinstance(p_entry, dict) and p_entry.get("dimension") == first_dim_key:
+                p_entry["value"] = "Clinical emergency intake summaries with custom codes"
+                p_entry["raw_value"] = "Clinical emergency intake summaries with custom codes"
         items[0].content_json["personal"]["scenario"] = (
             f"Design a custom processor operating over a {paraphrase_anchor} satisfying all other parameters: "
             + ", ".join(f"{k}: {v}" for k, v in list(items[0].tuple_json.items())[1:])
@@ -747,11 +777,11 @@ def test_phase3_partial_failure_and_regenerate_failed_recovery():
         assert batch.content_progress["ready"] == 15
         assert batch.content_progress["failed"] == 5
         assert batch.content_validation_report["overall_ready"] is False
-        assert batch.content_validation_report["status_label"] == "15/20 ready, 5 failed"
+        assert batch.content_validation_report["status_label"] == "15/20 ready, 0 needs_attention, 5 failed"
 
         ready_before = {
             str(it.id): it.content_hash
-            for it in db.query(AssignmentItem).filter(AssignmentItem.batch_id == batch.id, AssignmentItem.status == "content_ready").all()
+            for it in db.query(AssignmentItem).filter(AssignmentItem.batch_id == batch.id, AssignmentItem.status == "ready").all()
         }
         assert len(ready_before) == 15
 
@@ -982,5 +1012,110 @@ def test_phase3_rbac_and_scale_n1000_benchmark():
         )
         assert uniq["violations_count"] == 0
         assert t_uniq < 2.0
+    finally:
+        db.close()
+
+
+def test_phase3b_canonical_phrases_strict_matchers_negative_twins_and_repair_exhaustion():
+    """Phase 3b strict matcher positive+negative twins, structured-block exclusion, and repair exhaustion."""
+    # 1. Canonical phrase generation
+    assert canonicalize_dimension_phrase("< 25,000 rows") == "under 25,000 rows"
+    assert canonicalize_dimension_phrase("<=5k rows") == "at most 5,000 rows"
+    assert canonicalize_dimension_phrase("> 20k tokens") == "over 20,000 tokens"
+    assert canonicalize_dimension_phrase("No DL libraries (e.g., TensorFlow, PyTorch)") == "No DL libraries"
+
+    def _m(val: str, text: str) -> bool:
+        return _value_matches_normalized(val, _norm_text(text), text.lower())
+
+    # 2. Numeric & bound negative twins (wrong magnitudes MUST FAIL!)
+    assert _m("under 25,000 rows", "Filter the dataset to under 25,000 rows before splitting.") is True
+    assert _m("under 25,000 rows", "Filter the dataset to < 25k rows before splitting.") is True
+    assert _m("under 25,000 rows", "Train on 100,000 rows with strict cross-validation.") is False
+    assert _m("under 25,000 rows", "Process over 25,000 rows cleanly.") is False
+    assert _m("over 20,000 rows", "Collect over 20,000 rows from the log archive.") is True
+    assert _m("over 20,000 rows", "Sample at most 1,000 rows for quick testing.") is False
+
+    # 3. Short acronym strictness: SVM vs SVD MUST NOT falsely cross-match!
+    assert _m("SVM classifier", "Compare an SVM classifier against baseline logistic weights.") is True
+    assert _m("SVM classifier", "Compute truncated SVD classifier decomposition over the matrix.") is False
+
+    # 4. Topic + Domain specificity: wrong domain with right topic MUST FAIL!
+    assert _m("Biomedical Text Mining with Semantic Analysis", "Design a biomedical text mining workflow with semantic analysis.") is True
+    assert _m("Biomedical Text Mining", "Design a legal document summarisation pipeline with semantic analysis.") is False
+
+    # 5. Unicode dashes & stem variants PASS, but wrong neighbor twins FAIL!
+    assert _m("K-fold validation", "Evaluate using K–fold validation across 5 folds.") is True
+    assert _m("NLP tagging", "Build a Natural Language Processing tagging stage.") is True
+    assert _m("Natural Language Processing tagging", "Build an unlabelled clustering pipeline without tagging.") is False
+    assert _m("computational modelling", "Evaluate computational modeling stability under noise.") is True
+    assert _m("computational modelling", "Evaluate statistical plotting without simulation.") is False
+
+    # 6. Structured block exclusion & cross-student value leak check + repair exhaustion -> needs_attention
+    db = SessionLocal()
+    try:
+        owner = _create_user(db, email=f"p3b_neg_{uuid.uuid4().hex[:6]}@vit.edu", full_name="Prof P3b", roles=["faculty"])
+        _, batch = _seed_course_and_allocated_batch(db, owner, divisions=[("A", 4)], code="P3BNEG1T")
+        items = (
+            db.query(AssignmentItem)
+            .filter(AssignmentItem.batch_id == batch.id)
+            .order_by(AssignmentItem.global_index.asc())
+            .all()
+        )
+        repair_attempts: dict[str, int] = {}
+
+        def stubborn_llm(*, model, messages, **kwargs):
+            prompt = messages[-1]["content"]
+            items_in = _extract_chunk_items_from_prompt(prompt)
+            slots = []
+            for idx, x in enumerate(items_in):
+                sid = x["student_identifier"]
+                if sid == items[0].student_identifier:
+                    repair_attempts[sid] = repair_attempts.get(sid, 0) + 1
+                    # Drop item 0's first dimension value cleanly from scenario & tasks (never repaired!)
+                    dropped_tuple = dict(list(x["assigned_tuple"].items())[1:])
+                    slot = _make_distinct_slot_for_item(sid, dropped_tuple, variant_seed=300 + repair_attempts[sid])
+                else:
+                    # Item 1 has item 0's missing value in item 1's own text if needed; item 0 still fails!
+                    slot = _make_distinct_slot_for_item(sid, x["assigned_tuple"], variant_seed=400 + idx)
+                slots.append(slot)
+            return _fake_llm_resp({"items": slots})
+
+        run_batch_content_generation(db, batch, batch_size=4, llm_call_fn=stubborn_llm, run_coherence_check=False)
+        db.refresh(batch)
+        db.refresh(items[0])
+        assert items[0].status == "needs_attention"
+        # Personalised parameters block WAS code-generated even though narrative fidelity failed -> proves block exclusion!
+        assert items[0].content_json["personal"].get("personalised_parameters_title") == "Your personalised parameters"
+        assert isinstance(items[0].content_json["personal"].get("personalised_parameters"), list)
+        assert len(items[0].content_json["personal"]["personalised_parameters"]) >= 1
+        # Batch MUST NOT be marked ready while any item needs_attention!
+        assert batch.status == "assignments_partial"
+        assert batch.content_progress["needs_attention"] == 1
+        assert batch.content_progress["ready"] == 3
+        assert batch.content_validation_report["overall_ready"] is False
+        # Repair retried initial + single-student repairs (+ bounded remediation pass) and still refused to falsely pass!
+        assert 3 <= repair_attempts[items[0].student_identifier] <= 6
+        assert (batch.content_progress.get("retry_breakdown") or {}).get("fidelity_repair", 0) >= 2
+        assert (batch.content_progress.get("retry_breakdown") or {}).get("remediation", 0) >= 1
+
+        # Now confirm POST /regenerate-failed picks up `needs_attention` items too!
+        fix_sids: list[str] = []
+
+        def rescuing_llm(*, model, messages, **kwargs):
+            items_in = _extract_chunk_items_from_prompt(messages[-1]["content"])
+            for x in items_in:
+                fix_sids.append(x["student_identifier"])
+            return _fake_llm_resp(
+                {"items": [_make_distinct_slot_for_item(x["student_identifier"], x["assigned_tuple"], variant_seed=900 + i) for i, x in enumerate(items_in)]}
+            )
+
+        with patch("app.services.assignment_content_service.request_groq_completion", side_effect=rescuing_llm):
+            hdr = _auth_header(owner)
+            resp = client.post(f"/api/assignments/batches/{batch.id}/regenerate-failed", headers=hdr, json={"sync": True})
+        assert resp.status_code == 200, resp.text
+        assert fix_sids == [items[0].student_identifier]
+        assert resp.json()["batch_status"] == "assignments_ready"
+        assert resp.json()["counters"]["ready"] == 4
+        assert resp.json()["counters"]["needs_attention"] == 0
     finally:
         db.close()

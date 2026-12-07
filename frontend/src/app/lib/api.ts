@@ -2490,7 +2490,7 @@ export type AssignmentBatchDetail = AssignmentBatchListItem & {
   design_json?: AssignmentDesignJson | null;
   validation_report?: AssignmentValidationReport | null;
   content_validation_report?: AssignmentValidationReport | null;
-  content_progress?: Record<string, number> | null;
+  content_progress?: Record<string, unknown> | null;
   error?: string | null;
 };
 
@@ -2512,7 +2512,7 @@ export type AssignmentJobStatus = {
   progress: number;
   current_message: string;
   batch_status: string;
-  counters?: Record<string, number> | null;
+  counters?: Record<string, unknown> | null;
   error?: string | null;
 };
 
@@ -2554,7 +2554,7 @@ export type PersonalisationBankResponse = {
   extensions_applied: string[];
   validation_report?: AssignmentValidationReport | null;
   content_validation_report?: AssignmentValidationReport | null;
-  content_progress?: Record<string, number> | null;
+  content_progress?: Record<string, unknown> | null;
   rows: BankRowRecord[];
 };
 
@@ -2621,6 +2621,8 @@ export type StudentAssignmentCommonPart = {
 export type StudentAssignmentPersonalPart = {
   student_identifier: string;
   assigned_tuple: Record<string, string>;
+  personalised_parameters_title?: string;
+  personalised_parameters?: Array<{ dimension: string; value: string; raw_value?: string }>;
   scenario: string;
   tasks: StudentAssignmentTask[];
   individual_requirements: string[];

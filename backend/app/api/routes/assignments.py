@@ -93,9 +93,10 @@ def _status_display_label(status: str, batch: Optional[AssignmentBatch] = None) 
     if status == "assignments_partial":
         cnt = (batch.content_progress or {}) if batch else {}
         ready_n = cnt.get("ready", 0)
+        att_n = cnt.get("needs_attention", 0)
         failed_n = cnt.get("failed", 0)
         tot_n = cnt.get("total", getattr(batch, "total_students", 0))
-        return f"{ready_n}/{tot_n} ready, {failed_n} failed"
+        return f"{ready_n}/{tot_n} ready, {att_n} needs_attention, {failed_n} failed"
     if status == "content_failed":
         return "Content generation failed"
     if status == "writing_assignments":

@@ -447,7 +447,7 @@ def build_syllabus_dimensions(grounding: CourseGroundingPayload) -> List[Dict[st
         )
 
     anchor_values = [
-        {"value": topic, "difficulty": "medium", "tier": 2.0}
+        {"value": topic, "verbatim_phrase": topic, "difficulty": "medium", "tier": 2.0}
         for topic in anchor_candidates
     ]
     dims: List[Dict[str, Any]] = [
@@ -469,7 +469,7 @@ def build_syllabus_dimensions(grounding: CourseGroundingPayload) -> List[Dict[st
                 "name": "Topic Cross-Link Pair",
                 "kind": "syllabus",
                 "values": [
-                    {"value": p, "difficulty": "medium", "tier": 2.0}
+                    {"value": p, "verbatim_phrase": p, "difficulty": "medium", "tier": 2.0}
                     for p in pairs
                 ],
             }

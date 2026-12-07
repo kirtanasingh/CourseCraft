@@ -17,7 +17,9 @@ import json
 import logging
 import os
 import re
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
@@ -36,6 +38,7 @@ from app.services.assignment_content_validator import (
     _FORBIDDEN_PHRASES,
     _DOI_RE,
     _item_personal_text,
+    _narrative_fidelity_text,
     _norm_text,
     _value_matches_normalized,
     compute_content_uniqueness,
@@ -53,7 +56,7 @@ from app.services.assignment_grounding_service import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONTENT_BATCH_SIZE = 5
+DEFAULT_CONTENT_BATCH_SIZE = 4
 DEFAULT_MAX_CONCURRENCY = 3
 MAX_COHERENCE_REGEN_TRIES = 5
 
@@ -71,6 +74,7 @@ def compute_content_cache_key(
     ]
     payload = json.dumps(
         {
+            "schema_ver": "p3b_v2",
             "design_version": int(design_version or 1),
             "title": str((design_snapshot or {}).get("title") or ""),
             "req_sig": req_sig,
@@ -80,6 +84,28 @@ def compute_content_cache_key(
         ensure_ascii=False,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def _build_structured_parameters_block(
+    tuple_json: Dict[str, Any],
+    design: Dict[str, Any],
+) -> List[Dict[str, str]]:
+    """Build deterministic 'Your personalised parameters' block in code (Phase 4 print-ready)."""
+    canon_lookup: Dict[Tuple[str, str], str] = {}
+    for d in design.get("dimensions") or []:
+        dname = str(d.get("name") or "")
+        for v in d.get("values") or []:
+            if isinstance(v, dict):
+                raw_val = str(v.get("value") or "")
+                verb = str(v.get("verbatim_phrase") or raw_val)
+                canon_lookup[(dname, raw_val)] = verb
+
+    block: List[Dict[str, str]] = []
+    for k, v in (tuple_json or {}).items():
+        val_s = str(v or "")
+        canon = canon_lookup.get((str(k), val_s), val_s)
+        block.append({"dimension": str(k), "value": canon, "raw_value": val_s})
+    return block
 
 
 def build_common_assignment_part(
@@ -291,11 +317,14 @@ def _assemble_and_validate_student_slot(
             f"Address every parameter in your assigned combination explicitly ({', '.join(f'{k}: {v}' for k, v in tuple_json.items())})."
         ]
 
+    params_block = _build_structured_parameters_block(tuple_json, design)
     content_obj = {
         "common": dict(common_part),
         "personal": {
             "student_identifier": student_identifier,
             "assigned_tuple": dict(tuple_json),
+            "personalised_parameters_title": "Your personalised parameters",
+            "personalised_parameters": params_block,
             "scenario": scenario,
             "tasks": assembled_tasks,
             "individual_requirements": indiv_reqs,
@@ -304,7 +333,7 @@ def _assemble_and_validate_student_slot(
         },
     }
 
-    # Per-item immediate grounding & fabrication scan
+    # Per-item immediate grounding & fabrication scan (personal narrative only)
     personal_txt = _item_personal_text(content_obj)
     low_txt = personal_txt.lower()
     for bad in _FORBIDDEN_PHRASES:
@@ -324,16 +353,19 @@ def _assemble_and_validate_student_slot(
             raise ValueError(f"Cross-student identifier leak: '{oid}'")
 
     if check_tuple_fidelity:
-        norm_personal = _norm_text(personal_txt)
+        # Strict narrative check: EXCLUDES structured block (`personalised_parameters`) & checklist!
+        narr_txt = _narrative_fidelity_text(content_obj)
+        norm_narr = _norm_text(narr_txt)
+        low_narr = narr_txt.lower()
         missing_tuple_vals = [
-            str(v)
-            for v in tuple_json.values()
-            if str(v).strip() and not _value_matches_normalized(str(v), norm_personal, low_txt)
+            str(entry["value"])
+            for entry in params_block
+            if str(entry["value"]).strip() and not _value_matches_normalized(str(entry["value"]), norm_narr, low_narr)
         ]
         if missing_tuple_vals:
             raise ValueError(
-                "Assigned parameter phrase(s) missing from scenario/tasks — include every missing value explicitly: "
-                + ", ".join(missing_tuple_vals[:5])
+                "Assigned parameter phrase(s) missing from scenario/tasks narrative — copy EVERY missing phrase verbatim in scenario or tasks: "
+                + ", ".join(missing_tuple_vals[:6])
             )
 
     return content_obj
@@ -387,27 +419,40 @@ OUTPUT FORMAT: Return ONE valid JSON object with key "items" containing EXACTLY 
   "items": [
     {{
       "student_identifier": "EXACT student_identifier from input",
-      "scenario": "Original <= 90 words realistic problem scenario integrating ALL assigned tuple parameters cleanly.",
+      "scenario": "Original <= 90 words realistic problem scenario weaving the student's required_verbatim_phrases cleanly.",
       "tasks": [
         {{
           "requirement_name": "EXACT requirement_name",
-          "task_text": "Actionable personalised prompt applying that student's assigned tuple values.",
+          "task_text": "Actionable personalised prompt applying assigned parameter phrases verbatim.",
           "sub_questions": ["Focused sub-question 1", "Focused sub-question 2"],
-          "estimated_hours": 1.5
+          "estimated_hours": 1.2
         }}
       ],
-      "individual_requirements": ["<= 5 concrete bullet rules applying this student's tuple"]
+      "individual_requirements": ["<= 5 concrete bullet deliverables/rules applying this student's tuple"]
     }}
   ]
 }}
 
 STRICT RULES:
-1. CRITICAL FIDELITY: Explicitly weave EVERY value in a student's `assigned_tuple` into their `scenario`, `tasks`, or `individual_requirements` using its exact wording (both halves of any Topic Cross-Link Pair in full, exact topic titles like 'Introduction to Machine Learning' or 'NLP Applications', exact domain/constraint/scale names). Never abbreviate a topic title if it drops distinctive words.
-2. COMPLETE TASKS: Each student object MUST include ALL {len(reqs_spec)} tasks matching these exact `requirement_name` values in order: {[r['requirement_name'] for r in reqs_spec]}. Never emit fewer than {len(reqs_spec)} tasks.
-3. UNIQUENESS & LENGTH: Scenarios AND task wordings must be genuinely distinct across the students in this batch — vary the institutional context, dataset description, and sentence structure so no two students read like templates. Scenarios stay <= 90 words.
-4. BALANCED EFFORT: Keep `estimated_hours` realistic and closely balanced across students (around 1.0–2.5 hours per requirement so total stays realistic for {common_part['duration']}).
+1. CRITICAL VERBATIM FIDELITY: Every item in `required_verbatim_phrases` (each topic title including BOTH halves of any cross-link pair, exact application domain, and every constraint/numeric phrase) MUST be copied verbatim inside `scenario` or `tasks[*].task_text` (NOT only in `individual_requirements`). Never omit or replace distinguishing words.
+2. COMPLETE UNIFORM TASKS: Each student object MUST include ALL {len(reqs_spec)} tasks matching {[r['requirement_name'] for r in reqs_spec]} with EXACTLY 2 concrete sub_questions per task. Target a balanced ~260-320 total personal words per student.
+3. GENUINE DIVERSITY: Vary domain framing, concrete system context, metric reasoning, and sentence openers across students so every scenario and task wording is non-repetitive. Scenarios <= 90 words.
+4. REALISTIC EFFORT HOURS: Set per-task `estimated_hours` proportionally to complexity and requirement scope for {common_part['duration']} (do not emit identical numbers blindly if complexity varies).
 5. NO FABRICATION: NEVER name external public benchmark datasets (e.g., CIFAR-10, ImageNet, MNIST, Kaggle URLs) or invent URLs/DOIs unless verbatim in VERIFIED REFERENCES; describe datasets by type, schema, size, and properties instead.
 """
+
+
+def _classify_exc_retry_bucket(exc: Exception) -> str:
+    low = str(exc).lower()
+    if "json_validate_failed" in low or "status_code=400" in low or "error code: 400" in low:
+        return "groq_400_json_validate_failed"
+    if "429" in low or "rate limit" in low:
+        return "groq_429_rate_limit"
+    if "json" in low or "expected" in low or "items" in low:
+        return "malformed_json"
+    if "missing from scenario/tasks" in low or "parameter" in low:
+        return "fidelity_repair"
+    return "schema_repair"
 
 
 def _generate_chunk_via_llm(
@@ -421,10 +466,13 @@ def _generate_chunk_via_llm(
     other_student_ids: set[str],
     llm_call_fn: Optional[Callable[..., Any]],
     steering_hint: Optional[str] = None,
-) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, str], int, int]:
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Tuple[Dict[str, Any], str]], Dict[str, str], int, int, Dict[str, int]]:
     """
-    Call LLM for up to ~8 students with 1 JSON/array-shape repair retry.
-    Returns (assembled_by_sid, failed_reasons_by_sid, llm_calls, retries).
+    Call LLM for up to 4 students cleanly:
+    - Initial chunk call + at most 1 chunk JSON/array repair retry
+    - Targeted single-student repair (max 2 tries) for any failed student -> `needs_attention` if usable
+      content exists after 2 tries with a check omission, else `failed` if unusable.
+    Returns `(assembled_ok, needs_attention_map, failed_map, llm_calls, retries, retry_breakdown)`.
     """
     call_fn = llm_call_fn or request_groq_completion
     model_name = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))
@@ -432,9 +480,17 @@ def _generate_chunk_via_llm(
     by_input = {c["student_identifier"]: c for c in chunk_inputs}
 
     assembled: Dict[str, Dict[str, Any]] = {}
+    needs_attention: Dict[str, Tuple[Dict[str, Any], str]] = {}
     failed: Dict[str, str] = {}
     llm_calls = 0
     retries = 0
+    retry_breakdown: Dict[str, int] = {
+        "groq_400_json_validate_failed": 0,
+        "groq_429_rate_limit": 0,
+        "malformed_json": 0,
+        "fidelity_repair": 0,
+        "schema_repair": 0,
+    }
 
     last_batch_err: Optional[str] = None
     parsed_slots_by_id: Optional[Dict[str, Dict[str, Any]]] = None
@@ -458,8 +514,8 @@ def _generate_chunk_via_llm(
                     {"role": "user", "content": prompt},
                 ],
                 json_mode=True,
-                temperature=0.35 if attempt == 0 else 0.15,
-                max_completion_tokens=max(2400, min(8000, 950 * len(chunk_inputs))),
+                temperature=0.4 if attempt == 0 else 0.15,
+                max_completion_tokens=max(2400, min(8000, 1050 * len(chunk_inputs))),
             )
             raw_str = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
             parsed = _parse_json_object(raw_str) if isinstance(raw_str, str) else raw_str
@@ -489,7 +545,9 @@ def _generate_chunk_via_llm(
             break
         except Exception as exc:
             last_batch_err = _sanitize_error_message(exc)
+            bkt = _classify_exc_retry_bucket(exc)
             if attempt == 0:
+                retry_breakdown[bkt] = retry_breakdown.get(bkt, 0) + 1
                 continue
 
     if parsed_slots_by_id is not None:
@@ -511,69 +569,111 @@ def _generate_chunk_via_llm(
                     allowed_dois=allowed_dois,
                     allowed_corpus_blob=allowed_corpus_blob,
                     other_student_ids=other_student_ids,
-                    check_tuple_fidelity=len(chunk_inputs) > 1,
+                    check_tuple_fidelity=True,
                 )
                 assembled[sid] = content_obj
             except Exception as exc:
                 failed[sid] = str(exc)
+                bkt = _classify_exc_retry_bucket(exc)
+                retry_breakdown[bkt] = retry_breakdown.get(bkt, 0) + 1
     else:
         for sid in expected_ids:
             failed[sid] = last_batch_err or "Batch LLM generation failed."
 
-    # Single-student fallback retry ONLY for failed items inside this chunk
-    if failed and len(chunk_inputs) > 1:
+    # Single-student targeted repair (max 2 tries) ONLY for failed items in chunk
+    if failed:
         for sid in list(failed.keys()):
             inp = by_input[sid]
-            prompt_one = _build_batch_content_prompt(
-                batch_items=[inp],
-                common_part=common_part,
-                design=design,
-                steering_hint=steering_hint,
-                repair_feedback=f"Previous error: {failed[sid]}",
-            )
-            llm_calls += 1
-            retries += 1
-            try:
-                resp = call_fn(
-                    model=model_name,
-                    messages=[
-                        {"role": "system", "content": "Output strictly valid JSON for this single student."},
-                        {"role": "user", "content": prompt_one},
-                    ],
-                    json_mode=True,
-                    temperature=0.25,
-                    max_completion_tokens=2200,
-                )
-                raw_str = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
-                parsed = _parse_json_object(raw_str) if isinstance(raw_str, str) else raw_str
-                items_arr = parsed.get("items") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
-                if not isinstance(items_arr, list) or len(items_arr) != 1 or not isinstance(items_arr[0], dict):
-                    raise ValueError("Single-student fallback did not return exactly 1 valid item.")
-                slot = dict(items_arr[0])
-                slot.setdefault("student_identifier", sid)
-                content_obj = _assemble_and_validate_student_slot(
-                    raw_slot=slot,
-                    student_identifier=sid,
-                    tuple_json=inp["assigned_tuple"],
+            last_slot_obj: Optional[Dict[str, Any]] = None
+            last_err = failed[sid]
+
+            for r_try in range(1, 3):
+                # When already called as batch=1 and initial batch try failed twice with schema/fidelity, do at most 2 targeted tries total
+                prompt_one = _build_batch_content_prompt(
+                    batch_items=[inp],
                     common_part=common_part,
                     design=design,
-                    source_ids=inp.get("source_ids") or [
-                        str(p.get("source_id"))
-                        for p in (inp.get("reference_passages") or [])
-                        if isinstance(p, dict) and p.get("source_id")
-                    ],
-                    allowed_urls=allowed_urls,
-                    allowed_dois=allowed_dois,
-                    allowed_corpus_blob=allowed_corpus_blob,
-                    other_student_ids=other_student_ids,
-                    check_tuple_fidelity=False,
+                    steering_hint=steering_hint,
+                    repair_feedback=f"Targeted single-student repair attempt {r_try}/2. Fix this exact issue: {last_err}",
                 )
-                assembled[sid] = content_obj
-                del failed[sid]
-            except Exception as exc:
-                failed[sid] = _sanitize_error_message(exc)
+                llm_calls += 1
+                retries += 1
+                try:
+                    resp = call_fn(
+                        model=model_name,
+                        messages=[
+                            {"role": "system", "content": "Output strictly valid JSON for this single student."},
+                            {"role": "user", "content": prompt_one},
+                        ],
+                        json_mode=True,
+                        temperature=0.2 if r_try == 1 else 0.1,
+                        max_completion_tokens=2400,
+                    )
+                    raw_str = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
+                    parsed = _parse_json_object(raw_str) if isinstance(raw_str, str) else raw_str
+                    items_arr = parsed.get("items") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+                    if not isinstance(items_arr, list) or len(items_arr) != 1 or not isinstance(items_arr[0], dict):
+                        raise ValueError("Single-student repair did not return exactly 1 valid item.")
+                    slot = dict(items_arr[0])
+                    slot.setdefault("student_identifier", sid)
 
-    return assembled, failed, llm_calls, retries
+                    # First validate schema/grounding cleanly to know if usable content exists
+                    usable_obj = _assemble_and_validate_student_slot(
+                        raw_slot=slot,
+                        student_identifier=sid,
+                        tuple_json=inp["assigned_tuple"],
+                        common_part=common_part,
+                        design=design,
+                        source_ids=inp.get("source_ids") or [
+                            str(p.get("source_id"))
+                            for p in (inp.get("reference_passages") or [])
+                            if isinstance(p, dict) and p.get("source_id")
+                        ],
+                        allowed_urls=allowed_urls,
+                        allowed_dois=allowed_dois,
+                        allowed_corpus_blob=allowed_corpus_blob,
+                        other_student_ids=other_student_ids,
+                        check_tuple_fidelity=False,
+                    )
+                    last_slot_obj = usable_obj
+
+                    # Now enforce narrative fidelity strictly (unless steering/other check is fine)
+                    content_obj = _assemble_and_validate_student_slot(
+                        raw_slot=slot,
+                        student_identifier=sid,
+                        tuple_json=inp["assigned_tuple"],
+                        common_part=common_part,
+                        design=design,
+                        source_ids=inp.get("source_ids") or [
+                            str(p.get("source_id"))
+                            for p in (inp.get("reference_passages") or [])
+                            if isinstance(p, dict) and p.get("source_id")
+                        ],
+                        allowed_urls=allowed_urls,
+                        allowed_dois=allowed_dois,
+                        allowed_corpus_blob=allowed_corpus_blob,
+                        other_student_ids=other_student_ids,
+                        check_tuple_fidelity=True,
+                    )
+                    assembled[sid] = content_obj
+                    last_slot_obj = None
+                    del failed[sid]
+                    break
+                except Exception as exc:
+                    last_err = _sanitize_error_message(exc)
+                    bkt = _classify_exc_retry_bucket(exc)
+                    if r_try < 2:
+                        retry_breakdown[bkt] = retry_breakdown.get(bkt, 0) + 1
+
+            # After 2 targeted retries: if usable content exists cleanly, mark `needs_attention` (never silently `ready`!)
+            if sid in failed:
+                if last_slot_obj is not None:
+                    needs_attention[sid] = (last_slot_obj, last_err)
+                    del failed[sid]
+                else:
+                    failed[sid] = last_err
+
+    return assembled, needs_attention, failed, llm_calls, retries, retry_breakdown
 
 
 def _persist_item_content_with_history(
@@ -584,6 +684,8 @@ def _persist_item_content_with_history(
     content_hash: str,
     design_snapshot: Dict[str, Any],
     action_name: str,
+    status_value: str = "ready",
+    error_message: Optional[str] = None,
     force_new_version: bool = False,
     preloaded_versions: Optional[List[AssignmentItemVersion]] = None,
 ) -> int:
@@ -634,9 +736,33 @@ def _persist_item_content_with_history(
     item.content_json = content_obj
     item.content_hash = content_hash
     item.scenario_text = content_obj["personal"]["scenario"]
-    item.status = "content_ready"
-    item.error = None
+    item.status = status_value
+    item.error = error_message
     return used_ver
+
+
+def _build_prompt_dict_for_item(
+    it: AssignmentItem,
+    grounding: CourseGroundingPayload,
+    design: Dict[str, Any],
+    passages: List[Dict[str, str]],
+) -> Tuple[Dict[str, Any], List[str]]:
+    tuple_vals = dict(it.tuple_json or {})
+    anchor = str(tuple_vals.get("Anchor Topic") or "")
+    pair = str(tuple_vals.get("Topic Cross-Link Pair") or "")
+    rel_passages = select_relevant_passages(passages, anchor_topic=anchor, pair_topic=pair, limit=2)
+    params_block = _build_structured_parameters_block(tuple_vals, design)
+    req_phrases = [entry["value"] for entry in params_block if entry.get("value")]
+    prompt_dict = {
+        "student_identifier": it.student_identifier,
+        "assigned_tuple": tuple_vals,
+        "required_verbatim_phrases": req_phrases,
+        "syllabus_topic_context": _extract_topic_details_for_student(tuple_vals, grounding),
+        "reference_passages": [
+            {"source_id": p["source_id"], "excerpt": p["text"]} for p in rel_passages
+        ],
+    }
+    return prompt_dict, [p["source_id"] for p in rel_passages]
 
 
 def run_batch_content_generation(
@@ -694,6 +820,7 @@ def run_batch_content_generation(
 
     # Pre-check coherence on initial full run & regenerate incoherent tuples (up to 3 tries) before writing
     incoherent_map: Dict[str, str] = {}
+    coherence_regen_count = 0
     if run_coherence_check and target_item_ids is None:
         tuple_payload = [
             {"student_identifier": it.student_identifier, "tuple": it.tuple_json}
@@ -710,6 +837,7 @@ def run_batch_content_generation(
                 continue
             fixed = False
             for _ in range(MAX_COHERENCE_REGEN_TRIES):
+                coherence_regen_count += 1
                 try:
                     batch, updated_it = regenerate_single_student(db, batch, target_it.id, llm_call_fn=llm_call_fn)
                     recheck = evaluate_tuples_coherence(
@@ -747,15 +875,30 @@ def run_batch_content_generation(
             if isinstance(vr.content, dict) and vr.content_hash:
                 existing_cache[str(vr.content_hash)] = (vr.content, str(vr.content_hash))
 
-    counters: Dict[str, int] = {
+    t_gen_start = time.perf_counter()
+    retry_breakdown: Dict[str, int] = {
+        "groq_400_json_validate_failed": 0,
+        "groq_429_rate_limit": 0,
+        "malformed_json": 0,
+        "fidelity_repair": 0,
+        "schema_repair": 0,
+        "coherence_regeneration": coherence_regen_count,
+        "remediation": 0,
+    }
+    counters: Dict[str, Any] = {
         "total": len(items),
         "queued": 0,
         "generating": 0,
         "ready": 0,
+        "needs_attention": 0,
         "failed": 0,
         "llm_calls": 0,
-        "retries": 0,
+        "retries": coherence_regen_count,
         "cache_hits": 0,
+        "elapsed_seconds": 0.0,
+        "sec_per_student": 0.0,
+        "eta_seconds": None,
+        "retry_breakdown": dict(retry_breakdown),
     }
 
     pending_inputs: List[Dict[str, Any]] = []
@@ -764,26 +907,30 @@ def run_batch_content_generation(
         is_target = target_item_ids is None or str(it.id) in target_item_ids
 
         if not is_target:
-            if it.status == "content_ready":
+            if it.status in ("ready", "content_ready") and it.content_json:
                 counters["ready"] += 1
                 counters["cache_hits"] += 1
-            elif it.status == "content_failed":
+            elif it.status == "needs_attention" and it.content_json:
+                counters["needs_attention"] += 1
+            elif it.status in ("failed", "content_failed"):
                 counters["failed"] += 1
             continue
 
-        # Idempotent resume check
-        if not force_regenerate and it.status == "content_ready" and it.content_hash == c_key and it.content_json:
+        # Idempotent resume check ONLY for clean ready items with matching Phase 3b cache key
+        if not force_regenerate and it.status in ("ready", "content_ready") and it.content_hash == c_key and it.content_json:
             counters["ready"] += 1
             counters["cache_hits"] += 1
             continue
 
         if not force_regenerate and c_key in existing_cache and steering_hints_by_id is None:
             cached_obj, _ = existing_cache[c_key]
-            # Adapt student_identifier in cached copy safely
             patched = json.loads(json.dumps(cached_obj))
             if isinstance(patched, dict) and isinstance(patched.get("personal"), dict):
                 patched["personal"]["student_identifier"] = it.student_identifier
                 patched["personal"]["assigned_tuple"] = dict(it.tuple_json or {})
+                patched["personal"]["personalised_parameters"] = _build_structured_parameters_block(
+                    it.tuple_json or {}, design
+                )
                 _persist_item_content_with_history(
                     db,
                     it,
@@ -791,6 +938,7 @@ def run_batch_content_generation(
                     content_hash=c_key,
                     design_snapshot=design,
                     action_name="content_cache_resume",
+                    status_value="ready",
                     force_new_version=False,
                     preloaded_versions=versions_by_item.get(it.id),
                 )
@@ -798,24 +946,28 @@ def run_batch_content_generation(
                 counters["cache_hits"] += 1
                 continue
 
-        anchor = str((it.tuple_json or {}).get("Anchor Topic") or "")
-        pair = str((it.tuple_json or {}).get("Topic Cross-Link Pair") or "")
-        rel_passages = select_relevant_passages(passages, anchor_topic=anchor, pair_topic=pair, limit=2)
+        prompt_dict, src_ids = _build_prompt_dict_for_item(it, grounding, design, passages)
         pending_inputs.append(
             {
                 "item": it,
                 "cache_key": c_key,
-                "prompt_dict": {
-                    "student_identifier": it.student_identifier,
-                    "assigned_tuple": dict(it.tuple_json or {}),
-                    "syllabus_topic_context": _extract_topic_details_for_student(it.tuple_json or {}, grounding),
-                    "reference_passages": [
-                        {"source_id": p["source_id"], "excerpt": p["text"]} for p in rel_passages
-                    ],
-                },
-                "source_ids": [p["source_id"] for p in rel_passages],
+                "prompt_dict": prompt_dict,
+                "source_ids": src_ids,
             }
         )
+
+    def _update_throughput_eta(done_pending: int, total_pending: int) -> None:
+        elapsed = round(time.perf_counter() - t_gen_start, 2)
+        counters["elapsed_seconds"] = elapsed
+        if done_pending > 0:
+            sec_per = elapsed / done_pending
+            counters["sec_per_student"] = round(sec_per, 3)
+            remaining = max(0, total_pending - done_pending)
+            counters["eta_seconds"] = round(remaining * sec_per, 1) if remaining > 0 else 0.0
+        else:
+            counters["sec_per_student"] = 0.0
+            counters["eta_seconds"] = None
+        counters["retry_breakdown"] = dict(retry_breakdown)
 
     counters["queued"] = len(pending_inputs)
     batch.content_progress = dict(counters)
@@ -824,15 +976,16 @@ def run_batch_content_generation(
         progress_cb(dict(counters), f"Writing assignments ({counters['ready']}/{counters['total']})...")
 
     item_by_sid = {p["item"].student_identifier: p for p in pending_inputs}
+    total_pending_n = len(pending_inputs)
+    done_pending_n = 0
 
-    # Execute batched LLM calls with bounded concurrency
     eff_batch_size = max(1, int(batch_size))
     chunks: List[List[Dict[str, Any]]] = [
         pending_inputs[i : i + eff_batch_size]
         for i in range(0, len(pending_inputs), eff_batch_size)
     ]
 
-    def _run_one_chunk(chunk: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, str], int, int]:
+    def _run_one_chunk(chunk: List[Dict[str, Any]]):
         hint_strs = [
             steering_hints_by_id[str(c["item"].id)]
             for c in chunk
@@ -863,15 +1016,18 @@ def run_batch_content_generation(
                 ch = futs[fut]
                 ch_size = len(ch)
                 counters["queued"] = max(0, counters["queued"] - ch_size)
+                done_pending_n += ch_size
                 try:
-                    assembled_map, failed_map, calls_n, retries_n = fut.result()
+                    assembled_map, needs_att_map, failed_map, calls_n, retries_n, rb = fut.result()
                 except Exception as exc:
-                    assembled_map = {}
+                    assembled_map, needs_att_map = {}, {}
                     failed_map = {c["item"].student_identifier: _sanitize_error_message(exc) for c in ch}
-                    calls_n, retries_n = 1, 0
+                    calls_n, retries_n, rb = 1, 0, {}
 
                 counters["llm_calls"] += calls_n
                 counters["retries"] += retries_n
+                for bk, bv in (rb or {}).items():
+                    retry_breakdown[bk] = retry_breakdown.get(bk, 0) + int(bv)
 
                 for sid, content_obj in assembled_map.items():
                     meta = item_by_sid[sid]
@@ -883,29 +1039,51 @@ def run_batch_content_generation(
                         content_hash=meta["cache_key"],
                         design_snapshot=design,
                         action_name="content_regenerated" if force_regenerate else "content_generated",
+                        status_value="ready",
+                        error_message=None,
                         force_new_version=force_regenerate,
                         preloaded_versions=versions_by_item.get(it_obj.id),
                     )
                     counters["ready"] += 1
 
+                for sid, (content_obj, att_reason) in needs_att_map.items():
+                    meta = item_by_sid[sid]
+                    it_obj = meta["item"]
+                    _persist_item_content_with_history(
+                        db,
+                        it_obj,
+                        content_obj=content_obj,
+                        content_hash=meta["cache_key"],
+                        design_snapshot=design,
+                        action_name="content_needs_attention",
+                        status_value="needs_attention",
+                        error_message=att_reason,
+                        force_new_version=force_regenerate,
+                        preloaded_versions=versions_by_item.get(it_obj.id),
+                    )
+                    counters["needs_attention"] += 1
+
                 for sid, err_msg in failed_map.items():
                     it_obj = item_by_sid[sid]["item"]
-                    it_obj.status = "content_failed"
+                    it_obj.status = "failed"
                     it_obj.error = err_msg
                     counters["failed"] += 1
 
                 counters["generating"] = max(0, min(counters["queued"], eff_batch_size * workers))
+                _update_throughput_eta(done_pending_n, total_pending_n)
                 batch.content_progress = dict(counters)
                 db.commit()
                 if progress_cb:
+                    eta_str = f" (~{int(counters['eta_seconds'])}s left)" if counters["eta_seconds"] else ""
                     progress_cb(
                         dict(counters),
-                        f"Writing assignments ({counters['ready']}/{counters['total']}"
+                        f"Writing assignments ({counters['ready']}/{counters['total']} ready"
+                        + (f", {counters['needs_attention']} needs_attention" if counters["needs_attention"] else "")
                         + (f", {counters['failed']} failed" if counters["failed"] else "")
-                        + ")...",
+                        + f"){eta_str}...",
                     )
 
-    # Validation & single-pass remediation (fidelity, uniqueness, effort outliers) on ready items
+    # Full validation + batched remediation (`needs_attention` fidelity/structure/words + duplicates > 0.50)
     items = (
         db.query(AssignmentItem)
         .filter(AssignmentItem.batch_id == batch.id)
@@ -923,37 +1101,38 @@ def run_batch_content_generation(
         run_llm_judge=(target_item_ids is None or len(items) <= 200),
     )
 
-    # Remediate once for fidelity fails / duplicates / effort outliers when not already a targeted remediation pass
-    if target_item_ids is None and not report["overall_ready"] and counters["ready"] > 0:
+    if ((target_item_ids is None) or (len(target_item_ids) >= 3)) and not report["overall_ready"] and (counters["ready"] + counters["needs_attention"]) > 0:
         to_fix: Dict[str, str] = {}
         chk_by_name = {c["name"]: c for c in report["checks"]}
+        item_outcomes_init = report.get("item_outcomes") or {}
 
-        # Fidelity failures
-        fid_chk = chk_by_name.get("tuple_fidelity") or {}
-        for f_entry in (fid_chk.get("numbers") or {}).get("failed_items") or []:
-            sid = f_entry.get("student_identifier")
-            it_m = next((x for x in items if x.student_identifier == sid), None)
-            if it_m:
-                to_fix[str(it_m.id)] = f"MUST explicitly include every missing assigned value: {f_entry.get('missing_values')}"
+        # 1) Items flagged by item_outcomes (`needs_attention` -> missing verbatim phrase, structure mismatch, word outlier)
+        wl_chk = chk_by_name.get("workload_equivalence") or {}
+        modal_shape = (wl_chk.get("numbers") or {}).get("modal_subq_shape") or [2]
+        wc_info = (wl_chk.get("numbers") or {}).get("word_counts") or {}
+        wc_med = wc_info.get("median") or 280
+        wc_lo = wc_info.get("low") or int(0.75 * wc_med)
+        wc_hi = wc_info.get("high") or int(1.25 * wc_med)
 
-        # Near-duplicate pairs (regenerate second student of pair)
+        for it_m in items:
+            ost, oreason = item_outcomes_init.get(it_m.student_identifier, ("ready", None))
+            if ost == "needs_attention" and oreason:
+                to_fix[str(it_m.id)] = (
+                    f"{oreason}. Copy EVERY required_verbatim_phrases verbatim inside scenario/tasks, "
+                    f"use EXACTLY sub_questions counts={modal_shape}, and keep total personal word count strictly within [{int(wc_lo)}, {int(wc_hi)}] (target ~{int(wc_med)} words)."
+                )
+
+        # 2) Near-duplicate pairs (> 0.50 personal Jaccard): rewrite the second item distinctly
         uniq_chk = chk_by_name.get("content_uniqueness") or {}
         for viol in (uniq_chk.get("numbers") or {}).get("violations") or []:
             pair = viol.get("pair") or []
             if len(pair) == 2:
                 it_m = next((x for x in items if x.student_identifier == pair[1]), None)
                 if it_m and str(it_m.id) not in to_fix:
-                    to_fix[str(it_m.id)] = f"Use a completely fresh, original phrasing and domain context distinct from other students."
-
-        # Effort outliers
-        med_hrs = (report["summary"] or {}).get("effort_median_hours") or 6.0
-        tol_hrs = (report["summary"] or {}).get("effort_tolerance_hours") or 2.0
-        for it_m in items:
-            cjson = it_m.content_json or {}
-            per_hrs = float((cjson.get("personal") or {}).get("total_estimated_hours") or 0)
-            if it_m.status == "content_ready" and abs(per_hrs - med_hrs) > tol_hrs and str(it_m.id) not in to_fix:
-                per_req = round(med_hrs / max(1, len(design.get("requirements") or [])), 2)
-                to_fix[str(it_m.id)] = f"Keep total estimated_hours close to {med_hrs}h (~{per_req}h per requirement)."
+                    to_fix[str(it_m.id)] = (
+                        "High phrasing overlap detected with peer student. Rewrite scenario and ALL task descriptions "
+                        "using a completely different institutional setting and fresh phrasing."
+                    )
 
         if to_fix and len(to_fix) <= max(20, int(0.45 * len(items))):
             fix_inputs: List[Dict[str, Any]] = []
@@ -961,26 +1140,14 @@ def run_batch_content_generation(
                 it_m = next((x for x in items if str(x.id) == fix_id_str), None)
                 if not it_m:
                     continue
-                anchor = str((it_m.tuple_json or {}).get("Anchor Topic") or "")
-                pair_t = str((it_m.tuple_json or {}).get("Topic Cross-Link Pair") or "")
-                rel_p = select_relevant_passages(passages, anchor_topic=anchor, pair_topic=pair_t, limit=2)
-                fix_inputs.append(
-                    {
-                        "item": it_m,
-                        "hint": fix_hint,
-                        "prompt_dict": {
-                            "student_identifier": it_m.student_identifier,
-                            "assigned_tuple": dict(it_m.tuple_json or {}),
-                            "syllabus_topic_context": _extract_topic_details_for_student(it_m.tuple_json or {}, grounding),
-                            "reference_passages": [{"source_id": p["source_id"], "excerpt": p["text"]} for p in rel_p],
-                        },
-                    }
-                )
+                p_dict, src_ids = _build_prompt_dict_for_item(it_m, grounding, design, passages)
+                fix_inputs.append({"item": it_m, "hint": fix_hint, "prompt_dict": p_dict, "source_ids": src_ids})
 
             fix_chunks = [fix_inputs[i : i + eff_batch_size] for i in range(0, len(fix_inputs), eff_batch_size)]
             for fch in fix_chunks:
+                retry_breakdown["remediation"] += len(fch)
                 hints_joined = " | ".join(f"{x['item'].student_identifier}: {x['hint']}" for x in fch)
-                a_map, f_map, c_n, r_n = _generate_chunk_via_llm(
+                a_map, na_map, f_map, c_n, r_n, rb = _generate_chunk_via_llm(
                     chunk_inputs=[x["prompt_dict"] for x in fch],
                     common_part=common_part,
                     design=design,
@@ -992,23 +1159,42 @@ def run_batch_content_generation(
                     steering_hint=hints_joined,
                 )
                 counters["llm_calls"] += c_n
-                counters["retries"] += r_n
+                counters["retries"] += r_n + len(fch)
+                for bk, bv in (rb or {}).items():
+                    retry_breakdown[bk] = retry_breakdown.get(bk, 0) + int(bv)
+
                 for x in fch:
                     it_m = x["item"]
                     sid_m = it_m.student_identifier
+                    c_h = compute_content_cache_key(it_m.tuple_json, design_ver, design_snapshot=design)
                     if sid_m in a_map:
                         _persist_item_content_with_history(
                             db,
                             it_m,
                             content_obj=a_map[sid_m],
-                            content_hash=compute_content_cache_key(it_m.tuple_json, design_ver, design_snapshot=design),
+                            content_hash=c_h,
                             design_snapshot=design,
                             action_name="content_remediation",
+                            status_value="ready",
+                            error_message=None,
+                            force_new_version=True,
+                            preloaded_versions=versions_by_item.get(it_m.id),
+                        )
+                    elif sid_m in na_map:
+                        _persist_item_content_with_history(
+                            db,
+                            it_m,
+                            content_obj=na_map[sid_m][0],
+                            content_hash=c_h,
+                            design_snapshot=design,
+                            action_name="content_remediation",
+                            status_value="needs_attention",
+                            error_message=na_map[sid_m][1],
                             force_new_version=True,
                             preloaded_versions=versions_by_item.get(it_m.id),
                         )
                     elif sid_m in f_map:
-                        it_m.status = "content_failed"
+                        it_m.status = "failed"
                         it_m.error = f_map[sid_m]
             db.commit()
             items = (
@@ -1028,24 +1214,47 @@ def run_batch_content_generation(
                 run_llm_judge=(len(items) <= 200),
             )
 
-    # Sync final counters strictly from DB truth
-    final_ready = sum(1 for it in items if it.status == "content_ready" and it.content_json)
-    final_failed = len(items) - final_ready
+    # Stamp FINAL item statuses (`ready` / `needs_attention` / `failed`) deterministically from `report["item_outcomes"]`
+    # so progress counters, bank rows, API responses, and validation report use IDENTICAL numbers.
+    final_outcomes = report.pop("item_outcomes", {}) or {}
+    for it_f in items:
+        ost, oerr = final_outcomes.get(it_f.student_identifier, (it_f.status, it_f.error))
+        if ost in ("ready", "needs_attention", "failed"):
+            it_f.status = ost
+            it_f.error = oerr
+
+    rep_summary = report.get("summary") or {}
+    final_ready = int(rep_summary.get("ready", 0))
+    final_att = int(rep_summary.get("needs_attention", 0))
+    final_failed = int(rep_summary.get("failed", 0))
+
+    elapsed_total = round(time.perf_counter() - t_gen_start, 2)
     counters["queued"] = 0
     counters["generating"] = 0
     counters["ready"] = final_ready
+    counters["needs_attention"] = final_att
     counters["failed"] = final_failed
+    counters["elapsed_seconds"] = elapsed_total
+    counters["sec_per_student"] = round(elapsed_total / max(1, len(items)), 3)
+    counters["eta_seconds"] = 0.0
+    counters["retry_breakdown"] = dict(retry_breakdown)
+
+    report["summary"]["retry_breakdown"] = dict(retry_breakdown)
+    report["summary"]["llm_calls"] = counters["llm_calls"]
+    report["summary"]["retries"] = counters["retries"]
+    report["summary"]["elapsed_seconds"] = elapsed_total
+    report["summary"]["sec_per_student"] = counters["sec_per_student"]
 
     batch.content_progress = dict(counters)
     batch.content_validation_report = report
 
-    if report["overall_ready"]:
+    if report["overall_ready"] and final_ready == len(items) and final_att == 0 and final_failed == 0:
         batch.status = "assignments_ready"
         batch.error = None
     else:
-        batch.status = "assignments_partial" if final_ready > 0 else "content_failed"
+        batch.status = "assignments_partial" if (final_ready > 0 or final_att > 0) else "content_failed"
         failed_msgs = [c["message"] for c in report["checks"] if c["severity"] == "hard" and c["status"] != "pass"]
-        batch.error = f"{final_ready}/{len(items)} ready, {final_failed} failed. " + "; ".join(failed_msgs[:3])
+        batch.error = f"{final_ready}/{len(items)} ready, {final_att} needs_attention, {final_failed} failed. " + "; ".join(failed_msgs[:3])
 
     db.commit()
     db.refresh(batch)
@@ -1094,8 +1303,9 @@ def regenerate_failed_batch_items(
     batch: AssignmentBatch,
     *,
     llm_call_fn: Optional[Callable[..., Any]] = None,
+    progress_cb: Optional[Callable[[Dict[str, Any], str], None]] = None,
 ) -> AssignmentBatch:
-    """Retry ONLY content_failed / unfinished items cleanly without disturbing ready students."""
+    """Retry ALL `needs_attention` and `failed` (plus unfinished) items cleanly without disturbing `ready` students."""
     items = (
         db.query(AssignmentItem)
         .filter(AssignmentItem.batch_id == batch.id)
@@ -1104,7 +1314,7 @@ def regenerate_failed_batch_items(
     failed_ids = {
         str(it.id)
         for it in items
-        if it.status != "content_ready" or not it.content_json
+        if it.status != "ready" or not it.content_json
     }
     if not failed_ids:
         return batch
@@ -1115,4 +1325,5 @@ def regenerate_failed_batch_items(
         force_regenerate=True,
         llm_call_fn=llm_call_fn,
         run_coherence_check=False,
+        progress_cb=progress_cb,
     )

@@ -155,7 +155,7 @@ class AssignmentBatchDetailResponse(AssignmentBatchListItemResponse):
     design_json: Optional[Dict[str, Any]] = None
     validation_report: Optional[Dict[str, Any]] = None
     content_validation_report: Optional[Dict[str, Any]] = None
-    content_progress: Optional[Dict[str, int]] = None
+    content_progress: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
 
 
@@ -187,7 +187,7 @@ class AssignmentJobStatusResponse(BaseModel):
     progress: int
     current_message: str
     batch_status: str
-    counters: Optional[Dict[str, int]] = None
+    counters: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
 
 
@@ -229,7 +229,7 @@ class PersonalisationBankResponse(BaseModel):
     extensions_applied: List[str] = Field(default_factory=list)
     validation_report: Optional[Dict[str, Any]] = None
     content_validation_report: Optional[Dict[str, Any]] = None
-    content_progress: Optional[Dict[str, int]] = None
+    content_progress: Optional[Dict[str, Any]] = None
     rows: List[BankRowResponse] = Field(default_factory=list)
 
 
