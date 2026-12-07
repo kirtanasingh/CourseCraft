@@ -261,6 +261,7 @@ def set_cell_hyperlink(
     prefix: str = "",
     suffix: str = "",
     default: str = "NA",
+    preserve_label: bool = False,
 ) -> bool:
     """Replaces cell content with a real clickable OOXML hyperlink when `url` is valid,
     preserving the cell's font style. Falls back cleanly to plain text when no valid URL exists.
@@ -291,7 +292,7 @@ def set_cell_hyperlink(
         if fsize:
             r_pre.font.size = fsize
 
-    label = friendly_link_label(display_text, clean_url)
+    label = display_text if (preserve_label and str(display_text or "").strip()) else friendly_link_label(display_text, clean_url)
     linked = add_hyperlink(first_p, clean_url, label, font_name=fname, font_size=fsize)
 
     if suffix:

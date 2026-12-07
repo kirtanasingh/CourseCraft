@@ -8,7 +8,7 @@ Verifies:
 3. App DB path (`prefill_all_documents_batch`) populates `section_4_resources` and
    `section_10_activity_comparison` immediately even when Layer 3 and network warmup haven't run.
 4. `4.h` includes domain-specific competitions + SIH + Kaggle + DST NM-ICPS TIH.
-5. `4.k` passes >50% matches or shows top-2 honest `"Partial match (xx%)"` entries.
+5. `4.k` strictly enforces `> 50%` overlap (`"--"` single row if 0 pass; no `"Partial match"`).
 6. Frontend Output screen removed the green Pre-Generation Data Quality block (moved to Review Hub).
 """
 
@@ -204,6 +204,16 @@ def test_five_courses_offline_aap_sections_4_and_10a_populated(
                 r for r in tbl.rows[hdr_rows:]
                 if r.cells[0].text.strip() not in ("", "--", "No verified comparison found")
             ]
+        elif ti == 56:
+            non_empty = [
+                r for r in tbl.rows[hdr_rows:]
+                if any(c.text.strip() not in ("", "--") for c in r.cells[1:])
+            ]
+            if code in ("PEIT41T", "PCIT15T"):
+                assert len(non_empty) >= 2, f"{code} {label} expected >= 2 >50% rows, got {len(non_empty)}"
+            else:
+                assert len(tbl.rows[hdr_rows:]) >= 1
+            continue
         else:
             non_empty = [
                 r for r in tbl.rows[hdr_rows:]
@@ -221,10 +231,16 @@ def test_five_courses_offline_aap_sections_4_and_10a_populated(
     assert "tih" in comp_text or "ihub" in comp_text or "ihfc" in comp_text
     assert any(h in comp_text for h in domain_comp_hints), f"{code} 4.h missing domain hint {domain_comp_hints}: {comp_text}"
 
-    # 4.k overlap / honest partial match fallback
+    # 4.k strictly > 50% overlap only (never "Partial match" or "core syllabus concepts")
     t4k_rows = d.tables[56].rows[1:]
-    assert len(t4k_rows) >= 2
-    assert all("partial match" in r.cells[-1].text.lower() or "%" in r.cells[-1].text.lower() for r in t4k_rows)
+    assert len(t4k_rows) >= 1
+    for r in t4k_rows:
+        rem = r.cells[-1].text.strip()
+        assert "partial match" not in rem.lower()
+        assert "core syllabus concepts" not in rem.lower()
+        assert "dates on official site" not in r.cells[3].text.lower()
+        if rem != "--":
+            assert "content match" in rem.lower() and "source:" in rem.lower()
 
     # 4.l / 4.m Done on remains "--"
     for ti in (58, 60):

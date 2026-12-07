@@ -30,7 +30,8 @@ _CACHED_MTIME: float = 0.0
 
 _COURSE_SPECIFIC_HINTS: Dict[str, List[str]] = {
     "nlp": ["nlp", "natural language", "text analytics", "social media analytics", "computational linguistics", "peit41", "peit42"],
-    "machine_learning": ["machine learning", "pattern recognition", "probabilistic graphical", "recommendation system", "pcit15", "peit29", "peit38", "feature engineering", "peit26"],
+    "probabilistic_graphical_models": ["probabilistic graphical", "graphical model", "bayesian network", "markov random field", "variational inference", "belief propagation", "peit29"],
+    "machine_learning": ["machine learning", "pattern recognition", "recommendation system", "pcit15", "peit38", "feature engineering", "peit26"],
     "deep_learning": ["deep learning", "neural network", "artificial intelligence", "soft computing", "peit21", "peit25", "peit37"],
     "computer_vision": ["computer vision", "machine vision", "robotic perception", "image processing", "mdmrb02"],
     "data_visualisation": ["data visualization", "data visualisation", "visualisation", "visualization", "analytics & visualization", "peit33"],
@@ -396,24 +397,38 @@ def resolve_registry_resources_for_course(
 
     out_papers: List[Dict[str, Any]] = []
     out_stmts: List[Dict[str, Any]] = []
-    for p in papers:
+    from datetime import datetime
+    min_pub_year = datetime.now().year - 4
+    def _paper_year_int(entry: Dict[str, Any]) -> int:
+        m_y = re.search(r"\b(19\d{2}|20\d{2})\b", str(entry.get("published_date") or entry.get("year") or ""))
+        return int(m_y.group(1)) if m_y else 0
+    recent_papers = [
+        p for p in _dedupe_pick(all_tags, "seminal_papers", reg, query_tokens, 15)
+        if _paper_year_int(p) >= min_pub_year
+        and not any(bad in str(p.get("title") or "").lower() for bad in ("thesis", "dissertation", "lecture notes", "slides", "tutorial"))
+    ][:5]
+    for p in recent_papers:
         p_title = str(p.get("title") or "").strip()
-        stmt = (
-            f"Analyze and implement key techniques from '{p_title[:65]}' for {course_name or 'this course'}."
-            if p_title
-            else f"Evaluate research methods relevant to {course_name}."
-        )
+        p_url = str(p.get("url") or "").strip()
+        p_jurl = str(p.get("journal_url") or p_url or "").strip()
+        stmt = str(p.get("problem_statement") or "").strip()
+        if not stmt or "analyze and implement key" in stmt.lower() or "analyze and apply insights" in stmt.lower():
+            stmt = f"Addresses core modeling and empirical generalization challenges investigated in '{p_title[:75]}'." if p_title else f"Addresses open research problems in {course_name}."
+        pub_date = str(p.get("published_date") or p.get("year") or "--").strip()
         out_papers.append({
             "title": p_title,
             "paper_name": p_title,
             "authors": p.get("authors") or "--",
-            "year": str(p.get("year") or "--"),
-            "published_date": str(p.get("year") or "--"),
-            "journal": p.get("journal") or "OpenAlex / arXiv",
-            "published_in": p.get("journal") or "OpenAlex / arXiv",
-            "url": p.get("url", ""),
+            "year": str(_paper_year_int(p) or p.get("year") or "--"),
+            "published_date": pub_date,
+            "journal": str(p.get("journal") or "").strip() or "arXiv preprint",
+            "published_in": str(p.get("journal") or "").strip() or "arXiv preprint",
+            "journal_url": p_jurl,
+            "url": p_url,
             "problem_statement": stmt,
             "available_in_library": "--",
+            "citation_count": p.get("citation_count", 0),
+            "topic_score": p.get("topic_score", 2),
             "verified": True,
         })
         out_stmts.append({
@@ -495,21 +510,8 @@ def resolve_registry_resources_for_course(
                     "verified": True,
                 })
 
-    # 4.i Faculty at top schools (strictly from verified registry university_courses)
-    out_fac_top = [
-        {
-            "university": uc.get("university") or "--",
-            "course_name": uc.get("course") or uc.get("course_name") or "--",
-            "faculty": uc.get("faculty") or "--",
-            "url": uc.get("url", ""),
-            "joint_research": "--",
-            "other": "--",
-            "verified": True,
-        }
-        for uc in unis
-    ]
-
     # 4.k University syllabus overlap scoring against stored/live syllabus_text
+    # Score candidates first so both 4.i (topical relevance) and 4.k (strict >50% overlap) share verified relevance scores.
     from app.services.aap_section4_verifier import (
         compute_university_course_overlap,
         extract_ds_topic_lines,
@@ -518,12 +520,23 @@ def resolve_registry_resources_for_course(
     if not ds_topics:
         ds_topics = [course_name] if course_name else []
 
+    def _clean_fac_name(raw_fac: Any) -> str:
+        s = re.sub(r"\s+", " ", str(raw_fac or "")).strip()
+        if not s or s.lower() in ("--", "na", "n/a", "tba", "tbd"):
+            return "--"
+        if re.search(r"\b(faculty|staff|instructors?|professors?|department|eecs|cs\s+faculty)\b", s, re.I) and not re.search(r"\b(prof\.|dr\.)\s+[A-Z]", s):
+            return "--"
+        if "mit eecs faculty" in s.lower() or "university faculty" in s.lower():
+            return "--"
+        return s
+
+    all_domain_unis = _dedupe_pick(all_tags, "university_courses", reg, query_tokens, 10)
     scored_unis: List[Dict[str, Any]] = []
     overlap_audit_table: List[Dict[str, Any]] = []
-    for uc in unis:
+    scored_fac_candidates: List[Tuple[float, Dict[str, Any]]] = []
+    for uc in all_domain_unis:
         page_txt = str(uc.get("syllabus_text") or "")
-        # Refresh syllabus text live if network ON & stored text was short
-        u_url = str(uc.get("url") or "")
+        u_url = str(uc.get("url") or "").strip()
         if allow_network and os.environ.get("TESTING") != "1" and len(page_txt) < 200 and u_url:
             try:
                 from app.services.aap_section4_verifier import default_fetch_url, _html_to_title_and_text
@@ -537,7 +550,6 @@ def resolve_registry_resources_for_course(
             except Exception:
                 pass
 
-        # Ensure multi-line formatting so compute_university_course_overlap sentence matcher gets clean clauses
         if "\n" not in page_txt and len(page_txt) > 120:
             page_txt = re.sub(r"(?<=[.!?;])\s+", "\n", page_txt)
 
@@ -553,10 +565,35 @@ def resolve_registry_resources_for_course(
         ev_quotes = list(ov_res.get("evidence") or [])
         matched_topic_names = list(ov_res.get("matched_topics") or [])
         passed_strict = ov_pct > 50.0
+        clean_fac = _clean_fac_name(uc.get("faculty"))
+        ex_url = str(uc.get("exchange_url") or u_url or "--").strip()
+        j_url = str(uc.get("joint_research_url") or "--").strip()
+        o_url = str(uc.get("other_url") or "--").strip()
+        deliv = str(uc.get("date_of_delivery") or "").strip() or "--"
+        if "dates on official site" in deliv.lower():
+            deliv = "--"
+
+        scored_fac_candidates.append((
+            ov_pct,
+            {
+                "university": uc.get("university") or "--",
+                "course_name": uc.get("course") or uc.get("course_name") or "--",
+                "faculty": clean_fac,
+                "url": u_url,
+                "exchange": ex_url,
+                "exchange_url": ex_url,
+                "joint_research": j_url,
+                "other": o_url,
+                "relevance_score": ov_pct,
+                "verified": True,
+            },
+        ))
+
+        matched_str = ", ".join(matched_topic_names) if matched_topic_names else "--"
         entry_4k = {
             "university": uc.get("university") or "--",
             "course_name": uc.get("course") or "--",
-            "faculty": uc.get("faculty") or "--",
+            "faculty": clean_fac,
             "url": u_url,
             "overlap_pct": ov_pct,
             "matched_count": matched_cnt,
@@ -564,23 +601,24 @@ def resolve_registry_resources_for_course(
             "matched_topics": matched_topic_names,
             "evidence": ev_quotes,
             "included": passed_strict,
-            "date_of_delivery": "Dates on official site",
+            "date_of_delivery": deliv,
             "remarks": (
-                f"{ov_pct:.1f}% overlap ({matched_cnt}/{total_t} topics): {', '.join(matched_topic_names[:3])}"
+                f"{ov_pct:.1f}% content match. Matched topics: {matched_str}. Source: {u_url}"
                 if passed_strict
-                else f"Partial match ({ov_pct:.1f}%): {', '.join(matched_topic_names[:3]) or 'core syllabus concepts'}"
+                else f"Excluded ({ov_pct:.1f}% content match <= 50%)"
             ),
-            "is_partial_match": not passed_strict,
+            "is_partial_match": False,
         }
         scored_unis.append(entry_4k)
         overlap_audit_table.append(entry_4k)
 
+    # Keep only topically relevant courses for 4.i (prefer >=25% overlap, else highest available)
+    scored_fac_candidates.sort(key=lambda t: t[0], reverse=True)
+    strong_4i = [row for pct, row in scored_fac_candidates if pct >= 25.0]
+    out_fac_top = (strong_4i or [row for _, row in scored_fac_candidates])[:4]
+
     passing_4k = [u for u in scored_unis if u["overlap_pct"] > 50.0]
-    if passing_4k:
-        out_4k = sorted(passing_4k, key=lambda x: x["overlap_pct"], reverse=True)
-    else:
-        # Honest fallback requested in spec: show best 2 with "Partial match (xx%)"
-        out_4k = sorted(scored_unis, key=lambda x: x["overlap_pct"], reverse=True)[:2]
+    out_4k = sorted(passing_4k, key=lambda x: x["overlap_pct"], reverse=True)
 
     # 4.l Certifications & 4.m Faculty training
     out_certs = [

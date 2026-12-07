@@ -1128,7 +1128,12 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             set_cell_text(r.cells[1], p_authors)
             set_cell_text(r.cells[2], _clean_dash(p.get("published_date") or p.get("year"), "--"))
             journal_raw = _clean_dash(p.get("journal") or p.get("published_in"), "--")
-            set_cell_text(r.cells[3], friendly_link_label(journal_raw, p_url) if is_valid_http_url(p_url) and extract_first_url(journal_raw) else journal_raw)
+            j_url = strip_tracking_params(p.get("journal_url") or "")
+            j_label = friendly_link_label(journal_raw, j_url or p_url) if extract_first_url(journal_raw) else journal_raw
+            if is_valid_http_url(j_url or p_url):
+                set_cell_hyperlink(r.cells[3], j_label, j_url or p_url, default=j_label)
+            else:
+                set_cell_text(r.cells[3], j_label)
             if len(r.cells) > 4:
                 set_cell_text(r.cells[4], _clean_dash(p.get("problem_statement"), "--"))
             if len(r.cells) > 5:
@@ -1141,15 +1146,14 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
     # ==========================================
     # 4.e Problem Statements (Table 44) — ONE <= 30-word student task per verified paper + "✔" ticks
     # ==========================================
+    from app.services.aap_section4_verifier import generate_student_problem_statement, _is_valid_problem_statement
+
     def _one_line_problem_stmt(raw_stmt: str, paper_title: str = "") -> str:
         s = " ".join(str(raw_stmt or "").split()).strip()
-        if not s or "insufficient source" in s.lower() or s.lower().startswith("source paper:") or s.lower().startswith("faculty to"):
+        if not _is_valid_problem_statement(s) or s.lower().startswith("faculty to"):
             if paper_title:
-                return f"Analyze and apply key methods from '{paper_title[:65]}' to a real {course_name} task."
+                return generate_student_problem_statement("", paper_title, course_name, allow_llm=False)
             return "--"
-        words = s.split()
-        if len(words) > 30:
-            s = " ".join(words[:28]).rstrip(",;:") + "."
         return s
 
     t44 = doc.tables[44]
@@ -1318,14 +1322,33 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             r = t52.rows[u_idx + 2]
             uc_url = strip_tracking_params(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")) or "")
             set_cell_text(r.cells[0], _clean_dash(uc.get("university"), "--"))
-            set_cell_hyperlink(r.cells[1], _clean_dash(uc.get("course_name"), "View Course"), uc_url, default="View Course")
-            set_cell_text(r.cells[2], _clean_dash(uc.get("faculty"), "--"))
+            c_disp = _clean_dash(uc.get("course_name") or uc.get("course"), "--")
+            set_cell_hyperlink(r.cells[1], c_disp, uc_url, default=c_disp)
+            fac_disp = _clean_dash(uc.get("faculty"), "--")
+            if "mit eecs faculty" in fac_disp.lower() or fac_disp.lower() in ("university faculty", "faculty", "instructors"):
+                fac_disp = "--"
+            set_cell_text(r.cells[2], fac_disp)
             if len(r.cells) > 3:
-                set_cell_hyperlink(r.cells[3], "Course Materials", uc_url, default="--")
+                ex_raw = str(uc.get("exchange_url") or uc.get("exchange") or "").strip()
+                ex_url = strip_tracking_params(ex_raw) if is_valid_http_url(ex_raw) else uc_url
+                if is_valid_http_url(ex_url):
+                    set_cell_hyperlink(r.cells[3], ex_url, ex_url, default="--", preserve_label=True)
+                else:
+                    set_cell_text(r.cells[3], "--")
             if len(r.cells) > 4:
-                set_cell_text(r.cells[4], _clean_book_val(uc.get("joint_research"), "--"))
+                jr_raw = str(uc.get("joint_research") or uc.get("joint_research_url") or "").strip()
+                jr_url = strip_tracking_params(jr_raw) if is_valid_http_url(jr_raw) else ""
+                if is_valid_http_url(jr_url):
+                    set_cell_hyperlink(r.cells[4], jr_url, jr_url, default="--", preserve_label=True)
+                else:
+                    set_cell_text(r.cells[4], _clean_book_val(jr_raw, "--"))
             if len(r.cells) > 5:
-                set_cell_text(r.cells[5], _clean_book_val(uc.get("other"), "--"))
+                ot_raw = str(uc.get("other") or uc.get("other_url") or "").strip()
+                ot_url = strip_tracking_params(ot_raw) if is_valid_http_url(ot_raw) else ""
+                if is_valid_http_url(ot_url):
+                    set_cell_hyperlink(r.cells[5], ot_url, ot_url, default="--", preserve_label=True)
+                else:
+                    set_cell_text(r.cells[5], _clean_book_val(ot_raw, "--"))
     else:
         r = t52.rows[2]
         for c_i in range(len(r.cells)):
@@ -1386,11 +1409,8 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
         uc for uc in raw_unis
         if isinstance(uc, dict)
         and is_valid_http_url(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")))
-        and (
-            uc.get("overlap_pct") is None
-            or float(uc.get("overlap_pct", 0)) > 50.0
-            or uc.get("is_partial_match") is True
-        )
+        and uc.get("overlap_pct") is not None
+        and float(uc.get("overlap_pct", 0)) > 50.0
     ]
     t56 = doc.tables[56]
     target_u56_rows = max(1, len(uni_courses))
@@ -1404,13 +1424,27 @@ def fill_aap_template(context: Dict[str, Any], output_path: Path) -> Path:
             _allow_row_auto_height(r)
             uc_url = strip_tracking_params(uc.get("url") or extract_first_url(str(uc.get("remarks") or "")) or "")
             set_cell_text(r.cells[0], _clean_dash(uc.get("university"), "--"))
-            set_cell_hyperlink(r.cells[1], _clean_dash(uc.get("course_name"), "View Course"), uc_url, default="View Course")
-            set_cell_text(r.cells[2], _clean_dash(uc.get("faculty"), "--"))
+            c56_disp = _clean_dash(uc.get("course_name") or uc.get("course"), "--")
+            set_cell_hyperlink(r.cells[1], c56_disp, uc_url, default=c56_disp)
+            fac56 = _clean_dash(uc.get("faculty"), "--")
+            if "mit eecs faculty" in fac56.lower():
+                fac56 = "--"
+            set_cell_text(r.cells[2], fac56)
             if len(r.cells) > 3:
-                set_cell_text(r.cells[3], _clean_dash(uc.get("date_of_delivery"), "Dates on official site"))
+                deliv = _clean_dash(uc.get("date_of_delivery"), "--")
+                if "dates on official site" in deliv.lower():
+                    deliv = "--"
+                set_cell_text(r.cells[3], deliv)
             if len(r.cells) > 4:
-                rem_txt = _clean_dash(uc.get("remarks"), "View Course Page")
-                set_cell_hyperlink(r.cells[4], rem_txt, uc_url, default=rem_txt)
+                ov_pct_v = float(uc.get("overlap_pct") or 0.0)
+                m_topics = [str(t).strip() for t in (uc.get("matched_topics") or []) if str(t).strip()]
+                if m_topics:
+                    prefix_txt = f"{ov_pct_v:.1f}% content match. Matched topics: {', '.join(m_topics)}. Source: "
+                    set_cell_hyperlink(r.cells[4], uc_url, uc_url, prefix=prefix_txt, default=f"{prefix_txt}{uc_url}", preserve_label=True)
+                else:
+                    rem_txt = re.sub(r"\s*Source:\s*https?://\S+", "", _clean_dash(uc.get("remarks"), "")).strip()
+                    prefix_txt = f"{rem_txt} Source: " if rem_txt else f"{ov_pct_v:.1f}% content match. Source: "
+                    set_cell_hyperlink(r.cells[4], uc_url, uc_url, prefix=prefix_txt, default=f"{prefix_txt}{uc_url}", preserve_label=True)
     else:
         r = t56.rows[1]
         for c_i in range(len(r.cells)):

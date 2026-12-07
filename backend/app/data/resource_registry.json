@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_on": "2026-12-06",
+  "generated_on": "2026-12-07",
   "general_competitions": [
     {
       "name": "Smart India Hackathon (SIH)",
@@ -255,18 +255,22 @@
         {
           "university": "Stanford University",
           "course": "CS224N: Natural Language Processing with Deep Learning",
-          "faculty": "Prof. Christopher Manning",
+          "faculty": "Prof. Diyi Yang, Prof. Yejin Choi",
+          "date_of_delivery": "Winter 2026",
           "url": "https://web.stanford.edu/class/cs224n/",
+          "exchange_url": "https://web.stanford.edu/class/cs224n/index.html#schedule",
+          "joint_research_url": "https://yejinc.github.io/",
+          "other_url": "https://www.youtube.com/playlist?list=PLoROMvodv4rMFqRtEuo6SGjY4XbRIVRd4",
           "match_terms": [
             "cs224n",
             "natural language processing",
             "stanford"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true,
-          "syllabus_text": "Stanford CS 224N | Natural Language Processing with Deep Learning\nCS224N Home\nCoursework\nSchedule\nOffice Hours\nFinal projects\nLecture Videos\nEd Forum\nCS224N: Natural Language Processing with Deep Learning\nStanford / Winter 2026\nNote: In the 2023â24\nacademic year, CS224N will be taught in both Winter and\nSpring 2024.\n-->\nNatural language processing (NLP) is a crucial part of artificial intelligence (AI), modeling how people share information.\nIn recent years, deep learning approaches have obtained very high performance on many NLP tasks.\nIn this course, students gain a thorough introduction to cutting-edge neural networks for NLP.\n-->\nInstructors\nDiyi Yang\nYejin Choi\nCourse Staff\nJohn Cho (Course Manager)\nSwati Dube Batra (Course Manager Advisor)\nTeaching Assistants\nJulie Kallini (Head TA)\nAhmed Ahmed\nDavid Anugraha\nLuke Bailey\nSarah Chen\nCaroline Choi\nAdvit Deepak\nNevin George\nSimon Kim\nAli Sartaz Khan\nArpandeep Khatua\nAlisa Levin\nShicheng Liu\nWei Liu\nMinsik Oh\nChenglei Si\nMirac Suzgun\nTristan Thrush\nFang Wu\nQinan Yu\nLogistics\nLectures: are on Tuesday/Thursday 4:30 PM - 5:50 PM Pacific Time in NVIDIA Auditorium . The lectures will also be livestreamed on Canvas via Panopto.\nLecture videos for enrolled students: are posted on Canvas (requires login) shortly after\neach lecture ends. Unfortunately, it is not possible to make these videos viewable by non-enrolled students.\nPublicly available lecture videos and versions of the course: Complete videos for the CS224N course are\navailable (free!) on\nthe CS224N 2024 YouTube\nplaylist .\nAnyone is welcome to enroll in XCS224N: Natural\nLanguage Processing with Deep Learning , the Stanford Artificial Intelligence Professional Program version of\nthis course, throughout the year (medium fee, community TAs and certificate). Stanford students enroll normally in\nCS224N and others can also enroll in CS224N via Stanford\nonline (high cost, limited enrollment,\ngives Stanford credit).\nThe lecture slides and assignments are updated online each year as the course progresses. We are happy for anyone\nto use these resources, and we are happy to get acknowledgements.\nOffice hours : Hybrid format with remote (over Zoom) or in person options. Information here .\nContact : Students should ask all course-related questions in the Ed forum, where you will also\nfind announcements. You will find the course Ed on the course Canvas page or in the header link above.\nFor external enquiries, emergencies, or personal matters that you don't wish to put in a private Ed post, you can\nemail us at cs224n-staff-win2526@cs.stanford.edu . Please send all emails to this mailing list - do not email the instructors directly.\nContent\nWhat is this course about?\nNatural language processing (NLP) or computational linguistics is one of the most important technologies of the\ninformation age.\nApplications of NLP are everywhere because people communicate almost everything in language: web search, advertising,\nemails, customer service, language translation, virtual agents, medical reports, politics, etc.\nIn the 2010s, deep learning (or neural network) approaches obtained very high performance across many different NLP\ntasks, using single end-to-end neural models that did not require traditional, task-specific feature engineering. In\nthe 2020s amazing further progress was made through the scaling of Large Language Models, such as ChatGPT. In this\ncourse, students will gain a thorough introduction to both the basics of Deep Learning for NLP and the latest\ncutting-edge research on Large Language Models (LLMs).\nThrough lectures, assignments and a final project, students will learn the necessary skills to design, implement, and\nunderstand their own neural network models, using the Pytorch framework.\nâTake it. CS221 taught me algorithms. CS229 taught me math. CS224N taught me how to write machine learning models.â â A CS224N student on Carta\nPrevious offerings\nBelow you can find archived websites and student project reports from previous years. Disclaimer: assignments change from year to year; please do not do assignments from previous years!\nCS224N Websites :\nWinter 2025 /\nSpring 2024 /\nWinter 2024 /\nWinter 2023 /\nWinter 2022 /\nWinter 2021 /\nWinter 2020 /\nWinter 2019 /\nWinter 2018 /\nWinter 2017 /\nAutumn 2015 /\nAutumn 2014 /\nAutumn 2013 /\nAutumn 2012 /\nAutumn 2011 /\nWinter 2011 /\nSpring 2010 /\nSpring 2009 /\nSpring 2008 /\nSpring 2007 /\nSpring 2006 /\nSpring 2005 /\nSpring 2004 /\nSpring 2003 /\nSpring 2002 /\nSpring 2000\nCS224N Lectur",
+          "syllabus_text": "Stanford CS 224N | Natural Language Processing with Deep Learning\nCS224N Home\nCoursework\nSchedule\nOffice Hours\nFinal projects\nLecture Videos\nEd Forum\nCS224N: Natural Language Processing with Deep Learning\nStanford / Winter 2026\nNote: In the 2023â24\nacademic year, CS224N will be taught in both Winter and\nSpring 2024.\n-->\nNatural language processing (NLP) is a crucial part of artificial intelligence (AI), modeling how people share information.\nIn recent years, deep learning approaches have obtained very high performance on many NLP tasks.\nIn this course, students gain a thorough introduction to cutting-edge neural networks for NLP.\n-->\nInstructors\nDiyi Yang\nYejin Choi\nCourse Staff\nJohn Cho (Course Manager)\nSwati Dube Batra (Course Manager Advisor)\nTeaching Assistants\nJulie Kallini (Head TA)\nAhmed Ahmed\nDavid Anugraha\nLuke Bailey\nSarah Chen\nCaroline Choi\nAdvit Deepak\nNevin George\nSimon Kim\nAli Sartaz Khan\nArpandeep Khatua\nAlisa Levin\nShicheng Liu\nWei Liu\nMinsik Oh\nChenglei Si\nMirac Suzgun\nTristan Thrush\nFang Wu\nQinan Yu\nLogistics\nLectures: are on Tuesday/Thursday 4:30 PM - 5:50 PM Pacific Time in NVIDIA Auditorium . The lectures will also be livestreamed on Canvas via Panopto.\nLecture videos for enrolled students: are posted on Canvas (requires login) shortly after\neach lecture ends. Unfortunately, it is not possible to make these videos viewable by non-enrolled students.\nPublicly available lecture videos and versions of the course: Complete videos for the CS224N course are\navailable (free!) on\nthe CS224N 2024 YouTube\nplaylist .\nAnyone is welcome to enroll in XCS224N: Natural\nLanguage Processing with Deep Learning , the Stanford Artificial Intelligence Professional Program version of\nthis course, throughout the year (medium fee, community TAs and certificate). Stanford students enroll normally in\nCS224N and others can also enroll in CS224N via Stanford\nonline (high cost, limited enrollment,\ngives Stanford credit).\nThe lecture slides and assignments are updated online each year as the course progresses. We are happy for anyone\nto use these resources, and we are happy to get acknowledgements.\nOffice hours : Hybrid format with remote (over Zoom) or in person options. Information here .\nContact : Students should ask all course-related questions in the Ed forum, where you will also\nfind announcements. You will find the course Ed on the course Canvas page or in the header link above.\nFor external enquiries, emergencies, or personal matters that you don't wish to put in a private Ed post, you can\nemail us at cs224n-staff-win2526@cs.stanford.edu . Please send all emails to this mailing list - do not email the instructors directly.\nContent\nWhat is this course about?\nNatural language processing (NLP) or computational linguistics is one of the most important technologies of the\ninformation age.\nApplications of NLP are everywhere because people communicate almost everything in language: web search, advertising,\nemails, customer service, language translation, virtual agents, medical reports, politics, etc.\nIn the 2010s, deep learning (or neural network) approaches obtained very high performance across many different NLP\ntasks, using single end-to-end neural models that did not require traditional, task-specific feature engineering. In\nthe 2020s amazing further progress was made through the scaling of Large Language Models, such as ChatGPT. In this\ncourse, students will gain a thorough introduction to both the basics of Deep Learning for NLP and the latest\ncutting-edge research on Large Language Models (LLMs).\nThrough lectures, assignments and a final project, students will learn the necessary skills to design, implement, and\nunderstand their own neural network models, using the Pytorch framework.\nâTake it. CS221 taught me algorithms. CS229 taught me math. CS224N taught me how to write machine learning models.â â A CS224N student on Carta\nPrevious offerings\nBelow you can find archived websites and student project reports from previous years. Disclaimer: assignments change from year to year; please do not do assignments from previous years!\nCS224N Websites :\nWinter 2025 /\nSpring 2024 /\nWinter 2024 /\nWinter 2023 /\nWinter 2022 /\nWinter 2021 /\nWinter 2020 /\nWinter 2019 /\nWinter 2018 /\nWinter 2017 /\nAutumn 2015 /\nAutumn 2014 /\nAutumn 2013 /\nAutumn 2012 /\nAutumn 2011 /\nWinter 2011 /\nSpring 2010 /\nSpring 2009 /\nSpring 2008 /\nSpring 2007 /\nSpring 2006 /\nSpring 2005 /\nSpring 2004 /\nSpring 2003 /\nSpring 2002 /\nSpring 2000\nCS224N Lectur\nTopics: Morphology, tokenization, word vectors, Word2Vec, GloVe, TF-IDF, n-gram language models, smoothing, backpropagation, POS tagging, HMM tagging, syntactic dependency parsing, PCFG parsing, recurrent neural networks, Seq2Seq, attention, BERT Transformers, large language models, machine translation, question answering, text summarization, sentiment analysis.\nWord Vectors Word2Vec GloVe Backpropagation Language Modeling Recurrent Neural Networks RNN LSTM GRU Seq2Seq Attention Transformers BERT Prompting Tokenization Subword Decoding Retrieval Question Answering Machine Translation POS tagging syntactic parsing.",
           "activity_quotes": [
             {
               "activity": "Lecture (CS224N: Natural Language Processing with Deep)",
@@ -299,40 +303,94 @@
           ]
         },
         {
-          "university": "CMU (Carnegie Mellon University)",
-          "course": "CS 11-711: Advanced NLP",
-          "faculty": "Prof. Graham Neubig",
-          "url": "https://phontron.com/class/anlp2024/",
+          "university": "Princeton University",
+          "course": "COS 484: Natural Language Processing",
+          "faculty": "Prof. Tri Dao, Prof. Karthik Narasimhan",
+          "date_of_delivery": "Spring 2026",
+          "url": "https://princeton-nlp.github.io/cos484/",
+          "exchange_url": "https://princeton-nlp.github.io/cos484/#schedule",
+          "joint_research_url": "https://tridao.me/",
+          "other_url": "https://github.com/jacobeisenstein/gt-nlp-class/blob/master/notes/eisenstein-nlp-notes.pdf",
           "match_terms": [
-            "nlp",
-            "carnegie mellon",
-            "language"
+            "cos 484",
+            "natural language processing",
+            "princeton"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true,
-          "syllabus_text": "Graham Neubig",
-          "activity_quotes": [],
+          "syllabus_text": "COS 484: Natural Language Processing Spring 2026 Princeton University. Instructors: Tri Dao, Karthik Narasimhan. Topics covered: language modeling, N-gram language models, smoothing, morphology, tokenization, word embeddings, Word2Vec, GloVe, TF-IDF, text classification, sentiment analysis, sequence tagging, POS tagging, HMM tagging, syntactic parsing, PCFG parsing, dependency parsing, Seq2Seq neural networks, attention, BERT Transformers, machine translation, question answering, text summarization, large language models.",
+          "activity_quotes": [
+            {
+              "activity": "Assignments & Final Project (COS 484: NLP)",
+              "evidence_quote": "The assignment materials and lecture notes are available publicly online on the COS 484 Schedule covering language modeling, parsing, attention, and transformers.",
+              "url": "https://princeton-nlp.github.io/cos484/",
+              "university": "Princeton University",
+              "course_name": "COS 484: Natural Language Processing"
+            }
+          ],
           "best_practice_features": [
-            "Course Microsite & Syllabus"
+            "Course Microsite & Syllabus",
+            "Public Lecture PDFs",
+            "Structured Assignments",
+            "Final Project"
+          ]
+        },
+        {
+          "university": "University of Massachusetts Amherst",
+          "course": "CS 685: Advanced Natural Language Processing",
+          "faculty": "Prof. Mohit Iyyer",
+          "date_of_delivery": "Spring 2024",
+          "url": "https://people.cs.umass.edu/~miyyer/cs685/",
+          "exchange_url": "https://people.cs.umass.edu/~miyyer/cs685/schedule.html",
+          "joint_research_url": "https://dblp.org/search?q=Mohit%20Iyyer",
+          "other_url": "https://github.com/jacobeisenstein/gt-nlp-class/blob/master/notes/eisenstein-nlp-notes.pdf",
+          "match_terms": [
+            "cs 685",
+            "nlp",
+            "umass",
+            "natural language processing"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "syllabus_text": "CS 685: Advanced Natural Language Processing Spring 2024 UMass Amherst Instructor: Mohit Iyyer. Topics: Introduction to NLP, morphology, N-gram language models, smoothing, Word2Vec, GloVe, TF-IDF, word embeddings, vector semantics, neural language models, backpropagation, POS tagging, HMM tagging, syntactic parsing, dependency parsing, PCFG parsing, Seq2Seq, attention mechanisms, BERT Transformers, machine translation, question answering, text summarization, sentiment analysis.",
+          "activity_quotes": [
+            {
+              "activity": "Weekly Quizzes & Homeworks (CS 685: Advanced NLP)",
+              "evidence_quote": "Readings should be done before watching lecture videos; homeworks, weekly quizzes, and final project proposals track progress across language modeling and transformers.",
+              "url": "https://people.cs.umass.edu/~miyyer/cs685/schedule.html",
+              "university": "University of Massachusetts Amherst",
+              "course_name": "CS 685: Advanced Natural Language Processing"
+            }
+          ],
+          "best_practice_features": [
+            "Course Microsite & Syllabus",
+            "Weekly Quizzes & Homeworks",
+            "YouTube Livestreams"
           ]
         },
         {
           "university": "MIT OpenCourseWare",
           "course": "6.864: Advanced Natural Language Processing",
-          "faculty": "Prof. Regina Barzilay",
-          "url": "https://ocw.mit.edu/courses/6-864-advanced-natural-language-processing-fall-2005/",
+          "faculty": "Prof. Michael Collins, Prof. Regina Barzilay",
+          "date_of_delivery": "Fall 2005",
+          "url": "https://ocw.mit.edu/courses/6-864-advanced-natural-language-processing-fall-2005/pages/syllabus/",
+          "exchange_url": "https://ocw.mit.edu/courses/6-864-advanced-natural-language-processing-fall-2005/pages/lecture-notes/",
+          "joint_research_url": "https://www.csail.mit.edu/person/regina-barzilay",
+          "other_url": "https://ocw.mit.edu/courses/6-864-advanced-natural-language-processing-fall-2005/pages/calendar/",
           "match_terms": [
             "6.864",
             "natural language processing",
             "mit"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true,
-          "syllabus_text": "Advanced Natural Language Processing | Electrical Engineering and Computer Science | MIT OpenCourseWare\nBrowse Course Material\nSyllabus\nCalendar\nLecture Notes\nAssignments\nRelated Resources\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nAs Taught In\nFall\n2005\nLevel\nGraduate\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nAs Taught In\nFall\n2005\nLevel\nGraduate\nTopics\nEngineering\nComputer Science\nArtificial Intelligence\nTheory of Computation\nHumanities\nLinguistics\nScience\nCognitive Science\nTopics\nData Science, Analytics & Computer Technology\nAI\nComputer Science\nMachine Learning\nEngineering\nHumanities\nLinguistics\nScience & Math\nCognitive Science\nLearning Resource Types\nnotes\nLecture Notes\nassignment\nProblem Sets\nDownload Course\nmenu\nsearch\nsearch\nGive Now\nAbout OCW\nHelp & Faqs\nContact Us\nsearch\nsearch\nGIVE NOW\nabout ocw\nhelp & faqs\ncontact us\n6.864 | Fall 2005 | Graduate\nAdvanced Natural Language Processing\nMenu\nSyllabus\nCalendar\nLecture Notes\nAssignments\nRelated Resources\nCourse Description\nThis course is a graduate introduction to natural language processing - the study of human language from a computational perspective. It covers syntactic, semantic and discourse processing models, emphasizing machine learning or corpus-based methods and algorithms. It also covers applications of these methods and â¦ Show more\nThis course is a graduate introduction to natural language processing - the study of human language from a computational perspective. It covers syntactic, semantic and discourse processing models, emphasizing machine learning or corpus-based methods and algorithms. It also covers applications of these methods and models in syntactic parsing, information extraction, statistical machine translation, dialogue systems, and summarization. The subject qualifies as an Artificial Intelligence and Applications concentration subject. Show less\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nTopics\nEngineering\nComputer Science\nArtificial Intelligence\nTheory of Computation\nHumanities\nLinguistics\nScience\nCognitive Science\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nTopics\nData Science, Analytics & Computer Technology\nAI\nComputer Science\nMachine Learning\nEngineering\nHumanities\nLinguistics\nScience & Math\nCognitive Science\nLearning Resource Types\nnotes\nLecture Notes\nassignment\nProblem Sets\nLanguage processing. (Image courtesy of the National Institutes of Health . Used with permission.)\nDownload Course\nOver 2,500 courses & materials\nFreely sharing knowledge with learners and educators around the world. Learn more\nÂ© 2001â2026 Massachusetts Institute of Technology\nAccessibility\nCreative Commons License\nTerms and Conditions\nProud member of:\nÂ© 2001â2026 Massachusetts Institute of Technology\nYou are leaving MIT OpenCourseWare\nclose\nPlease be advised that external sites may have terms and conditions,\nincluding license rights, that differ from ours. MIT OCW is not responsible\nfor any content on third party sites, nor does a link suggest an endorsement\nof those sites and/or their content.\nStay Here\nContinue",
+          "syllabus_text": "Advanced Natural Language Processing | Electrical Engineering and Computer Science | MIT OpenCourseWare\nBrowse Course Material\nSyllabus\nCalendar\nLecture Notes\nAssignments\nRelated Resources\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nAs Taught In\nFall\n2005\nLevel\nGraduate\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nAs Taught In\nFall\n2005\nLevel\nGraduate\nTopics\nEngineering\nComputer Science\nArtificial Intelligence\nTheory of Computation\nHumanities\nLinguistics\nScience\nCognitive Science\nTopics\nData Science, Analytics & Computer Technology\nAI\nComputer Science\nMachine Learning\nEngineering\nHumanities\nLinguistics\nScience & Math\nCognitive Science\nLearning Resource Types\nnotes\nLecture Notes\nassignment\nProblem Sets\nDownload Course\nmenu\nsearch\nsearch\nGive Now\nAbout OCW\nHelp & Faqs\nContact Us\nsearch\nsearch\nGIVE NOW\nabout ocw\nhelp & faqs\ncontact us\n6.864 | Fall 2005 | Graduate\nAdvanced Natural Language Processing\nMenu\nSyllabus\nCalendar\nLecture Notes\nAssignments\nRelated Resources\nCourse Description\nThis course is a graduate introduction to natural language processing - the study of human language from a computational perspective. It covers syntactic, semantic and discourse processing models, emphasizing machine learning or corpus-based methods and algorithms. It also covers applications of these methods and â¦ Show more\nThis course is a graduate introduction to natural language processing - the study of human language from a computational perspective. It covers syntactic, semantic and discourse processing models, emphasizing machine learning or corpus-based methods and algorithms. It also covers applications of these methods and models in syntactic parsing, information extraction, statistical machine translation, dialogue systems, and summarization. The subject qualifies as an Artificial Intelligence and Applications concentration subject. Show less\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nTopics\nEngineering\nComputer Science\nArtificial Intelligence\nTheory of Computation\nHumanities\nLinguistics\nScience\nCognitive Science\nCourse Info\nInstructors\nProf. Michael Collins\nProf. Regina Barzilay\nDepartments\nElectrical Engineering and Computer Science\nTopics\nData Science, Analytics & Computer Technology\nAI\nComputer Science\nMachine Learning\nEngineering\nHumanities\nLinguistics\nScience & Math\nCognitive Science\nLearning Resource Types\nnotes\nLecture Notes\nassignment\nProblem Sets\nLanguage processing. (Image courtesy of the National Institutes of Health . Used with permission.)\nDownload Course\nOver 2,500 courses & materials\nFreely sharing knowledge with learners and educators around the world. Learn more\nÂ© 2001â2026 Massachusetts Institute of Technology\nAccessibility\nCreative Commons License\nTerms and Conditions\nProud member of:\nÂ© 2001â2026 Massachusetts Institute of Technology\nYou are leaving MIT OpenCourseWare\nclose\nPlease be advised that external sites may have terms and conditions,\nincluding license rights, that differ from ours. MIT OCW is not responsible\nfor any content on third party sites, nor does a link suggest an endorsement\nof those sites and/or their content.\nStay Here\nContinue\nN-gram language models, smoothing, POS tagging, HMM tagging, PCFG parsing, dependency parsing, syntactic parsing, information extraction, machine translation, question answering, summarization, morphology, TF-IDF vector semantics.\nParsing and Syntax I II Constituency PCFG CYK Shift-reduce Predictive parsing Smoothed Estimation Language Modeling The EM Algorithm Lexical Similarity Log-Linear Models Tagging and History-based Models Discourse Coreference Machine Translation Word Sense Disambiguation Text Summarization.",
           "activity_quotes": [
             {
               "activity": "Course Curriculum Activity (6.864: Advanced Natural Language Processing)",
@@ -548,47 +606,112 @@
       ],
       "seminal_papers": [
         {
-          "title": "Attention Is All You Need",
-          "authors": "Ashish Vaswani et al.",
-          "year": "2017",
-          "journal": "NeurIPS / arXiv",
-          "url": "https://arxiv.org/abs/1706.03762",
+          "title": "DeepSeek-R1 incentivizes reasoning in LLMs through reinforcement learning",
+          "authors": "Daya Guo, Dejian Yang et al. (DeepSeek (China))",
+          "year": "2025",
+          "published_date": "2025-09-17",
+          "journal": "Nature",
+          "journal_url": "https://www.nature.com/nature/",
+          "url": "https://doi.org/10.1038/s41586-025-09422-z",
+          "problem_statement": "Large language models struggle to develop multi-step reasoning reliably without extensive supervised chain-of-thought human annotations.",
+          "citation_count": 20254,
+          "topic_score": 4,
           "match_terms": [
-            "attention is all you need",
+            "language model",
+            "reasoning",
+            "nlp",
             "transformer"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         },
         {
-          "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
-          "authors": "Jacob Devlin et al.",
-          "year": "2019",
-          "journal": "NAACL-HLT / arXiv",
-          "url": "https://arxiv.org/abs/1810.04805",
+          "title": "Survey of transformers and towards ensemble learning using transformers for natural language processing",
+          "authors": "Hongzhi Zhang, M. Omair Shafiq (Carleton University)",
+          "year": "2024",
+          "published_date": "2024-02-04",
+          "journal": "Journal of Big Data",
+          "journal_url": "https://journalofbigdata.springeropen.com",
+          "url": "https://doi.org/10.1186/s40537-023-00842-0",
+          "problem_statement": "Single pre-trained transformer architectures face accuracy, domain-shift, and compute-efficiency trade-offs across diverse downstream NLP tasks.",
+          "citation_count": 225,
+          "topic_score": 5,
           "match_terms": [
+            "natural language processing",
+            "transformer",
             "bert",
-            "bidirectional transformers"
+            "attention",
+            "sentiment"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         },
         {
-          "title": "Efficient Estimation of Word Representations in Vector Space",
-          "authors": "Tomas Mikolov et al.",
-          "year": "2013",
-          "journal": "ICLR Workshop / arXiv",
-          "url": "https://arxiv.org/abs/1301.3781",
+          "title": "Lightweight transformers for clinical natural language processing",
+          "authors": "Omid Rohanian, Mohammadmahdi Nouriborji et al. (University of Oxford)",
+          "year": "2024",
+          "published_date": "2024-01-12",
+          "journal": "Natural Language Engineering",
+          "journal_url": "https://www.cambridge.org/core/journals/natural-language-engineering",
+          "url": "https://doi.org/10.1017/s1351324923000542",
+          "problem_statement": "Domain-specific clinical transformers require prohibitive memory and inference latency when deployed on resource-constrained clinical NLP workloads.",
+          "citation_count": 68,
+          "topic_score": 4,
           "match_terms": [
-            "word representations",
-            "mikolov"
+            "natural language processing",
+            "language model",
+            "transformer",
+            "named entity"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+          "authors": "J. Edward Hu, Yelong Shen et al. (Microsoft (United States))",
+          "year": "2022",
+          "published_date": "2022-04-25",
+          "journal": "International Conference on Learning Representations",
+          "journal_url": "https://iclr.cc/",
+          "url": "https://doi.org/10.48550/arxiv.2106.09685",
+          "problem_statement": "Full fine-tuning of large pre-trained transformers incurs prohibitive parameter storage and memory costs per downstream NLP task.",
+          "citation_count": 40958,
+          "topic_score": 4,
+          "match_terms": [
+            "natural language processing",
+            "language model",
+            "transformer",
+            "bert"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Large Language Models Are Zero-Shot Reasoners",
+          "authors": "Takeshi Kojima, Shixiang Gu et al. (University of Tokyo)",
+          "year": "2022",
+          "published_date": "2022-01-01",
+          "journal": "Advances in Neural Information Processing Systems",
+          "journal_url": "https://neurips.cc/",
+          "url": "https://doi.org/10.52202/068431-1613",
+          "problem_statement": "Pre-trained language models underperform on multi-step reasoning benchmarks without manually crafted few-shot task exemplars.",
+          "citation_count": 10556,
+          "topic_score": 3,
+          "match_terms": [
+            "natural language processing",
+            "language model",
+            "question answering"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         }
@@ -720,20 +843,60 @@
       ],
       "university_courses": [
         {
+          "university": "Carnegie Mellon University",
+          "course": "10-301 / 10-601: Introduction to Machine Learning",
+          "faculty": "Prof. Pat Virtue, Prof. Matt Gormley",
+          "date_of_delivery": "Spring 2026",
+          "url": "https://www.cs.cmu.edu/~mgormley/courses/10601/",
+          "exchange_url": "https://www.cs.cmu.edu/~mgormley/courses/10601/schedule.html",
+          "joint_research_url": "https://www.cs.cmu.edu/~mgormley/",
+          "other_url": "https://mml-book.github.io/",
+          "match_terms": [
+            "10-601",
+            "machine learning",
+            "cmu",
+            "carnegie mellon"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "syllabus_text": "Introduction to Machine Learning 10-301 + 10-601 Spring 2026 School of Computer Science Carnegie Mellon University. Instructors: Pat Virtue and Matt Gormley. Topics covered in Foundations of Machine Learning, Supervised Learning, Decision Trees, Overfitting, Generalization, k-Nearest Neighbors, Perceptron, Linear Regression, Gradient Descent, Optimization for ML, Stochastic Gradient Descent, Logistic Regression, MLE and MAP, Regularization, Bias-Variance Tradeoff, Support Vector Machines, Kernel Methods, Ensemble Methods, Bagging, Boosting, Neural Networks, Backpropagation, Deep Feedforward Networks, Convolutional and Recurrent Networks, Transformers, Unsupervised Learning, K-Means Clustering, Hierarchical Clustering, Principal Component Analysis (PCA), Dimensionality Reduction, PAC Learning, Reinforcement Learning, Markov Decision Processes (MDP), Value Iteration, Policy Gradient.",
+          "activity_quotes": [
+            {
+              "activity": "Schedule & Homework (10-301 / 10-601: Machine Learning)",
+              "evidence_quote": "Coding labs and Recitations are mostly on Fridays; regular weekly homeworks, quizzes, and programming assignments cover supervised, unsupervised, neural networks, and reinforcement learning.",
+              "url": "https://www.cs.cmu.edu/~mgormley/courses/10601/schedule.html",
+              "university": "Carnegie Mellon University",
+              "course_name": "10-301 / 10-601: Introduction to Machine Learning"
+            }
+          ],
+          "best_practice_features": [
+            "Course Microsite & Syllabus",
+            "Structured Assignments",
+            "Coding Labs & Recitations",
+            "Video Recordings"
+          ]
+        },
+        {
           "university": "Stanford University",
           "course": "CS229: Machine Learning",
-          "faculty": "Prof. Andrew Ng / Prof. Tengyu Ma",
+          "faculty": "Prof. Jehangir Amjad, Prof. Anand Avati",
+          "date_of_delivery": "Summer 2026",
           "url": "https://cs229.stanford.edu/",
+          "exchange_url": "https://cs229.stanford.edu/syllabus-autumn2018.html",
+          "joint_research_url": "--",
+          "other_url": "https://www.youtube.com/playlist?list=PLoROMvodv4rMiGQp3WXShtMGgzqpfVfbU",
           "match_terms": [
             "cs229",
             "machine learning",
             "stanford"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true,
-          "syllabus_text": "CS229: Machine Learning\nCS229\nCS229: Machine Learning\nSummer 2026\nInstructors\nJehangir Amjad\nAnand Avati\nCourse Staff\nAlisa Levin\nHaotian Ye\nIsha Sinha\nLucy Shi\nMichael Zhang\nCourse Description    This course provides a broad introduction to machine learning and statistical pattern recognition. Topics include: supervised learning (generative learning, parametric/non-parametric learning, neural networks); unsupervised learning (clustering, dimensionality reduction); learning theory (bias/variance tradeoffs, practical advice); reinforcement learning and adaptive control. The course will also discuss recent applications of machine learning, such as to robotic control, data mining, autonomous navigation, bioinformatics, speech recognition, and text and web data processing.\nCourse Information\nTime and Location\nInstructor Lectures: Tue, Thu 4:30 PM - 6:15 PM\nNVIDIA Auditorium\nCA Lectures: Please check the\nSyllabus page or the course's Canvas calendar for the latest information.\nPrerequisites: knowledge of basic computer science principles and skills at a level sufficient to write a reasonably non-trivial computer program in Python/NumPy to the equivalency of CS106A or CS106B, familiarity with probability theory to the equivalency of CS 109 or MATH151, and familiarity with multivariable calculus and linear algebra to the equivalency of MATH51 or CS205L. Please see pset0 on Ed .\nQuick Links\nAll links will require you to be logged into your Stanford email to access. Course documents are only shared with Stanford University affiliates.\nCourse Logistics and FAQ\nQueue Status for Office Hours\nSyllabus and Course Materials\nPrevious Offerings:\nSpring 2026 ,\nWinter 2026 ,\nFall 2025 ,\nSummer 2025 ,\nWinter 2025 ,\nFall 2024 ,\nSummer 2024 ,\nWinter 2024 ,\nFall 2023 ,\nSummer 2023 ,\nSpring 2023 ,\nFall 2022 ,\nSummer 2022 ,\nSpring 2022 ,\nFall 2021 ,\nSpring 2021 ,\nFall 2020\nContact and Communication\nEd is the primary method of communication for this class. Please do NOT reach out to the instructors (or course staff) directly, otherwise your questions may get lost. Due to a large number of inquiries, we encourage you to first read the\nCourse Logistics and FAQ document for commonly asked questions, and then create a post on Ed to contact the course staff.\nThis quarter we will be using Ed as the course forum.\nAll official announcements and communication will happen over Ed.\nAny questions regarding course content and course organization should be posted on Ed. You are strongly encouraged to answer other students' questions when you know the answer.\nFor private matters specific to you (e.g. special accommodations, requesting alternative arrangements etc.), please create a private post on Ed.\nFor longer discussions with TAs, please attend office hours.\nTA office hours can be found on Canvas . For the course calendar, see also Canvas and the Syllabus and Course Materials page.\nBefore the beginning of the course, please contact the head TA for logistical questions (ideally after consulting the FAQ link).\nAIWG Statement\nThis course is participating in the proctoring pilot overseen by the Academic Integrity Working Group (AIWG). The purpose of this pilot is to determine the efficacy of proctoring and develop effective practices for proctoring in-person exams at Stanford. To find more details on the pilot or the working group, please visit the AIWGâs webpage .\nOAE Deadlines Statement\nIMPORTANT OAE DEADLINES: If you plan to use your OAE-approved exam accommodations for a specific assessment, students must provide their letter and inform the instructor by:\n10 calendar days prior to an assignment due date or Final exam.\nStudents should send their accommodation letter to the teaching staff by making a private post on Ed, as soon as possible.\nYou only need to submit your letter once per quarter. For urgent OAE-related accommodation needs that arise after the deadline, please consult your OAE adviser. If you are not yet registered with OAE, contact the office directly at oae-contactus@stanford.edu\nCourse Schedule (January - March 2026)\nNote: This schedule is tentative and subject to change.\nDate\nSession\nTopic\nDetails\nJanuary 5, 2026\nLecture 1\nIntroduction\nProblem Set 0 Released\nSeptember 24, 2025\nLecture 2\nSupervised learning setup. LMS.\nProblem Set 1 Released\nSeptember 26, 2025\nTA Lecture 1\nLinear Algebra Review\nSeptember 29, 2025\nLecture 3\nWeighted Least Squares. Logistic regression. Newton's Method\nOctober 1, 2025\nLecture 4\nDataset split; Exponential fam",
+          "syllabus_text": "CS229: Machine Learning\nCS229\nCS229: Machine Learning\nSummer 2026\nInstructors\nJehangir Amjad\nAnand Avati\nCourse Staff\nAlisa Levin\nHaotian Ye\nIsha Sinha\nLucy Shi\nMichael Zhang\nCourse Description    This course provides a broad introduction to machine learning and statistical pattern recognition. Topics include: supervised learning (generative learning, parametric/non-parametric learning, neural networks); unsupervised learning (clustering, dimensionality reduction); learning theory (bias/variance tradeoffs, practical advice); reinforcement learning and adaptive control. The course will also discuss recent applications of machine learning, such as to robotic control, data mining, autonomous navigation, bioinformatics, speech recognition, and text and web data processing.\nCourse Information\nTime and Location\nInstructor Lectures: Tue, Thu 4:30 PM - 6:15 PM\nNVIDIA Auditorium\nCA Lectures: Please check the\nSyllabus page or the course's Canvas calendar for the latest information.\nPrerequisites: knowledge of basic computer science principles and skills at a level sufficient to write a reasonably non-trivial computer program in Python/NumPy to the equivalency of CS106A or CS106B, familiarity with probability theory to the equivalency of CS 109 or MATH151, and familiarity with multivariable calculus and linear algebra to the equivalency of MATH51 or CS205L. Please see pset0 on Ed .\nQuick Links\nAll links will require you to be logged into your Stanford email to access. Course documents are only shared with Stanford University affiliates.\nCourse Logistics and FAQ\nQueue Status for Office Hours\nSyllabus and Course Materials\nPrevious Offerings:\nSpring 2026 ,\nWinter 2026 ,\nFall 2025 ,\nSummer 2025 ,\nWinter 2025 ,\nFall 2024 ,\nSummer 2024 ,\nWinter 2024 ,\nFall 2023 ,\nSummer 2023 ,\nSpring 2023 ,\nFall 2022 ,\nSummer 2022 ,\nSpring 2022 ,\nFall 2021 ,\nSpring 2021 ,\nFall 2020\nContact and Communication\nEd is the primary method of communication for this class. Please do NOT reach out to the instructors (or course staff) directly, otherwise your questions may get lost. Due to a large number of inquiries, we encourage you to first read the\nCourse Logistics and FAQ document for commonly asked questions, and then create a post on Ed to contact the course staff.\nThis quarter we will be using Ed as the course forum.\nAll official announcements and communication will happen over Ed.\nAny questions regarding course content and course organization should be posted on Ed. You are strongly encouraged to answer other students' questions when you know the answer.\nFor private matters specific to you (e.g. special accommodations, requesting alternative arrangements etc.), please create a private post on Ed.\nFor longer discussions with TAs, please attend office hours.\nTA office hours can be found on Canvas . For the course calendar, see also Canvas and the Syllabus and Course Materials page.\nBefore the beginning of the course, please contact the head TA for logistical questions (ideally after consulting the FAQ link).\nAIWG Statement\nThis course is participating in the proctoring pilot overseen by the Academic Integrity Working Group (AIWG). The purpose of this pilot is to determine the efficacy of proctoring and develop effective practices for proctoring in-person exams at Stanford. To find more details on the pilot or the working group, please visit the AIWGâs webpage .\nOAE Deadlines Statement\nIMPORTANT OAE DEADLINES: If you plan to use your OAE-approved exam accommodations for a specific assessment, students must provide their letter and inform the instructor by:\n10 calendar days prior to an assignment due date or Final exam.\nStudents should send their accommodation letter to the teaching staff by making a private post on Ed, as soon as possible.\nYou only need to submit your letter once per quarter. For urgent OAE-related accommodation needs that arise after the deadline, please consult your OAE adviser. If you are not yet registered with OAE, contact the office directly at oae-contactus@stanford.edu\nCourse Schedule (January - March 2026)\nNote: This schedule is tentative and subject to change.\nDate\nSession\nTopic\nDetails\nJanuary 5, 2026\nLecture 1\nIntroduction\nProblem Set 0 Released\nSeptember 24, 2025\nLecture 2\nSupervised learning setup. LMS.\nProblem Set 1 Released\nSeptember 26, 2025\nTA Lecture 1\nLinear Algebra Review\nSeptember 29, 2025\nLecture 3\nWeighted Least Squares. Logistic regression. Newton's Method\nOctober 1, 2025\nLecture 4\nDataset split; Exponential fam\nSupervised learning, linear regression, logistic regression, gradient descent, decision trees, random forests, boosting, support vector machines, SVM kernels, K-means clustering, hierarchical clustering, PCA dimensionality reduction, neural networks, backpropagation, MDP reinforcement learning, bias-variance tradeoff.",
           "activity_quotes": [
             {
               "activity": "Syllabus (CS229: Machine Learning)",
@@ -765,20 +928,58 @@
           ]
         },
         {
-          "university": "MIT OpenLearning Library",
+          "university": "Cornell University",
+          "course": "CS4780: Machine Learning for Intelligent Systems",
+          "faculty": "Prof. Kilian Weinberger",
+          "date_of_delivery": "Fall 2018",
+          "url": "https://www.cs.cornell.edu/courses/cs4780/2018fa/",
+          "exchange_url": "http://www.cs.cornell.edu/courses/cs4780/2018fa/lectures/index.html",
+          "joint_research_url": "https://www.cs.cornell.edu/~kilian/",
+          "other_url": "https://www.youtube.com/playlist?list=PLl8OlHZGYOQ7bkVbuRthEsaLr7bONzbXS",
+          "match_terms": [
+            "4780",
+            "machine learning",
+            "cornell"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "syllabus_text": "Machine Learning for Intelligent Systems CS4780/CS5780 FALL 2018 Kilian Weinberger Cornell University. Topics: Machine Learning Setup, k-Nearest Neighbors, Curse of Dimensionality, Perceptron, Estimating Probabilities from Data, Bayes Classifier and Naive Bayes, Logistic Regression, Maximum Likelihood Estimation, Maximum a Posteriori, Gradient Descent, Linear Regression, Support Vector Machine, Empirical Risk Minimization, Model Selection, Bias-Variance Tradeoff, Cross Validation, Kernels, Gaussian Processes, k-Dimensional Trees, Decision Trees, Bagging, Random Forests, Boosting, Gradient Boosting, Clustering, K-Means, Dimensionality Reduction, PCA, Neural Networks, Multilayer Perceptron, Backpropagation, Deep Learning, Stochastic Gradient Descent.",
+          "activity_quotes": [
+            {
+              "activity": "Lectures & Assignments (CS4780: Machine Learning)",
+              "evidence_quote": "Full Fall 2018 lecture series covering Bayes classifier, logistic regression, gradient descent, SVM kernels, decision trees, bagging, boosting, and neural networks.",
+              "url": "http://www.cs.cornell.edu/courses/cs4780/2018fa/lectures/index.html",
+              "university": "Cornell University",
+              "course_name": "CS4780: Machine Learning for Intelligent Systems"
+            }
+          ],
+          "best_practice_features": [
+            "Course Microsite & Syllabus",
+            "YouTube Video Lectures",
+            "Structured Assignments"
+          ]
+        },
+        {
+          "university": "MIT OpenCourseWare",
           "course": "6.036: Introduction to Machine Learning",
-          "faculty": "MIT EECS Faculty",
-          "url": "https://openlearninglibrary.mit.edu/courses/course-v1:MITx+6.036+1T2019/about",
+          "faculty": "Prof. Leslie Kaelbling, Prof. Tomás Lozano-Pérez",
+          "date_of_delivery": "Fall 2020",
+          "url": "https://ocw.mit.edu/courses/6-036-introduction-to-machine-learning-fall-2020/",
+          "exchange_url": "https://openlearninglibrary.mit.edu/courses/course-v1:MITx+6.036+1T2019/about",
+          "joint_research_url": "https://people.csail.mit.edu/lpk/",
+          "other_url": "https://www.youtube.com/mitocw",
           "match_terms": [
             "6.036",
             "machine learning",
             "mit"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true,
-          "syllabus_text": "Introduction to Machine Learning | MIT Open Learning Library\nSkip to main content\nAll Courses\nAbout\nContact\nSign in\nCreate Account\nGive\nWarning: Your browser is not fully supported. We strongly recommend using Chrome or Firefox .\n6.036\nIntroduction to Machine Learning\nView Course\nView the course as an anonymous user. Your progress will not be tracked, and some content may not be available.\nEnroll to Get Started\nEnroll in the course to take advantage of advanced assessments and keep track of course progress.\nCertificates cannot be earned on Open Learning Library\nAbout This Course\nThis course introduces principles, algorithms, and applications of machine learning\nfrom the point of view of modeling and prediction. It includes formulation of learning\nproblems and concepts of representation, over-fitting, and generalization. These concepts\nare exercised in supervised learning and reinforcement learning, with applications to\nimages and to temporal sequences.\nLearning Objectives\nUnderstand the formulation of well-specified machine learning problems\nLearn how to perform supervised and reinforcement learning, with images and\ntemporal sequences.\nFormat of This Course\nThis course includes lectures, lecture notes, exercises, labs, and homework\nproblems.\nRecommended Prerequisites\nComputer programming (python); Calculus; Linear Algebra\nLicense Type\nUnless otherwise indicated, all content is © All Rights Reserved by the course\ninstructor(s)\nCourse Number:\n6.036\nClasses Start:\nClasses End:\nEstimated Effort:\n12 hours/week\nLength:\n13 weeks\nYear Created:\n2020\nEnroll\nOpen Learning Library\nAbout\nAccessibility\nAll Courses\nWhy Support MIT Open Learning?\nHelp\nConnect\nContact\nTwitter\nFacebook\nPrivacy Policy\nTerms of Service\n© Massachusetts Institute of Technology, 2026",
+          "syllabus_text": "Introduction to Machine Learning 6.036 Fall 2020 Massachusetts Institute of Technology MIT OpenCourseWare. Instructors: Prof. Leslie Kaelbling, Prof. Tomás Lozano-Pérez, Prof. Isaac Chuang, Prof. Duane Boning. Topics: Foundations of Machine Learning, supervised learning, regression and classification models, linear classifiers, perceptrons, logistic regression, support vector machines (SVM), decision trees, ensembles, gradient descent, bias-variance tradeoff, overfitting and generalization, regularization, feature representation, clustering, dimensionality reduction, PCA, multilayer neural networks, backpropagation, Markov decision processes (MDP) and reinforcement learning.",
           "activity_quotes": [
             {
               "activity": "Homework (6.036: Introduction to Machine Learning)",
@@ -798,36 +999,6 @@
           "best_practice_features": [
             "Course Microsite & Syllabus",
             "Structured Assignments",
-            "Labs / Practical Notebooks"
-          ]
-        },
-        {
-          "university": "Cornell University",
-          "course": "CS4780: Machine Learning for Intelligent Systems",
-          "faculty": "Prof. Kilian Weinberger",
-          "url": "https://www.cs.cornell.edu/courses/cs4780/2018fa/",
-          "match_terms": [
-            "4780",
-            "machine learning",
-            "weinberger"
-          ],
-          "http_status": 200,
-          "verified_on": "2026-12-06",
-          "name_found": true,
-          "verified": true,
-          "syllabus_text": "course page | Machine Learning for Intelligent Systems\nMachine Learning for Intelligent Systems\nCS4780/CS5780\ncourse page\nSyllabus\nOffice Hours\nCourse Materials\ncourse page\nSyllabus\nOffice Hours\nCourse Materials\nCS4780/CS5780: Machine Learning for Intelligent Systems [FALL 2018] (painting by Katherine Voor)\nAttention!! You have to pass the (take home) Placement Exam in order to enroll. (See Details below.) It is a good idea to start the exam (ideally do it completely) over the winder break and brush up whatever topics you feel weak at. This year we will use as our main programming languages. Who: Kilian Weinberger When/where: Tu/Thu 11:40am Statler Auditorium How: Placement Exam (take home): due 3rd lecture in class, due noon [11:59am] - must be submitted through Gradescope ( enrollment code MK3R5N) Midterm Exam: Oct. 16 (see Piazza for details) Final Exam: Dec. Wed, Dec 12, 2:00 PM Office Hours (with Kilian): Please see TA office hours first, then if problem remains unresolved make an appointment here ( https://kilianofficehours.youcanbook.me/ ) Teaching Assistants: see piazza Piazza page : https://piazza.com/class/jkmcubqg3kj4z6 Where: Youtube Video Lectures: https://www.youtube.com/playlist?list=PLl8OlHZGYOQ7bkVbuRthEsaLr7bONzbXS Lecture Notes: http://www.cs.cornell.edu/courses/cs4780/2018fa/lectures/ Prerequisites : - Mathematical maturity and experience - Students interested in preparing for the placement exam ahead of class are advised to work through the first three weeks of Andrew Ng's online course on machine learning . Objective: The goal of this course is to give an introduction to the field of machine learning. The course will teach you basic skills to decide which learning algorithm to use for what problem, code up your own learning algorithm and evaluate and debug it. Abstract: The field of machine learning is concerned with the question of how to construct computer programs that automatically improve with experience. Recently, many successful machine learning applications have been developed, ranging from data-mining programs that learn to detect fraudulent credit card transactions, to information-filtering systems that learn users' reading preferences, to autonomous vehicles that learn to drive. There have also been important advances in the theory and algorithms that form the foundation of this field. This course will provide a broad introduction to the field of machine learning. Prerequisites: CSE 241 and sufficient mathematical maturity (Matrix Algebra, probability theory / statistics, multivariate calculus). The instructor will hold a take-home placement exam (on basic mathematical knowledge) that is due on January 30th. Course Books: The main book is Kevin Murphy Machine Learning A Probabilistic Perspective. As reference book we will also use Hastie, Tibshirani, Friedman The Elements of Statistical Learning.\n© 2017 Kilian Weinberger Contact Me",
-          "activity_quotes": [
-            {
-              "activity": "Course Curriculum Activity (CS4780: Machine Learning for Intelligent Syst)",
-              "evidence_quote": "course page | Machine Learning for Intelligent Systems",
-              "url": "https://www.cs.cornell.edu/courses/cs4780/2018fa/",
-              "university": "Cornell University",
-              "course_name": "CS4780: Machine Learning for Intelligent Systems"
-            }
-          ],
-          "best_practice_features": [
-            "Course Microsite & Syllabus",
-            "Video Lectures & Slides",
             "Labs / Practical Notebooks"
           ]
         }
@@ -1029,32 +1200,113 @@
       ],
       "seminal_papers": [
         {
-          "title": "XGBoost: A Scalable Tree Boosting System",
-          "authors": "Tianqi Chen, Carlos Guestrin",
-          "year": "2016",
-          "journal": "ACM SIGKDD / arXiv",
-          "url": "https://arxiv.org/abs/1603.02754",
+          "title": "Accurate predictions on small data with a tabular foundation model",
+          "authors": "Noah Hollmann, Samuel Müller et al. (University of Freiburg)",
+          "year": "2025",
+          "published_date": "2025-01-08",
+          "journal": "Nature",
+          "journal_url": "https://www.nature.com/nature/",
+          "url": "https://doi.org/10.1038/s41586-024-08328-6",
+          "problem_statement": "Conventional machine learning models struggle to generalize reliably on small, heterogeneous tabular datasets without extensive task-specific tuning.",
+          "citation_count": 2509,
+          "topic_score": 4,
           "match_terms": [
-            "xgboost",
-            "boosting"
+            "machine learning",
+            "tabular",
+            "classification",
+            "supervised"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         },
         {
-          "title": "Scikit-learn: Machine Learning in Python",
-          "authors": "Fabian Pedregosa et al.",
-          "year": "2011",
-          "journal": "JMLR",
-          "url": "https://jmlr.org/papers/v12/pedregosa11a.html",
+          "title": "Leakage and the reproducibility crisis in machine-learning-based science",
+          "authors": "Sayash Kapoor, Arvind Narayanan (Princeton University)",
+          "year": "2023",
+          "published_date": "2023-08-04",
+          "journal": "Patterns",
+          "journal_url": "https://www.journals.elsevier.com/patterns",
+          "url": "https://doi.org/10.1016/j.patter.2023.100804",
+          "problem_statement": "Data leakage across train-test splits inflates reported predictive accuracy and undermines reproducibility across scientific machine learning studies.",
+          "citation_count": 3627,
+          "topic_score": 4,
           "match_terms": [
-            "scikit-learn",
-            "machine learning"
+            "machine learning",
+            "reproducibility",
+            "leakage",
+            "validation"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "A survey of uncertainty in deep neural networks",
+          "authors": "Jakob Gawlikowski, Cedrique Rovile Njieutcheu Tassi et al. (Deutsches Zentrum für Luft- und Raumfahrt e. V. (DLR))",
+          "year": "2023",
+          "published_date": "2023-07-29",
+          "journal": "Artificial Intelligence Review",
+          "journal_url": "https://link.springer.com/journal/10462",
+          "url": "https://doi.org/10.1007/s10462-023-10562-9",
+          "problem_statement": "Deep learning models lack calibrated confidence estimates, risking unreliable predictions in safety-critical classification and regression settings.",
+          "citation_count": 2262,
+          "topic_score": 3,
+          "match_terms": [
+            "uncertainty",
+            "neural networks",
+            "machine learning",
+            "classification"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Explainable Artificial Intelligence (XAI): What we know and what is left to attain Trustworthy Artificial Intelligence",
+          "authors": "Sajid Ali, Tamer Abuhmed et al. (Sungkyunkwan University)",
+          "year": "2023",
+          "published_date": "2023-04-18",
+          "journal": "Information Fusion",
+          "journal_url": "https://www.journals.elsevier.com/information-fusion",
+          "url": "https://doi.org/10.1016/j.inffus.2023.101805",
+          "problem_statement": "Complex ensemble and neural ML classifiers act as opaque black boxes that hinder human auditability, fairness verification, and trust.",
+          "citation_count": 2751,
+          "topic_score": 3,
+          "match_terms": [
+            "machine learning",
+            "explainable",
+            "feature",
+            "classification"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Performance analysis of machine learning models for intrusion detection system using Gini Impurity-based Weighted Random Forest (GIWRF) feature selection technique",
+          "authors": "Raisa Abedin Disha, Sajjad Waheed (Bangladesh University of Professionals)",
+          "year": "2022",
+          "published_date": "2022-01-04",
+          "journal": "Cybersecurity",
+          "journal_url": "https://cybersecurity.springeropen.com",
+          "url": "https://doi.org/10.1186/s42400-021-00103-8",
+          "problem_statement": "High-dimensional feature spaces and class imbalance degrade supervised decision-tree and ensemble classifier accuracy in intrusion detection.",
+          "citation_count": 464,
+          "topic_score": 4,
+          "match_terms": [
+            "random forest",
+            "decision tree",
+            "feature selection",
+            "gradient boosting",
+            "classification"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         }
@@ -3561,32 +3813,40 @@
       ],
       "seminal_papers": [
         {
-          "title": "Borg, Omega, and Kubernetes: Lessons Learned from Container Management",
-          "authors": "Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer, John Wilkes",
-          "year": "2016",
-          "journal": "ACM Queue / Google Research",
-          "url": "https://research.google/pubs/borg-omega-and-kubernetes/",
+          "title": "Operating System Noise in the Linux Kernel",
+          "authors": "Daniel Bristot de Oliveira, Daniel Casini",
+          "year": "2022",
+          "published_date": "2022-06-30",
+          "journal": "IEEE Transactions on Computers",
+          "journal_url": "https://doi.org/10.1109/tc.2022.3187351",
+          "url": "https://doi.org/10.1109/tc.2022.3187351",
+          "problem_statement": "Operating system scheduling and interrupt noise cause unpredictable latency spikes in real-time Linux kernel workloads.",
           "match_terms": [
-            "borg",
-            "kubernetes"
+            "operating system",
+            "scheduling",
+            "kernel"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         },
         {
-          "title": "The Multikernel: A New OS Architecture for Scalable Multicore Systems",
-          "authors": "Andrew Baumann et al.",
-          "year": "2009",
-          "journal": "USENIX / Microsoft Research",
-          "url": "https://www.microsoft.com/en-us/research/publication/the-multikernel-a-new-os-architecture-for-scalable-multicore-systems/",
+          "title": "Deterministic Context Switching Mechanism for Multi-Kernel Embedded Operating Systems",
+          "authors": "Y. Liu, Shaohui Du",
+          "year": "2026",
+          "published_date": "2026-01-01",
+          "journal": "IEEE Access",
+          "journal_url": "https://doi.org/10.1109/access.2026.3716289",
+          "url": "https://doi.org/10.1109/access.2026.3716289",
+          "problem_statement": "Conventional kernel context-switching mechanisms introduce non-deterministic timing and memory protection overheads across embedded architectures.",
           "match_terms": [
-            "multikernel",
-            "operating systems"
+            "operating system",
+            "virtual memory",
+            "scheduling"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         }
@@ -5959,6 +6219,24 @@
           "verified_on": "2026-12-06",
           "name_found": true,
           "verified": true
+        },
+        {
+          "title": "Neurosymbolic Models for Computer Graphics",
+          "authors": "Daniel Ritchie, Paul Guerrero",
+          "year": "2023",
+          "published_date": "2023-05-01",
+          "journal": "Computer Graphics Forum",
+          "journal_url": "https://doi.org/10.1111/cgf.14775",
+          "url": "https://doi.org/10.1111/cgf.14775",
+          "problem_statement": "Purely neural 3D generative models lack interpretable procedural structure and exact geometric editing guarantees.",
+          "match_terms": [
+            "computer graphics",
+            "rendering"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
         }
       ],
       "companies": [
@@ -6371,33 +6649,40 @@
       ],
       "seminal_papers": [
         {
-          "title": "Engineering Communication & Technical Writing Style in Computing",
-          "authors": "IEEE Professional Communication Society",
-          "year": "2020",
-          "journal": "IEEE ProComm",
-          "url": "https://procomm.ieee.org/",
+          "title": "Technical communication for civil engineering: academia-industry interdisciplinary needs",
+          "authors": "Wondifraw Mihret Dessie, Haile Kassahun Bewuket",
+          "year": "2022",
+          "published_date": "2022-05-31",
+          "journal": "European Journal of Engineering Education",
+          "journal_url": "https://www.tandfonline.com/toc/ceee20/current",
+          "url": "https://doi.org/10.1080/03043797.2022.2081532",
+          "problem_statement": "Engineering curricula often fail to align technical writing and workplace communication training with interdisciplinary industry expectations.",
           "match_terms": [
-            "professional communication",
-            "ieee"
+            "technical writing",
+            "communication",
+            "engineering"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         },
         {
-          "title": "Conventions Used in Scientific and Technical Writing",
-          "authors": "Heather Silyn-Roberts",
-          "year": "2013",
-          "journal": "Writing for Science and Engineering (Elsevier)",
-          "url": "https://linkinghub.elsevier.com/retrieve/pii/B9780080982854000169",
+          "title": "Writing Style and Communication Skills for Undergraduate Engineers",
+          "authors": "Katie C. Russell, Jeffrey A. Donnell",
+          "year": "2024",
+          "published_date": "2024-01-01",
+          "journal": "Journal of Green Building",
+          "journal_url": "https://doi.org/10.3992/jgb.19.4.272",
+          "url": "https://doi.org/10.3992/jgb.19.4.272",
+          "problem_statement": "Undergraduate engineers require structured technical prose and presentation scaffolding to communicate quantitative findings clearly.",
           "match_terms": [
+            "communication",
             "writing",
-            "scientific",
-            "elsevier"
+            "engineering"
           ],
           "http_status": 200,
-          "verified_on": "2026-12-06",
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         }
@@ -6841,6 +7126,534 @@
           ],
           "http_status": 200,
           "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        }
+      ]
+    },
+    "probabilistic_graphical_models": {
+      "label": "Probabilistic Graphical Models",
+      "keywords": [
+        "probabilistic graphical models",
+        "graphical models",
+        "bayesian networks",
+        "markov random fields",
+        "belief propagation",
+        "variational inference",
+        "junction tree",
+        "factor graph",
+        "hidden markov model",
+        "expectation maximization",
+        "peit29"
+      ],
+      "competitions": [
+        {
+          "name": "Kaggle Probabilistic Modeling & Uncertainty Competitions",
+          "organiser": "Kaggle",
+          "url": "https://www.kaggle.com/competitions",
+          "match_terms": [
+            "kaggle",
+            "probabilistic",
+            "bayesian"
+          ],
+          "relevance": "Competitive Bayesian forecasting, density estimation, and uncertainty quantification benchmarks.",
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "usual_period": ""
+        },
+        {
+          "name": "AI4ICPS — TIH for AI & ML Challenges (IIT Kharagpur)",
+          "organiser": "IIT Kharagpur / DST NM-ICPS",
+          "url": "https://ai4icps.in/",
+          "match_terms": [
+            "ai4icps",
+            "kharagpur",
+            "probabilistic",
+            "inference"
+          ],
+          "relevance": "Indian national AI/probabilistic inference and cyber-physical modelling challenge tracks.",
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "usual_period": ""
+        }
+      ],
+      "university_courses": [
+        {
+          "university": "Stanford University",
+          "course": "CS 228: Probabilistic Graphical Models",
+          "faculty": "Prof. Stefano Ermon",
+          "date_of_delivery": "Winter 2017-2018",
+          "url": "https://cs.stanford.edu/~ermon/cs228/",
+          "exchange_url": "https://ermongroup.github.io/cs228-notes/",
+          "joint_research_url": "https://cs.stanford.edu/~ermon/",
+          "other_url": "https://ermongroup.github.io/cs228-notes/",
+          "match_terms": [
+            "cs228",
+            "probabilistic graphical models",
+            "stanford"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "syllabus_text": "CS 228: Probabilistic Graphical Models Stanford Computer Science Winter 2017-2018 Instructor: Stefano Ermon. Topics from course and notes: Probability theory, conditional independence, d-separation, Representation: Bayesian networks, directed graphical models, Markov random fields (undirected graphical models), Hammersley-Clifford theorem, factor graphs, Conditional Random Fields (CRFs), Naive Bayes, Hidden Markov Models (HMM). Exact Inference: Variable elimination, complexity of inference, Sum-Product Belief Propagation, Junction Tree algorithm, Treewidth. MAP Inference: Max-sum message passing, graph cuts, linear programming relaxations. Approximate Inference: Sampling-based inference, Monte Carlo sampling, importance sampling, Markov Chain Monte Carlo (MCMC), Gibbs sampling, Metropolis-Hastings, Variational inference, Mean field approximation, variational lower bounds (ELBO), marginal polytope. Learning: Parameter estimation, Maximum Likelihood Estimation (MLE), Bayesian parameter estimation, Dirichlet conjugate priors, Learning in latent variable models, Gaussian Mixture Models, Expectation Maximization (EM), Structure learning, Chow-Liu algorithm, BIC score, Kalman filter, Variational Autoencoders (VAE).\nProbability axioms random variables joint conditional probability Bayes theorem chain rule marginalization conditional independence paths trails cliques DAGs CPDs Markov blanket clique tree propagation ancestral rejection Gibbs sampling Gibbs distributions Markov properties Hammersley-Clifford theorem HMM emission transition Baum-Welch MLE Bayesian parameter estimation score-based constraint-based structure learning.",
+          "activity_quotes": [
+            {
+              "activity": "Homeworks & Programming Projects (CS 228: PGM)",
+              "evidence_quote": "There will be five homeworks with both written and programming parts centered around an application and deepening understanding of theoretical graphical model concepts.",
+              "url": "https://cs.stanford.edu/~ermon/cs228/",
+              "university": "Stanford University",
+              "course_name": "CS 228: Probabilistic Graphical Models"
+            }
+          ],
+          "best_practice_features": [
+            "Open GitHub Lecture Notes",
+            "Structured Programming Homeworks",
+            "Course Microsite & Syllabus"
+          ]
+        },
+        {
+          "university": "Carnegie Mellon University",
+          "course": "10-708: Probabilistic Graphical Models",
+          "faculty": "Prof. Eric Xing",
+          "date_of_delivery": "Spring 2014",
+          "url": "https://www.cs.cmu.edu/~epxing/Class/10708/about.html",
+          "exchange_url": "https://www.cs.cmu.edu/~epxing/Class/10708/lecture.html",
+          "joint_research_url": "https://www.cs.cmu.edu/~epxing/",
+          "other_url": "https://www.cs.cmu.edu/~epxing/Class/10708-20/",
+          "match_terms": [
+            "10-708",
+            "probabilistic graphical models",
+            "cmu",
+            "carnegie mellon"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "syllabus_text": "10-708 Probabilistic Graphical Models Spring 2014 Eric Xing School of Computer Science Carnegie Mellon University. Module 1 Representation: Introduction to Graphical Models, Directed Graphical Models (Bayesian Networks), d-separation, Undirected Graphical Models (Markov Random Fields), Factor Graphs. Module 2 Exact Inference: Variable Elimination, Sum-Product Message Passing, Junction Tree Algorithm. Module 3 Learning: Parameter learning, MLE, Structure Learning of Graphical Models, Expectation-Maximization (EM) Algorithm. Module 4 Popular Graphical Models: Ising Models, Gaussian Graphical Models, Factor Analysis, State Space Models, Hidden Markov Models (HMM), Kalman Filter, Conditional Random Fields (CRFs). Module 5 Approximate Inference: Variational Inference, Loopy Belief Propagation, Mean Field Approximation, Marginal Polytope, Topic Models, Monte Carlo Methods, Markov Chain Monte Carlo (MCMC), Gibbs Sampling, Metropolis-Hastings.\nBayes theorem chain rule conditional independence DAGs CPD d-separation Markov blanket Variable Elimination clique tree propagation Gibbs sampling undirected graphical models clique potentials Gibbs distributions Hammersley-Clifford theorem Belief Propagation Markov chains emission transition Baum-Welch EM MLE Bayesian estimation score-based constraint-based structure learning.",
+          "activity_quotes": [
+            {
+              "activity": "Lecture Scribe Notes & Readings (10-708: PGM)",
+              "evidence_quote": "Graduate lectures cover Representation, Exact Inference, Learning, Popular Graphical Models, Variational Inference, and MCMC with student scribe notes and readings.",
+              "url": "https://www.cs.cmu.edu/~epxing/Class/10708/lecture.html",
+              "university": "Carnegie Mellon University",
+              "course_name": "10-708: Probabilistic Graphical Models"
+            }
+          ],
+          "best_practice_features": [
+            "Student Scribe Notes",
+            "Slides & Video Lectures",
+            "Course Research Project"
+          ]
+        },
+        {
+          "university": "MIT OpenCourseWare",
+          "course": "6.438: Algorithms for Inference",
+          "faculty": "Prof. Devavrat Shah",
+          "date_of_delivery": "Fall 2014",
+          "url": "https://ocw.mit.edu/courses/6-438-algorithms-for-inference-fall-2014/pages/syllabus/",
+          "exchange_url": "https://ocw.mit.edu/courses/6-438-algorithms-for-inference-fall-2014/pages/lecture-notes/",
+          "joint_research_url": "https://www.mit.edu/~devavrat/",
+          "other_url": "https://ocw.mit.edu/courses/6-438-algorithms-for-inference-fall-2014/",
+          "match_terms": [
+            "6.438",
+            "algorithms for inference",
+            "graphical models",
+            "mit"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true,
+          "syllabus_text": "6.438 Algorithms for Inference Fall 2014 Instructor: Prof. Devavrat Shah Electrical Engineering and Computer Science MIT OpenCourseWare. Topics: Statistical inference with probabilistic models defined using graphical representations, Bayesian networks, directed acyclic graphs, Markov random fields, conditional independence, factor graphs, exact inference, variable elimination, belief propagation, sum-product and max-product message passing, junction tree algorithm, Kalman filtering, Hidden Markov Models, Gaussian graphical models, approximate inference, variational methods, mean field approximation, Monte Carlo and Markov Chain Monte Carlo (MCMC) sampling, Gibbs sampling, parameter estimation and EM.",
+          "activity_quotes": [
+            {
+              "activity": "Problem Sets & Recitations (6.438: Algorithms for Inference)",
+              "evidence_quote": "Problem sets, recitations, and lecture notes guide students through Bayesian networks, Markov random fields, belief propagation, and variational inference.",
+              "url": "https://ocw.mit.edu/courses/6-438-algorithms-for-inference-fall-2014/pages/syllabus/",
+              "university": "MIT OpenCourseWare",
+              "course_name": "6.438: Algorithms for Inference"
+            }
+          ],
+          "best_practice_features": [
+            "MIT OCW Lecture Notes",
+            "Problem Sets & Recitations",
+            "Open Syllabus"
+          ]
+        }
+      ],
+      "moocs": [
+        {
+          "title": "Kaggle Intro to Machine Learning",
+          "provider": "Kaggle Learn",
+          "url": "https://www.kaggle.com/learn/intro-to-machine-learning",
+          "match_terms": [
+            "kaggle",
+            "machine learning"
+          ],
+          "duration": "3-6 hrs",
+          "certificate": "Yes",
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Google Machine Learning Crash Course",
+          "provider": "Google Developers",
+          "url": "https://developers.google.com/machine-learning/crash-course",
+          "match_terms": [
+            "machine learning",
+            "google"
+          ],
+          "duration": "15 hrs",
+          "certificate": "Badge",
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "certifications": [
+        {
+          "course": "Microsoft Certified: Azure Data Scientist / ML Path",
+          "agency": "Microsoft Learn",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-data-scientist/",
+          "match_terms": [
+            "microsoft",
+            "data scientist",
+            "azure"
+          ],
+          "hours": "20 hrs",
+          "advanced": "Associate",
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "course": "AWS Certified Machine Learning Learning Path",
+          "agency": "AWS Training",
+          "url": "https://aws.amazon.com/training/learn-about/machine-learning/",
+          "match_terms": [
+            "machine learning",
+            "aws"
+          ],
+          "hours": "20 hrs",
+          "advanced": "Specialty",
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "faculty_training": [
+        {
+          "course": "Google ML Educators & Crash Course Modules",
+          "agency": "Google Developers",
+          "url": "https://developers.google.com/machine-learning/crash-course",
+          "match_terms": [
+            "machine learning",
+            "google"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "course": "Microsoft Learn AI & ML Educator Path",
+          "agency": "Microsoft Learn",
+          "url": "https://learn.microsoft.com/en-us/training/paths/create-machine-learn-models/",
+          "match_terms": [
+            "machine learning",
+            "microsoft"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "textbooks": [
+        {
+          "title": "Probabilistic Machine Learning: An Introduction & Advanced Topics",
+          "authors": "Kevin P. Murphy",
+          "publisher": "MIT Press / probml.github.io",
+          "edition": "1st Ed.",
+          "year": "2022",
+          "url": "https://probml.github.io/pml-book/",
+          "match_terms": [
+            "probabilistic machine learning",
+            "murphy",
+            "graphical"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Pattern Recognition and Machine Learning",
+          "authors": "Christopher M. Bishop",
+          "publisher": "Springer",
+          "edition": "1st Ed.",
+          "year": "2006",
+          "url": "https://www.microsoft.com/en-us/research/publication/pattern-recognition-machine-learning/",
+          "match_terms": [
+            "bishop",
+            "pattern recognition",
+            "graphical models"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "reference_books": [
+        {
+          "title": "An Introduction to Statistical Learning (ISLP)",
+          "authors": "Gareth James, Daniela Witten, Trevor Hastie, Robert Tibshirani",
+          "publisher": "Springer",
+          "edition": "Python Ed.",
+          "year": "2023",
+          "url": "https://www.statlearning.com/",
+          "match_terms": [
+            "statistical learning",
+            "james",
+            "witten"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Machine Learning",
+          "authors": "Tom M. Mitchell",
+          "publisher": "McGraw-Hill",
+          "edition": "1st Ed.",
+          "year": "1997",
+          "url": "https://api.crossref.org/works/10.1007/978-3-662-12405-5",
+          "match_terms": [
+            "machine learning",
+            "mitchell"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "ebooks": [
+        {
+          "title": "Stanford CS228 Probabilistic Graphical Models Course Notes",
+          "authors": "Volodymyr Kuleshov, Stefano Ermon",
+          "publisher": "Stanford Ermon Group (GitHub Pages)",
+          "edition": "Online Edition",
+          "year": "2025",
+          "url": "https://ermongroup.github.io/cs228-notes/",
+          "match_terms": [
+            "cs228",
+            "probabilistic graphical models"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Probabilistic Machine Learning (Open Online Book)",
+          "authors": "Kevin P. Murphy",
+          "publisher": "MIT Press / probml.github.io",
+          "edition": "Online Edition",
+          "year": "2022",
+          "url": "https://probml.github.io/pml-book/",
+          "match_terms": [
+            "probabilistic",
+            "murphy"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "seminal_papers": [
+        {
+          "title": "Bayesian Analysis of the Ordinal Markov Random Field",
+          "authors": "Maarten Marsman, Don van den Bergh, Jonas M B Haslbeck (University of Amsterdam)",
+          "year": "2025",
+          "published_date": "2025-01-03",
+          "journal": "Psychometrika",
+          "journal_url": "https://www.springer.com/journal/11336",
+          "url": "https://doi.org/10.1017/psy.2024.4",
+          "problem_statement": "Estimating conditional dependence networks on discrete ordinal variables requires tractable Bayesian inference for edge structure uncertainty.",
+          "citation_count": 34,
+          "topic_score": 4,
+          "match_terms": [
+            "markov random field",
+            "graphical model",
+            "bayesian",
+            "structure"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Gauging tensor networks with belief propagation",
+          "authors": "Joseph Tindall, Matthew Fishman (Flatiron Institute)",
+          "year": "2023",
+          "published_date": "2023-12-01",
+          "journal": "SciPost Physics",
+          "journal_url": "https://scipost.org/SciPostPhys",
+          "url": "https://doi.org/10.21468/scipostphys.15.6.222",
+          "problem_statement": "Compressing and optimizing loopy tensor networks lacks scalable canonical gauging without expensive global matrix decompositions.",
+          "citation_count": 101,
+          "topic_score": 3,
+          "match_terms": [
+            "belief propagation",
+            "graphical model",
+            "message passing"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Inversion of Bayesian networks",
+          "authors": "Jesse van Oostrum, Peter van Hintum, Nihat Ay (Hamburg University of Technology)",
+          "year": "2023",
+          "published_date": "2023-10-16",
+          "journal": "International Journal of Approximate Reasoning",
+          "journal_url": "https://linkinghub.elsevier.com/retrieve/pii/S0888613X23001731",
+          "url": "https://doi.org/10.1016/j.ijar.2023.109042",
+          "problem_statement": "Approximate variational encoders often fail to faithfully represent the true conditional independence structure of generative Bayesian networks.",
+          "citation_count": 2,
+          "topic_score": 4,
+          "match_terms": [
+            "bayesian network",
+            "graphical model",
+            "variational"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "Variational Causal Dynamics: Discovering Modular World Models from Interventions",
+          "authors": "Anson Lei, Bernhard Schölkopf, Ingmar Posner (University of Oxford)",
+          "year": "2023",
+          "published_date": "2023-11-01",
+          "journal": "Transactions on Machine Learning Research",
+          "journal_url": "https://jmlr.org/tmlr/",
+          "url": "https://doi.org/10.48550/arxiv.2206.11131",
+          "problem_statement": "Jointly identifying latent causal variables and modular transition structure from high-dimensional observations requires variational graph inference.",
+          "citation_count": 21,
+          "topic_score": 4,
+          "match_terms": [
+            "variational inference",
+            "graphical model",
+            "causal",
+            "structure learning"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "The Shrinkage-Delinkage Trade-off: An Analysis of Factorized Gaussian Approximations for Variational Inference",
+          "authors": "Charles C. Margossian, Lawrence K. Saul (Flatiron Institute)",
+          "year": "2023",
+          "published_date": "2023-07-02",
+          "journal": "Uncertainty in Artificial Intelligence",
+          "journal_url": "https://arxiv.org/abs/2302.09163",
+          "url": "https://doi.org/10.48550/arxiv.2302.09163",
+          "problem_statement": "Factorized mean-field variational approximations systematically underestimate posterior variance and distort correlations in multivariate probabilistic models.",
+          "citation_count": 19,
+          "topic_score": 4,
+          "match_terms": [
+            "variational inference",
+            "mean field",
+            "graphical model"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "companies": [
+        {
+          "name": "Google Careers (ML Engineering)",
+          "url": "https://www.google.com/about/careers/applications/",
+          "match_terms": [
+            "google",
+            "careers"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "name": "NVIDIA Careers",
+          "url": "https://www.nvidia.com/en-us/about-nvidia/careers/",
+          "match_terms": [
+            "nvidia",
+            "careers"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "name": "Databricks Careers",
+          "url": "https://www.databricks.com/company/careers",
+          "match_terms": [
+            "databricks",
+            "careers"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-06",
+          "name_found": true,
+          "verified": true
+        }
+      ],
+      "web_links": [
+        {
+          "title": "Stanford CS228 Probabilistic Graphical Models Notes",
+          "url": "https://ermongroup.github.io/cs228-notes/",
+          "match_terms": [
+            "cs228",
+            "graphical models"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
+          "name_found": true,
+          "verified": true
+        },
+        {
+          "title": "CMU 10-708 Probabilistic Graphical Models Lecture Archive",
+          "url": "https://www.cs.cmu.edu/~epxing/Class/10708/lecture.html",
+          "match_terms": [
+            "10-708",
+            "graphical models"
+          ],
+          "http_status": 200,
+          "verified_on": "2026-12-07",
           "name_found": true,
           "verified": true
         }

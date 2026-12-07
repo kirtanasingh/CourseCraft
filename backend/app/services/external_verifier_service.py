@@ -65,6 +65,17 @@ def _get_headers() -> Dict[str, str]:
     }
 
 
+_NO_COOLDOWN_API_HOSTS = (
+    "api.openalex.org",
+    "api.crossref.org",
+    "export.arxiv.org",
+    "doi.org",
+    "dx.doi.org",
+    "api.semanticscholar.org",
+    "en.wikipedia.org",
+)
+
+
 def fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT_RETRIES) -> Optional[requests.Response]:
     """Execute an HTTP GET request with fast-fail expiring per-host cooldown."""
     host = ""
@@ -72,8 +83,9 @@ def fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT
         host = urllib.parse.urlparse(url).netloc.lower()
     except Exception:
         pass
+    is_no_cooldown = any(h in host for h in _NO_COOLDOWN_API_HOSTS)
     now = time.monotonic()
-    if host:
+    if host and not is_no_cooldown:
         with _HOST_LOCK:
             exp = _UNREACHABLE_HOSTS.get(host)
             if exp is not None:
@@ -82,17 +94,29 @@ def fetch_url(url: str, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT
                 _UNREACHABLE_HOSTS.pop(host, None)
     for attempt in range(retries + 1):
         try:
-            read_t = max(float(timeout or DEFAULT_TIMEOUT), 7.5) if "openlibrary.org" in host else timeout
-            resp = requests.get(url, headers=_get_headers(), timeout=(4.5, read_t), allow_redirects=True)
+            slow_host = (
+                is_no_cooldown
+                or "openlibrary.org" in host
+                or host.endswith(".edu")
+                or "ocw.mit.edu" in host
+                or "github.io" in host
+                or "springer.com" in host
+                or "nature.com" in host
+                or "linkinghub.elsevier.com" in host
+            )
+            read_t = max(float(timeout or DEFAULT_TIMEOUT), 9.0) if slow_host else timeout
+            resp = requests.get(url, headers=_get_headers(), timeout=(5.0, read_t), allow_redirects=True)
             return resp
         except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError, requests.exceptions.ReadTimeout) as exc:
             if attempt < retries:
                 time.sleep(0.35)
                 continue
-            logger.warning("Cooldown (%.0fs) for unreachable/slow host %s on %s: %s", _HOST_COOLDOWN_SECS, host, url, exc)
-            if host:
+            if host and not is_no_cooldown:
+                logger.warning("Cooldown (%.0fs) for unreachable/slow host %s on %s: %s", _HOST_COOLDOWN_SECS, host, url, exc)
                 with _HOST_LOCK:
                     _UNREACHABLE_HOSTS[host] = time.monotonic() + _HOST_COOLDOWN_SECS
+            else:
+                logger.debug("Transient timeout on API host %s (%s): %s", host, url, exc)
             return None
         except (requests.RequestException, Exception) as exc:
             if attempt == retries:
@@ -259,6 +283,11 @@ def enrich_research_paper(paper: Dict[str, Any]) -> Dict[str, Any]:
         not existing_ps
         or "insufficient source" in ps_low
         or ps_low.startswith("source paper:")
+        or "analyze and apply insights" in ps_low
+        or "analyze and implement key" in ps_low
+        or "analyze and apply key" in ps_low
+        or ps_low.endswith("...")
+        or bool(re.search(r"\b(regarding|application to|to|of|for|in|with)\.$", ps_low))
         or len(existing_ps.split()) > 30
     )
     if not needs_regen:
@@ -290,7 +319,9 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
         else:
             query_text = f"{course_name} {topic}".strip() if course_name and course_name.lower() not in topic.lower() else str(topic).strip()
         query = urllib.parse.quote_plus(query_text)
-        openalex_url = f"https://api.openalex.org/works?search={query}&per_page=3"
+        from datetime import datetime
+        _min_yr = datetime.now().year - 4
+        openalex_url = f"https://api.openalex.org/works?search={query}&filter=from_publication_date:{_min_yr}-01-01,language:en&per_page=5"
         resp = fetch_url(openalex_url)
 
         audit_entry = {
@@ -325,16 +356,17 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                     # Year / Date
                     pub_year = str(w.get("publication_year") or "2021")
 
-                    # Venue / Journal
+                    # Journal / Venue homepage
                     loc = w.get("primary_location") or {}
                     src = loc.get("source") or {}
-                    journal = src.get("display_name") or "NA"
+                    journal = src.get("display_name") or "--"
+                    journal_url = str(src.get("homepage_url") or "").strip()
 
-                    # Abstract & Detailed Source-Grounded Problem Statement
+                    # Abstract & concise <=30-word problem statement
                     inv_abstract = w.get("abstract_inverted_index")
                     abstract_text = _reconstruct_openalex_abstract(inv_abstract)
-                    ps_info = build_detailed_problem_statement(
-                        abstract_text, title, authors=authors_str, journal=journal, year=pub_year
+                    stmt_clean = generate_student_problem_statement(
+                        abstract_text, title, course_name or topic, allow_llm=False
                     )
 
                     landing_url = loc.get("landing_page_url") or ""
@@ -347,10 +379,11 @@ def fetch_verified_research_papers(topics: List[str], count: int = 6, is_ml: boo
                         "authors": authors_str,
                         "published_date": pub_year,
                         "journal": journal,
+                        "journal_url": journal_url or source_url,
                         "abstract": abstract_text,
-                        "problem_statement": ps_info["problem_statement"],
-                        "problem_statement_word_count": ps_info["word_count"],
-                        "insufficient_source": ps_info["insufficient_source"],
+                        "problem_statement": stmt_clean,
+                        "problem_statement_word_count": len(stmt_clean.split()),
+                        "insufficient_source": False,
                         "available_in_library": "NA",
                         "url": source_url,
                         "verified": True,
@@ -925,8 +958,21 @@ def _merge_registry_into_verified(
     _merge_list("mooc_courses", 2, 4, ("url", "title"))
     _merge_list("activity_comparisons", 2, 6, ("evidence_quote", "activity"))
 
-    # Backfill 4.e problem statements aligned with final papers
-    if len(verified_data.get("problem_statements") or []) < 2:
+    # 4.e always mirrors final verified 4.d research_papers 1:1
+    final_papers = [p for p in (verified_data.get("research_papers") or []) if isinstance(p, dict)][:5]
+    if final_papers:
+        verified_data["problem_statements"] = [
+            {
+                "statement": str(p.get("problem_statement") or "").strip(),
+                "paper_title": str(p.get("title") or p.get("paper_name") or "").strip(),
+                "topic_score": p.get("topic_score", 2),
+                "used_in_quiz": "✔",
+                "used_in_assignment": "✔",
+            }
+            for p in final_papers
+            if str(p.get("problem_statement") or "").strip()
+        ]
+    elif len(verified_data.get("problem_statements") or []) < 2:
         cur_ps = list(verified_data.get("problem_statements") or [])
         seen_ps = {str(x.get("statement") or "").strip().lower() for x in cur_ps if isinstance(x, dict)}
         for ps in (reg_data.get("problem_statements") or []):
@@ -936,9 +982,12 @@ def _merge_registry_into_verified(
                 seen_ps.add(st_txt.lower())
         verified_data["problem_statements"] = cur_ps[:5]
 
-    # Backfill 4.k top university courses (>50% preferred, else top-2 Partial match)
-    if not (verified_data.get("top_university_courses") or []):
-        verified_data["top_university_courses"] = list(reg_data.get("top_university_courses") or [])
+    # Merge passing >50% 4.k courses (search/add more passing domain candidates if < 2 live passed; NEVER low-overlap fallback)
+    _merge_list("top_university_courses", 2, 4, ("url", "course_name"))
+    verified_data["top_university_courses"] = [
+        u for u in (verified_data.get("top_university_courses") or [])
+        if isinstance(u, dict) and float(u.get("overlap_pct") or 0.0) > 50.0
+    ]
     if not (verified_data.get("overlap_audit_table") or []):
         verified_data["overlap_audit_table"] = list(reg_data.get("overlap_audit_table") or [])
 
@@ -1334,7 +1383,8 @@ def get_or_create_verified_context(
                             "date_of_delivery": "--",
                             "remarks": f"Verified via Section 10.A ({ar.get('activity', 'Course page')})",
                             "url": u_url,
-                            "exchange": "Course Materials",
+                            "exchange": u_url,
+                            "exchange_url": u_url,
                             "joint_research": "--",
                             "other": "--",
                             "verified": True,

@@ -477,7 +477,8 @@ def test_4k_university_overlap_threshold_excludes_50_or_below():
     )
     assert len(included) == 1
     assert included[0]["university"] == "HighUni"
-    assert included[0]["remarks"].startswith("75% match:")
+    assert included[0]["remarks"].startswith("75.0% content match. Matched topics:")
+    assert "Source: https://high.edu/c2" in included[0]["remarks"]
     assert len(table) == 2
 
 

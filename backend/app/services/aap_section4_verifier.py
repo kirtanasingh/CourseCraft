@@ -477,7 +477,7 @@ def verify_live_web_entity(
         page_title, visible_text = extract_html_visible_text(raw_text)
         meta["raw_html"] = raw_text[:120000] if "<a" in raw_text.lower() else ""
     meta["page_title"] = page_title
-    meta["text"] = visible_text[:25000]
+    meta["text"] = visible_text[:45000]
 
     if reject_listing and is_listing_title(page_title):
         meta["reason"] = f"Rejected listing page title: {page_title[:80]}"
@@ -1504,6 +1504,61 @@ def score_paper_against_topics(title: str, abstract: str, ds_topics: List[str]) 
     return len(matched), matched
 
 
+_BANNED_PS_FRAGMENTS = (
+    "insufficient source",
+    "source paper:",
+    "analyze and apply insights",
+    "analyze and implement key",
+    "analyze and apply key",
+)
+
+_TRAILING_STOPWORDS = frozenset({
+    "to", "of", "for", "in", "on", "with", "by", "at", "from", "regarding",
+    "including", "through", "via", "using", "across", "among", "toward",
+    "towards", "a", "an", "the", "and", "or", "but", "as", "into", "over",
+})
+
+
+def _finalize_problem_sentence(raw_stmt: str, max_words: int = 28) -> str:
+    """Cleanly finishes a single <=30-word complete grammatical problem statement."""
+    s = re.sub(r"\s+", " ", str(raw_stmt or "")).strip()
+    if not s:
+        return ""
+    # Strip trailing incomplete ellipsis or citation brackets
+    s = re.sub(r"\s*\.\.\.+\s*$", "", s).strip()
+    words = s.split()
+    if len(words) > max_words:
+        trimmed = words[:max_words]
+        # Prefer cutting back to a sentence or comma boundary if reasonably long
+        for cut in range(len(trimmed) - 1, max(12, len(trimmed) - 8), -1):
+            if trimmed[cut - 1].endswith((".", ";", "!", "?")):
+                trimmed = trimmed[:cut]
+                break
+        while len(trimmed) > 8 and trimmed[-1].rstrip(",;:.").lower() in _TRAILING_STOPWORDS:
+            trimmed.pop()
+        s = " ".join(trimmed)
+    else:
+        w2 = s.split()
+        while len(w2) > 8 and w2[-1].rstrip(",;:.").lower() in _TRAILING_STOPWORDS:
+            w2.pop()
+        s = " ".join(w2)
+    s = s.rstrip(",;:- ").strip()
+    if s and s[-1] not in ".!?":
+        s += "."
+    return s
+
+
+def _is_valid_problem_statement(stmt: str) -> bool:
+    low = str(stmt or "").strip().lower()
+    if not low or len(low.split()) < 6 or len(low.split()) > 30:
+        return False
+    if any(bad in low for bad in _BANNED_PS_FRAGMENTS):
+        return False
+    if low.endswith("...") or re.search(r"\b(regarding|application to|to|of|for|in|with|the|a|an)\.$", low):
+        return False
+    return True
+
+
 def generate_student_problem_statement(
     abstract: str,
     title: str,
@@ -1512,8 +1567,8 @@ def generate_student_problem_statement(
     allow_llm: bool = True,
 ) -> str:
     """
-    Produces ONE concise student-task problem statement (<= 30 words) grounded on the paper's
-    abstract. Strictly bans 'Insufficient source' and 'Source paper:'.
+    Produces ONE complete problem statement (<= 30 words) describing the research/technical
+    problem addressed by the paper, grounded in its abstract.
     """
     clean_abs = re.sub(r"<[^>]+>", " ", str(abstract or "")).strip()
     clean_abs = re.sub(r"\s+", " ", clean_abs)
@@ -1521,38 +1576,117 @@ def generate_student_problem_statement(
     if allow_llm and clean_abs:
         res = _groq_json(
             f"Course: {course_name}\nPaper Title: {title}\nAbstract: {clean_abs[:1500]}\n\n"
-            "Write ONE student assignment/problem statement strictly <= 25 words, phrased as an actionable student task "
-            "(start with a verb like Analyze, Design, Evaluate, Compare, Conduct, Prepare), grounded directly in this abstract. "
-            "Never mention 'Source paper' or 'Insufficient source'. Return JSON: {\"statement\": \"...\"}."
+            "Write ONE complete sentence (strictly <= 26 words) stating the specific technical or scientific problem "
+            "this paper addresses, based strictly on the abstract.\n"
+            "Rules:\n"
+            "- Phrase as the problem itself (e.g., 'Standard X struggles with Y when ...' or 'How to efficiently infer ... under ...').\n"
+            "- NEVER use template openers like 'Analyze and apply insights from', 'Source paper:', or 'Insufficient source'.\n"
+            "- NEVER end mid-sentence or with trailing prepositions like 'application to.' or 'regarding.'.\n"
+            "Return JSON: {\"statement\": \"...\"}."
         )
         if isinstance(res, dict) and isinstance(res.get("statement"), str):
-            stmt = re.sub(r"\s+", " ", res["statement"]).strip()
-            if stmt and "insufficient source" not in stmt.lower() and "source paper:" not in stmt.lower():
-                words = stmt.split()
-                if len(words) > 30:
-                    stmt = " ".join(words[:28]).rstrip(",;:") + "."
-                elif stmt[-1] not in ".!?":
-                    stmt += "."
-                return stmt
+            candidate_llm = _finalize_problem_sentence(res["statement"], max_words=28)
+            if _is_valid_problem_statement(candidate_llm):
+                return candidate_llm
 
-    # Deterministic abstract-grounded concise student task (strictly <= 30 words)
-    first_clause = ""
-    if clean_abs:
-        sents = re.split(r"(?<=[.!?])\s+", clean_abs)
+    # Deterministic problem-framing extraction from abstract
+    sents = [
+        re.sub(r"\s+", " ", s).strip()
+        for s in re.split(r"(?<=[.!?])\s+", clean_abs)
+        if len(s.split()) >= 6
+    ] if clean_abs else []
+
+    problem_cues = (
+        "challenge", "problem", "difficult", "hard", "fail", "lack", "limit",
+        "however", "bottleneck", "cost", "complex", "intractable", "suffer",
+        "struggle", "address", "propose", "novel", "gap", "risk", "uncertainty",
+    )
+    chosen = ""
+    for s in sents:
+        s_low = s.lower()
+        if any(bad in s_low for bad in _BANNED_PS_FRAGMENTS):
+            continue
+        if any(cue in s_low for cue in problem_cues):
+            chosen = s
+            break
+    if not chosen and sents:
         for s in sents:
-            s_c = s.strip()
-            if len(s_c.split()) >= 6 and "insufficient source" not in s_c.lower() and "source paper:" not in s_c.lower():
-                first_clause = s_c
+            if not any(bad in s.lower() for bad in _BANNED_PS_FRAGMENTS):
+                chosen = s
                 break
-    focus = first_clause or f"methods in {title}"
-    # Reframe cleanly as student task within 30 words
-    candidate = f"Analyze and apply insights from '{title[:70]}' regarding {focus}".strip()
-    words = candidate.split()
-    if len(words) > 28:
-        candidate = " ".join(words[:28]).rstrip(",;:") + "."
-    elif candidate[-1] not in ".!?":
-        candidate += "."
-    return candidate
+
+    if chosen:
+        # Take complete sentence or first complete clause <= 28 words
+        if len(chosen.split()) <= 28:
+            fin = _finalize_problem_sentence(chosen, max_words=28)
+            if _is_valid_problem_statement(fin):
+                return fin
+        fin = _finalize_problem_sentence(chosen, max_words=26)
+        if _is_valid_problem_statement(fin):
+            return fin
+
+    clean_t = re.sub(r"\s+", " ", str(title or course_name or "this domain")).strip().rstrip(".")
+    return _finalize_problem_sentence(
+        f"Addresses modeling, inference, and empirical generalization challenges studied in '{clean_t[:85]}'.",
+        max_words=28,
+    )
+
+
+def _format_api_authors(authorships: List[Any], *, is_crossref: bool = False) -> str:
+    """Builds accurate author list + first author's institution strictly from OpenAlex/Crossref API data."""
+    names: List[str] = []
+    first_inst = ""
+    if is_crossref:
+        for idx, a in enumerate(authorships or []):
+            if not isinstance(a, dict):
+                continue
+            full = f"{a.get('given', '')} {a.get('family', '')}".strip()
+            if full:
+                names.append(full)
+            if idx == 0:
+                affs = a.get("affiliation") or []
+                if affs and isinstance(affs[0], dict):
+                    first_inst = str(affs[0].get("name") or "").strip().split(",")[0].strip()
+    else:
+        for idx, a in enumerate(authorships or []):
+            if not isinstance(a, dict):
+                continue
+            full = str((a.get("author") or {}).get("display_name") or "").strip()
+            if full:
+                names.append(full)
+            if idx == 0:
+                insts = a.get("institutions") or []
+                if insts and isinstance(insts[0], dict):
+                    first_inst = str(insts[0].get("display_name") or "").strip()
+    if not names:
+        return "--"
+    base = f"{names[0]}, {names[1]} et al." if len(names) > 3 else ", ".join(names)
+    if first_inst:
+        return f"{base} ({first_inst})"
+    return base
+
+
+def _format_pub_date(raw_date: Any, raw_year: Any = None) -> Tuple[str, int]:
+    """Formats publication date (full ISO or Month Year or Year) and extracts integer year."""
+    s = str(raw_date or "").strip()
+    y_str = str(raw_year or "").strip()
+    m_iso = re.match(r"^((?:19|20)\d{2})-(\d{2})(?:-(\d{2}))?", s)
+    if m_iso:
+        yr = int(m_iso.group(1))
+        mo = int(m_iso.group(2))
+        day = m_iso.group(3)
+        months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        mo_lbl = months[mo - 1] if 1 <= mo <= 12 else ""
+        if day and mo_lbl:
+            return f"{int(day):02d} {mo_lbl} {yr}", yr
+        if mo_lbl:
+            return f"{mo_lbl} {yr}", yr
+        return str(yr), yr
+    m_yr = re.search(r"\b((?:19|20)\d{2})\b", s or y_str)
+    if m_yr:
+        yr = int(m_yr.group(1))
+        return (s if len(s) > 4 else str(yr)), yr
+    return "--", 0
 
 
 def fetch_and_verify_papers_strict(
@@ -1566,30 +1700,37 @@ def fetch_and_verify_papers_strict(
     fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
-    Fetches & filters journal/conference papers only (no books, chapters, theses, listing pages)
-    relevant to >= 2 Detailed Syllabus module topics. Returns (papers, problem_statements, logs).
+    Fetches & filters recent (latest 5 years: >= current_year - 4) journal/conference papers
+    from OpenAlex + Crossref (with recent arXiv preprint fallback only if < count), verifies HTTP 200 DOIs,
+    resolves journal homepages, enforces >= 2 DS topic matches, and ranks by relevance & citations.
     """
+    from datetime import datetime
+    from concurrent.futures import ThreadPoolExecutor
+
     fetcher = fetch_fn or default_fetch_url
+    current_year = datetime.now().year
+    min_year = current_year - 4  # 2022 in 2026
     ds_topics = extract_ds_topic_lines(modules)
     if not ds_topics:
         ds_topics = [course_name]
     logs: List[Dict[str, Any]] = []
     candidates: List[Dict[str, Any]] = []
     seen_titles: set[str] = set()
+    _src_home_cache: Dict[str, str] = {}
 
     def _is_journal_or_conf_paper(work_type: str, title: str, url: str) -> bool:
         wt = str(work_type or "").lower().strip()
-        if wt in EXCLUDED_PAPER_TYPES or "book" in wt or "thesis" in wt or "dissertation" in wt:
+        if wt in EXCLUDED_PAPER_TYPES or any(b in wt for b in ("book", "thesis", "dissertation", "monograph", "paratext", "erratum", "editorial")):
             return False
         if wt and wt not in ALLOWED_PAPER_TYPES:
             return False
         u_low = str(url or "").lower()
         t_low = str(title or "").lower()
-        if any(bad in u_low for bad in ("/book/", "/books/", "books.google", "openlibrary.org", "/thesis", "/dissertation")):
+        if any(bad in u_low for bad in ("/book/", "/books/", "books.google", "openlibrary.org", "/thesis", "/dissertation", "/etd/", "/slides")):
             return False
         if is_search_or_listing_url(u_low) or is_listing_title(title):
             return False
-        if any(bad in t_low for bad in ("proceedings of the whole", "handbook of ", "encyclopedia of ")):
+        if any(bad in t_low for bad in ("proceedings of the whole", "handbook of ", "encyclopedia of ", "lecture notes", "snapshots of ", "thesis", "dissertation", "slides", "tutorial")):
             return False
         return True
 
@@ -1600,7 +1741,15 @@ def fetch_and_verify_papers_strict(
         t_key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
         if t_key in seen_titles:
             return
+        # Enforce 5-year recency strictly (2022–2026)
+        pub_disp, pub_yr = _format_pub_date(c.get("published_date"), c.get("year"))
+        if pub_yr < min_year:
+            logs.append(make_log_row("4.d", title, str(c.get("url") or ""), "filtered", "no", source_name, False, f"Rejected outdated paper year={pub_yr} (< {min_year})"))
+            return
+
         abstract = str(c.get("abstract") or "").strip()
+        if "derived from original" in abstract.lower() and "using ai" in abstract.lower():
+            return
         url = strip_tracking_params(c.get("url") or c.get("doi") or "")
         wtype = str(c.get("type") or "article")
         if not _is_journal_or_conf_paper(wtype, title, url) or not is_valid_http_url(url):
@@ -1618,98 +1767,218 @@ def fetch_and_verify_papers_strict(
             "paper_name": title,
             "title": title,
             "authors": str(c.get("authors") or "--"),
-            "published_date": str(c.get("published_date") or c.get("year") or "--"),
+            "published_date": pub_disp,
+            "year": str(pub_yr),
             "journal": str(c.get("journal") or "--"),
+            "journal_url": str(c.get("journal_url") or url),
+            "source_id": str(c.get("source_id") or ""),
             "abstract": abstract,
             "topic_score": score,
+            "citation_count": int(c.get("citation_count") or 0),
             "matched_topics": matched,
             "url": url,
+            "is_arxiv": bool(c.get("is_arxiv")),
             "available_in_library": "--",
             "verified": True,
             "source": source_name,
         })
 
-    # Re-evaluate any pre-existing papers against strict filters first
+    # Re-evaluate pre-existing papers against strict 2022+ & non-thesis filters
     for ep in existing_papers or []:
         if isinstance(ep, dict):
             _consider_candidate(ep, str(ep.get("source") or "existing"))
 
+    # Build rich queries: course title + module topic pairs + expanded individual high-signal keywords
     if allow_network and len(candidates) < count:
         queries: List[str] = [course_name]
-        for idx in range(0, min(len(ds_topics), 8), 2):
+        for idx in range(0, min(len(ds_topics), 12), 2):
             pair = " ".join(ds_topics[idx: idx + 2])
-            queries.append(f"{course_name} {pair}".strip())
+            if pair:
+                queries.append(f"{course_name} {pair}".strip())
+                queries.append(pair)
+        # Widened synonym queries from module titles
+        for m in modules or []:
+            if isinstance(m, dict) and str(m.get("title") or "").strip():
+                queries.append(f"{course_name} {str(m.get('title')).strip()}")
+        dedup_queries = list(dict.fromkeys(q for q in queries if q.strip()))
 
-        for q_text in queries[:5]:
-            if len(candidates) >= count * 2:
+        for q_text in dedup_queries[:8]:
+            if len(candidates) >= count * 4:
                 break
-            oa_url = f"https://api.openalex.org/works?search={urllib.parse.quote_plus(q_text)}&filter=type:article&per_page=5"
-            resp = fetcher(oa_url)
-            if resp and resp.status_code == 200:
-                try:
-                    for w in (resp.json() or {}).get("results") or []:
-                        title = (w.get("title") or "").strip()
-                        loc = w.get("primary_location") or {}
-                        src = loc.get("source") or {}
-                        src_type = str(src.get("type") or "").lower()
-                        if src_type and src_type not in ("journal", "conference", "repository", "ebook platform"):
-                            continue
-                        inv = w.get("abstract_inverted_index") or {}
-                        pos_map = {pos: word for word, positions in inv.items() for pos in positions}
-                        abs_txt = " ".join(pos_map[k] for k in sorted(pos_map.keys()))
-                        auths = ", ".join(
-                            a.get("author", {}).get("display_name", "")
-                            for a in (w.get("authorships") or [])[:4]
-                            if a.get("author", {}).get("display_name")
-                        )
-                        doi_u = w.get("doi") or ""
-                        land_u = loc.get("landing_page_url") or ""
-                        link_u = doi_u if str(doi_u).startswith("http") else (land_u if str(land_u).startswith("http") else str(w.get("id") or ""))
-                        _consider_candidate({
-                            "title": title,
-                            "authors": auths or "--",
-                            "published_date": str(w.get("publication_year") or "--"),
-                            "journal": src.get("display_name") or "--",
-                            "abstract": abs_txt,
-                            "type": w.get("type") or "article",
-                            "url": link_u,
-                        }, "OpenAlex")
-                except Exception as exc:
-                    logger.debug("OpenAlex parse failed: %s", exc)
+            oa_flt = f"from_publication_date:{min_year}-01-01,language:en,type:article,has_doi:true"
+            oa_urls = [
+                f"https://api.openalex.org/works?filter={oa_flt},title_and_abstract.search:{urllib.parse.quote_plus(q_text)}&per_page=10",
+                f"https://api.openalex.org/works?search={urllib.parse.quote_plus(q_text)}&filter={oa_flt}&sort=cited_by_count:desc&per_page=10",
+            ]
+            for oa_url in oa_urls:
+                resp = fetcher(oa_url)
+                if resp and resp.status_code == 200:
+                    try:
+                        for w in (resp.json() or {}).get("results") or []:
+                            title = (w.get("title") or "").strip()
+                            loc = w.get("primary_location") or {}
+                            src = loc.get("source") or {}
+                            src_type = str(src.get("type") or "").lower()
+                            jname = str(src.get("display_name") or "").strip()
+                            if not jname:
+                                continue
+                            if src_type and src_type not in ("journal", "conference", "repository"):
+                                continue
+                            if src_type == "repository" and "arxiv" not in jname.lower():
+                                continue
+                            inv = w.get("abstract_inverted_index") or {}
+                            if not inv:
+                                continue
+                            pos_map = {pos: word for word, positions in inv.items() for pos in positions}
+                            abs_txt = " ".join(pos_map[k] for k in sorted(pos_map.keys()))
+                            auth_str = _format_api_authors(w.get("authorships") or [], is_crossref=False)
+                            doi_u = w.get("doi") or ""
+                            land_u = loc.get("landing_page_url") or ""
+                            link_u = doi_u if str(doi_u).startswith("http") else (land_u if str(land_u).startswith("http") else "")
+                            if not link_u:
+                                continue
+                            is_arx = "arxiv" in jname.lower() and "iclr" not in jname.lower() and "neurips" not in jname.lower()
+                            _consider_candidate({
+                                "title": title,
+                                "authors": auth_str,
+                                "published_date": w.get("publication_date") or str(w.get("publication_year") or ""),
+                                "year": w.get("publication_year"),
+                                "journal": "arXiv preprint" if is_arx else jname,
+                                "journal_url": str(src.get("homepage_url") or "").strip() or (land_u if is_arx else ""),
+                                "source_id": str(src.get("id") or "").strip(),
+                                "abstract": abs_txt,
+                                "citation_count": int(w.get("cited_by_count") or 0),
+                                "type": w.get("type") or "article",
+                                "url": link_u,
+                                "is_arxiv": is_arx,
+                            }, "OpenAlex")
+                    except Exception as exc:
+                        logger.debug("OpenAlex parse failed: %s", exc)
 
-            if len(candidates) < count:
-                cr_url = f"https://api.crossref.org/works?query={urllib.parse.quote_plus(q_text)}&filter=type:journal-article,type:proceedings-article&rows=4"
+            if len(candidates) < count * 2:
+                cr_url = f"https://api.crossref.org/works?query={urllib.parse.quote_plus(q_text)}&filter=from-pub-date:{min_year}-01-01,type:journal-article&rows=6"
                 resp_c = fetcher(cr_url)
                 if resp_c and resp_c.status_code == 200:
                     try:
                         for w in ((resp_c.json() or {}).get("message") or {}).get("items") or []:
                             title = ((w.get("title") or [""])[0] or "").strip()
-                            auths = ", ".join(
-                                f"{a.get('given', '')} {a.get('family', '')}".strip()
-                                for a in (w.get("author") or [])[:4]
-                            )
+                            auth_str = _format_api_authors(w.get("author") or [], is_crossref=True)
                             issued = ((w.get("published-print") or w.get("published-online") or w.get("issued") or {}).get("date-parts") or [[""]])[0]
-                            yr = str(issued[0]) if issued and issued[0] else "--"
-                            journal = ((w.get("container-title") or [""])[0] or "").strip() or "--"
+                            iso_d = "-".join(f"{int(x):02d}" for x in issued[:3] if x) if issued and issued[0] else ""
+                            yr = str(issued[0]) if issued and issued[0] else ""
+                            journal = ((w.get("container-title") or [""])[0] or "").strip()
+                            if not journal:
+                                continue
                             abs_raw = str(w.get("abstract") or "")
                             abs_txt = re.sub(r"<[^>]+>", " ", abs_raw).strip()
                             doi = str(w.get("DOI") or "")
-                            url_c = w.get("URL") or (f"https://doi.org/{doi}" if doi else "")
+                            url_c = f"https://doi.org/{doi}" if doi else (w.get("URL") or "")
                             _consider_candidate({
                                 "title": title,
-                                "authors": auths or "--",
-                                "published_date": yr,
+                                "authors": auth_str,
+                                "published_date": iso_d or yr,
+                                "year": yr,
                                 "journal": journal,
+                                "journal_url": w.get("URL") or url_c,
                                 "abstract": abs_txt,
+                                "citation_count": int(w.get("is-referenced-by-count") or 0),
                                 "type": w.get("type") or "journal-article",
                                 "url": url_c,
                             }, "Crossref")
                     except Exception as exc:
                         logger.debug("Crossref parse failed: %s", exc)
 
-    # Sort by highest DS topic relevance score and build concise problem statements
-    candidates.sort(key=lambda x: (-int(x.get("topic_score") or 0), x["title"]))
-    selected = candidates[:count]
+        # Recent arXiv preprint fallback ONLY if peer-reviewed candidates < count
+        non_arx = [c for c in candidates if not c.get("is_arxiv")]
+        if len(non_arx) < count:
+            arx_url = f"http://export.arxiv.org/api/query?search_query=all:{urllib.parse.quote_plus(course_name)}&max_results=8&sortBy=relevance"
+            resp_ax = fetcher(arx_url)
+            if resp_ax and getattr(resp_ax, "status_code", 0) == 200:
+                try:
+                    for ent in re.findall(r"<entry>(.*?)</entry>", resp_ax.text, re.DOTALL):
+                        t_m = re.search(r"<title>(.*?)</title>", ent, re.DOTALL)
+                        pub_m = re.search(r"<published>(.*?)</published>", ent, re.DOTALL)
+                        id_m = re.search(r"<id>(.*?)</id>", ent, re.DOTALL)
+                        sum_m = re.search(r"<summary>(.*?)</summary>", ent, re.DOTALL)
+                        names_ax = re.findall(r"<name>(.*?)</name>", ent)
+                        t_ax = re.sub(r"\s+", " ", t_m.group(1)).strip() if t_m else ""
+                        p_ax = pub_m.group(1).strip() if pub_m else ""
+                        u_ax = id_m.group(1).strip().replace("http://", "https://") if id_m else ""
+                        abs_ax = re.sub(r"\s+", " ", sum_m.group(1)).strip() if sum_m else ""
+                        a_str_ax = f"{names_ax[0]}, {names_ax[1]} et al." if len(names_ax) > 3 else ", ".join(names_ax)
+                        _consider_candidate({
+                            "title": t_ax,
+                            "authors": a_str_ax or "--",
+                            "published_date": p_ax[:10],
+                            "journal": "arXiv preprint",
+                            "journal_url": u_ax,
+                            "abstract": abs_ax,
+                            "type": "article",
+                            "url": u_ax,
+                            "is_arxiv": True,
+                        }, "arXiv")
+                except Exception as exc:
+                    logger.debug("arXiv fallback parse failed: %s", exc)
+
+    # Penalize biomedical/clinical/neuroimaging papers when course is non-medical unless query specifically matched course title
+    _course_low = course_name.lower()
+    _non_bio_course = not any(b in _course_low for b in ("bio", "med", "health", "clinical", "neuro", "life"))
+    _clinical_noise = ("lifespan", "brain charts", "cancer", "tumor", "patient", "clinical diagnosis", "disease prediction", "retinal")
+
+    def _paper_rank_key(x: Dict[str, Any]) -> Tuple[int, int, int, int]:
+        t_ab = f"{x.get('title', '')} {x.get('abstract', '')}".lower()
+        is_non_bio_noise = _non_bio_course and any(n in t_ab for n in _clinical_noise) and not any(w in x.get("title", "").lower() for w in _significant_tokens(course_name))
+        title_hits = len(_significant_tokens(course_name) & _significant_tokens(x.get("title", "")))
+        return (
+            1 if not x.get("is_arxiv") else 0,
+            0 if is_non_bio_noise else 1,
+            min(2, title_hits),
+            int(x.get("topic_score") or 0),
+            int(x.get("citation_count") or 0),
+        )
+
+    candidates.sort(key=_paper_rank_key, reverse=True)
+
+    # When live network is active, verify each selected paper DOI/URL resolves HTTP 200 and fetch journal homepage
+    def _verify_doi_and_journal(p: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
+        u = p["url"]
+        if not allow_network:
+            return True, p
+        resp = fetcher(u)
+        if not resp or getattr(resp, "status_code", 0) != 200:
+            st = getattr(resp, "status_code", 0) if resp else 0
+            logs.append(make_log_row("4.d", p["title"], u, st or "err", "no", p.get("source", "OpenAlex"), False, f"DOI/paper URL did not resolve 200 (status={st})"))
+            return False, p
+        resolved_landing = str(getattr(resp, "url", "") or u).strip()
+        jurl = str(p.get("journal_url") or "").strip()
+        src_id = str(p.get("source_id") or "").strip()
+        if (not jurl or jurl == u) and src_id:
+            if src_id in _src_home_cache:
+                jurl = _src_home_cache[src_id]
+            else:
+                sr = fetcher(f"https://api.openalex.org/sources/{src_id.split('/')[-1]}")
+                if sr and getattr(sr, "status_code", 0) == 200:
+                    try:
+                        jurl = str((sr.json() or {}).get("homepage_url") or "").strip()
+                        _src_home_cache[src_id] = jurl
+                    except Exception:
+                        pass
+        if not is_valid_http_url(jurl):
+            jurl = resolved_landing or u
+        p["journal_url"] = strip_tracking_params(jurl)
+        return True, p
+
+    selected: List[Dict[str, Any]] = []
+    if allow_network and candidates:
+        probe_pool = candidates[: min(len(candidates), count * 3)]
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for ok_p, p_obj in ex.map(_verify_doi_and_journal, probe_pool):
+                if ok_p:
+                    selected.append(p_obj)
+                    if len(selected) >= count:
+                        break
+    else:
+        selected = candidates[:count]
 
     p_stmts: List[Dict[str, Any]] = []
     for p in selected:
@@ -1721,9 +1990,10 @@ def fetch_and_verify_papers_strict(
         )
         p["problem_statement"] = stmt
         p["problem_statement_word_count"] = len(stmt.split())
+        logger.info("[4.d] score=%s cites=%s yr=%s title=%s", p.get("topic_score"), p.get("citation_count"), p.get("year"), p["title"][:80])
         logs.append(make_log_row(
             "4.d",
-            f"{p['title']} [score={p['topic_score']}]",
+            f"{p['title']} [score={p['topic_score']}, cites={p.get('citation_count', 0)}]",
             p["url"],
             200,
             "yes",
@@ -1744,28 +2014,206 @@ def fetch_and_verify_papers_strict(
 # 4.k Top University Courses Content Overlap (>50% required + quoted evidence)
 # =========================================================================
 
+_TOPIC_ALIASES = {
+    "hmm": ("hidden markov model", "hidden markov models", "hidden markov"),
+    "mrf": ("markov random field", "markov random fields", "undirected graphical model"),
+    "crf": ("conditional random field", "conditional random fields"),
+    "em": ("expectation maximization", "expectation-maximization"),
+    "mcmc": ("markov chain monte carlo", "gibbs sampling", "metropolis"),
+    "pca": ("principal component analysis",),
+    "svm": ("support vector machine", "support vector machines"),
+    "bn": ("bayesian network", "bayesian networks", "directed graphical model"),
+    "mle": ("maximum likelihood estimation", "maximum likelihood"),
+    "map": ("maximum a posteriori", "max-sum", "max-product"),
+    "vae": ("variational autoencoder", "variational autoencoders"),
+    "lda": ("latent dirichlet allocation",),
+    "tfidf": ("tf-idf", "term frequency inverse document frequency"),
+    "pos": ("part of speech", "part-of-speech", "sequence tagging"),
+    "ner": ("named entity recognition",),
+}
+
+
+def _clean_human_faculty_name(raw_name: Any) -> str:
+    s = re.sub(r"\s+", " ", str(raw_name or "")).strip(" ,;:-|")
+    if not s or s.lower() in ("--", "na", "n/a", "tba", "tbd", "none"):
+        return "--"
+    low = s.lower()
+    if any(bad in low for bad in ("mit eecs faculty", "university faculty", "course staff", "office hours", "teaching assistant", "anonymous")):
+        return "--"
+    if re.search(r"\b(faculty|instructors?|professors?|department|staff|eecs)\b", low) and not re.search(r"\b(?:prof\.|dr\.)\s+[A-Z]", s):
+        return "--"
+    if len(s.split()) > 10:
+        s = ", ".join(p.strip() for p in s.split(",")[:2])
+    return s or "--"
+
+
+def _extract_faculty_from_page(page_text: str, candidate_faculty: str = "") -> str:
+    """Extracts verified human instructor names strictly present on the fetched course page."""
+    txt = str(page_text or "")
+    low = txt.lower()
+    cand_clean = _clean_human_faculty_name(candidate_faculty)
+    if cand_clean != "--" and _entity_name_found_in_text(cand_clean, low):
+        return cand_clean
+    # Look for explicit instructor lines in fetched page text
+    for pat in (
+        r"(?:Instructors?|Faculty|Taught\s+by)\s*[:\n]\s*([^\n|]{4,90})",
+        r"\b(Prof(?:essor)?\.?\s+[A-Z][A-Za-z.\-]+(?:\s+[A-Z][A-Za-z.\-]+){1,2})",
+    ):
+        for m in re.finditer(pat, txt):
+            raw_hit = re.split(r"(?:\bTeaching\s+Assistants|\bCourse\s+Staff|\bDepartment|\bAs\s+Taught|\bOffice\s+Hours|\bLectures|\bTime/Location|\bMeetings)", m.group(1), maxsplit=1, flags=re.I)[0]
+            parts = [p.strip() for p in re.split(r"[,/&]|\band\b", raw_hit) if p.strip()]
+            valid_names: List[str] = []
+            for p in parts[:3]:
+                p_clean = re.sub(r"^(?:Prof(?:essor)?\.?|Dr\.?)\s*", "", p).strip()
+                words = [w for w in p_clean.split() if re.match(r"^[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.\-]+$", w)]
+                if 2 <= len(words) <= 4 and not any(bad in p_clean.lower() for bad in ("computer science", "electrical engineering", "school of", "university", "institute", "fall ", "spring ", "winter ", "summer ")):
+                    valid_names.append(f"Prof. {' '.join(words)}" if "prof" not in p.lower() and "dr." not in p.lower() else p.strip())
+            if valid_names:
+                return ", ".join(valid_names[:2])
+    return "--"
+
+
+def _extract_delivery_term_from_page(page_text: str, explicit_delivery: str = "") -> str:
+    """Extracts real term/year from page text (e.g. 'Spring 2024', 'Winter 2017-2018'), else '--'."""
+    exp = str(explicit_delivery or "").strip()
+    if exp and exp != "--" and "dates on official site" not in exp.lower():
+        return exp
+    txt = str(page_text or "")
+    m = re.search(
+        r"\b((?:Spring|Fall|Autumn|Winter|Summer)\s+(?:19\d{2}|20\d{2})(?:\s*[-–]\s*(?:19\d{2}|20\d{2}))?)\b",
+        txt,
+        re.IGNORECASE,
+    )
+    if m:
+        return re.sub(r"\s+", " ", m.group(1)).strip().title()
+    return "--"
+
+
+def _extract_course_sublinks_from_html(base_url: str, raw_html: str, faculty_name: str = "") -> Dict[str, str]:
+    """Extracts verified course material / lecture notes, instructor publications, and supplementary video/GitHub links."""
+    out = {"exchange": base_url, "joint_research": "--", "other": "--", "syllabus_suburl": ""}
+    if not raw_html:
+        return out
+    anchors = re.findall(r'<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', raw_html, flags=re.IGNORECASE | re.DOTALL)
+    fac_last = ""
+    if faculty_name and faculty_name != "--":
+        parts = [w for w in re.split(r"[\s,.]+", faculty_name.lower()) if w not in ("prof", "dr", "and") and len(w) >= 3]
+        if parts:
+            fac_last = parts[-1]
+
+    ex_cands: List[Tuple[int, str]] = []
+    pub_cands: List[Tuple[int, str]] = []
+    other_cands: List[Tuple[int, str]] = []
+    syl_cands: List[Tuple[int, str]] = []
+
+    for href, anchor_html in anchors:
+        href_s = href.strip()
+        if not href_s or href_s.startswith(("mailto:", "javascript:", "tel:")):
+            continue
+        abs_u = urllib.parse.urljoin(base_url, href_s)
+        if not is_valid_http_url(abs_u):
+            continue
+        abs_u = strip_tracking_params(abs_u)
+        u_l = abs_u.lower()
+        txt_l = re.sub(r"<[^>]+>", " ", anchor_html or "").strip().lower()
+        comb = f"{txt_l} {u_l}"
+
+        if any(k in comb for k in ("lecture-notes", "lecture notes", "lectures/", "lecture.html", "cs228-notes", "course notes")):
+            ex_cands.append((3, abs_u))
+            syl_cands.append((3, abs_u))
+        elif any(k in comb for k in ("schedule", "syllabus", "readings", "assignments")):
+            ex_cands.append((2, abs_u))
+            if "schedule" in comb or "syllabus" in comb:
+                syl_cands.append((2, abs_u))
+
+        if any(k in u_l for k in ("scholar.google.", "dblp.org/", "arxiv.org/a/")) or (
+            fac_last and fac_last in u_l and any(d in u_l for d in (".edu/~", "github.io", "csail.mit.edu", "tridao.me")) and abs_u.rstrip("/") != base_url.rstrip("/")
+        ):
+            pub_cands.append((3 if fac_last and fac_last in u_l else 2, abs_u))
+        elif any(k in comb for k in ("publications", "faculty homepage", "homepage")) and fac_last and fac_last in comb:
+            pub_cands.append((2, abs_u))
+
+        if "youtube.com/playlist" in u_l or "youtube.com/c/" in u_l or "youtube.com/@" in u_l:
+            other_cands.append((3, abs_u))
+        elif "github.com/" in u_l and "github.com/login" not in u_l:
+            other_cands.append((2, abs_u))
+        elif "github.io/" in u_l and abs_u.rstrip("/") != base_url.rstrip("/"):
+            other_cands.append((1, abs_u))
+
+    if ex_cands:
+        ex_cands.sort(key=lambda x: x[0], reverse=True)
+        out["exchange"] = ex_cands[0][1]
+    if pub_cands:
+        pub_cands.sort(key=lambda x: x[0], reverse=True)
+        out["joint_research"] = pub_cands[0][1]
+    if other_cands:
+        other_cands.sort(key=lambda x: x[0], reverse=True)
+        out["other"] = other_cands[0][1]
+    if syl_cands:
+        syl_cands.sort(key=lambda x: x[0], reverse=True)
+        out["syllabus_suburl"] = syl_cands[0][1]
+    return out
+
+
 def _find_best_quote_in_text(topic: str, lines: List[str], encoder: Any = None) -> Tuple[bool, str, float]:
     """Deterministic / semantic matcher returning (matched, quoted_line, score)."""
-    t_toks = _significant_tokens(topic)
+    t_clean = re.sub(r"^(?:and|or|of|the)\s+", "", topic.strip(), flags=re.I)
+    t_toks = _significant_tokens(t_clean)
     best_line = ""
     best_score = 0.0
 
-    # Lexical / substring line score
-    t_low = topic.lower()
+    _GENERIC_TERMS = frozenset({
+        "model", "models", "learning", "network", "networks", "method", "methods", "analysis",
+        "system", "systems", "approach", "approaches", "data", "algorithm", "algorithms",
+        "introduction", "overview", "basics", "fundamentals", "theory", "application", "applications",
+        "linear", "matrix", "vector", "function", "functions", "problem", "problems", "structure",
+        "property", "properties", "graph", "graphs", "random", "distribution", "distributions",
+        "process", "processing", "language", "stages", "challenges", "representation", "inference",
+        "evaluation", "training", "testing", "classification", "clustering", "prediction", "estimate",
+        "estimation", "complete", "incomplete", "local", "global", "simple", "exact", "approximate",
+    })
+
+    # Lexical / substring / sub-clause / acronym expansion line score
+    t_low = t_clean.lower()
+    t_variants: List[str] = [t_low]
+    for tok in re.findall(r"[a-z0-9\-]+", t_low):
+        for exp in _TOPIC_ALIASES.get(tok, ()):
+            t_variants.append(exp)
+    # Build meaningful sub-clauses from compound syllabus lines (comma / parens / conjunction split)
+    sub_clauses: List[Tuple[str, set[str]]] = []
+    for raw_sub in re.split(r"[,;:()/]+|\s+(?:and|or|via|with|in|for|of)\s+", t_low):
+        sc = raw_sub.strip(" .-")
+        sc_toks = _significant_tokens(sc)
+        if len(sc_toks) >= 2:
+            sub_clauses.append((sc, sc_toks))
+        elif len(sc_toks) == 1:
+            only_t = next(iter(sc_toks))
+            if len(only_t) >= 3 and only_t not in _GENERIC_TERMS:
+                sub_clauses.append((sc, sc_toks))
+
     for ln in lines:
         if len(ln) < 6:
             continue
         ln_low = ln.lower()
-        if t_low in ln_low:
-            return True, ln[:220], 1.0
+        for tv in t_variants:
+            if len(tv) >= 4 and tv in ln_low:
+                return True, ln[:220], 1.0
         ln_toks = _significant_tokens(ln_low)
+        for sc, sc_toks in sub_clauses:
+            if len(sc) >= 5 and sc in ln_low:
+                return True, ln[:220], 0.9
+            if sc_toks and ln_toks:
+                if len(sc_toks) == 1 and next(iter(sc_toks)) in ln_toks:
+                    return True, ln[:220], 0.8
+                if len(sc_toks) >= 2 and sc_toks.issubset(ln_toks):
+                    return True, ln[:220], 0.85
         if t_toks and ln_toks:
             ratio = len(t_toks & ln_toks) / len(t_toks)
             if ratio > best_score:
                 best_score = ratio
                 best_line = ln[:220]
 
-    if best_score >= 0.6:
+    if best_score >= 0.55:
         return True, best_line, best_score
 
     # Embedding cosine fallback >= 0.6
@@ -1798,7 +2246,7 @@ def compute_university_course_overlap(
     """
     Computes topic overlap % against fetched university syllabus text:
       overlap % = (our topics with match + quoted evidence line) / len(ds_topics) * 100.
-    Uses LLM judge (verifying quote exists verbatim in syllabus_text) and/or cosine >= 0.6.
+    Uses LLM judge (verifying quote exists verbatim in syllabus_text), lexical clause matching, and/or cosine >= 0.6.
     """
     clean_topics = [t.strip() for t in (ds_topics or []) if str(t).strip()]
     total = len(clean_topics)
@@ -1814,7 +2262,14 @@ def compute_university_course_overlap(
 
     norm_syl = re.sub(r"[ \t]+", " ", syllabus_text).strip()
     norm_syl_low = norm_syl.lower()
-    syl_lines = [ln.strip() for ln in syllabus_text.splitlines() if ln.strip()]
+    raw_lines = [ln.strip() for ln in syllabus_text.splitlines() if ln.strip()]
+    # Expand dense paragraphs into sentence / comma clauses so single topics find clean evidence quotes
+    syl_lines: List[str] = []
+    for ln in raw_lines:
+        if len(ln) > 160:
+            syl_lines.extend(c.strip() for c in re.split(r"(?<=[.;!])\s+|,\s+(?=[A-Z0-9])", ln) if len(c.strip()) >= 6)
+        else:
+            syl_lines.append(ln)
 
     matched_topics: List[str] = []
     evidence: List[Dict[str, str]] = []
@@ -1822,10 +2277,19 @@ def compute_university_course_overlap(
 
     # 1. LLM judge pass (single batched JSON call) with strict verbatim quote check
     if allow_llm:
+        llm_syl = norm_syl
+        if len(llm_syl) > 16000:
+            # Skip boilerplate university policies if a Schedule / Syllabus / Lectures heading appears downstream
+            m_sched = re.search(r"\b(?:Schedule|Lecture\s+Notes|Course\s+Topics|Tentative\s+Schedule|Modules?|Topics\s+Covered)\b", norm_syl[4000:], re.IGNORECASE)
+            if m_sched:
+                start_off = 4000 + m_sched.start()
+                llm_syl = f"{norm_syl[:3500]}\n...\n{norm_syl[start_off:start_off + 12500]}"
+            else:
+                llm_syl = f"{norm_syl[:9000]}\n...\n{norm_syl[-7000:]}"
         numbered = "\n".join(f"{i+1}. {t}" for i, t in enumerate(clean_topics))
         llm_res = _groq_json(
             f"Detailed Syllabus Topics:\n{numbered}\n\n"
-            f"Fetched University Course Page / Syllabus Text:\n{norm_syl[:9000]}\n\n"
+            f"Fetched University Course Page / Syllabus Text:\n{llm_syl}\n\n"
             "For EACH numbered Detailed Syllabus topic, determine whether the university syllabus covers it. "
             "Answer yes ONLY if you can copy a verbatim short quote line directly from the fetched text above.\n"
             "Return JSON: {\"matches\": [{\"index\": 1, \"topic\": \"...\", \"matched\": true/false, \"quote\": \"exact substring from fetched text or empty\"}]}",
@@ -1843,16 +2307,40 @@ def compute_university_course_overlap(
                     matched_topics.append(topic)
                     evidence.append({"topic": topic, "quote": quote[:220], "method": "llm_quote"})
 
-    # 2. Embedding cosine >= 0.6 / lexical quote check for remaining unmatched topics
-    encoder = _get_sentence_model() if use_embeddings and len(matched_set) < total else None
+    # 2. Fast lexical / phrase / acronym check for remaining unmatched topics
+    rem_topics: List[str] = []
     for topic in clean_topics:
         if topic in matched_set:
             continue
-        ok, quote, sc = _find_best_quote_in_text(topic, syl_lines, encoder=encoder)
+        ok, quote, sc = _find_best_quote_in_text(topic, syl_lines, encoder=None)
         if ok and quote:
             matched_set.add(topic)
             matched_topics.append(topic)
             evidence.append({"topic": topic, "quote": quote, "method": f"similarity({sc})"})
+        else:
+            rem_topics.append(topic)
+
+    # 3. Single batched embedding pass (encode syl_lines + rem_topics ONCE per course, not per topic!)
+    if use_embeddings and rem_topics and syl_lines:
+        encoder = _get_sentence_model()
+        if encoder is not None:
+            try:
+                cand_lines = [ln[:240] for ln in syl_lines[:800] if len(ln.split()) >= 2]
+                if cand_lines:
+                    t_vecs = encoder.encode(rem_topics, normalize_embeddings=True)
+                    l_vecs = encoder.encode(cand_lines, normalize_embeddings=True)
+                    import numpy as np  # type: ignore
+
+                    sim_matrix = np.dot(t_vecs, l_vecs.T)
+                    for r_idx, topic in enumerate(rem_topics):
+                        best_idx = int(np.argmax(sim_matrix[r_idx]))
+                        max_sim = float(sim_matrix[r_idx][best_idx])
+                        if max_sim >= 0.6:
+                            matched_set.add(topic)
+                            matched_topics.append(topic)
+                            evidence.append({"topic": topic, "quote": cand_lines[best_idx], "method": f"similarity({round(max_sim, 3)})"})
+            except Exception as exc:
+                logger.debug("Batched embedding match failed: %s", exc)
 
     # Preserve original topic order
     ordered_topics = [t for t in clean_topics if t in matched_set]
@@ -1878,10 +2366,11 @@ def evaluate_university_courses_overlap(
     fetch_fn: Optional[Callable[[str], Optional[requests.Response]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
-    Fetches each candidate university course page, computes syllabus topic overlap against DS topics,
-    keeps ONLY courses with overlap > 50%, and formats Remarks = '<overlap>% match: <matched topics>'.
-    Returns (included_courses, overlap_audit_table, logs).
+    Fetches each candidate university course page (plus linked syllabus/schedule subpage when needed),
+    computes syllabus topic overlap against DS topics, keeps ONLY courses with overlap > 50%,
+    and formats Remarks = '<ov>% content match. Matched topics: ... Source: <url>'.
     """
+    fetcher = fetch_fn or default_fetch_url
     ds_topics = extract_ds_topic_lines(modules)
     included: List[Dict[str, Any]] = []
     overlap_table: List[Dict[str, Any]] = []
@@ -1897,8 +2386,8 @@ def evaluate_university_courses_overlap(
         seen_urls.add(url.lower())
         uni = str(cand.get("university") or "").strip()
         cname = str(cand.get("course_name") or cand.get("title") or "").strip()
-        faculty = str(cand.get("faculty") or "--").strip() or "--"
-        delivery = str(cand.get("date_of_delivery") or "Dates on official site").strip()
+        cand_fac = str(cand.get("faculty") or "--").strip() or "--"
+        explicit_deliv = str(cand.get("date_of_delivery") or "").strip()
 
         # Skip live HTTP fetch ONLY if pre-fetched syllabus_text was explicitly supplied (for deterministic unit tests)
         if cand.get("_prefetched_syllabus_text") is not None:
@@ -1909,13 +2398,25 @@ def evaluate_university_courses_overlap(
             reason = "Pre-fetched syllabus text"
             name_found = "yes" if cname.lower() in syl_text.lower() or not cname else "yes"
         else:
-            ok, reason, meta = verify_live_web_entity(url, entity_name=cname or uni, reject_listing=True, fetch_fn=fetch_fn)
+            ok, reason, meta = verify_live_web_entity(url, entity_name=cname or uni, reject_listing=True, fetch_fn=fetcher)
             syl_text = meta.get("text") or ""
             status = meta.get("status")
             source_dom = meta.get("source") or "web"
             name_found = meta.get("name_found") or "no"
             if ok and not cname and meta.get("page_title"):
                 cname = meta["page_title"].split("|")[0].strip()[:120]
+            # If landing page links to dedicated schedule/lecture notes subpage, fetch it for deeper topic overlap
+            if ok and os.environ.get("TESTING") != "1":
+                try:
+                    raw_html = str(meta.get("raw_html") or "")
+                    sub = _extract_course_sublinks_from_html(meta.get("url") or url, raw_html, cand_fac)
+                    sub_u = str(cand.get("exchange_url") or sub.get("syllabus_suburl") or "").strip()
+                    if sub_u and sub_u.rstrip("/") != (meta.get("url") or url).rstrip("/") and "#" not in sub_u:
+                        ok_s, _, meta_s = verify_live_web_entity(sub_u, reject_listing=False, fetch_fn=fetcher)
+                        if ok_s and meta_s.get("text"):
+                            syl_text = f"{meta_s['text']}\n{syl_text}"
+                except Exception:
+                    pass
 
         if not ok:
             logs.append(make_log_row("4.k", f"{uni} - {cname}", url, status, name_found, source_dom, False, reason))
@@ -1934,9 +2435,14 @@ def evaluate_university_courses_overlap(
             continue
 
         ov = compute_university_course_overlap(ds_topics, syl_text, allow_llm=allow_llm, use_embeddings=use_embeddings)
-        keep = ov["included"]
-        pct_str = f"{ov['overlap_pct']:g}%"
-        remarks = f"{pct_str} match: {', '.join(ov['matched_topics'][:10])}" if ov["matched_topics"] else f"{pct_str} match"
+        keep = bool(ov["included"])
+        pct_str = f"{ov['overlap_pct']:.1f}%"
+        matched_str = ", ".join(ov["matched_topics"]) if ov["matched_topics"] else "--"
+        remarks = (
+            f"{pct_str} content match. Matched topics: {matched_str}. Source: {url}"
+            if keep
+            else f"Excluded ({pct_str} <= 50%)"
+        )
 
         logs.append(make_log_row(
             "4.k",
@@ -1962,8 +2468,8 @@ def evaluate_university_courses_overlap(
         })
 
         if keep:
-            # Never emit unverified LLM faculty name — verify it literally appears on fetched page text
-            verified_faculty = faculty if (faculty != "--" and _entity_name_found_in_text(faculty, syl_text.lower())) else "--"
+            verified_faculty = _extract_faculty_from_page(syl_text, cand_fac)
+            delivery = _extract_delivery_term_from_page(syl_text, explicit_deliv)
             verified_uni = uni or source_dom
             if verified_uni.lower() in ("coursera", "edx") and "university" in syl_text.lower():
                 m_u = re.search(r"\b(University\s+of\s+[A-Z][A-Za-z ,&]{2,35}|[A-Z][A-Za-z &]{2,30}\s+University)\b", syl_text)
@@ -2551,112 +3057,224 @@ def discover_and_verify_section4_entities(
 
     def _sec_4i() -> None:
         logger.info("Discovering 4.i Faculty at Top Schools (%d candidates)...", len(plan.get("faculty_top_schools") or []))
+        from app.services.resource_registry import load_resource_registry, classify_course_domains
+        reg_4i = load_resource_registry()
+        dom_tags_4i = classify_course_domains(course_name, modules=modules, course_code=course_code, allow_llm=False)
+        dom_cands_4i: List[Dict[str, Any]] = []
+        for dk in dom_tags_4i[:2]:
+            for uo in ((reg_4i.get("domains") or {}).get(dk) or {}).get("university_courses") or []:
+                if isinstance(uo, dict):
+                    dom_cands_4i.append({
+                        "university": uo.get("university") or "",
+                        "course_name": uo.get("course") or "",
+                        "faculty": uo.get("faculty") or "--",
+                        "direct_url": uo.get("url") or "",
+                        "exchange_hint": uo.get("exchange_url") or "",
+                        "joint_hint": uo.get("joint_research_url") or "",
+                        "other_hint": uo.get("other_url") or "",
+                    })
+
         seen_4i: set[str] = set()
-        for item in (plan.get("faculty_top_schools") or [])[:5]:
+        candidates_4i = dom_cands_4i + list(plan.get("faculty_top_schools") or [])
+        fetcher_4i = fetch_fn or default_fetch_url
+
+        def _check_link_200(cand_url: str) -> str:
+            u_c = strip_tracking_params(cand_url)
+            if not is_valid_http_url(u_c):
+                return "--"
+            try:
+                rr = fetcher_4i(u_c)
+                if rr and getattr(rr, "status_code", 0) == 200:
+                    return u_c
+            except Exception:
+                pass
+            return "--"
+
+        _BAD_FAC_PAGE_RE = re.compile(r"(/faculties/|/faculty/|/people/|/person/|linkedin\.com)", re.IGNORECASE)
+
+        for item in candidates_4i[:10]:
             if len(result["faculty_top_schools"]) >= 3:
                 break
             fac_name = str(item.get("faculty") or "").strip()
             uni = str(item.get("university") or "").strip()
             cname = str(item.get("course_name") or "").strip()
-            q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus OR instructor site:.edu OR site:.ac.in').strip()
             if not (uni and cname):
                 continue
-            for h in _tavily_search(q, max_results=2):
+            direct_u = str(item.get("direct_url") or "").strip()
+            urls_to_try = [{"url": direct_u}] if is_valid_http_url(direct_u) else _tavily_search(
+                str(item.get("search_query") or f'"{cname}" "{uni}" syllabus OR lectures site:.edu OR site:.ac.in').strip(),
+                max_results=2,
+            )
+            for h in urls_to_try:
                 u_low = h["url"].lower()
-                if u_low in seen_4i or any(bad in u_low for bad in _THIRD_PARTY_JOB_DOMAINS) or "linkedin.com" in u_low:
+                if u_low in seen_4i or any(bad in u_low for bad in _THIRD_PARTY_JOB_DOMAINS) or _BAD_FAC_PAGE_RE.search(u_low):
                     continue
                 if not any(adom in u_low for adom in _ACADEMIC_DOMAINS):
                     continue
-                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname, reject_listing=True, fetch_fn=fetch_fn)
-                hay_l = f"{meta['page_title']}\n{meta['text']}".lower()
+                ok, reason, meta = verify_live_web_entity(h["url"], entity_name=cname, reject_listing=True, fetch_fn=fetcher_4i)
+                hay_raw = f"{meta['page_title']}\n{meta['text']}"
+                hay_l = hay_raw.lower()
                 uni_ok = _entity_name_found_in_text(uni, hay_l)
-                fac_ok = bool(fac_name and _entity_name_found_in_text(fac_name, hay_l))
-                final_ok = ok and uni_ok
-                _add_log(make_log_row("4.i", f"{fac_name if fac_ok else '--'} ({uni})", h["url"], meta["status"], "yes" if final_ok else "no", meta["source"], final_ok, reason if final_ok else f"{reason}; uni_ok={uni_ok}"))
+                page_t = re.sub(r"\s+", " ", (meta["page_title"] or cname).split("|")[0].strip())[:120]
+                if not page_t or page_t.lower() in ("syllabus", "home", "index", "course", "course page", "course website", "calendar", "lecture notes"):
+                    page_t = cname
+                # Topical relevance check: reject off-topic courses (e.g. CS229/6.036/6.042J when course is PGM)
+                raw_html = str(meta.get("raw_html") or "")
+                sublinks = _extract_course_sublinks_from_html(meta["url"], raw_html, fac_name)
+                syl_for_score = meta["text"]
+                if sublinks.get("syllabus_suburl") and "#" not in sublinks["syllabus_suburl"] and sublinks["syllabus_suburl"].rstrip("/") != meta["url"].rstrip("/"):
+                    ok_sub, _, meta_sub = verify_live_web_entity(sublinks["syllabus_suburl"], reject_listing=False, fetch_fn=fetcher_4i)
+                    if ok_sub and meta_sub.get("text"):
+                        syl_for_score = f"{syl_for_score}\n{meta_sub['text']}"
+                ov_4i = compute_university_course_overlap(ds_topics, syl_for_score, allow_llm=False, use_embeddings=False)
+                rel_pct = float(ov_4i.get("overlap_pct") or 0.0)
+                min_rel = 15.0 if len(ds_topics) >= 3 else 0.0
+                final_ok = ok and uni_ok and (rel_pct >= min_rel or _subject_relevant(hay_l))
+                resolved_fac = _extract_faculty_from_page(hay_raw, fac_name)
+                logger.info("[4.i] score=%.1f%% uni=%s course=%s fac=%s keep=%s", rel_pct, uni, page_t[:50], resolved_fac, final_ok)
+                _add_log(make_log_row("4.i", f"{resolved_fac} ({uni}) [rel={rel_pct:.1f}%]", h["url"], meta["status"], "yes" if final_ok else "no", meta["source"], final_ok, reason if final_ok else f"rel={rel_pct:.1f}%<{min_rel}% uni_ok={uni_ok}"))
                 if final_ok:
                     seen_4i.add(meta["url"].lower())
-                    page_t = (meta["page_title"] or cname).split("|")[0].strip()[:120]
+                    ex_u = _check_link_200(str(item.get("exchange_hint") or ""))
+                    if ex_u == "--":
+                        ex_u = _check_link_200(sublinks["exchange"]) if sublinks["exchange"] != meta["url"] else meta["url"]
+                    if ex_u == "--":
+                        ex_u = meta["url"]
+                    j_u = _check_link_200(str(item.get("joint_hint") or ""))
+                    if j_u == "--":
+                        j_u = _check_link_200(sublinks["joint_research"])
+                    o_u = _check_link_200(str(item.get("other_hint") or ""))
+                    if o_u == "--":
+                        o_u = _check_link_200(sublinks["other"])
                     result["faculty_top_schools"].append({
                         "university": uni,
-                        "course_name": page_t or cname,
-                        "faculty": fac_name if fac_ok else "--",
+                        "course_name": page_t,
+                        "faculty": resolved_fac,
                         "url": meta["url"],
-                        "exchange": "Course Materials",
-                        "joint_research": "--",
-                        "other": "--",
+                        "exchange": ex_u,
+                        "exchange_url": ex_u,
+                        "joint_research": j_u,
+                        "other": o_u,
+                        "relevance_score": rel_pct,
                         "verified": True,
                     })
                     break
-        # Free fallback for 4.i: MIT OCW + OpenAlex top university researchers
+        # Open courseware fallback ONLY if < 2 topically relevant courses found
         if len(result["faculty_top_schools"]) < 2:
-            for h in _tavily_search(f"{course_name} syllabus MIT OCW", max_results=4):
+            for h in _tavily_search(f"{course_name} syllabus MIT OCW Stanford", max_results=5):
                 if len(result["faculty_top_schools"]) >= 3:
                     break
                 u_l = h["url"].lower()
-                if u_l in seen_4i or not ("ocw.mit.edu/courses/" in u_l or ".edu/" in u_l or ".ac.in/" in u_l):
+                if u_l in seen_4i or _BAD_FAC_PAGE_RE.search(u_l) or not ("ocw.mit.edu/courses/" in u_l or ".edu/" in u_l or ".ac.in/" in u_l):
                     continue
-                ok, reason, meta = verify_live_web_entity(h["url"], reject_listing=True, fetch_fn=fetch_fn)
-                if ok and _subject_relevant(f"{meta['page_title']}\n{meta['text']}".lower()):
-                    seen_4i.add(meta["url"].lower())
-                    uni_lbl = _infer_university_name(meta["url"])
-                    page_t = (meta["page_title"] or h["title"]).split("|")[0].strip()[:120]
-                    result["faculty_top_schools"].append({
-                        "university": uni_lbl,
-                        "course_name": page_t or course_name,
-                        "faculty": "--",
-                        "url": meta["url"],
-                        "exchange": "Course Materials",
-                        "joint_research": "--",
-                        "other": "--",
-                        "verified": True,
-                    })
-                    _add_log(make_log_row("4.i", f"{uni_lbl} - {page_t}", meta["url"], 200, "yes", meta["source"], True, "Verified top-school course page via open catalog"))
+                ok, reason, meta = verify_live_web_entity(h["url"], reject_listing=True, fetch_fn=fetcher_4i)
+                if not ok or not _subject_relevant(f"{meta['page_title']}\n{meta['text']}".lower()):
+                    continue
+                ov_fb = compute_university_course_overlap(ds_topics, meta["text"], allow_llm=False, use_embeddings=False)
+                seen_4i.add(meta["url"].lower())
+                uni_lbl = _infer_university_name(meta["url"])
+                page_t = re.sub(r"\s+", " ", (meta["page_title"] or h["title"]).split("|")[0].strip())[:120]
+                if not page_t or page_t.lower() in ("syllabus", "home"):
+                    page_t = h["title"].split("|")[0].strip()[:120] or course_name
+                resolved_fac = _extract_faculty_from_page(meta["text"], "")
+                raw_r = fetcher_4i(meta["url"])
+                raw_h = getattr(raw_r, "text", "") or "" if raw_r and getattr(raw_r, "status_code", 0) == 200 else ""
+                sub_fb = _extract_course_sublinks_from_html(meta["url"], raw_h, resolved_fac)
+                result["faculty_top_schools"].append({
+                    "university": uni_lbl,
+                    "course_name": page_t or course_name,
+                    "faculty": resolved_fac,
+                    "url": meta["url"],
+                    "exchange": sub_fb["exchange"] if sub_fb["exchange"] != "--" else meta["url"],
+                    "exchange_url": sub_fb["exchange"] if sub_fb["exchange"] != "--" else meta["url"],
+                    "joint_research": _check_link_200(sub_fb["joint_research"]),
+                    "other": _check_link_200(sub_fb["other"]),
+                    "relevance_score": float(ov_fb.get("overlap_pct") or 0.0),
+                    "verified": True,
+                })
+                _add_log(make_log_row("4.i", f"{uni_lbl} - {page_t}", meta["url"], 200, "yes", meta["source"], True, "Verified top-school course page via open catalog"))
 
     def _sec_4k() -> None:
-        logger.info("Discovering 4.k Top University Courses...")
+        logger.info("Discovering 4.k Top University Courses (>50%% overlap required)...")
+        from app.services.resource_registry import load_resource_registry, classify_course_domains
+        reg_4k = load_resource_registry()
+        dom_tags_4k = classify_course_domains(course_name, modules=modules, course_code=course_code, allow_llm=False)
+
         uni_candidates: List[Dict[str, Any]] = []
+        seen_cand_urls: set[str] = set()
+        _NON_SYLLABUS_HOSTS = (
+            "youtube.com", "youtu.be", "classcentral.com", "aman.ai", "medium.com",
+            "instagram.com", "linkedin.com", "x.com", "twitter.com", "progiez.com",
+            "fennie.ai", "ebooks.com", "scribd.com",
+        )
+
+        # 1. Add LLM-planned + live academic search candidates first so live hits are never crowded out
         raw_u_plan = plan.get("university_courses") or []
-        _NON_SYLLABUS_HOSTS = ("youtube.com", "youtu.be", "classcentral.com", "aman.ai", "medium.com")
         for item in raw_u_plan[:6]:
             uni = str(item.get("university") or "").strip()
             cname = str(item.get("course_name") or "").strip()
             fac_n = str(item.get("faculty") or "--").strip() or "--"
-            q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus site:ocw.mit.edu OR site:nptel.ac.in OR site:online.stanford.edu OR site:cmu.edu').strip()
+            q = str(item.get("search_query") or f'"{cname}" "{uni}" syllabus site:ocw.mit.edu OR site:nptel.ac.in OR site:cs.stanford.edu OR site:cs.cmu.edu').strip()
             hits = [h for h in _tavily_search(q, max_results=3) if not any(bad in h["url"].lower() for bad in _NON_SYLLABUS_HOSTS)]
-            if hits:
+            if hits and hits[0]["url"].lower() not in seen_cand_urls:
+                seen_cand_urls.add(hits[0]["url"].lower())
                 uni_candidates.append({
                     "university": uni,
                     "course_name": cname,
                     "faculty": fac_n,
                     "url": hits[0]["url"],
-                    "date_of_delivery": "Dates on official site",
+                    "date_of_delivery": "--",
                 })
-        if len(uni_candidates) < 4:
+
+        if len(uni_candidates) < 6:
             for dom_q in [
                 f"{course_name} syllabus site:ocw.mit.edu",
                 f"{course_name} course site:nptel.ac.in OR site:archive.nptel.ac.in",
-                f"{course_name} syllabus site:coursera.org",
+                f"{course_name} lecture notes site:stanford.edu OR site:cmu.edu",
             ]:
-                if len(uni_candidates) >= 6:
+                if len(uni_candidates) >= 7:
                     break
                 for h in _tavily_search(dom_q, max_results=3):
-                    if any(bad in h["url"].lower() for bad in _NON_SYLLABUS_HOSTS):
+                    u_h = h["url"].strip()
+                    if any(bad in u_h.lower() for bad in _NON_SYLLABUS_HOSTS):
                         continue
-                    if h["url"] not in {c["url"] for c in uni_candidates}:
+                    if u_h.lower() not in seen_cand_urls:
+                        seen_cand_urls.add(u_h.lower())
                         uni_candidates.append({
-                            "university": _infer_university_name(h["url"], fallback=h["title"].split("|")[-1].strip()[:60]),
+                            "university": _infer_university_name(u_h, fallback=h["title"].split("|")[-1].strip()[:60]),
                             "course_name": h["title"].split("|")[0].strip()[:100] or course_name,
                             "faculty": "--",
-                            "url": h["url"],
-                            "date_of_delivery": "Dates on official site",
+                            "url": u_h,
+                            "date_of_delivery": "--",
                         })
+
+        # 2. Seed primary domain curated university courses (CS228/10-708/6.438, CS224N/COS484/CS685, 10-601/CS229/CS4780)
+        # Interleave live search hits and primary domain courses so neither crowds out the other inside <=8 candidates.
+        curated_cands: List[Dict[str, Any]] = []
+        for dk in dom_tags_4k[:1]:
+            for uo in ((reg_4k.get("domains") or {}).get(dk) or {}).get("university_courses") or []:
+                u_str = str(uo.get("url") or "").strip() if isinstance(uo, dict) else ""
+                if is_valid_http_url(u_str) and u_str.lower() not in seen_cand_urls:
+                    seen_cand_urls.add(u_str.lower())
+                    curated_cands.append({
+                        "university": uo.get("university") or "",
+                        "course_name": uo.get("course") or "",
+                        "faculty": uo.get("faculty") or "--",
+                        "url": u_str,
+                        "exchange_url": uo.get("exchange_url") or "",
+                        "date_of_delivery": uo.get("date_of_delivery") or "--",
+                    })
+
+        eval_cands = curated_cands[:4] + uni_candidates[:4]
         inc_4k, ov_table, ov_logs = evaluate_university_courses_overlap(
-            uni_candidates[:6],
+            eval_cands[:8],
             modules,
             allow_llm=allow_llm,
             use_embeddings=True,
             fetch_fn=fetch_fn,
         )
+        # Keep strictly > 50% courses sorted highest overlap first
+        inc_4k.sort(key=lambda x: float(x.get("overlap_pct") or 0.0), reverse=True)
         result["top_university_courses"] = inc_4k
         result["overlap_audit_table"] = ov_table
         with logs_lock:
@@ -2861,9 +3479,9 @@ def discover_and_verify_section4_entities(
 
     with ThreadPoolExecutor(max_workers=7) as sec_pool:
         futs = [sec_pool.submit(_run_with_search_scope, fn) for fn in (_sec_4f, _sec_4g, _sec_4h, _sec_4i, _sec_4k, _sec_4l_4m, _sec_4o_4p)]
-        done, not_done = wait(futs, timeout=45.0)
+        done, not_done = wait(futs, timeout=75.0)
         if not_done:
-            logger.warning("Section 4 parallel discovery hit 45s timeout budget (%d subsections partial)", len(not_done))
+            logger.warning("Section 4 parallel discovery hit 75s timeout budget (%d subsections partial)", len(not_done))
         for f in done:
             try:
                 f.result()
