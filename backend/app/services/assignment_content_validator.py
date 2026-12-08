@@ -968,6 +968,27 @@ def validate_batch_content(
             for v in tuple_dict.values()
             if str(v).strip() and not _value_matches_normalized(str(v), norm_narr, low_narr)
         ]
+
+        # 2b) Numerical Parameter Set concrete numbers check
+        ps_list = list(design.get("parameter_sets") or [])
+        assigned_ps_id = str(tuple_dict.get("Parameter Set") or "").strip()
+        if assigned_ps_id and ps_list:
+            matched_ps = next(
+                (ps for ps in ps_list if isinstance(ps, dict) and str(ps.get("set_id") or "").strip().lower() == assigned_ps_id.lower()),
+                None,
+            )
+            if matched_ps:
+                narr_digits_norm = re.sub(r",", "", low_narr)
+                missing_nums: List[str] = []
+                for num_s in (matched_ps.get("numbers") or []):
+                    num_clean = re.sub(r",", "", str(num_s).strip())
+                    if num_clean and not re.search(rf"(?<![\d.]){re.escape(num_clean)}(?![\d.])", narr_digits_norm):
+                        missing_nums.append(str(num_s))
+                if missing_nums:
+                    item_reason_map[sid].append(
+                        f"Numerical parameter(s) from {assigned_ps_id} missing in question text: {missing_nums}"
+                    )
+                    missing_vals.extend(f"{assigned_ps_id}:{mn}" for mn in missing_nums)
         if not missing_vals:
             fidelity_passed_ids.add(sid)
         else:

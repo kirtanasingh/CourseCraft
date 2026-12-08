@@ -97,6 +97,7 @@ def validate_batch_fairness_and_uniqueness(
     div_by_id = {str(getattr(d, "id", "")): d for d in divisions}
     div_counts: Counter[str] = Counter()
     missing_alloc = 0
+    unit_lbl = "Group" if bool(design.get("is_group_mode")) else "Student"
     for idx, it in enumerate(sorted_items, start=1):
         did = str(getattr(it, "division_id", ""))
         div_obj = div_by_id.get(did)
@@ -107,6 +108,7 @@ def validate_batch_fairness_and_uniqueness(
             expected_id = format_student_identifier(
                 getattr(div_obj, "division_name", ""),
                 int(getattr(it, "division_student_index", 0)),
+                unit_label=unit_lbl,
             )
             actual_id = str(getattr(it, "student_identifier", ""))
             if actual_id != expected_id:
@@ -318,7 +320,10 @@ def validate_batch_fairness_and_uniqueness(
         + " "
         + " ".join(str(v.get("value", "") if isinstance(v, dict) else v) for d in dimensions for v in (d.get("values") or []))
     ).lower()
-    expected_topics = topics_in_scope or list((design.get("scope") or {}).get("topics_in_scope") or [])
+    sel_topics = [str(t).strip() for t in ((design.get("scope") or {}).get("selected_topics") or []) if str(t).strip()]
+    has_syllabus_dim = any(str(d.get("kind") or "").lower() == "syllabus" and (d.get("values") or []) for d in dimensions)
+    scope_mod_lbl = str((design.get("scope") or {}).get("module_scope") or "").lower()
+    expected_topics = sel_topics or topics_in_scope or list((design.get("scope") or {}).get("topics_in_scope") or [])
     uncovered_topics: List[str] = []
     for t in expected_topics:
         tl = str(t).strip().lower()
@@ -328,6 +333,10 @@ def validate_batch_fairness_and_uniqueness(
         if tl in req_and_dim_blob:
             continue
         if words and sum(1 for w in words if w in req_and_dim_blob) >= max(1, len(words) // 2):
+            continue
+        # When no explicit subtopic subset was requested, `topics_in_scope` contains module titles
+        # whose subtopics live in the code-generated syllabus dimension(s).
+        if not sel_topics and has_syllabus_dim and tl in scope_mod_lbl:
             continue
         uncovered_topics.append(str(t))
 

@@ -34,6 +34,10 @@ from app.models.assignment import AssignmentBatch, AssignmentDivision, Assignmen
 from app.models.course import Course
 from app.models.user import User
 from app.services.assignment_content_validator import _norm_text
+from app.services.assignment_design_service import (
+    scan_banned_student_phrases,
+    validate_design_column_parity,
+)
 from app.services.assignment_docx_service import (
     ALT_ROW_HEX,
     BORDER_HEX,
@@ -172,8 +176,23 @@ def render_assignment_sheet_docx_bytes(
     duration = clean_docx_text(design.get("duration") or batch.duration or "")
     total_marks = int(design.get("total_marks") or batch.total_marks or 0)
     reqs = [r for r in (design.get("requirements") or []) if isinstance(r, dict)]
-    deliverables = [clean_docx_text(d) for d in (design.get("deliverables") or []) if clean_docx_text(d)]
-    submission_fmt = [clean_docx_text(s) for s in (design.get("submission_format") or []) if clean_docx_text(s)]
+    questions_spec = [q for q in (design.get("questions") or []) if isinstance(q, dict)]
+    parameter_sets = [p for p in (design.get("parameter_sets") or []) if isinstance(p, dict)]
+    type_id = str(design.get("type_id") or "written")
+    type_label = clean_docx_text(design.get("assignment_type") or batch.assignment_type or "Written assignment")
+    type_opts = dict(design.get("type_options") or (getattr(batch, "extra_options", None) or {}).get("type_options") or {})
+    naming_suffix = clean_docx_text(design.get("naming_suffix") or "Assignment.pdf")
+    is_group = bool(design.get("is_group_mode") or (getattr(batch, "extra_options", None) or {}).get("is_group_mode"))
+    id_col_label = "Group ID" if is_group else "Student ID"
+
+    # Strip any legacy internal notes safely
+    def _clean_student_line(val: Any) -> str:
+        s = clean_docx_text(val)
+        s = re.sub(r"\(\s*zero student pii[^)]*\)", "", s, flags=re.I).strip(" .;:")
+        return s
+
+    deliverables = [_clean_student_line(d) for d in (design.get("deliverables") or []) if _clean_student_line(d)]
+    submission_fmt = [_clean_student_line(s) for s in (design.get("submission_format") or []) if _clean_student_line(s)]
     refs = [r for r in (design.get("references") or []) if isinstance(r, dict)]
     learning_intent = clean_docx_text(design.get("learning_intent") or "")
 
@@ -314,17 +333,31 @@ def render_assignment_sheet_docx_bytes(
 
     # 3. Title-Block Summary Table
     bundles_desc = (
-        f"{len(items)} — one per student ({' + '.join(dims)}), no repeats"
+        f"{len(items)} — one per {'group' if is_group else 'student'} ({' + '.join(dims)}), no repeats"
         if dims
-        else f"{len(items)} — one per student, no repeats"
+        else f"{len(items)} — one per {'group' if is_group else 'student'}, no repeats"
     )
+    type_detail = type_label
+    if type_id == "research_paper":
+        type_detail = f"{type_label} ({int(type_opts.get('length_pages') or 4)} pages, min {int(type_opts.get('min_references') or 6)} references)"
+    elif type_id == "presentation":
+        type_detail = f"{type_label} ({int(type_opts.get('duration_minutes') or 10)} min, max {int(type_opts.get('max_slides') or 12)} slides)"
+    elif type_id == "poster":
+        type_detail = f"{type_label} ({str(type_opts.get('poster_size') or 'A2')} size)"
+
+    sched_text = duration or "As announced in class"
+    if getattr(batch, "issue_date", None) or getattr(batch, "deadline_date", None):
+        dp = [x for x in (f"Issued: {batch.issue_date}" if batch.issue_date else "", f"Due: {batch.deadline_date}" if batch.deadline_date else "") if x]
+        sched_text = f"{' | '.join(dp)} ({sched_text})" if dp else sched_text
+
     meta_rows = [
+        ("Assignment Type", type_detail),
         ("Course Outcome", "\n".join(co_lines) if co_lines else (batch.co_target or "Mapped COs")),
         ("Mode", mode),
-        ("Duration", duration or "As announced in class"),
+        ("Duration", sched_text),
         ("Total Marks", str(total_marks)),
         ("Personalised Bundles", bundles_desc),
-        ("Submission Format", "; ".join(submission_fmt) if submission_fmt else "Upload PDF to course LMS with Name and Roll No."),
+        ("Submission Format", "; ".join(submission_fmt) if submission_fmt else f"Upload to course LMS as RollNumber_Name_{course_code or 'Course'}_{naming_suffix}."),
     ]
     meta_tbl = doc.add_table(rows=len(meta_rows), cols=2)
     meta_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -337,17 +370,19 @@ def render_assignment_sheet_docx_bytes(
         _write_cell(row.cells[0], k, bold=True, size_pt=9.0, color=COLOR_NAVY, fill_hex=TEAL_TINT_HEX)
         _write_cell(row.cells[1], v, bold=False, size_pt=9.0, color=COLOR_TEXT)
 
-    # 4. General Instructions + Learning Intent
+    # 4. General Instructions + Learning Intent (concise, zero repetition of Submission Format)
     _add_section_heading(doc, "General Instructions")
     dim_list_str = ", ".join(dims) if dims else "your assigned parameters"
     instr_items = [
-        f"Find your row in the Personalisation Bank at the end of this sheet using your Student ID (or Roll Number once filled in) — it lists {dim_list_str}.",
-        f"Complete the entire assignment across {module_scope or 'the module topics'} — not only your personalised item. Your personalised parameters specify where your concrete focus, cross-link, and constraints apply.",
+        f"Find your row in the Personalisation Bank at the end of this sheet using your {id_col_label} — it lists {dim_list_str}.",
+        f"Complete the entire assignment across {module_scope or 'the selected topics'}. Every prompt below states by column name which values from your row apply.",
+        "Put your Full Name, Roll Number, and Division cleanly on page 1 (or slide 1 / poster header).",
+        (
+            f"Collaborative work: coordinate cleanly within your assigned {id_col_label}, and ensure every section reflects your group's assigned values."
+            if is_group
+            else "This is an individual activity: general conceptual discussion is welcome, while your concrete examples, calculations, and analysis must match your own assigned row."
+        ),
     ]
-    if submission_fmt:
-        instr_items.append(" ".join(submission_fmt))
-    instr_items.append("Include your Full Name, Roll Number, Division, and Student ID cleanly in the submission header.")
-    instr_items.append("This is an individual activity: general conceptual discussion is welcome, but your specific examples, cross-links, and analysis must be your own.")
     for idx_i, ins_txt in enumerate(instr_items, start=1):
         _add_body_para(doc, f"{idx_i}. {ins_txt}", size_pt=9.0, space_after=2.5, left_indent_in=0.14)
 
@@ -362,7 +397,31 @@ def render_assignment_sheet_docx_bytes(
         r_li.italic = True
         r_li.font.color.rgb = COLOR_MUTED
 
-    # 5. Required Structure (Marks breakdown)
+    # 5. Type-Aware Questions Table & Required Structure (Marks breakdown)
+    if questions_spec:
+        _add_section_heading(doc, f"Questions Overview ({total_marks} Marks)")
+        qtbl = doc.add_table(rows=1 + len(questions_spec), cols=5)
+        qtbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        qtbl.autofit = False
+        _set_table_col_widths(qtbl, [0.50, 1.60, 2.52, 1.35, 0.90])
+        _set_table_borders(qtbl)
+        _set_row_repeat_header(qtbl.rows[0])
+        _set_row_cant_split(qtbl.rows[0])
+        for ci, h_lbl in enumerate(("No.", "Style", "Topic Covered", "CO Mapped", "Marks")):
+            ch = qtbl.rows[0].cells[ci]
+            _write_cell(ch, h_lbl, bold=True, size_pt=8.5, color=COLOR_WHITE, fill_hex=NAVY_HEX, align=WD_ALIGN_PARAGRAPH.CENTER if ci in (0, 4) else WD_ALIGN_PARAGRAPH.LEFT)
+            for p_h in ch.paragraphs:
+                p_h.paragraph_format.keep_with_next = True
+        for qi, qobj in enumerate(questions_spec, start=1):
+            row = qtbl.rows[qi]
+            _set_row_cant_split(row)
+            fill = ALT_ROW_HEX if qi % 2 == 1 else None
+            _write_cell(row.cells[0], f"Q{qobj.get('question_number') or qi}", bold=True, size_pt=8.4, fill_hex=fill, align=WD_ALIGN_PARAGRAPH.CENTER)
+            _write_cell(row.cells[1], clean_docx_text(qobj.get("style") or ""), size_pt=8.4, fill_hex=fill)
+            _write_cell(row.cells[2], clean_docx_text(qobj.get("topic") or ""), size_pt=8.4, fill_hex=fill)
+            _write_cell(row.cells[3], ", ".join(qobj.get("co_mapping") or []), size_pt=8.4, fill_hex=fill)
+            _write_cell(row.cells[4], str(int(qobj.get("marks") or 0)), bold=True, size_pt=8.4, fill_hex=fill, align=WD_ALIGN_PARAGRAPH.CENTER)
+
     _add_section_heading(doc, f"Required Structure ({total_marks} Marks)")
     for idx_r, req in enumerate(reqs, start=1):
         rm = int(req.get("marks") or 0)
@@ -373,6 +432,35 @@ def render_assignment_sheet_docx_bytes(
         desc = clean_docx_text(req.get("description") or "")
         if desc:
             _add_body_para(doc, desc, size_pt=9.0, space_after=3.0, left_indent_in=0.16)
+
+    if parameter_sets:
+        _add_section_heading(doc, "Annex: Numerical Parameter Sets")
+        _add_body_para(
+            doc,
+            "Locate your assigned Parameter Set ID in your row of the Personalisation Bank and use the exact values below.",
+            size_pt=8.7,
+            space_after=4,
+            color=COLOR_MUTED,
+        )
+        ptbl = doc.add_table(rows=1 + len(parameter_sets), cols=3)
+        ptbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        ptbl.autofit = False
+        _set_table_col_widths(ptbl, [0.95, 0.90, usable_w - 1.85])
+        _set_table_borders(ptbl)
+        _set_row_repeat_header(ptbl.rows[0])
+        _set_row_cant_split(ptbl.rows[0])
+        for ci, h_lbl in enumerate(("Set ID", "Question", "Assigned Numeric Inputs & Parameters")):
+            cp = ptbl.rows[0].cells[ci]
+            _write_cell(cp, h_lbl, bold=True, size_pt=8.5, color=COLOR_WHITE, fill_hex=NAVY_HEX, align=WD_ALIGN_PARAGRAPH.CENTER if ci in (0, 1) else WD_ALIGN_PARAGRAPH.LEFT)
+            for p_h in cp.paragraphs:
+                p_h.paragraph_format.keep_with_next = True
+        for pi, ps in enumerate(parameter_sets, start=1):
+            row = ptbl.rows[pi]
+            _set_row_cant_split(row)
+            fill = ALT_ROW_HEX if pi % 2 == 1 else None
+            _write_cell(row.cells[0], clean_docx_text(ps.get("set_id") or f"Set {pi:02d}"), bold=True, size_pt=8.4, fill_hex=fill, color=COLOR_NAVY, align=WD_ALIGN_PARAGRAPH.CENTER)
+            _write_cell(row.cells[1], f"Q{int(ps.get('question_number') or 1)}", size_pt=8.4, fill_hex=fill, align=WD_ALIGN_PARAGRAPH.CENTER)
+            _write_cell(row.cells[2], clean_docx_text(ps.get("values_summary") or ""), size_pt=8.4, fill_hex=fill)
 
     # 6. Criterion-Specific Evaluation Rubric
     if reqs:
@@ -428,11 +516,9 @@ def render_assignment_sheet_docx_bytes(
     dr0.bold = True
     dr0.font.color.rgb = COLOR_NAVY
 
-    naming_rule = f"File naming rule: RollNumber_Name_{course_code or 'Course'}_Assignment.pdf (preserve write-in Name and Roll No. inside your file)."
+    naming_rule = f"File naming rule: RollNumber_Name_{course_code or 'Course'}_{naming_suffix} (include Name and Roll No. on page 1)."
     deliv_lines = list(deliverables or ["Complete individual assignment submission as a single PDF export."])
     deliv_lines.append(naming_rule)
-    if submission_fmt:
-        deliv_lines.append("Submission channel: " + "; ".join(submission_fmt))
     for idx_d, dtxt in enumerate(deliv_lines, start=1):
         p_d = dcell.add_paragraph()
         p_d.paragraph_format.space_before = Pt(0)
@@ -468,19 +554,19 @@ def render_assignment_sheet_docx_bytes(
                 r_sp2.font.name = FONT_NAME
                 r_sp2.font.size = Pt(8.8)
 
-    # 9. Full Personalisation Bank Table for ALL N students
+    # 9. Full Personalisation Bank Table for ALL N students/groups
     doc.add_page_break()
-    _add_section_heading(doc, f"Personalisation Bank ({len(items)} Students)")
+    _add_section_heading(doc, f"Personalisation Bank ({len(items)} {'Groups' if is_group else 'Students'})")
     _add_body_para(
         doc,
-        "Find your row by Student ID (Roll No. and Name columns are blank for faculty mapping). Every combination is unique across the cohort.",
+        f"Find your row by {id_col_label} (Roll No. and Name columns are blank for faculty mapping). Every combination is unique across the cohort.",
         size_pt=8.7,
         space_after=4,
         color=COLOR_MUTED,
     )
 
     sorted_items = sorted(items, key=lambda x: int(getattr(x, "global_index", 0)))
-    bank_headers = ["No.", "Student ID", "Roll No.", "Name", *dims]
+    bank_headers = ["No.", id_col_label, "Roll No.", "Name", *dims]
     col_widths = _bank_col_widths(len(dims), usable_w)
     bank_font_sz = 7.4 if len(dims) >= 5 else 8.2
 
@@ -542,15 +628,17 @@ def validate_assignment_sheet(
     sheet_path: Path,
     all_items: Sequence[AssignmentItem],
     design: Dict[str, Any],
+    require_all_columns: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Strictly validate the generated DAV-style cohort Assignment Sheet DOCX against DB state:
     - Opens cleanly via python-docx
     - Required sections (Title block, General Instructions, Required Structure, Rubric, Deliverables, Personalisation Bank) exist
     - Bank has repeating header row (`w:tblHeader`) and non-splitting rows (`w:cantSplit`)
-    - Total Bank rows == len(all_items)
-    - EVERY expected student appears EXACTLY ONCE (catches missing and duplicated students)
+    - Total Bank rows == len(all_items), EVERY expected Student/Group ID appears EXACTLY ONCE
     - Roll No. & Name stay blank; all dimension values match DB verbatim
+    - Zero banned internal/placeholder strings (`PII`, `tuple`, `allocation`, `seed`, `Faculty to enter`, `TODO`, `None`)
+    - For Phase 4c (`design_schema_version == 'phase4c'` or `require_all_columns=True`), verifies EVERY bank column name is referenced in requirements/questions with ZERO hardcoded bank values.
     """
     issues: List[str] = []
     if not sheet_path.exists() or sheet_path.stat().st_size < 1500:
@@ -580,13 +668,15 @@ def validate_assignment_sheet(
         if req_heading not in body_text:
             issues.append(f"Assignment sheet missing section heading '{req_heading}'.")
 
-    # Find the Personalisation Bank table (header row starts with "No." and "Student ID")
+    # Find the Personalisation Bank table (header row starts with "No." and "Student ID" or "Group ID")
     bank_tbl = None
+    id_hdr_found = "Student ID"
     for tbl in doc.tables:
         if tbl.rows and len(tbl.rows[0].cells) >= 4:
             hdr_cells = [c.text.strip().lower() for c in tbl.rows[0].cells[:4]]
-            if hdr_cells[0] == "no." and hdr_cells[1] == "student id":
+            if hdr_cells[0] == "no." and hdr_cells[1] in ("student id", "group id"):
                 bank_tbl = tbl
+                id_hdr_found = tbl.rows[0].cells[1].text.strip()
                 break
 
     if bank_tbl is None:
@@ -622,7 +712,7 @@ def validate_assignment_sheet(
         if "cantSplit" not in row._tr.xml:
             cant_split_missing += 1
         cells = [c.text.strip() for c in row.cells]
-        sid = cells[col_idx["Student ID"]] if "Student ID" in col_idx and col_idx["Student ID"] < len(cells) else ""
+        sid = cells[col_idx[id_hdr_found]] if id_hdr_found in col_idx and col_idx[id_hdr_found] < len(cells) else ""
         roll_v = cells[col_idx["Roll No."]] if "Roll No." in col_idx and col_idx["Roll No."] < len(cells) else ""
         name_v = cells[col_idx["Name"]] if "Name" in col_idx and col_idx["Name"] < len(cells) else ""
 
@@ -652,6 +742,32 @@ def validate_assignment_sheet(
         issues.append(f"Missing student(s) in Bank ({len(missing_sids)}): {missing_sids[:5]}")
     if dup_sids:
         issues.append(f"Duplicated student(s) in Bank ({len(dup_sids)}): {dup_sids[:5]}")
+
+    # Scan common document text (excluding Bank table cell data) for banned internal/placeholder strings
+    all_non_bank_text_parts = [p.text for p in doc.paragraphs]
+    for tbl in doc.tables:
+        if tbl is bank_tbl:
+            continue
+        for row in tbl.rows:
+            for c in row.cells:
+                all_non_bank_text_parts.append(c.text)
+    banned_hits = scan_banned_student_phrases("\n".join(all_non_bank_text_parts))
+    issues.extend(banned_hits[:5])
+
+    enforce_cols = bool(require_all_columns if require_all_columns is not None else (design.get("design_schema_version") == "phase4c"))
+    if enforce_cols:
+        reqs_for_check = [r for r in (design.get("requirements") or []) if isinstance(r, dict)]
+        q_for_check = [q for q in (design.get("questions") or []) if isinstance(q, dict)]
+        ps_for_check = [p for p in (design.get("parameter_sets") or []) if isinstance(p, dict)]
+        dims_for_check = [d for d in (design.get("dimensions") or []) if isinstance(d, dict)]
+        issues.extend(
+            validate_design_column_parity(
+                reqs_for_check,
+                dims_for_check,
+                questions=q_for_check,
+                parameter_sets=ps_for_check,
+            )
+        )
 
     passed = len(issues) == 0
     return {
@@ -714,7 +830,18 @@ def get_or_build_assignment_sheet(
         if progress_cb:
             progress_cb(25, f"Building Assignment Sheet with {len(items)} student rows...")
         owner = db.get(User, batch.user_id)
-        grounding = extract_course_grounding(db, course, module_scope=batch.module_scope) if course else None
+        extra_opts = dict(getattr(batch, "extra_options", None) or {})
+        grounding = (
+            extract_course_grounding(
+                db,
+                course,
+                module_scope=batch.module_scope,
+                selected_modules=extra_opts.get("selected_modules"),
+                selected_topics=extra_opts.get("selected_topics"),
+            )
+            if course
+            else None
+        )
         raw_bytes = render_assignment_sheet_docx_bytes(
             batch=batch,
             items=items,

@@ -453,7 +453,7 @@ def render_student_docx_bytes(
             row = tp.rows[p_idx]
             _set_row_cant_split(row)
             dim_s = clean_docx_text(entry.get("dimension"))
-            val_s = clean_docx_text(entry.get("value") or entry.get("raw_value"))
+            val_s = clean_docx_text(entry.get("display_value") or entry.get("value") or entry.get("raw_value"))
             _write_cell(row.cells[0], dim_s, bold=True, size_pt=9.0, fill_hex=TEAL_TINT_HEX, color=COLOR_NAVY)
             _write_cell(row.cells[1], val_s, bold=True, size_pt=9.0)
 
@@ -523,7 +523,9 @@ def render_student_docx_bytes(
         _add_section_heading(doc, "Deliverables & Submission Naming Rule")
         safe_code = re.sub(r"[^A-Za-z0-9]+", "", course_code or "Course")
         safe_sid = re.sub(r"[^A-Za-z0-9]+", "_", sid_clean).strip("_")
-        naming_rule = f"Required submission filename: {safe_code}_{safe_sid}_v{int(version_number)}.pdf (or .zip if code is requested)"
+        suffix_raw = clean_docx_text(common.get("naming_suffix") or "Assignment.pdf")
+        ext = Path(suffix_raw).suffix or ".pdf"
+        naming_rule = f"Required submission filename: {safe_code}_{safe_sid}_v{int(version_number)}{ext} (or .zip if code is requested)"
         td = doc.add_table(rows=1, cols=1)
         td.alignment = WD_TABLE_ALIGNMENT.CENTER
         _set_table_col_widths(td, [usable_w])

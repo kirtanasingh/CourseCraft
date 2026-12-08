@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 MAX_ZIP_ARCNAME_CHARS = 60
 _WORD_COM_LOCK = threading.Lock()
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_BANNED_DOCX_STRINGS = ("faculty to enter", "faculty to add", "{{", "todo:")
+_BANNED_DOCX_STRINGS = ("faculty to enter", "faculty to add", "{{", "todo:", "zero student pii")
 
 
 class ExportNotReadyError(RuntimeError):
@@ -94,16 +94,17 @@ def _safe_course_prefix(course_code: Optional[str]) -> str:
     return cleaned[:20] or "Course"
 
 
-def zip_arcname_for_item(div_index: int, div_student_index: int, div_size: int) -> str:
+def zip_arcname_for_item(div_index: int, div_student_index: int, div_size: int, unit_label: str = "Student") -> str:
     """
     Build short, zero-padded, sortable DOCX arcname guaranteed <= 60 chars:
-      Division_<k>/Division<k>_Student<pad>_Assignment.docx
+      Division_<k>/Division<k>_<Student|Group><pad>_Assignment.docx
     """
     pad_w = max(2, len(str(max(1, int(div_size)))))
     s_num = str(int(div_student_index)).zfill(pad_w)
-    name = f"Division_{int(div_index)}/Division{int(div_index)}_Student{s_num}_Assignment.docx"
+    name = f"Division_{int(div_index)}/Division{int(div_index)}_{unit_label}{s_num}_Assignment.docx"
     if len(name) > MAX_ZIP_ARCNAME_CHARS:
-        name = f"D{int(div_index)}/D{int(div_index)}_S{s_num}.docx"
+        short_u = "G" if unit_label.lower() == "group" else "S"
+        name = f"D{int(div_index)}/D{int(div_index)}_{short_u}{s_num}.docx"
     return name[:MAX_ZIP_ARCNAME_CHARS]
 
 
@@ -176,7 +177,14 @@ def get_or_render_student_docx_path(
     if course is None:
         course = db.get(Course, batch.course_id)
     if grounding is None and course is not None:
-        grounding = extract_course_grounding(db, course, module_scope=batch.module_scope)
+        _ex = dict(getattr(batch, "extra_options", None) or {})
+        grounding = extract_course_grounding(
+            db,
+            course,
+            module_scope=batch.module_scope,
+            selected_modules=_ex.get("selected_modules"),
+            selected_topics=_ex.get("selected_topics"),
+        )
 
     if not division_name:
         div_obj = item.division or db.get(AssignmentDivision, item.division_id)
@@ -709,15 +717,27 @@ def build_batch_export_bundle(
     is_partial_export = bool(excluded_items)
     course = db.get(Course, batch.course_id)
     owner = db.get(User, batch.user_id)
-    grounding = extract_course_grounding(db, course, module_scope=batch.module_scope) if course else None
+    extra_opts = dict(getattr(batch, "extra_options", None) or {})
+    grounding = (
+        extract_course_grounding(
+            db,
+            course,
+            module_scope=batch.module_scope,
+            selected_modules=extra_opts.get("selected_modules"),
+            selected_topics=extra_opts.get("selected_topics"),
+        )
+        if course
+        else None
+    )
     div_by_id = {d.id: d for d in divisions}
+    unit_lbl = "Group" if bool((batch.design_json or {}).get("is_group_mode") or extra_opts.get("is_group_mode")) else "Student"
 
     arcname_by_item_id: Dict[str, str] = {}
     for it in ready_items:
         div_obj = div_by_id.get(it.division_id)
         div_idx = int(div_obj.division_index if div_obj else 1)
         div_sz = int(div_obj.student_count if div_obj else len(ready_items))
-        arcname_by_item_id[str(it.id)] = zip_arcname_for_item(div_idx, it.division_student_index, div_sz)
+        arcname_by_item_id[str(it.id)] = zip_arcname_for_item(div_idx, it.division_student_index, div_sz, unit_label=unit_lbl)
 
     cache_dir = _batch_cache_dir(batch.id)
     scope_tag = "partial" if is_partial_export else "full"

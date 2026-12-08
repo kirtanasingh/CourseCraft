@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -18,6 +19,7 @@ import {
   FolderOpen,
   Info,
   Loader2,
+  Minus,
   Plus,
   RefreshCw,
   Search,
@@ -47,6 +49,55 @@ import {
 
 const MAX_BATCH_STUDENTS = 1000;
 const AUTO_MODULE_VALUE = "Let CourseCraft choose";
+
+const DEFAULT_ASSIGNMENT_TYPES = [
+  { id: "written", label: "Written assignment", short_description: "Graded questions across conceptual, numerical, or applied prompts.", unit_name: "question", unit_plural: "questions", question_based: true, allowed_styles: ["theory", "numerical", "derivation", "real_world", "application", "thought_provoking"], count_range: [1, 15] as [number, number], default_count: 5, supports_group_mode: false, default_duration: "1 week from date of issue" },
+  { id: "mini_project", label: "Mini project / coding task", short_description: "Hands-on software build, reproducible experiment, and concise write-up.", unit_name: "part", unit_plural: "parts", question_based: true, allowed_styles: ["theory", "numerical", "derivation", "real_world", "application", "thought_provoking"], count_range: [1, 15] as [number, number], default_count: 5, supports_group_mode: true, default_duration: "2 weeks from date of issue" },
+  { id: "case_study", label: "Case study", short_description: "Deep analysis of a realistic technical scenario with decision criteria.", unit_name: "part", unit_plural: "parts", question_based: true, allowed_styles: ["theory", "numerical", "real_world", "application", "thought_provoking"], count_range: [1, 15] as [number, number], default_count: 5, supports_group_mode: true, default_duration: "2 weeks from date of issue" },
+  { id: "research_paper", label: "Research paper / literature review", short_description: "Structured comparative survey and critical synthesis across citations.", unit_name: "section", unit_plural: "sections", question_based: false, allowed_styles: [] as string[], count_range: [4, 8] as [number, number], default_count: 5, supports_group_mode: true, default_duration: "2 weeks from date of issue" },
+  { id: "presentation", label: "Presentation", short_description: "Timed slide deck and oral walkthrough with structured talking points.", unit_name: "section", unit_plural: "sections", question_based: false, allowed_styles: [] as string[], count_range: [4, 7] as [number, number], default_count: 5, supports_group_mode: true, default_duration: "1 week from date of issue" },
+  { id: "poster", label: "Poster", short_description: "Single-page visual poster on A3 or A2 canvas organised into zones.", unit_name: "zone", unit_plural: "zones", question_based: false, allowed_styles: [] as string[], count_range: [4, 6] as [number, number], default_count: 5, supports_group_mode: true, default_duration: "1 week from date of issue" },
+  { id: "concept_map", label: "Concept / mind map", short_description: "Color-coded visual map connecting topics, sub-nodes, and cross-links.", unit_name: "branch", unit_plural: "branches", question_based: false, allowed_styles: [] as string[], count_range: [4, 7] as [number, number], default_count: 6, supports_group_mode: false, default_duration: "1 week from date of issue" },
+  { id: "other", label: "Other", short_description: "Custom format described in your own one-line note.", unit_name: "part", unit_plural: "parts", question_based: false, allowed_styles: [] as string[], count_range: [2, 10] as [number, number], default_count: 5, supports_group_mode: true, default_duration: "1 week from date of issue" },
+  { id: "auto", label: "Let CourseCraft choose", short_description: "Picks the format that best fits your syllabus outcomes.", unit_name: "part", unit_plural: "parts", question_based: false, allowed_styles: [] as string[], count_range: [4, 7] as [number, number], default_count: 5, supports_group_mode: false, default_duration: "1 week from date of issue" },
+];
+
+const DEFAULT_QUESTION_STYLES = [
+  { key: "theory", label: "Theory / Conceptual", weight: 1.0 },
+  { key: "numerical", label: "Numerical / Calculation", weight: 1.25 },
+  { key: "derivation", label: "Derivation / Proof", weight: 1.3 },
+  { key: "real_world", label: "Real-World Scenario", weight: 1.1 },
+  { key: "application", label: "Application-Based", weight: 1.15 },
+  { key: "thought_provoking", label: "Thought-Provoking / GATE", weight: 1.2 },
+];
+
+function autoDistributeMarks(count: number, total: number, styleSeq: string[], weightsMap: Record<string, number>): number[] {
+  const n = Math.max(1, count);
+  const tot = Math.max(n, Math.round(total || n));
+  const weights = Array.from({ length: n }, (_, i) => weightsMap[styleSeq[i] || "theory"] ?? 1.0);
+  const wSum = weights.reduce((a, b) => a + b, 0) || n;
+  const alloc = weights.map((w) => Math.max(1, Math.floor(tot * (w / wSum))));
+  let rem = tot - alloc.reduce((a, b) => a + b, 0);
+  const order = weights.map((w, i) => ({ w, i })).sort((a, b) => b.w - a.w).map((x) => x.i);
+  let idx = 0;
+  while (rem > 0) {
+    alloc[order[idx % n]] += 1;
+    rem -= 1;
+    idx += 1;
+  }
+  while (rem < 0) {
+    let changed = false;
+    for (let k = order.length - 1; k >= 0 && rem < 0; k -= 1) {
+      if (alloc[order[k]] > 1) {
+        alloc[order[k]] -= 1;
+        rem += 1;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return alloc;
+}
 
 const SIMPLE_PROGRESS_STEPS: Array<{ key: string; label: string }> = [
   { key: "designing", label: "Planning the assignment" },
@@ -188,17 +239,42 @@ export function AssignmentGeneratorScreen() {
   const [loadingCourses, setLoadingCourses] = useState(true);
   const [loadingCourseInfo, setLoadingCourseInfo] = useState(false);
 
+  // Step 2: Assignment Type (default = Written assignment)
+  const [selectedTypeId, setSelectedTypeId] = useState<string>("written");
+  const [otherDescription, setOtherDescription] = useState<string>("");
+
+  // Step 3: Coverage (Auto module vs checked modules + syllabus topic checkboxes)
+  const [coverageMode, setCoverageMode] = useState<"auto" | "custom">("auto");
+  const [selectedModNums, setSelectedModNums] = useState<number[]>([]);
+  const [selectedTopicSet, setSelectedTopicSet] = useState<Record<string, boolean>>({});
+
+  // Step 4: Customise (optional, conditional by type)
+  const [customiseOpen, setCustomiseOpen] = useState(false);
+  const [questionCount, setQuestionCount] = useState<number>(5);
+  const [styleMixAuto, setStyleMixAuto] = useState<boolean>(true);
+  const [styleCounts, setStyleCounts] = useState<Record<string, number>>({});
+  const [customQuestionMarks, setCustomQuestionMarks] = useState<number[] | null>(null);
+  const [paperPages, setPaperPages] = useState<number>(4);
+  const [paperMinRefs, setPaperMinRefs] = useState<number>(6);
+  const [presMinutes, setPresMinutes] = useState<number>(10);
+  const [presMaxSlides, setPresMaxSlides] = useState<number>(12);
+  const [posterSize, setPosterSize] = useState<"A3" | "A2">("A2");
+  const [workMode, setWorkMode] = useState<"Individual" | "Pair" | "Group">("Individual");
+  const [groupSize, setGroupSize] = useState<number>(3);
+
   const [selectedModule, setSelectedModule] = useState<string>(AUTO_MODULE_VALUE);
   const [divisions, setDivisions] = useState<DivisionDraftRow[]>([
     { key: "div-1", division_name: "Div 1", student_count: "60" },
   ]);
 
-  // Collapsed optional Assignment Details
+  // Common optional details (title, marks, duration, optional dates)
   const [detailsFormOpen, setDetailsFormOpen] = useState(false);
   const [titleOverride, setTitleOverride] = useState("");
   const [titleEditedManually, setTitleEditedManually] = useState(false);
   const [totalMarks, setTotalMarks] = useState("");
   const [duration, setDuration] = useState("1 week from date of issue");
+  const [issueDate, setIssueDate] = useState("");
+  const [deadlineDate, setDeadlineDate] = useState("");
 
   // Batches & Current Active Result State (NEVER auto-opened on mount)
   const [batches, setBatches] = useState<AssignmentBatchListItem[]>([]);
@@ -329,6 +405,9 @@ export function AssignmentGeneratorScreen() {
         if (cancelled) return;
         setCourseInfo(info);
         setSelectedModule(AUTO_MODULE_VALUE);
+        setCoverageMode("auto");
+        setSelectedModNums([]);
+        setSelectedTopicSet({});
         setTitleEditedManually(false);
         setTitleOverride(info.course_name ? `Assignment on ${info.course_name}` : "");
         setDuration(info.suggested_duration || "1 week from date of issue");
@@ -453,8 +532,209 @@ export function AssignmentGeneratorScreen() {
     setDivisions((prev) => prev.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
   };
 
+  const typeOptions = useMemo(() => {
+    const serverTypes = courseInfo?.assignment_types;
+    if (serverTypes && serverTypes.length > 0) {
+      return [
+        ...serverTypes,
+        DEFAULT_ASSIGNMENT_TYPES[DEFAULT_ASSIGNMENT_TYPES.length - 1],
+      ];
+    }
+    return DEFAULT_ASSIGNMENT_TYPES;
+  }, [courseInfo]);
+
+  const activeTypeSpec = useMemo(
+    () => typeOptions.find((t) => t.id === selectedTypeId) ?? DEFAULT_ASSIGNMENT_TYPES[0],
+    [typeOptions, selectedTypeId]
+  );
+
+  const styleCatalog = useMemo(
+    () => (courseInfo?.question_styles && courseInfo.question_styles.length > 0 ? courseInfo.question_styles : DEFAULT_QUESTION_STYLES),
+    [courseInfo]
+  );
+
+  const styleWeightMap = useMemo(() => {
+    const m: Record<string, number> = {};
+    styleCatalog.forEach((s) => {
+      m[s.key] = s.weight;
+    });
+    return m;
+  }, [styleCatalog]);
+
+  const allowedStyles = useMemo(() => {
+    const allowedSet = new Set(activeTypeSpec.allowed_styles || []);
+    return styleCatalog.filter((s) => allowedSet.size === 0 || allowedSet.has(s.key));
+  }, [activeTypeSpec, styleCatalog]);
+
+  const selectedTopicsList = useMemo(() => {
+    if (coverageMode === "auto" || !courseInfo) return [] as string[];
+    const list: string[] = [];
+    for (const m of courseInfo.modules) {
+      const num = Number(m.module_number ?? 0);
+      if (!selectedModNums.includes(num)) continue;
+      for (const t of m.topics ?? []) {
+        if (selectedTopicSet[t] !== false) list.push(t);
+      }
+    }
+    return list;
+  }, [coverageMode, courseInfo, selectedModNums, selectedTopicSet]);
+
+  const totalTopicsInSelectedModules = useMemo(() => {
+    if (coverageMode === "auto" || !courseInfo) return 0;
+    return courseInfo.modules
+      .filter((m) => selectedModNums.includes(Number(m.module_number ?? 0)))
+      .reduce((acc, m) => acc + (m.topics?.length ?? 0), 0);
+  }, [coverageMode, courseInfo, selectedModNums]);
+
+  const derivedCosList = useMemo(() => {
+    if (!courseInfo) return [] as string[];
+    if (coverageMode === "auto") return courseInfo.co_codes || [];
+    const cos = new Set<string>();
+    courseInfo.modules.forEach((m) => {
+      if (selectedModNums.includes(Number(m.module_number ?? 0))) {
+        (m.co_mapping ?? []).forEach((co) => cos.add(co));
+      }
+    });
+    return cos.size > 0 ? Array.from(cos) : courseInfo.co_codes;
+  }, [coverageMode, courseInfo, selectedModNums]);
+
+  const broadScopeWarning = useMemo(() => {
+    if (coverageMode !== "custom") return null;
+    if (selectedModNums.length >= 3 || selectedTopicsList.length >= 12) {
+      return `Wide coverage selected (${selectedModNums.length} modules, ${selectedTopicsList.length} topics). Narrowing to 1 module keeps workload realistic, or increase duration cleanly.`;
+    }
+    return null;
+  }, [coverageMode, selectedModNums, selectedTopicsList]);
+
+  const styleCountsTotal = useMemo(
+    () => allowedStyles.reduce((acc, s) => acc + (Number(styleCounts[s.key]) || 0), 0),
+    [allowedStyles, styleCounts]
+  );
+
+  const stylePlanStatus = useMemo(() => {
+    if (!activeTypeSpec.question_based || styleMixAuto) {
+      return { valid: true, diff: 0, message: "" };
+    }
+    const diff = questionCount - styleCountsTotal;
+    if (diff === 0) {
+      return { valid: true, diff: 0, message: `All ${questionCount} assigned` };
+    }
+    if (diff > 0) {
+      return { valid: false, diff, message: `${diff} left to assign` };
+    }
+    return { valid: false, diff, message: `${Math.abs(diff)} too many — remove ${Math.abs(diff)} or increase count` };
+  }, [activeTypeSpec.question_based, styleMixAuto, questionCount, styleCountsTotal]);
+
+  const expandedStyleSeq = useMemo(() => {
+    if (!activeTypeSpec.question_based) return [] as string[];
+    if (styleMixAuto || styleCountsTotal === 0) {
+      const pool = allowedStyles.map((s) => s.key);
+      return Array.from({ length: questionCount }, (_, i) => pool[i % Math.max(1, pool.length)] || "theory");
+    }
+    const seq: string[] = [];
+    allowedStyles.forEach((s) => {
+      const cnt = Number(styleCounts[s.key]) || 0;
+      for (let i = 0; i < cnt; i += 1) seq.push(s.key);
+    });
+    return seq.slice(0, questionCount);
+  }, [activeTypeSpec.question_based, styleMixAuto, styleCountsTotal, allowedStyles, questionCount, styleCounts]);
+
+  const numericTotalMarks = useMemo(() => {
+    const n = Number(totalMarks);
+    return Number.isFinite(n) && n >= 1 ? Math.round(n) : courseInfo?.default_total_marks || 15;
+  }, [totalMarks, courseInfo]);
+
+  const effectiveQuestionMarks = useMemo(() => {
+    if (!activeTypeSpec.question_based) return [] as number[];
+    if (customQuestionMarks && customQuestionMarks.length === questionCount) {
+      return customQuestionMarks;
+    }
+    return autoDistributeMarks(questionCount, numericTotalMarks, expandedStyleSeq, styleWeightMap);
+  }, [activeTypeSpec.question_based, customQuestionMarks, questionCount, numericTotalMarks, expandedStyleSeq, styleWeightMap]);
+
+  const questionMarksValid = useMemo(() => {
+    if (!activeTypeSpec.question_based || !customQuestionMarks) return true;
+    if (effectiveQuestionMarks.length !== questionCount) return false;
+    return effectiveQuestionMarks.reduce((a, b) => a + (Number(b) || 0), 0) === numericTotalMarks;
+  }, [activeTypeSpec.question_based, customQuestionMarks, effectiveQuestionMarks, questionCount, numericTotalMarks]);
+
+  const handleSelectType = (typeId: string) => {
+    setSelectedTypeId(typeId);
+    const spec = typeOptions.find((t) => t.id === typeId);
+    if (spec) {
+      if (spec.default_duration) setDuration(spec.default_duration);
+      if (spec.question_based) {
+        setQuestionCount(spec.default_count || 5);
+        setCustomQuestionMarks(null);
+      }
+      if (!spec.supports_group_mode) {
+        setWorkMode("Individual");
+      }
+    }
+  };
+
+  const handleToggleModule = (modNum: number) => {
+    if (!courseInfo) return;
+    setCoverageMode("custom");
+    setCustomQuestionMarks(null);
+    const modObj = courseInfo.modules.find((m) => Number(m.module_number ?? 0) === modNum);
+    setSelectedModNums((prev) => {
+      const exists = prev.includes(modNum);
+      if (exists) {
+        return prev.filter((n) => n !== modNum);
+      }
+      const next = [...prev, modNum].sort((a, b) => a - b);
+      // Tick all topics inside newly added module by default
+      if (modObj?.topics) {
+        setSelectedTopicSet((ts) => {
+          const updated = { ...ts };
+          modObj.topics?.forEach((t) => {
+            if (updated[t] === undefined) updated[t] = true;
+          });
+          return updated;
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleEnableCustomCoverage = () => {
+    setCoverageMode("custom");
+    if (courseInfo && selectedModNums.length === 0 && courseInfo.modules.length > 0) {
+      const firstMod = courseInfo.modules[0];
+      const mNum = Number(firstMod.module_number ?? 1);
+      setSelectedModNums([mNum]);
+      const ts: Record<string, boolean> = {};
+      (firstMod.topics ?? []).forEach((t) => {
+        ts[t] = true;
+      });
+      setSelectedTopicSet(ts);
+    }
+  };
+
+  const handleModuleTopicsBulk = (modNum: number, checked: boolean) => {
+    const modObj = courseInfo?.modules.find((m) => Number(m.module_number ?? 0) === modNum);
+    if (!modObj?.topics) return;
+    setSelectedTopicSet((prev) => {
+      const next = { ...prev };
+      modObj.topics?.forEach((t) => {
+        next[t] = checked;
+      });
+      return next;
+    });
+  };
+
   const handleCreateAssignments = async () => {
-    if (!selectedCourseId || !divisionValidation.isValid) return;
+    if (!selectedCourseId || !divisionValidation.isValid || !stylePlanStatus.valid || !questionMarksValid) return;
+    if (selectedTypeId === "other" && !otherDescription.trim()) {
+      toast.error("Please write one short line describing your custom assignment format.");
+      return;
+    }
+    if (coverageMode === "custom" && (selectedModNums.length === 0 || (totalTopicsInSelectedModules > 0 && selectedTopicsList.length === 0))) {
+      toast.error("Select at least one module topic or switch back to Let CourseCraft choose.");
+      return;
+    }
+
     stopPolling();
     // Immediately clear any previously viewed batch so stale data can NEVER appear
     setActiveBatch(null);
@@ -467,6 +747,38 @@ export function AssignmentGeneratorScreen() {
 
     try {
       const parsedMarks = totalMarks.trim() ? Number(totalMarks) : undefined;
+      const isGroup = Boolean(activeTypeSpec.supports_group_mode && workMode !== "Individual");
+      const effGroupSize = workMode === "Pair" ? 2 : isGroup ? groupSize : 1;
+
+      const typeOptsPayload: Record<string, unknown> = {};
+      if (selectedTypeId === "other") typeOptsPayload.other_description = otherDescription.trim();
+      if (selectedTypeId === "research_paper") {
+        typeOptsPayload.length_pages = paperPages;
+        typeOptsPayload.min_references = paperMinRefs;
+      } else if (selectedTypeId === "presentation") {
+        typeOptsPayload.duration_minutes = presMinutes;
+        typeOptsPayload.max_slides = presMaxSlides;
+      } else if (selectedTypeId === "poster") {
+        typeOptsPayload.poster_size = posterSize;
+      }
+      if (isGroup) typeOptsPayload.group_size = effGroupSize;
+
+      const scopeLabel =
+        coverageMode === "auto"
+          ? AUTO_MODULE_VALUE
+          : courseInfo?.modules
+              .filter((m) => selectedModNums.includes(Number(m.module_number ?? 0)))
+              .map((m) => `Module ${m.module_number}: ${m.title}`)
+              .join(", ") || AUTO_MODULE_VALUE;
+
+      const filteredStyleMix: Record<string, number> = {};
+      if (activeTypeSpec.question_based && !styleMixAuto) {
+        allowedStyles.forEach((s) => {
+          const c = Number(styleCounts[s.key]) || 0;
+          if (c > 0) filteredStyleMix[s.key] = c;
+        });
+      }
+
       const created = await assignmentsApi.createBatch({
         course_id: selectedCourseId,
         divisions: divisions.map((d) => ({
@@ -474,10 +786,22 @@ export function AssignmentGeneratorScreen() {
           student_count: Number(d.student_count),
         })),
         title: titleOverride.trim() || undefined,
-        module_scope: selectedModule,
-        mode: "Individual",
+        assignment_type: selectedTypeId === "auto" ? "Let CourseCraft choose" : activeTypeSpec.label,
+        module_scope: scopeLabel,
+        selected_modules: coverageMode === "custom" ? selectedModNums : undefined,
+        selected_topics: coverageMode === "custom" && selectedTopicsList.length > 0 ? selectedTopicsList : undefined,
+        question_count: activeTypeSpec.question_based ? questionCount : undefined,
+        style_mix: activeTypeSpec.question_based && !styleMixAuto ? filteredStyleMix : undefined,
+        style_mix_auto: activeTypeSpec.question_based ? styleMixAuto : undefined,
+        question_marks: activeTypeSpec.question_based && customQuestionMarks ? effectiveQuestionMarks : undefined,
+        mode: workMode === "Pair" ? "Pair" : isGroup ? `Group of ${effGroupSize}` : "Individual",
+        group_mode: isGroup,
+        group_size: isGroup ? effGroupSize : undefined,
         total_marks: parsedMarks && Number.isFinite(parsedMarks) ? parsedMarks : undefined,
         duration: duration.trim() || undefined,
+        issue_date: issueDate.trim() || undefined,
+        deadline_date: deadlineDate.trim() || undefined,
+        type_options: Object.keys(typeOptsPayload).length > 0 ? typeOptsPayload : undefined,
       });
 
       const updatedList = await assignmentsApi.listBatches();
@@ -857,47 +1181,592 @@ export function AssignmentGeneratorScreen() {
                 )}
               </div>
 
-              {/* Step 2: Module for this assignment */}
-              <div className="space-y-2 border-t pt-4" style={{ borderColor: T.border }}>
-                <Label htmlFor="assignment-module-select" className="text-sm font-semibold block" style={{ color: T.text }}>
-                  2. Module for this assignment
+              {/* 2. What kind of assignment? */}
+              <div className="space-y-2.5 border-t pt-4" style={{ borderColor: T.border }}>
+                <Label className="text-sm font-semibold block" style={{ color: T.text }}>
+                  2. What kind of assignment?
                 </Label>
-                <select
-                  id="assignment-module-select"
-                  data-testid="assignment-module-select"
-                  value={selectedModule}
-                  onChange={(e) => handleModuleChange(e.target.value)}
-                  disabled={!courseInfo || courseInfo.modules_count === 0 || submitting || isRunningJob}
-                  className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none transition-colors"
-                  style={{
-                    background: T.inputBg,
-                    borderColor: T.inputBorder,
-                    color: T.text,
-                  }}
-                >
-                  <option value={AUTO_MODULE_VALUE}>Let CourseCraft choose (recommended)</option>
-                  {(courseInfo?.modules ?? []).map((m, idx) => {
-                    const label = m.module_number
-                      ? `Module ${m.module_number}: ${m.title}`
-                      : m.title || `Module ${idx + 1}`;
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="assignment-type-cards">
+                  {typeOptions.map((tp) => {
+                    const isSel = selectedTypeId === tp.id;
                     return (
-                      <option key={`${label}-${idx}`} value={label}>
-                        {label}
-                      </option>
+                      <button
+                        key={tp.id}
+                        type="button"
+                        data-testid={`type-card-${tp.id}`}
+                        disabled={submitting || isRunningJob}
+                        onClick={() => handleSelectType(tp.id)}
+                        className="rounded-xl border p-2.5 text-left transition-colors"
+                        style={{
+                          background: isSel ? T.status.info.bg : T.inputBg,
+                          borderColor: isSel ? T.accent : T.inputBorder,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-semibold" style={{ color: isSel ? T.textAccent : T.text }}>
+                            {tp.label}
+                          </span>
+                          {isSel && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: T.textAccent }} />}
+                        </div>
+                        <p className="text-[11px] leading-snug mt-0.5" style={{ color: T.textMuted }}>
+                          {tp.short_description}
+                        </p>
+                      </button>
                     );
                   })}
-                </select>
-                <p className="text-xs" style={{ color: T.textMuted }}>
-                  Each assignment focuses on one module so the workload stays realistic.
-                </p>
+                </div>
+
+                {selectedTypeId === "other" && (
+                  <div className="pt-1 space-y-1">
+                    <Label htmlFor="other-type-description" className="text-xs" style={{ color: T.textSecondary }}>
+                      Describe what kind of assignment you want
+                    </Label>
+                    <Input
+                      id="other-type-description"
+                      data-testid="other-type-description-input"
+                      value={otherDescription}
+                      onChange={(e) => setOtherDescription(e.target.value)}
+                      placeholder="e.g. Annotated code walk-through with error logs"
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Step 3: Classes & Student Counts */}
+              {/* 3. What should it cover? */}
+              <div className="space-y-2.5 border-t pt-4" style={{ borderColor: T.border }}>
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-sm font-semibold block" style={{ color: T.text }}>
+                    3. What should it cover?
+                  </Label>
+                  {derivedCosList.length > 0 && (
+                    <span
+                      className="rounded-full border px-2 py-0.5 text-[11px] font-medium"
+                      style={{
+                        background: T.status.info.bg,
+                        color: T.status.info.text,
+                        borderColor: T.status.info.border,
+                      }}
+                    >
+                      Outcomes: {derivedCosList.join(", ")}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="coverage-auto-btn"
+                    disabled={submitting || isRunningJob}
+                    onClick={() => {
+                      setCoverageMode("auto");
+                      handleModuleChange(AUTO_MODULE_VALUE);
+                    }}
+                    className="rounded-xl border px-3 py-2 text-xs font-medium text-left transition-colors"
+                    style={{
+                      background: coverageMode === "auto" ? T.status.info.bg : T.inputBg,
+                      borderColor: coverageMode === "auto" ? T.accent : T.inputBorder,
+                      color: coverageMode === "auto" ? T.textAccent : T.text,
+                    }}
+                  >
+                    Let CourseCraft choose
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="coverage-custom-btn"
+                    disabled={!courseInfo || courseInfo.modules_count === 0 || submitting || isRunningJob}
+                    onClick={handleEnableCustomCoverage}
+                    className="rounded-xl border px-3 py-2 text-xs font-medium text-left transition-colors"
+                    style={{
+                      background: coverageMode === "custom" ? T.status.info.bg : T.inputBg,
+                      borderColor: coverageMode === "custom" ? T.accent : T.inputBorder,
+                      color: coverageMode === "custom" ? T.textAccent : T.text,
+                    }}
+                  >
+                    Pick modules &amp; topics
+                  </button>
+                </div>
+
+                {coverageMode === "auto" ? (
+                  <p className="text-xs" style={{ color: T.textMuted }}>
+                    CourseCraft picks one focused module and all of its topics so student workload stays realistic.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5" data-testid="coverage-modules-panel">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(courseInfo?.modules ?? []).map((m, idx) => {
+                        const mNum = Number(m.module_number ?? idx + 1);
+                        const activeM = selectedModNums.includes(mNum);
+                        return (
+                          <button
+                            key={`mod-chip-${mNum}`}
+                            type="button"
+                            data-testid={`module-chip-${mNum}`}
+                            onClick={() => handleToggleModule(mNum)}
+                            className="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+                            style={{
+                              background: activeM ? T.status.info.bg : T.surfaceSunken,
+                              borderColor: activeM ? T.accent : T.border,
+                              color: activeM ? T.textAccent : T.textSecondary,
+                            }}
+                          >
+                            Mod {mNum}: {m.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedModNums.map((mNum) => {
+                      const modObj = courseInfo?.modules.find((m) => Number(m.module_number ?? 0) === mNum);
+                      const modTopics = modObj?.topics ?? [];
+                      if (!modObj || modTopics.length === 0) return null;
+                      const checkedCount = modTopics.filter((t) => selectedTopicSet[t] !== false).length;
+                      return (
+                        <div
+                          key={`topics-box-${mNum}`}
+                          data-testid={`module-topics-${mNum}`}
+                          className="rounded-xl border p-3 space-y-2"
+                          style={{ background: T.surfaceSunken, borderColor: T.border }}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold" style={{ color: T.text }}>
+                              Module {mNum} topics ({checkedCount} of {modTopics.length} topics)
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                data-testid={`topics-all-${mNum}`}
+                                onClick={() => handleModuleTopicsBulk(mNum, true)}
+                                className="underline text-[11px]"
+                                style={{ color: T.textAccent }}
+                              >
+                                Select all
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`topics-clear-${mNum}`}
+                                onClick={() => handleModuleTopicsBulk(mNum, false)}
+                                className="underline text-[11px]"
+                                style={{ color: T.textMuted }}
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {modTopics.map((topicName, tIdx) => {
+                              const isChk = selectedTopicSet[topicName] !== false;
+                              return (
+                                <label
+                                  key={`t-${mNum}-${tIdx}`}
+                                  className="flex items-center gap-2 text-xs cursor-pointer rounded-lg px-2 py-1 border"
+                                  style={{
+                                    background: isChk ? T.cardBg : "transparent",
+                                    borderColor: isChk ? T.border : "transparent",
+                                    color: T.text,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    data-testid={`topic-checkbox-${mNum}-${tIdx}`}
+                                    checked={isChk}
+                                    onChange={(e) =>
+                                      setSelectedTopicSet((prev) => ({ ...prev, [topicName]: e.target.checked }))
+                                    }
+                                  />
+                                  <span className="truncate">{topicName}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {broadScopeWarning && (
+                      <div
+                        data-testid="broad-scope-warning"
+                        className="rounded-xl border p-2.5 text-xs flex items-start justify-between gap-2"
+                        style={{
+                          background: T.status.warning.bg,
+                          borderColor: T.status.warning.border,
+                          color: T.status.warning.text,
+                        }}
+                      >
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                          <span>{broadScopeWarning}</span>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const firstM = selectedModNums[0] ?? 1;
+                            setSelectedModNums([firstM]);
+                          }}
+                        >
+                          Make it shorter
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Customise (optional) — adapts cleanly per assignment type */}
+              <div className="space-y-3 border-t pt-4" style={{ borderColor: T.border }} data-testid="customise-section">
+                <button
+                  type="button"
+                  data-testid="customise-toggle-btn"
+                  onClick={() => setCustomiseOpen((v) => !v)}
+                  className="flex w-full items-center justify-between text-sm font-semibold"
+                  style={{ color: T.text }}
+                >
+                  <span>4. Customise (optional)</span>
+                  {customiseOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+
+                {/* Question / Part count + Style chips shown directly for question-based types */}
+                {activeTypeSpec.question_based && (
+                  <div className="space-y-3 rounded-xl border p-3" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold" style={{ color: T.text }}>
+                        Number of {activeTypeSpec.unit_plural}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          data-testid="qcount-minus-btn"
+                          className="h-7 w-7"
+                          disabled={questionCount <= (activeTypeSpec.count_range?.[0] ?? 1) || submitting}
+                          onClick={() => {
+                            const next = Math.max(activeTypeSpec.count_range?.[0] ?? 1, questionCount - 1);
+                            setQuestionCount(next);
+                            setCustomQuestionMarks(null);
+                          }}
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </Button>
+                        <span data-testid="qcount-value" className="w-8 text-center text-sm font-bold" style={{ color: T.text }}>
+                          {questionCount}
+                        </span>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          data-testid="qcount-plus-btn"
+                          className="h-7 w-7"
+                          disabled={questionCount >= (activeTypeSpec.count_range?.[1] ?? 15) || submitting}
+                          onClick={() => {
+                            const next = Math.min(activeTypeSpec.count_range?.[1] ?? 15, questionCount + 1);
+                            setQuestionCount(next);
+                            setCustomQuestionMarks(null);
+                          }}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold" style={{ color: T.text }}>
+                          Question styles
+                        </span>
+                        <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: T.textSecondary }}>
+                          <input
+                            type="checkbox"
+                            data-testid="style-mix-auto-checkbox"
+                            checked={styleMixAuto}
+                            onChange={(e) => {
+                              setStyleMixAuto(e.target.checked);
+                              setCustomQuestionMarks(null);
+                            }}
+                          />
+                          <span>Let CourseCraft decide the mix</span>
+                        </label>
+                      </div>
+
+                      {!styleMixAuto && (
+                        <div className="space-y-2" data-testid="style-chips-panel">
+                          <div className="grid grid-cols-1 gap-1.5">
+                            {allowedStyles.map((st) => {
+                              const cnt = Number(styleCounts[st.key]) || 0;
+                              return (
+                                <div
+                                  key={st.key}
+                                  className="flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs"
+                                  style={{
+                                    background: cnt > 0 ? T.status.info.bg : T.cardBg,
+                                    borderColor: cnt > 0 ? T.accent : T.border,
+                                  }}
+                                >
+                                  <span className="font-medium" style={{ color: T.text }}>{st.label}</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      data-testid={`style-minus-${st.key}`}
+                                      className="h-6 w-6"
+                                      disabled={cnt <= 0}
+                                      onClick={() => {
+                                        setStyleCounts((prev) => ({ ...prev, [st.key]: Math.max(0, (prev[st.key] || 0) - 1) }));
+                                        setCustomQuestionMarks(null);
+                                      }}
+                                    >
+                                      <Minus className="h-3 w-3" />
+                                    </Button>
+                                    <span data-testid={`style-count-${st.key}`} className="w-5 text-center font-semibold" style={{ color: T.text }}>
+                                      {cnt}
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      data-testid={`style-plus-${st.key}`}
+                                      className="h-6 w-6"
+                                      disabled={styleCountsTotal >= questionCount + 3}
+                                      onClick={() => {
+                                        setStyleCounts((prev) => ({ ...prev, [st.key]: (prev[st.key] || 0) + 1 }));
+                                        setCustomQuestionMarks(null);
+                                      }}
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div
+                            data-testid="style-mix-status"
+                            className="rounded-lg border px-2.5 py-1.5 text-xs font-medium"
+                            style={{
+                              background: stylePlanStatus.valid
+                                ? T.status.success.bg
+                                : stylePlanStatus.diff > 0
+                                ? T.status.warning.bg
+                                : T.status.danger.bg,
+                              color: stylePlanStatus.valid
+                                ? T.status.success.text
+                                : stylePlanStatus.diff > 0
+                                ? T.status.warning.text
+                                : T.status.danger.text,
+                              borderColor: stylePlanStatus.valid
+                                ? T.status.success.border
+                                : stylePlanStatus.diff > 0
+                                ? T.status.warning.border
+                                : T.status.danger.border,
+                            }}
+                          >
+                            {stylePlanStatus.message}
+                          </div>
+                        </div>
+                      )}
+
+                      {customiseOpen && (
+                        <div className="pt-1 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]" style={{ color: T.textSecondary }}>
+                            <span>Marks per {activeTypeSpec.unit_name} (sum: {effectiveQuestionMarks.reduce((a, b) => a + (Number(b) || 0), 0)}/{numericTotalMarks})</span>
+                            {!questionMarksValid && (
+                              <span style={{ color: T.status.danger.text }}>Must sum to {numericTotalMarks}</span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {effectiveQuestionMarks.map((mVal, qi) => (
+                              <label key={`qm-${qi}`} className="flex items-center gap-1 text-[11px]" style={{ color: T.textMuted }}>
+                                <span>Q{qi + 1}:</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={100}
+                                  value={mVal}
+                                  onChange={(e) => {
+                                    const arr = [...effectiveQuestionMarks];
+                                    arr[qi] = Math.max(1, Number(e.target.value) || 1);
+                                    setCustomQuestionMarks(arr);
+                                  }}
+                                  className="w-12 rounded border px-1.5 py-0.5 text-xs text-center"
+                                  style={{ background: T.inputBg, borderColor: T.inputBorder, color: T.text }}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {selectedTypeId === "research_paper" && (
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border p-3" data-testid="type-opts-research_paper" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <div className="space-y-1">
+                      <Label htmlFor="paper-pages-input" className="text-xs" style={{ color: T.textSecondary }}>Length (pages)</Label>
+                      <Input id="paper-pages-input" type="number" min={2} max={25} value={paperPages} onChange={(e) => setPaperPages(Math.max(2, Number(e.target.value) || 4))} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="paper-refs-input" className="text-xs" style={{ color: T.textSecondary }}>Min references</Label>
+                      <Input id="paper-refs-input" type="number" min={2} max={30} value={paperMinRefs} onChange={(e) => setPaperMinRefs(Math.max(2, Number(e.target.value) || 6))} />
+                    </div>
+                  </div>
+                )}
+
+                {selectedTypeId === "presentation" && (
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border p-3" data-testid="type-opts-presentation" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <div className="space-y-1">
+                      <Label htmlFor="pres-mins-input" className="text-xs" style={{ color: T.textSecondary }}>Duration (minutes)</Label>
+                      <Input id="pres-mins-input" type="number" min={3} max={60} value={presMinutes} onChange={(e) => setPresMinutes(Math.max(3, Number(e.target.value) || 10))} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="pres-slides-input" className="text-xs" style={{ color: T.textSecondary }}>Maximum slides</Label>
+                      <Input id="pres-slides-input" type="number" min={3} max={40} value={presMaxSlides} onChange={(e) => setPresMaxSlides(Math.max(3, Number(e.target.value) || 12))} />
+                    </div>
+                  </div>
+                )}
+
+                {selectedTypeId === "poster" && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border p-3" data-testid="type-opts-poster" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <span className="text-xs font-medium" style={{ color: T.textSecondary }}>Poster sheet size</span>
+                    <div className="flex gap-2">
+                      {(["A3", "A2"] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          data-testid={`poster-size-${sz}`}
+                          onClick={() => setPosterSize(sz)}
+                          className="rounded-lg border px-3 py-1 text-xs font-semibold"
+                          style={{
+                            background: posterSize === sz ? T.status.info.bg : T.inputBg,
+                            borderColor: posterSize === sz ? T.accent : T.inputBorder,
+                            color: posterSize === sz ? T.textAccent : T.text,
+                          }}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeTypeSpec.supports_group_mode && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2.5 text-xs" style={{ background: T.surfaceSunken, borderColor: T.border }}>
+                    <span className="font-medium" style={{ color: T.textSecondary }}>Work mode</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(selectedTypeId === "research_paper" ? (["Individual", "Pair"] as const) : (["Individual", "Pair", "Group"] as const)).map((wm) => (
+                        <button
+                          key={wm}
+                          type="button"
+                          data-testid={`work-mode-${wm.toLowerCase()}`}
+                          onClick={() => setWorkMode(wm)}
+                          className="rounded-lg border px-2.5 py-1 font-medium"
+                          style={{
+                            background: workMode === wm ? T.status.info.bg : T.cardBg,
+                            borderColor: workMode === wm ? T.accent : T.border,
+                            color: workMode === wm ? T.textAccent : T.text,
+                          }}
+                        >
+                          {wm}
+                        </button>
+                      ))}
+                      {workMode === "Group" && (
+                        <Input
+                          type="number"
+                          aria-label="Students per group"
+                          min={2}
+                          max={8}
+                          value={groupSize}
+                          onChange={(e) => setGroupSize(Math.max(2, Math.min(8, Number(e.target.value) || 3)))}
+                          className="w-14 h-7 text-xs text-center"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {customiseOpen && (
+                  <div className="space-y-3 pt-1">
+                    <div className="space-y-1">
+                      <Label htmlFor="assignment-title-input" className="text-xs" style={{ color: T.textSecondary }}>
+                        Title (optional)
+                      </Label>
+                      <Input
+                        id="assignment-title-input"
+                        value={titleOverride}
+                        onChange={(e) => {
+                          setTitleEditedManually(true);
+                          setTitleOverride(e.target.value);
+                        }}
+                        placeholder="Assignment on <chosen module>"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="assignment-marks-input" className="text-xs" style={{ color: T.textSecondary }}>
+                          Total Marks
+                        </Label>
+                        <Input
+                          id="assignment-marks-input"
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={totalMarks}
+                          onChange={(e) => {
+                            setTotalMarks(e.target.value);
+                            setCustomQuestionMarks(null);
+                          }}
+                          placeholder="15"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="assignment-duration-input" className="text-xs" style={{ color: T.textSecondary }}>
+                          Time to complete
+                        </Label>
+                        <Input
+                          id="assignment-duration-input"
+                          value={duration}
+                          onChange={(e) => setDuration(e.target.value)}
+                          placeholder="2 weeks from date of issue"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="assignment-issue-date" className="text-xs" style={{ color: T.textSecondary }}>
+                          Issue date (optional)
+                        </Label>
+                        <Input
+                          id="assignment-issue-date"
+                          type="date"
+                          value={issueDate}
+                          onChange={(e) => setIssueDate(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="assignment-deadline-date" className="text-xs" style={{ color: T.textSecondary }}>
+                          Deadline date (optional)
+                        </Label>
+                        <Input
+                          id="assignment-deadline-date"
+                          type="date"
+                          value={deadlineDate}
+                          onChange={(e) => setDeadlineDate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Classes & Student Counts */}
               <div className="space-y-3 border-t pt-4" style={{ borderColor: T.border }}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold flex items-center gap-2" style={{ color: T.text }}>
                     <Users className="h-4 w-4" style={{ color: T.textAccent }} />
-                    3. Classes
+                    5. Classes
                   </span>
                   <span
                     className="rounded-full border px-2.5 py-0.5 text-xs font-medium"
@@ -998,66 +1867,6 @@ export function AssignmentGeneratorScreen() {
                 )}
               </div>
 
-              {/* Collapsed Assignment Details */}
-              <div className="border-t pt-3" style={{ borderColor: T.border }}>
-                <button
-                  type="button"
-                  data-testid="assignment-details-toggle"
-                  onClick={() => setDetailsFormOpen((v) => !v)}
-                  className="flex w-full items-center justify-between text-xs font-medium py-1"
-                  style={{ color: T.textSecondary }}
-                >
-                  <span>Assignment details (optional)</span>
-                  {detailsFormOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </button>
-
-                {detailsFormOpen && (
-                  <div className="mt-3 space-y-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="assignment-title-input" className="text-xs" style={{ color: T.textSecondary }}>
-                        Title
-                      </Label>
-                      <Input
-                        id="assignment-title-input"
-                        value={titleOverride}
-                        onChange={(e) => {
-                          setTitleEditedManually(true);
-                          setTitleOverride(e.target.value);
-                        }}
-                        placeholder="Assignment on <chosen module>"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="assignment-marks-input" className="text-xs" style={{ color: T.textSecondary }}>
-                          Total Marks
-                        </Label>
-                        <Input
-                          id="assignment-marks-input"
-                          type="number"
-                          min={1}
-                          max={200}
-                          value={totalMarks}
-                          onChange={(e) => setTotalMarks(e.target.value)}
-                          placeholder="15"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="assignment-duration-input" className="text-xs" style={{ color: T.textSecondary }}>
-                          Duration
-                        </Label>
-                        <Input
-                          id="assignment-duration-input"
-                          value={duration}
-                          onChange={(e) => setDuration(e.target.value)}
-                          placeholder="1 week from date of issue"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* Single Primary Action */}
               <Button
                 type="button"
@@ -1067,6 +1876,10 @@ export function AssignmentGeneratorScreen() {
                   isRunningJob ||
                   !selectedCourseId ||
                   !divisionValidation.isValid ||
+                  !stylePlanStatus.valid ||
+                  !questionMarksValid ||
+                  (selectedTypeId === "other" && !otherDescription.trim()) ||
+                  (coverageMode === "custom" && (selectedModNums.length === 0 || (totalTopicsInSelectedModules > 0 && selectedTopicsList.length === 0))) ||
                   (courseInfo?.modules_count ?? 0) === 0
                 }
                 onClick={() => void handleCreateAssignments()}

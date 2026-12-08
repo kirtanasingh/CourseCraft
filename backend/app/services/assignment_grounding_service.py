@@ -55,12 +55,14 @@ class CourseGroundingPayload:
     modules_all: List[Dict[str, Any]] = field(default_factory=list)
     modules_in_scope: List[Dict[str, Any]] = field(default_factory=list)
     topics_in_scope: List[str] = field(default_factory=list)
+    selected_topics: List[str] = field(default_factory=list)
     course_outcomes: List[Dict[str, str]] = field(default_factory=list)
     all_course_outcomes: List[Dict[str, str]] = field(default_factory=list)
     module_co_map: Dict[int, List[str]] = field(default_factory=dict)
     learning_outcomes: List[Dict[str, str]] = field(default_factory=list)
     verified_resources: List[Dict[str, str]] = field(default_factory=list)
     missing_notes: List[str] = field(default_factory=list)
+    workload_warning: Optional[str] = None
 
 
 def _is_noise_text(text: str) -> bool:
@@ -78,8 +80,10 @@ def _split_subtopics(raw: Any) -> List[str]:
         return parts
     if not isinstance(raw, str):
         return []
+    # Strip editorial study outline disclaimers cleanly
+    cleaned_raw = re.sub(r"\.\s*Note:\s*.*$", "", raw, flags=re.I)
     # Split on semicolons, newlines, or top-level commas while preserving parenthesized phrases
-    tokens = re.split(r"[;\n]+|,\s+(?![^()]*\))", raw)
+    tokens = re.split(r"[;\n]+|,\s+(?![^()]*\))", cleaned_raw)
     out: List[str] = []
     for tok in tokens:
         cleaned = re.sub(r"^\d+[\.\)]\s*", "", tok.strip()).strip(" .:-")
@@ -261,6 +265,14 @@ def _collect_verified_resources(sources: List[Dict[str, Any]]) -> List[Dict[str,
                         title = str(item.get("title") or item.get("citation") or "").strip()
                         url = str(item.get("url") or item.get("link") or "").strip()
                         raw_auth = item.get("authors") or item.get("author") or ""
+                        if isinstance(raw_auth, str) and raw_auth.strip().startswith("[") and raw_auth.strip().endswith("]"):
+                            import ast
+                            try:
+                                parsed_a = ast.literal_eval(raw_auth.strip())
+                                if isinstance(parsed_a, list):
+                                    raw_auth = parsed_a
+                            except Exception:
+                                pass
                         if isinstance(raw_auth, list):
                             authors = ", ".join(str(a).strip() for a in raw_auth if str(a).strip())
                         else:
@@ -312,6 +324,8 @@ def extract_course_grounding(
     course: Course,
     *,
     module_scope: Optional[str] = None,
+    selected_modules: Optional[List[int]] = None,
+    selected_topics: Optional[List[str]] = None,
 ) -> CourseGroundingPayload:
     """Gather all verified course syllabus/structure facts without LLM calls."""
     snap = course.context_snapshot if isinstance(course.context_snapshot, dict) else {}
@@ -354,13 +368,57 @@ def extract_course_grounding(
     modules_all = _normalize_modules(raw_modules)
     modules_in_scope = filter_modules_by_scope(modules_all, module_scope)
 
+    if selected_modules:
+        sel_mset = {int(n) for n in selected_modules}
+        filtered_by_num = [m for m in modules_all if int(m.get("module_number") or 0) in sel_mset]
+        if filtered_by_num:
+            modules_in_scope = filtered_by_num
+
+    # Restrict strictly to explicitly selected topics when faculty checked specific topics
+    cleaned_selected_topics: List[str] = []
+    if selected_topics:
+        sel_norm = {" ".join(str(t).strip().lower().split()) for t in selected_topics if str(t).strip()}
+        matched_mods: List[Dict[str, Any]] = []
+        seen_sel_order: List[str] = []
+        seen_sel_low: set[str] = set()
+        for m in (modules_in_scope or modules_all):
+            m_copy = dict(m)
+            orig_subs = list(m.get("subtopics") or [])
+            kept_subs = [st for st in orig_subs if " ".join(st.strip().lower().split()) in sel_norm]
+            if kept_subs:
+                m_copy["subtopics"] = kept_subs
+                m_copy["raw_topics"] = "; ".join(kept_subs)
+                matched_mods.append(m_copy)
+                for ks in kept_subs:
+                    kl = " ".join(ks.strip().lower().split())
+                    if kl not in seen_sel_low:
+                        seen_sel_low.add(kl)
+                        seen_sel_order.append(ks)
+            elif " ".join(str(m.get("title") or "").strip().lower().split()) in sel_norm:
+                matched_mods.append(m_copy)
+                mt = str(m.get("title") or "").strip()
+                if mt.lower() not in seen_sel_low:
+                    seen_sel_low.add(mt.lower())
+                    seen_sel_order.append(mt)
+        if matched_mods:
+            modules_in_scope = matched_mods
+            cleaned_selected_topics = seen_sel_order
+        else:
+            cleaned_selected_topics = [str(t).strip() for t in selected_topics if str(t).strip()]
+
     topics_in_scope: List[str] = []
     seen_topics: set[str] = set()
-    for m in modules_in_scope:
-        t = str(m.get("title") or "").strip()
-        if t and t.lower() not in seen_topics:
-            seen_topics.add(t.lower())
-            topics_in_scope.append(t)
+    if cleaned_selected_topics:
+        for st in cleaned_selected_topics:
+            if st.lower() not in seen_topics:
+                seen_topics.add(st.lower())
+                topics_in_scope.append(st)
+    else:
+        for m in modules_in_scope:
+            t = str(m.get("title") or "").strip()
+            if t and t.lower() not in seen_topics:
+                seen_topics.add(t.lower())
+                topics_in_scope.append(t)
 
     raw_cos = (
         ds_content.get("course_outcomes")
@@ -443,6 +501,24 @@ def extract_course_grounding(
         owner_dept = (getattr(owner, "department", "") or "").strip() or None
     resolved_dept = (course.department or "").strip() or owner_dept
 
+    # Derive COs strictly for modules in scope when specific topics/modules are selected
+    derived_cos = list(cos)
+    if (cleaned_selected_topics or selected_modules or (module_scope and not is_auto_module_scope(module_scope))) and cos:
+        scoped_co_codes: List[str] = []
+        for m in modules_in_scope:
+            for cc in module_co_map.get(int(m.get("module_number") or 0), []):
+                if cc not in scoped_co_codes:
+                    scoped_co_codes.append(cc)
+        if scoped_co_codes:
+            derived_cos = [c for c in cos if c.get("code") in scoped_co_codes] or list(cos[:1])
+
+    workload_warning = None
+    if len(modules_in_scope) >= 3 or len(cleaned_selected_topics) >= 12:
+        workload_warning = (
+            f"Broad scope selected ({len(modules_in_scope)} modules / {len(topics_in_scope)} topics). "
+            "Narrowing to 1 module or fewer topics keeps student workload realistic, or increase duration cleanly."
+        )
+
     return CourseGroundingPayload(
         course_id=str(course.id),
         course_code=(course.course_code or "").strip(),
@@ -460,34 +536,53 @@ def extract_course_grounding(
         modules_all=modules_all,
         modules_in_scope=modules_in_scope,
         topics_in_scope=topics_in_scope,
-        course_outcomes=cos,
+        selected_topics=cleaned_selected_topics,
+        course_outcomes=derived_cos,
         all_course_outcomes=cos,
         module_co_map=module_co_map,
         learning_outcomes=los,
         verified_resources=verified_resources,
         missing_notes=missing_notes,
+        workload_warning=workload_warning,
     )
 
 
 def select_focused_grounding(
     grounding: CourseGroundingPayload,
     selected_module_numbers: List[int],
+    selected_topics: Optional[List[str]] = None,
 ) -> CourseGroundingPayload:
-    """Return a shallow-copied CourseGroundingPayload restricted strictly to the selected module(s) & mapped CO(s)."""
+    """Return a shallow-copied CourseGroundingPayload restricted strictly to the selected module(s), selected topics & mapped CO(s)."""
     chosen_set = {int(n) for n in selected_module_numbers}
-    scoped_mods = [m for m in grounding.modules_all if int(m.get("module_number") or 0) in chosen_set]
+    base_mods = grounding.modules_in_scope if (selected_topics or grounding.selected_topics) else grounding.modules_all
+    scoped_mods = [dict(m) for m in base_mods if int(m.get("module_number") or 0) in chosen_set]
     if not scoped_mods:
-        scoped_mods = list(grounding.modules_in_scope or grounding.modules_all[:1])
+        scoped_mods = [dict(m) for m in (grounding.modules_in_scope or grounding.modules_all[:1])]
         chosen_set = {int(m.get("module_number") or 0) for m in scoped_mods}
+
+    eff_selected_topics = list(selected_topics or grounding.selected_topics or [])
+    if eff_selected_topics:
+        sel_norm = {" ".join(str(t).strip().lower().split()) for t in eff_selected_topics if str(t).strip()}
+        for m in scoped_mods:
+            kept = [st for st in (m.get("subtopics") or []) if " ".join(st.strip().lower().split()) in sel_norm]
+            if kept:
+                m["subtopics"] = kept
+                m["raw_topics"] = "; ".join(kept)
 
     topics: List[str] = []
     seen_t: set[str] = set()
     mapped_co_codes: List[str] = []
+    if eff_selected_topics:
+        for st in eff_selected_topics:
+            if st.lower() not in seen_t:
+                seen_t.add(st.lower())
+                topics.append(st)
     for m in scoped_mods:
-        t = str(m.get("title") or "").strip()
-        if t and t.lower() not in seen_t:
-            seen_t.add(t.lower())
-            topics.append(t)
+        if not eff_selected_topics:
+            t = str(m.get("title") or "").strip()
+            if t and t.lower() not in seen_t:
+                seen_t.add(t.lower())
+                topics.append(t)
         for cc in grounding.module_co_map.get(int(m.get("module_number") or 0), []):
             if cc not in mapped_co_codes:
                 mapped_co_codes.append(cc)
@@ -517,25 +612,33 @@ def select_focused_grounding(
         modules_all=grounding.modules_all,
         modules_in_scope=scoped_mods,
         topics_in_scope=topics,
+        selected_topics=eff_selected_topics,
         course_outcomes=scoped_cos,
         all_course_outcomes=base_cos,
         module_co_map=grounding.module_co_map,
         learning_outcomes=grounding.learning_outcomes,
         verified_resources=grounding.verified_resources,
         missing_notes=grounding.missing_notes,
+        workload_warning=grounding.workload_warning,
     )
 
 
 def build_syllabus_dimensions(grounding: CourseGroundingPayload) -> List[Dict[str, Any]]:
     """
     Build deterministic `"syllabus"` dimensions strictly in code from the real syllabus
-    modules/subtopics in scope (NEVER delegated to the LLM).
+    modules/subtopics in scope (NEVER pulls unselected topics when selected_topics are set).
     """
     anchor_candidates: List[str] = []
     seen: set[str] = set()
 
+    if grounding.selected_topics:
+        for st in grounding.selected_topics:
+            stc = str(st).strip()
+            if stc and not _is_noise_text(stc) and stc.lower() not in seen:
+                seen.add(stc.lower())
+                anchor_candidates.append(stc)
     # Primary anchors: module titles or clean subtopics when scope is narrow (e.g., 1 module)
-    if len(grounding.modules_in_scope) >= 3:
+    elif len(grounding.modules_in_scope) >= 3:
         for mod in grounding.modules_in_scope:
             title = str(mod.get("title") or "").strip()
             if title and not _is_noise_text(title) and title.lower() not in seen:
@@ -555,8 +658,8 @@ def build_syllabus_dimensions(grounding: CourseGroundingPayload) -> List[Dict[st
                     seen.add(title.lower())
                     anchor_candidates.append(title)
 
-    # Secondary enrichment from subtopics if module titles were fewer than 3
-    if len(anchor_candidates) < 3:
+    # Secondary enrichment ONLY when no explicit selected_topics override was passed
+    if len(anchor_candidates) < 3 and not grounding.selected_topics:
         for mod in grounding.modules_in_scope:
             for st in mod.get("subtopics") or []:
                 if st.lower() not in seen:

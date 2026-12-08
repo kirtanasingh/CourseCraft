@@ -2466,23 +2466,48 @@ export type AssignmentDesignDimension = {
 
 export type AssignmentDesignJson = {
   assignment_type: string;
+  type_id?: string;
+  unit_name?: string;
+  question_based?: boolean;
+  naming_suffix?: string;
   title: string;
   scope?: {
     module_scope?: string;
     selected_modules?: number[];
     module_choice_reason?: string;
     topics_in_scope?: string[];
+    selected_topics?: string[];
     cos_covered?: string[];
   };
   learning_intent?: string;
   estimated_total_hours?: number;
   workload_budget_hours?: number;
   mode: string;
+  is_group_mode?: boolean;
+  group_size?: number;
   duration: string;
   total_marks: number;
   deliverables?: string[];
   submission_format?: string[];
   requirements?: AssignmentDesignRequirement[];
+  questions?: Array<{
+    question_number: number;
+    title: string;
+    style_key: string;
+    style: string;
+    topic: string;
+    co_mapping: string[];
+    marks: number;
+    bank_columns?: string[];
+    question_text: string;
+  }>;
+  parameter_sets?: Array<{
+    set_id: string;
+    question_number: number;
+    values_summary: string;
+    numbers: string[];
+  }>;
+  type_options?: Record<string, unknown>;
   dimensions?: AssignmentDesignDimension[];
   references?: Array<{ id?: string; kind?: string; title: string; url?: string }>;
   combinatorial_capacity?: number;
@@ -2735,7 +2760,13 @@ export type CourseAssignmentSummary = {
   has_draft_detailed_syllabus: boolean;
   has_confirmed_structure: boolean;
   modules_count: number;
-  modules: Array<{ module_number?: number | null; title: string; hours?: number | null }>;
+  modules: Array<{
+    module_number?: number | null;
+    title: string;
+    hours?: number | null;
+    topics?: string[];
+    co_mapping?: string[];
+  }>;
   cos_count: number;
   co_codes: string[];
   los_count: number;
@@ -2755,6 +2786,26 @@ export type CourseAssignmentSummary = {
     estimated_tokens_per_student: number;
     source?: string;
   } | null;
+  assignment_types?: Array<{
+    id: string;
+    label: string;
+    short_description: string;
+    unit_name: string;
+    unit_plural: string;
+    question_based: boolean;
+    allowed_styles: string[];
+    count_range: [number, number];
+    default_count: number;
+    supports_group_mode: boolean;
+    default_duration: string;
+    default_options: Record<string, unknown>;
+  }>;
+  question_styles?: Array<{
+    key: string;
+    label: string;
+    weight: number;
+    conformity_rule: string;
+  }>;
 };
 
 export type CreateAssignmentBatchPayload = {
@@ -2770,6 +2821,16 @@ export type CreateAssignmentBatchPayload = {
   issue_date?: string;
   deadline_date?: string;
   allocator_seed?: number;
+  selected_modules?: number[];
+  selected_topics?: string[];
+  question_count?: number;
+  style_mix?: Record<string, number>;
+  style_mix_auto?: boolean;
+  question_marks?: number[];
+  group_mode?: boolean;
+  group_size?: number;
+  type_options?: Record<string, unknown>;
+  extra_options?: Record<string, unknown>;
 };
 
 export const assignmentsApi = {

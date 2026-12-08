@@ -310,7 +310,7 @@ def _balance_student_tiers(
     tier_lookup: List[Dict[str, float]],
     rng: random.Random,
     *,
-    passes: int = 5,
+    passes: int = 20,
 ) -> None:
     """Reduce per-student total tier variance via unique-preserving column swaps."""
     n = len(rows)
@@ -332,7 +332,7 @@ def _balance_student_tiers(
                 range(n),
                 key=lambda m: (row_tiers[m] - mean_tier) if row_tiers[i] > mean_tier else -(row_tiers[m] - mean_tier),
             )
-            partner_candidates = opp[: min(n, 80)]
+            partner_candidates = opp if n <= 250 else opp[:250]
             improved = False
             for j in range(num_dims):
                 for m in partner_candidates:
@@ -621,13 +621,14 @@ def regenerate_student_tuple(
 
     def _balance_penalty(combo: Tuple[str, ...]) -> int:
         pen = 0
-        for j in range(len(dims)):
-            new_c = rem_counts[j][combo[j]] + 1
+        for j, d in enumerate(dims):
             lo, hi = bounds[j]
-            if new_c < lo:
-                pen += lo - new_c
-            elif new_c > hi:
-                pen += new_c - hi
+            for dv in d.values:
+                cnt = rem_counts[j][dv.value] + (1 if dv.value == combo[j] else 0)
+                if cnt < lo:
+                    pen += lo - cnt
+                elif cnt > hi:
+                    pen += cnt - hi
         return pen
 
     rng = random.Random(f"{seed}:regen:{target_index}:{len(existing_tuples)}")

@@ -38,6 +38,17 @@ class AssignmentBatchCreateRequest(BaseModel):
     allocator_seed: Optional[int] = Field(default=None, ge=0, le=2_147_483_647)
     extra_options: Optional[Dict[str, Any]] = None
 
+    # Phase 4c structured configuration (optional; merges cleanly with extra_options)
+    selected_modules: Optional[List[int]] = None
+    selected_topics: Optional[List[str]] = None
+    question_count: Optional[int] = Field(default=None, ge=1, le=15)
+    style_mix: Optional[Dict[str, int]] = None
+    style_mix_auto: Optional[bool] = None
+    question_marks: Optional[List[int]] = None
+    group_mode: bool = False
+    group_size: Optional[int] = Field(default=None, ge=2, le=10)
+    type_options: Optional[Dict[str, Any]] = None
+
     @model_validator(mode="after")
     def _validate_divisions(self) -> "AssignmentBatchCreateRequest":
         seen: set[str] = set()
@@ -54,6 +65,27 @@ class AssignmentBatchCreateRequest(BaseModel):
             raise ValueError(
                 f"Total student count ({total}) exceeds the maximum batch limit of {MAX_BATCH_STUDENTS}."
             )
+        if self.style_mix and not self.style_mix_auto:
+            from app.services.assignment_type_registry import (
+                resolve_assignment_type_spec,
+                validate_question_plan,
+            )
+
+            spec = resolve_assignment_type_spec(
+                self.assignment_type,
+                (self.type_options or {}).get("other_description"),
+            )
+            eff_count = self.question_count if self.question_count is not None else sum(int(v or 0) for v in self.style_mix.values())
+            eff_total = int(self.total_marks or max(eff_count, 15))
+            ok, errs, _ = validate_question_plan(
+                type_id=spec["id"],
+                question_count=eff_count,
+                style_counts=self.style_mix,
+                total_marks=eff_total,
+                question_marks=self.question_marks,
+            )
+            if not ok:
+                raise ValueError("; ".join(errs))
         return self
 
 
@@ -61,6 +93,8 @@ class ModuleSummaryItem(BaseModel):
     module_number: Optional[int] = None
     title: str
     hours: Optional[float] = None
+    topics: List[str] = Field(default_factory=list)
+    co_mapping: List[str] = Field(default_factory=list)
 
 
 class CourseAssignmentSummaryResponse(BaseModel):
@@ -95,6 +129,8 @@ class CourseAssignmentSummaryResponse(BaseModel):
     suggested_duration: str = "1 week from date of issue"
     missing_notes: List[str] = Field(default_factory=list)
     groq_quota: Optional[Dict[str, Any]] = None
+    assignment_types: List[Dict[str, Any]] = Field(default_factory=list)
+    question_styles: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class AssignmentDivisionResponse(BaseModel):

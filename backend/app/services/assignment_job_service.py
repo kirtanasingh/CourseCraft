@@ -192,7 +192,14 @@ def execute_assignment_job_sync(
                 batch_status="designing",
             )
 
-            grounding = extract_course_grounding(db, course, module_scope=batch.module_scope)
+            extra = dict(batch.extra_options or {})
+            grounding = extract_course_grounding(
+                db,
+                course,
+                module_scope=batch.module_scope,
+                selected_modules=extra.get("selected_modules"),
+                selected_topics=extra.get("selected_topics"),
+            )
 
             _update_job(
                 jid,
@@ -211,6 +218,7 @@ def execute_assignment_job_sync(
                 batch_total_marks=batch.total_marks,
                 batch_duration=batch.duration or "1 week from date of issue",
                 batch_mode=batch.mode or "Individual",
+                extra_options=extra,
                 llm_call_fn=llm_call_fn,
             )
             persist_validated_design_to_batch(db, batch, design, invalidate_allocations=True)

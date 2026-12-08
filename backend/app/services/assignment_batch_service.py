@@ -34,10 +34,10 @@ from app.services.review_workflow_service import get_user_roles
 SUGGESTED_DEFAULT_MARKS = 20
 
 
-def format_student_identifier(division_name: str, student_index: int) -> str:
-    """Format canonical anonymous identifier: '<Division> – Student <k>'."""
+def format_student_identifier(division_name: str, student_index: int, unit_label: str = "Student") -> str:
+    """Format canonical anonymous identifier: '<Division> – Student <k>' (or 'Group <k>')."""
     clean_div = " ".join(division_name.strip().split())
-    return f"{clean_div} \u2013 Student {student_index}"
+    return f"{clean_div} \u2013 {unit_label} {student_index}"
 
 
 def require_faculty_role(db: Session, user: User) -> None:
@@ -82,6 +82,8 @@ def build_course_assignment_summary(
             module_number=m.get("module_number"),
             title=m.get("title", ""),
             hours=m.get("hours"),
+            topics=list(m.get("subtopics") or []),
+            co_mapping=list(grounding.module_co_map.get(int(m.get("module_number") or 0), m.get("co_mapping") or [])),
         )
         for m in grounding.modules_all
     ]
@@ -103,6 +105,38 @@ def build_course_assignment_summary(
     suggested_module_scope = "Let CourseCraft choose"
 
     from app.core.config import settings
+    from app.services.assignment_type_registry import (
+        ASSIGNMENT_TYPES_REGISTRY,
+        ORDERED_STYLE_KEYS,
+        QUESTION_STYLES_CATALOG,
+    )
+
+    types_meta = [
+        {
+            "id": v["id"],
+            "label": v["label"],
+            "short_description": v["short_description"],
+            "unit_name": v["unit_name"],
+            "unit_plural": v["unit_plural"],
+            "question_based": v["question_based"],
+            "allowed_styles": v["allowed_styles"],
+            "count_range": list(v["count_range"]),
+            "default_count": v["default_count"],
+            "supports_group_mode": v["supports_group_mode"],
+            "default_duration": v["default_duration"],
+            "default_options": v["default_options"],
+        }
+        for v in ASSIGNMENT_TYPES_REGISTRY.values()
+    ]
+    styles_meta = [
+        {
+            "key": k,
+            "label": QUESTION_STYLES_CATALOG[k]["label"],
+            "weight": QUESTION_STYLES_CATALOG[k]["weight"],
+            "conformity_rule": QUESTION_STYLES_CATALOG[k]["conformity_rule"],
+        }
+        for k in ORDERED_STYLE_KEYS
+    ]
 
     return CourseAssignmentSummaryResponse(
         course_id=course.id,
@@ -138,6 +172,8 @@ def build_course_assignment_summary(
             "estimated_tokens_per_student": 1800,
             "source": ".env / app.core.config.Settings",
         },
+        assignment_types=types_meta,
+        question_styles=styles_meta,
     )
 
 
@@ -155,14 +191,49 @@ def create_assignment_batch(
     title = raw_title or summary.suggested_title
     module_scope = (payload.module_scope or "").strip() or "Let CourseCraft choose"
     extra_opts = dict(payload.extra_options or {})
+    from app.services.assignment_type_registry import (
+        resolve_assignment_type_spec,
+        resolve_slot_count_for_division,
+    )
+
+    extra_opts = dict(payload.extra_options or {})
+    if payload.selected_modules:
+        extra_opts["selected_modules"] = list(payload.selected_modules)
+    if payload.selected_topics:
+        extra_opts["selected_topics"] = list(payload.selected_topics)
+    if payload.question_count is not None:
+        extra_opts["question_count"] = int(payload.question_count)
+    if payload.style_mix is not None:
+        extra_opts["style_mix"] = dict(payload.style_mix)
+    if payload.style_mix_auto is not None:
+        extra_opts["style_mix_auto"] = bool(payload.style_mix_auto)
+    if payload.question_marks is not None:
+        extra_opts["question_marks"] = [int(m) for m in payload.question_marks]
+    if payload.type_options:
+        extra_opts["type_options"] = dict(payload.type_options)
+
     if title_is_auto:
         extra_opts.setdefault("auto_title_from_module", True)
-    duration = (payload.duration or "").strip() or summary.suggested_duration
+
+    type_spec = resolve_assignment_type_spec(payload.assignment_type, (extra_opts.get("type_options") or {}).get("other_description"))
+    default_dur = type_spec.get("default_duration") if payload.assignment_type else summary.suggested_duration
+    duration = (payload.duration or "").strip() or str(default_dur or summary.suggested_duration)
     mode = (payload.mode or "").strip() or "Individual"
     assignment_type = (payload.assignment_type or "").strip() or None
     co_target = (payload.co_target or "").strip() or None
     issue_date = (payload.issue_date or "").strip() or None
     deadline_date = (payload.deadline_date or "").strip() or None
+
+    eff_group_size = int(payload.group_size or (extra_opts.get("type_options") or {}).get("group_size") or (2 if mode.lower() == "pair" else 3))
+    is_group_mode = bool(payload.group_mode or ("group" in mode.lower()) or (mode.lower() == "pair"))
+    if is_group_mode and eff_group_size >= 2:
+        extra_opts["is_group_mode"] = True
+        extra_opts["group_size"] = eff_group_size
+        extra_opts["raw_divisions"] = [
+            {"division_name": d.division_name, "headcount": d.student_count} for d in payload.divisions
+        ]
+        if mode == "Individual":
+            mode = "Pair" if eff_group_size == 2 else f"Group of {eff_group_size}"
 
     if payload.total_marks is not None:
         total_marks = payload.total_marks
@@ -174,7 +245,16 @@ def create_assignment_batch(
         marks_source = summary.marks_source
 
     seed = payload.allocator_seed if payload.allocator_seed is not None else secrets.randbelow(2_147_483_646) + 1
-    total_students = sum(d.student_count for d in payload.divisions)
+    unit_lbl = "Group" if extra_opts.get("is_group_mode") else "Student"
+    slot_counts = [
+        resolve_slot_count_for_division(
+            d.student_count,
+            group_mode=bool(extra_opts.get("is_group_mode")),
+            group_size=int(extra_opts.get("group_size") or 1),
+        )
+        for d in payload.divisions
+    ]
+    total_students = sum(slot_counts)
 
     batch = AssignmentBatch(
         course_id=course.id,
@@ -199,19 +279,19 @@ def create_assignment_batch(
     db.flush()
 
     global_idx = 0
-    for div_idx, div_in in enumerate(payload.divisions, start=1):
+    for div_idx, (div_in, slot_n) in enumerate(zip(payload.divisions, slot_counts), start=1):
         division = AssignmentDivision(
             batch_id=batch.id,
             division_index=div_idx,
             division_name=div_in.division_name,
-            student_count=div_in.student_count,
+            student_count=slot_n,
         )
         db.add(division)
         db.flush()
 
-        for student_idx in range(1, div_in.student_count + 1):
+        for student_idx in range(1, slot_n + 1):
             global_idx += 1
-            ident = format_student_identifier(div_in.division_name, student_idx)
+            ident = format_student_identifier(div_in.division_name, student_idx, unit_label=unit_lbl)
             item = AssignmentItem(
                 batch_id=batch.id,
                 division_id=division.id,

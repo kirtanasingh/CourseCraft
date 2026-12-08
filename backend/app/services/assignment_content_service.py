@@ -93,8 +93,8 @@ def compute_content_cache_key(
 def _build_structured_parameters_block(
     tuple_json: Dict[str, Any],
     design: Dict[str, Any],
-) -> List[Dict[str, str]]:
-    """Build deterministic 'Your personalised parameters' block in code (Phase 4 print-ready)."""
+) -> List[Dict[str, Any]]:
+    """Build deterministic 'Your personalised parameters' block in code (Phase 4/4c print-ready)."""
     canon_lookup: Dict[Tuple[str, str], str] = {}
     for d in design.get("dimensions") or []:
         dname = str(d.get("name") or "")
@@ -104,11 +104,25 @@ def _build_structured_parameters_block(
                 verb = str(v.get("verbatim_phrase") or raw_val)
                 canon_lookup[(dname, raw_val)] = verb
 
-    block: List[Dict[str, str]] = []
+    ps_by_id = {
+        str(ps.get("set_id") or "").strip().lower(): ps
+        for ps in (design.get("parameter_sets") or [])
+        if isinstance(ps, dict) and ps.get("set_id")
+    }
+
+    block: List[Dict[str, Any]] = []
     for k, v in (tuple_json or {}).items():
         val_s = str(v or "")
         canon = canon_lookup.get((str(k), val_s), val_s)
-        block.append({"dimension": str(k), "value": canon, "raw_value": val_s})
+        entry: Dict[str, Any] = {"dimension": str(k), "value": canon, "raw_value": val_s}
+        if str(k).strip().lower() == "parameter set":
+            ps = ps_by_id.get(val_s.strip().lower())
+            if ps:
+                entry["display_value"] = f"{val_s} ({ps.get('values_summary') or ''})"
+                entry["values_summary"] = str(ps.get("values_summary") or "")
+                entry["numbers"] = list(ps.get("numbers") or [])
+                entry["question_number"] = int(ps.get("question_number") or 1)
+        block.append(entry)
     return block
 
 
@@ -148,7 +162,15 @@ def build_common_assignment_part(
         "semester": grounding.semester,
         "program": grounding.program,
         "department": grounding.department,
-        "assignment_type": str(design.get("assignment_type") or batch.assignment_type or "Personalised Assignment"),
+        "assignment_type": str(design.get("assignment_type") or batch.assignment_type or "Written assignment"),
+        "type_id": str(design.get("type_id") or "written"),
+        "question_based": bool(design.get("question_based")),
+        "questions": list(design.get("questions") or []),
+        "parameter_sets": list(design.get("parameter_sets") or []),
+        "type_options": dict(design.get("type_options") or {}),
+        "naming_suffix": str(design.get("naming_suffix") or "Assignment.pdf"),
+        "is_group_mode": bool(design.get("is_group_mode")),
+        "group_size": int(design.get("group_size") or 1),
         "mode": str(design.get("mode") or batch.mode or "Individual"),
         "duration": str(design.get("duration") or batch.duration or "1 week from date of issue"),
         "issue_date": batch.issue_date,
@@ -371,6 +393,19 @@ def _assemble_and_validate_student_slot(
                 "Assigned parameter phrase(s) missing from scenario/tasks narrative — copy EVERY missing phrase verbatim in scenario or tasks: "
                 + ", ".join(missing_tuple_vals[:6])
             )
+        narr_digits_norm = re.sub(r",", "", low_narr)
+        for entry in params_block:
+            nums = entry.get("numbers") or []
+            if nums:
+                miss_n = [
+                    str(ns) for ns in nums
+                    if re.sub(r",", "", str(ns).strip())
+                    and not re.search(rf"(?<![\d.]){re.escape(re.sub(r',', '', str(ns).strip()))}(?![\d.])", narr_digits_norm)
+                ]
+                if miss_n:
+                    raise ValueError(
+                        f"Assigned {entry.get('value')} numerical values missing verbatim from task narrative: {miss_n}"
+                    )
 
     return content_obj
 
@@ -438,7 +473,7 @@ OUTPUT FORMAT: Return ONE valid JSON object with key "items" containing EXACTLY 
 }}
 
 STRICT RULES:
-1. CRITICAL VERBATIM FIDELITY: Every item in `required_verbatim_phrases` MUST appear verbatim where it is applied inside `scenario` or `tasks[*].task_text` (NOT only in `individual_requirements`). Never omit or replace distinguishing words.
+1. CRITICAL VERBATIM FIDELITY: Every item in `required_verbatim_phrases` MUST appear verbatim where it is applied inside `scenario` or `tasks[*].task_text` (NOT only in `individual_requirements`). Never omit or replace distinguishing words. If `assigned_numerical_parameter_sets` is provided for a student, include BOTH the exact `set_id` (for example `'Per Set 01'`) AND EVERY number in `required_exact_numbers` verbatim inside that numerical question's `task_text`.
 2. COHERENCE OF USE (NO MECHANICAL TACK-ONS): NEVER paste mechanical trailing boilerplate like "reflecting the cross-link X <-> Y" or "supporting the cross-link X <-> Y" onto unrelated tasks. Apply each assigned value ONLY in tasks where it makes genuine technical sense, and carry the assigned cross-link, anchor example, and constraint in their dedicated requirement tasks with a concrete 1-line technical explanation! Every task and constraint MUST stay consistent and non-contradictory.
 3. COMPLETE UNIFORM TASKS: Each student object MUST include ALL {len(reqs_spec)} tasks matching {[r['requirement_name'] for r in reqs_spec]} with EXACTLY 2 concrete sub_questions per task. Target a balanced ~240-310 total personal words per student.
 4. GENUINE DIVERSITY: Vary domain framing, concrete system context, metric reasoning, and sentence openers across students so every scenario and task wording differs in substance (not just swapped numbers). Scenarios <= 90 words.
@@ -770,7 +805,17 @@ def _build_prompt_dict_for_item(
     rel_passages = select_relevant_passages(passages, anchor_topic=anchor, pair_topic=pair, limit=2)
     params_block = _build_structured_parameters_block(tuple_vals, design)
     req_phrases = [entry["value"] for entry in params_block if entry.get("value")]
-    prompt_dict = {
+    num_params = [
+        {
+            "set_id": e["value"],
+            "question_number": e.get("question_number"),
+            "exact_values": e.get("values_summary"),
+            "required_exact_numbers": e.get("numbers"),
+        }
+        for e in params_block
+        if e.get("numbers")
+    ]
+    prompt_dict: Dict[str, Any] = {
         "student_identifier": it.student_identifier,
         "assigned_tuple": tuple_vals,
         "required_verbatim_phrases": req_phrases,
@@ -779,6 +824,8 @@ def _build_prompt_dict_for_item(
             {"source_id": p["source_id"], "excerpt": p["text"]} for p in rel_passages
         ],
     }
+    if num_params:
+        prompt_dict["assigned_numerical_parameter_sets"] = num_params
     return prompt_dict, [p["source_id"] for p in rel_passages]
 
 
@@ -853,22 +900,48 @@ def run_batch_content_generation(
             if not target_it:
                 continue
             fixed = False
+            orig_tuple = dict(target_it.tuple_json or {})
+            orig_hash = target_it.tuple_hash
+            orig_tier = target_it.difficulty_tier
             for _ in range(MAX_COHERENCE_REGEN_TRIES):
                 coherence_regen_count += 1
                 try:
                     batch, updated_it = regenerate_single_student(db, batch, target_it.id, llm_call_fn=llm_call_fn)
+                    uniq_check = next(
+                        (c for c in ((batch.validation_report or {}).get("checks") or []) if c.get("name") == "uniqueness"),
+                        None,
+                    )
+                    if uniq_check and uniq_check.get("status") != "pass":
+                        updated_it.tuple_json = orig_tuple
+                        updated_it.tuple_hash = orig_hash
+                        updated_it.difficulty_tier = orig_tier
+                        batch.status = "allocation_ready"
+                        batch.error = None
+                        db.commit()
+                        break
                     recheck = evaluate_tuples_coherence(
                         course_name=grounding.course_name,
                         tuple_entries=[{"student_identifier": updated_it.student_identifier, "tuple": updated_it.tuple_json}],
                         llm_call_fn=llm_judge_fn or llm_call_fn,
                     )
                     if updated_it.student_identifier not in recheck:
+                        if batch.status == "allocation_failed":
+                            batch.status = "allocation_ready"
+                            batch.error = None
+                            db.commit()
                         fixed = True
                         break
                 except Exception:
                     break
             if fixed:
                 incoherent_map.pop(sid, None)
+            elif target_it.tuple_hash != orig_hash:
+                target_it.tuple_json = orig_tuple
+                target_it.tuple_hash = orig_hash
+                target_it.difficulty_tier = orig_tier
+                batch.status = "allocation_ready"
+                batch.error = None
+                db.commit()
         items = (
             db.query(AssignmentItem)
             .filter(AssignmentItem.batch_id == batch.id)
@@ -1196,7 +1269,7 @@ def run_batch_content_generation(
                             f"Rewrite scenario and ALL task descriptions with a different institutional setting and fresh phrasing, keeping ~{int(wc_med)} words."
                         )
 
-            if not to_fix or len(to_fix) > max(20, int(0.45 * len(items))):
+            if not to_fix or len(to_fix) > max(20, int(0.80 * len(items))):
                 break
 
             fix_inputs: List[Dict[str, Any]] = []
