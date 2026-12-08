@@ -35,6 +35,7 @@ import {
   type DetailedSyllabusJobStatus,
   type DetailedSyllabusListItem,
   type DetailedSyllabusRecord,
+  type ExtractedSyllabusMetadata,
   type HoursValidationResult,
   type StudioModuleItem,
   type StudioOnlineRef,
@@ -84,6 +85,7 @@ export function DetailedSyllabusStudioScreen() {
   const [pastedSyllabus, setPastedSyllabus] = useState("");
   const [parsingSyllabus, setParsingSyllabus] = useState(false);
   const [parseDiagnostics, setParseDiagnostics] = useState<{ rawPreview: string; hint: string } | null>(null);
+  const [parsedSyllabusMeta, setParsedSyllabusMeta] = useState<ExtractedSyllabusMetadata | null>(null);
   const [modules, setModules] = useState<StudioModuleItem[]>([]);
   const [hoursValidation, setHoursValidation] = useState<HoursValidationResult | null>(null);
   const [hoursConfirmed, setHoursConfirmed] = useState(false);
@@ -249,6 +251,7 @@ export function DetailedSyllabusStudioScreen() {
       });
       const parsedMods = res.modules || [];
       setModules(parsedMods);
+      setParsedSyllabusMeta(res.extracted_metadata ?? null);
       if (res.textbooks?.length && !textbooksText.trim()) {
         setTextbooksText(res.textbooks.join("\n"));
       }
@@ -703,8 +706,17 @@ export function DetailedSyllabusStudioScreen() {
                   </h2>
                   <ExtractedFactsCard
                     contextLabel="Detailed Syllabus Studio"
-                    courseCode={courses.find((c) => c.id === selectedCourseId)?.course_code || ""}
-                    courseTitle={courses.find((c) => c.id === selectedCourseId)?.course_name || ""}
+                    courseCode={
+                      courses.find((c) => c.id === selectedCourseId)?.course_code ||
+                      parsedSyllabusMeta?.course_code ||
+                      ""
+                    }
+                    courseTitle={
+                      courses.find((c) => c.id === selectedCourseId)?.course_name ||
+                      parsedSyllabusMeta?.course_title ||
+                      ""
+                    }
+                    syllabusHints={parsedSyllabusMeta}
                     prerequisiteCodes={prereqCodesInput}
                     prerequisiteForCodes={prereqForCodesInput}
                     initialConfirmedFacts={confirmedFacts}

@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import copy
 import io
 import os
 import re
@@ -429,19 +431,20 @@ def generate_course_documents_bundle(
 
     # Lambdas look the generator up at call time (module globals), so it can be patched/mocked.
     runners = {
-        "aap": lambda: generate_aap_docx(context),
-        "handbook": lambda: generate_handbook_docx(context),
-        "detailed_syllabus": lambda: generate_detailed_syllabus_docx(context),
-        "audit": lambda: generate_audit_docx(aud_data),
-        "question_paper": lambda: generate_question_paper_docx(qp_data),
+        "aap": lambda: generate_aap_docx(copy.deepcopy(context)),
+        "handbook": lambda: generate_handbook_docx(copy.deepcopy(context)),
+        "detailed_syllabus": lambda: generate_detailed_syllabus_docx(copy.deepcopy(context)),
+        "audit": lambda: generate_audit_docx(copy.deepcopy(aud_data)),
+        "question_paper": lambda: generate_question_paper_docx(copy.deepcopy(qp_data)),
     }
 
     selected = set(only) if only else set(runners)
     previous = _load_previous_summary(code) if only else {}
 
-    documents: List[Dict[str, Any]] = []
+    documents_by_key: Dict[str, Dict[str, Any]] = {}
     successful_files: Dict[str, str] = {}
     errors: Dict[str, str] = {}
+    to_run: List[Tuple[str, Dict[str, Any], Path]] = []
 
     for key, number, _suffix, label in DOCUMENT_SPECS:
         filename = document_filename(
@@ -456,11 +459,6 @@ def generate_course_documents_bundle(
             "status": "failed", "reason": "", "error_type": None,
             "size_bytes": None, "size_label": "—",
         }
-        if progress_callback:
-            try:
-                progress_callback(key, "active", dict(entry))
-            except Exception:
-                pass
 
         if key == "question_paper" and not has_approved_paper:
             entry["status"] = "Not created: create and approve a paper in Question Paper Studio"
@@ -471,7 +469,7 @@ def generate_course_documents_bundle(
                     target.unlink()
                 except OSError:
                     pass
-            documents.append(entry)
+            documents_by_key[key] = entry
             if progress_callback:
                 try:
                     progress_callback(key, "failed", dict(entry))
@@ -485,19 +483,7 @@ def generate_course_documents_bundle(
                     target.unlink()  # never let a stale file masquerade as a fresh result
                 except OSError:
                     pass
-            try:
-                doc_path = runners[key]()
-                entry["status"] = "generated"
-                sz_b, sz_lbl = _file_size_info(Path(doc_path))
-                entry["size_bytes"] = sz_b
-                entry["size_label"] = sz_lbl
-                successful_files[key] = doc_path
-            except Exception as e:
-                _log_generation_failure(key, e)
-                info = describe_generation_error(key, e)
-                entry["reason"] = info["reason"]
-                entry["error_type"] = info["type"]
-                errors[key] = info["reason"]
+            to_run.append((key, entry, target))
         else:
             prev = previous.get(key)
             if target.exists() and (not prev or prev.get("status") == "generated"):
@@ -510,12 +496,63 @@ def generate_course_documents_bundle(
                 entry["reason"] = (prev or {}).get("reason") or f"The {label} has not been generated yet."
                 entry["error_type"] = (prev or {}).get("error_type")
                 errors[key] = entry["reason"]
-        documents.append(entry)
+            documents_by_key[key] = entry
+            if progress_callback:
+                try:
+                    progress_callback(key, "completed" if entry["status"] == "generated" else "failed", dict(entry))
+                except Exception:
+                    pass
+
+    def _run_doc_task(task_key: str, task_entry: Dict[str, Any]) -> Tuple[str, Dict[str, Any], Optional[str], Optional[str]]:
         if progress_callback:
             try:
-                progress_callback(key, "completed" if entry["status"] == "generated" else "failed", dict(entry))
+                progress_callback(task_key, "active", dict(task_entry))
             except Exception:
                 pass
+        try:
+            doc_path = runners[task_key]()
+            task_entry["status"] = "generated"
+            sz_b, sz_lbl = _file_size_info(Path(doc_path))
+            task_entry["size_bytes"] = sz_b
+            task_entry["size_label"] = sz_lbl
+            return task_key, task_entry, doc_path, None
+        except Exception as e:
+            _log_generation_failure(task_key, e)
+            info = describe_generation_error(task_key, e)
+            task_entry["reason"] = info["reason"]
+            task_entry["error_type"] = info["type"]
+            return task_key, task_entry, None, info["reason"]
+
+    if len(to_run) > 1:
+        with ThreadPoolExecutor(max_workers=min(5, len(to_run))) as pool:
+            futures = {pool.submit(_run_doc_task, k, ent): k for k, ent, _t in to_run}
+            for fut in as_completed(futures):
+                r_key, r_entry, doc_path, err_reason = fut.result()
+                documents_by_key[r_key] = r_entry
+                if doc_path:
+                    successful_files[r_key] = doc_path
+                elif err_reason:
+                    errors[r_key] = err_reason
+                if progress_callback:
+                    try:
+                        progress_callback(r_key, "completed" if r_entry["status"] == "generated" else "failed", dict(r_entry))
+                    except Exception:
+                        pass
+    elif len(to_run) == 1:
+        k, ent, _t = to_run[0]
+        r_key, r_entry, doc_path, err_reason = _run_doc_task(k, ent)
+        documents_by_key[r_key] = r_entry
+        if doc_path:
+            successful_files[r_key] = doc_path
+        elif err_reason:
+            errors[r_key] = err_reason
+        if progress_callback:
+            try:
+                progress_callback(r_key, "completed" if r_entry["status"] == "generated" else "failed", dict(r_entry))
+            except Exception:
+                pass
+
+    documents = [documents_by_key[key] for key, _n, _s, _l in DOCUMENT_SPECS]
 
     if progress_callback:
         try:

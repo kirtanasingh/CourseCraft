@@ -813,6 +813,16 @@ export interface AssemblyStepItem {
   sub: string;
   status: "pending" | "active" | "completed" | "failed";
   reason?: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  elapsed_seconds?: number | null;
+}
+
+export interface MissingSectionInfo {
+  document_type: string;
+  document_label: string;
+  section_key: string;
+  title: string;
 }
 
 export interface AssemblyPreviewResponse {
@@ -825,6 +835,22 @@ export interface AssemblyPreviewResponse {
   total_sections_count: number;
   aap_approved_count: number;
   aap_total_count: number;
+  per_document_counts?: Record<
+    string,
+    {
+      label: string;
+      approved: number;
+      total: number;
+      missing: MissingSectionInfo[];
+    }
+  >;
+  missing_sections?: MissingSectionInfo[];
+  all_approved?: boolean;
+  active_job_id?: string | null;
+  active_job?: DocumentJobResponse | null;
+  last_assembled_at?: string | null;
+  needs_reassembly?: boolean;
+  can_auto_start?: boolean;
   documents: DocumentSummaryItem[];
   zip_filename: string;
   zip_size_bytes: number;
@@ -847,6 +873,10 @@ export interface DocumentJobResponse {
   zip_filename?: string;
   zip_size_bytes?: number;
   zip_size_label?: string;
+  elapsed_seconds?: number;
+  estimated_total_seconds?: number;
+  estimated_remaining_seconds?: number;
+  already_complete?: boolean;
 }
 
 export interface BundleGenerationResponse {
@@ -872,9 +902,9 @@ export const courseDocumentsApi = {
       method: "GET",
     }),
 
-  startJob: (courseId: string, docType = "all", only?: string[]) =>
+  startJob: (courseId: string, docType = "all", only?: string[], force = true) =>
     authorizedRequest<DocumentJobResponse>(
-      `/api/generate/${encodeURIComponent(courseId)}/documents/job?doc_type=${encodeURIComponent(docType)}${only && only.length ? `&only=${encodeURIComponent(only.join(","))}` : ""}`,
+      `/api/generate/${encodeURIComponent(courseId)}/documents/job?doc_type=${encodeURIComponent(docType)}&force=${force ? "true" : "false"}${only && only.length ? `&only=${encodeURIComponent(only.join(","))}` : ""}`,
       { method: "POST" }
     ),
 
@@ -1453,6 +1483,19 @@ export type ResolvedPrerequisiteItem = {
   found: boolean;
 };
 
+export type ExtractedSyllabusMetadata = {
+  course_code?: string;
+  course_title?: string;
+  semester?: number | null;
+  credits?: number | null;
+  header_lines?: string[];
+  footer_lines?: string[];
+  header_text?: string;
+  footer_text?: string;
+  module_titles?: string[];
+  syllabus_fingerprint?: string;
+};
+
 export type StructureCandidate = {
   code: string;
   title: string;
@@ -1461,6 +1504,7 @@ export type StructureCandidate = {
   preferred_semester: number | null;
   source_pages: number[];
   score: number;
+  signals?: Record<string, unknown>;
 };
 
 export type StructureValidationResult = {
@@ -1482,8 +1526,10 @@ export type StructureScanResponse = {
     prerequisite_for: ResolvedPrerequisiteItem[];
   };
   source_pages: number[];
-  confidence: "exact_code" | "base_code" | "exact_title" | "fuzzy_title" | "not_found" | string;
+  confidence: "exact_code" | "base_code" | "exact_title" | "fuzzy_title" | "multi_signal" | "ambiguous" | "not_found" | string;
   match_score: number;
+  match_threshold?: number;
+  match_margin?: number;
   candidates: StructureCandidate[];
   warnings: string[];
   validation: StructureValidationResult;
@@ -1531,6 +1577,11 @@ export const structureApi = {
     options?: {
       course_code?: string;
       course_title?: string;
+      semester_hint?: number | null;
+      credits_hint?: number | null;
+      header_text?: string;
+      footer_text?: string;
+      module_titles?: string[];
       prerequisite_codes?: string;
       prerequisite_for_codes?: string;
     }
@@ -1542,6 +1593,21 @@ export const structureApi = {
     }
     if (options?.course_title?.trim()) {
       formData.append("course_title", options.course_title.trim());
+    }
+    if (options?.semester_hint != null) {
+      formData.append("semester_hint", String(options.semester_hint));
+    }
+    if (options?.credits_hint != null) {
+      formData.append("credits_hint", String(options.credits_hint));
+    }
+    if (options?.header_text?.trim()) {
+      formData.append("header_text", options.header_text.trim());
+    }
+    if (options?.footer_text?.trim()) {
+      formData.append("footer_text", options.footer_text.trim());
+    }
+    if (options?.module_titles?.length) {
+      formData.append("module_titles", JSON.stringify(options.module_titles));
     }
     if (options?.prerequisite_codes?.trim()) {
       formData.append("prerequisite_codes", options.prerequisite_codes.trim());
@@ -1571,11 +1637,30 @@ export const structureApi = {
       exam_defaults?: Record<string, { total_marks: number; duration: string }>;
     }>(`/api/structure/lookup-code?code=${encodeURIComponent(code)}`, { method: "GET" }),
 
-  search: (fileHash: string, query: string, limit = 15) =>
-    authorizedRequest<{ file_hash: string; query: string; results: StructureCandidate[] }>(
-      `/api/structure/${encodeURIComponent(fileHash)}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+  search: (
+    fileHash: string,
+    query: string,
+    limit = 15,
+    hints?: {
+      course_code?: string;
+      course_title?: string;
+      semester_hint?: number | null;
+      credits_hint?: number | null;
+    }
+  ) => {
+    const params = new URLSearchParams({
+      q: query,
+      limit: String(limit),
+    });
+    if (hints?.course_code?.trim()) params.set("course_code", hints.course_code.trim());
+    if (hints?.course_title?.trim()) params.set("course_title", hints.course_title.trim());
+    if (hints?.semester_hint != null) params.set("semester_hint", String(hints.semester_hint));
+    if (hints?.credits_hint != null) params.set("credits_hint", String(hints.credits_hint));
+    return authorizedRequest<{ file_hash: string; query: string; results: StructureCandidate[] }>(
+      `/api/structure/${encodeURIComponent(fileHash)}/search?${params.toString()}`,
       { method: "GET" }
-    ),
+    );
+  },
 
   selectCourse: (
     fileHash: string,
@@ -1743,6 +1828,7 @@ export const detailedSyllabusApi = {
       raw_text_preview?: string;
       parse_hint?: string | null;
       hours_validation: HoursValidationResult | null;
+      extracted_metadata?: ExtractedSyllabusMetadata;
     }>("/api/detailed-syllabus/parse-input", {
       method: "POST",
       body: fd,

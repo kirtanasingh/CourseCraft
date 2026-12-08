@@ -97,11 +97,76 @@ def _clean_cell(val: Any) -> str:
 
 
 def clean_course_code(raw: str | None) -> str:
-    """Strip footnote markers (*, #, $) and whitespace, returning uppercase code."""
+    """Strip footnote markers (*, #, $), spaces, hyphens, and underscores, returning uppercase code."""
     if not raw:
         return ""
-    s = re.sub(r"\s+", "", str(raw).strip().upper())
+    s = re.sub(r"[\s\-_]+", "", str(raw).strip().upper())
     return re.sub(r"[*#$]+$", "", s)
+
+
+_TITLE_STOPWORDS = frozenset({
+    "and", "or", "of", "the", "for", "in", "to", "a", "an", "with", "using", "on",
+    "introduction", "overview", "fundamentals", "fundamental", "basic", "basics",
+    "principles", "concepts", "applications", "application", "special", "purpose",
+    "module", "unit", "course", "syllabus", "techniques", "method", "methods",
+})
+
+
+def _stem_token(tok: str) -> str:
+    if len(tok) > 4 and tok.endswith("ies"):
+        return tok[:-3] + "y"
+    if len(tok) > 4 and tok.endswith("ses"):
+        return tok[:-2]
+    if len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss"):
+        return tok[:-1]
+    return tok
+
+
+def _meaningful_tokens(norm_text: str) -> set[str]:
+    return {
+        _stem_token(t)
+        for t in norm_text.split()
+        if t and len(t) > 1 and t not in _TITLE_STOPWORDS
+    }
+
+
+def extract_candidate_codes_from_text(text: str | None) -> list[str]:
+    """Extract tolerant course-code candidates (e.g. 'PE IT 41 T', 'PCIT-05T', 'AEC01T') ignoring prerequisites."""
+    if not text:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw_ln in str(text).splitlines():
+        ln = raw_ln.strip()
+        if not ln or re.match(r"^\s*pre[-\s]?requisites?\b", ln, re.IGNORECASE):
+            continue
+        # Explicit labelled codes first (supports spaces/dashes like "PE IT 41 T" or "PCIT-05T")
+        labelled_spans: list[tuple[int, int]] = []
+        for m in re.finditer(
+            r"Course\s*Code\s*[:\-]?\s*((?:[A-Za-z]{2,5}[\s\-]*){1,3}\d{1,4}(?:[\s\-]*[A-Za-z])?)\b",
+            ln,
+            re.IGNORECASE,
+        ):
+            c = clean_course_code(m.group(1))
+            if re.match(r"^[A-Z]{2,8}\d{1,4}[A-Z]?$", c) and not c.startswith("R20") and c not in seen:
+                seen.add(c)
+                out.append(c)
+                labelled_spans.append(m.span(1))
+        # Standalone / parenthesized codes like (AEC01T) or PE IT 41 T
+        for m in re.finditer(r"\b((?:[A-Za-z]{2,5}[\s\-]?){1,3}\d{2,4}(?:[\s\-]?[A-Za-z])?)\b", ln):
+            # Skip sub-matches inside an already-captured labelled Course Code span
+            if any(m.start() >= s and m.end() <= e for s, e in labelled_spans):
+                continue
+            c = clean_course_code(m.group(1))
+            if (
+                re.match(r"^[A-Z]{2,8}\d{2,4}[A-Z]?$", c)
+                and not re.match(r"^R20\d{2}$", c)
+                and not re.match(r"^(?:CO|PO|LO|PI|PSO|MODULE|UNIT|SEM|SEMESTER)\d+$", c)
+                and c not in seen
+            ):
+                seen.add(c)
+                out.append(c)
+    return out
 
 
 def strip_tp_suffix(code: str) -> str:
@@ -1238,13 +1303,25 @@ def _match_placeholder_template(
 # ---------------------------------------------------------------------------
 
 
+AUTO_SELECT_SCORE_THRESHOLD = 0.78
+AUTO_SELECT_MARGIN_THRESHOLD = 0.08
+
+
 def _score_title_match(query_norm: str, candidate_norm: str, candidate_code: str, query_wants_lab: bool) -> float:
     if not query_norm or not candidate_norm:
         return 0.0
-    if query_norm == candidate_norm:
+    # Strip short parenthetical acronyms like "(nlp)" if present
+    cleaned_q = re.sub(r"\b[a-z]{2,6}$", "", query_norm).strip()
+    if query_norm == candidate_norm or (cleaned_q and cleaned_q == candidate_norm):
+        is_lab = candidate_code.endswith("P") or candidate_norm.endswith(" lab")
+        if is_lab and not query_wants_lab:
+            return 0.90
         return 1.0
 
-    seq = difflib.SequenceMatcher(None, query_norm, candidate_norm).ratio()
+    best_seq = difflib.SequenceMatcher(None, query_norm, candidate_norm).ratio()
+    if cleaned_q and cleaned_q != query_norm:
+        best_seq = max(best_seq, difflib.SequenceMatcher(None, cleaned_q, candidate_norm).ratio())
+
     q_tokens = set(query_norm.split())
     c_tokens = set(candidate_norm.split())
     inter = len(q_tokens & c_tokens)
@@ -1252,21 +1329,40 @@ def _score_title_match(query_norm: str, candidate_norm: str, candidate_code: str
     jaccard = inter / union
     containment = (inter / len(q_tokens)) if q_tokens else 0.0
 
-    score = 0.45 * seq + 0.35 * jaccard + 0.20 * containment
+    # Stemmed / stopword-filtered comparison helps "Overview of Operating System" -> "Operating Systems"
+    q_stem = _meaningful_tokens(query_norm)
+    c_stem = _meaningful_tokens(candidate_norm)
+    stem_score = 0.0
+    if q_stem and c_stem:
+        s_inter = len(q_stem & c_stem)
+        s_cov_c = s_inter / len(c_stem)
+        s_cov_q = s_inter / len(q_stem)
+        stem_score = 0.60 * s_cov_c + 0.40 * s_cov_q
+
+    score = max(
+        0.45 * best_seq + 0.35 * jaccard + 0.20 * containment,
+        0.35 * best_seq + 0.65 * stem_score if stem_score > 0 else 0.0,
+    )
     # Boost exact substring containment of whole words
-    if query_norm in candidate_norm:
+    if candidate_norm in query_norm or (cleaned_q and cleaned_q in candidate_norm):
+        score = max(score, 0.92 if len(candidate_norm) >= 6 else 0.80)
+    elif query_norm in candidate_norm:
         score = max(score, 0.80)
-    # Slight penalty for Lab/Practical variants when user didn't ask for a lab
+    # Penalty for Lab/Practical variants when query didn't ask for a lab
     is_lab = candidate_code.endswith("P") or candidate_norm.endswith(" lab")
     if is_lab and not query_wants_lab:
-        score -= 0.06
+        score -= 0.14
     elif (not is_lab) and query_wants_lab:
-        score -= 0.04
+        score -= 0.06
     return max(0.0, min(0.99, round(score, 4)))
 
 
-def _candidate_summary(entry: dict[str, Any], score: float) -> dict[str, Any]:
-    return {
+def _candidate_summary(
+    entry: dict[str, Any],
+    score: float,
+    signals: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    out = {
         "code": entry["code"],
         "title": entry["title"],
         "vertical": entry.get("vertical"),
@@ -1275,6 +1371,112 @@ def _candidate_summary(entry: dict[str, Any], score: float) -> dict[str, Any]:
         "source_pages": entry.get("source_pages", []),
         "score": round(float(score), 4),
     }
+    if signals:
+        out["signals"] = signals
+    return out
+
+
+def _score_candidate_multisignal(
+    entry: dict[str, Any],
+    *,
+    code_q: str,
+    extracted_codes: list[str],
+    title_queries: list[str],
+    module_titles: list[str],
+    semester_hint: int | None,
+    credits_hint: float | None,
+    wants_lab: bool,
+    has_explicit_code_mismatch: bool,
+) -> tuple[float, dict[str, Any]]:
+    code = entry["code"]
+    cand_norm = entry.get("normalized_title") or normalize_title(entry.get("title"))
+    cand_stems = _meaningful_tokens(cand_norm)
+    is_lab = code.endswith("P") or cand_norm.endswith(" lab")
+
+    # 1. Code signal
+    code_score = 0.0
+    code_reason = None
+    all_codes = ([code_q] if code_q else []) + [c for c in extracted_codes if c != code_q]
+    for idx_c, cq in enumerate(all_codes):
+        weight = 1.0 if idx_c == 0 and cq == code_q else 0.97
+        base_q = strip_tp_suffix(cq)
+        if code == cq:
+            code_score = max(code_score, weight)
+            code_reason = "exact_code"
+        elif base_q and strip_tp_suffix(code) == base_q:
+            if cq.endswith(("T", "P")) and code.endswith(("T", "P")) and cq[-1] != code[-1]:
+                sc = 0.85 * weight  # clear margin under exact T/P code match
+            else:
+                sc = (0.94 if (not cq.endswith("P") and code.endswith("T")) else 0.88) * weight
+            if sc > code_score:
+                code_score = sc
+                code_reason = "base_code"
+
+    # 2. Title signal (explicit title & cleaned header lines)
+    title_score = 0.0
+    for t_idx, tq in enumerate(title_queries):
+        if not tq:
+            continue
+        t_weight = 1.0 if t_idx == 0 else 0.92
+        ts = _score_title_match(tq, cand_norm, code, wants_lab) * t_weight
+        if ts > title_score:
+            title_score = ts
+
+    # 3. Module-titles signal (crucial when syllabus has no course header, e.g. os-syllabus.pdf)
+    module_score = 0.0
+    if module_titles and cand_stems:
+        best_mod_cov = 0.0
+        matched_stems_across_mods: set[str] = set()
+        for m_norm in module_titles:
+            m_stems = _meaningful_tokens(m_norm)
+            if not m_stems:
+                continue
+            overlap = m_stems & cand_stems
+            if overlap:
+                matched_stems_across_mods |= overlap
+                best_mod_cov = max(best_mod_cov, len(overlap) / len(cand_stems))
+        total_cov = len(matched_stems_across_mods) / len(cand_stems)
+        if total_cov > 0:
+            raw_mod = 0.55 * total_cov + 0.45 * best_mod_cov
+            # Scale into [0.0, 0.74] so module-only inferences trigger confirmation cards below 0.78
+            module_score = round(min(0.74, raw_mod * 0.74), 4)
+            if is_lab and not wants_lab:
+                module_score = max(0.0, round(module_score - 0.14, 4))
+
+    # 4. Semester & credits hints (+ theory bias)
+    hint_bonus = 0.0
+    sem_match = False
+    cr_match = False
+    if semester_hint is not None and entry.get("preferred_semester") is not None:
+        if int(entry["preferred_semester"]) == int(semester_hint):
+            hint_bonus += 0.03
+            sem_match = True
+    if credits_hint is not None and entry.get("credits") is not None:
+        if abs(float(entry["credits"]) - float(credits_hint)) <= 0.1:
+            hint_bonus += 0.02
+            cr_match = True
+
+    combined = max(code_score, title_score, module_score)
+    if code_score > 0 and title_score > 0:
+        combined = max(combined, min(1.0, combined + 0.02))
+    if combined > 0:
+        combined = min(1.0, combined + hint_bonus)
+
+    # If syllabus carried an explicit non-matching course code (e.g. CE3051 vs PCIT15T),
+    # scale below auto-select threshold while preserving relative candidate ordering.
+    if has_explicit_code_mismatch and code_score < 0.80:
+        combined = round(combined * 0.74, 4)
+
+    signals = {
+        "code": round(code_score, 4),
+        "title": round(title_score, 4),
+        "modules": round(module_score, 4),
+        "semester_match": sem_match,
+        "credits_match": cr_match,
+        "code_mismatch": bool(has_explicit_code_mismatch and code_score < 0.80),
+        "code_reason": code_reason,
+    }
+    return round(max(0.0, min(1.0, combined)), 4), signals
 
 
 def _rank_candidates(
@@ -1283,31 +1485,60 @@ def _rank_candidates(
     course_title: str | None,
     limit: int = 3,
     exclude_code: str | None = None,
-) -> list[tuple[float, dict[str, Any]]]:
+    *,
+    semester_hint: int | None = None,
+    credits_hint: float | None = None,
+    header_text: str | None = None,
+    footer_text: str | None = None,
+    module_titles: list[str] | None = None,
+) -> list[tuple[float, dict[str, Any], dict[str, Any]]]:
     code_q = clean_course_code(course_code)
-    base_q = strip_tp_suffix(code_q) if code_q else ""
-    title_q = normalize_title(course_title)
-    wants_lab = bool(title_q and ("lab" in title_q.split() or "practical" in title_q.split()))
+    extracted_codes = extract_candidate_codes_from_text("\n".join(filter(None, [header_text, footer_text])))
 
-    scored: list[tuple[float, dict[str, Any]]] = []
+    explicit_code_in_catalogue = False
+    for c_cand in ([code_q] if code_q else []) + extracted_codes:
+        b = strip_tp_suffix(c_cand)
+        if c_cand in courses or any(strip_tp_suffix(k) == b for k in courses):
+            explicit_code_in_catalogue = True
+            break
+    has_explicit_code_mismatch = bool((code_q or extracted_codes) and not explicit_code_in_catalogue)
+
+    raw_titles = [course_title or ""]
+    if header_text:
+        for ln in re.split(r"[\n|]+", header_text):
+            ln_c = ln.strip()
+            if ln_c and len(ln_c) >= 4:
+                raw_titles.append(ln_c)
+    title_queries = []
+    seen_tq: set[str] = set()
+    for t in raw_titles:
+        nt = normalize_title(t)
+        if nt and nt not in seen_tq:
+            seen_tq.add(nt)
+            title_queries.append(nt)
+
+    mod_norms = [normalize_title(m) for m in (module_titles or []) if normalize_title(m)]
+    all_text_check = " ".join(title_queries + mod_norms)
+    wants_lab = bool("lab" in all_text_check.split() or "practical" in all_text_check.split())
+
+    scored: list[tuple[float, dict[str, Any], dict[str, Any]]] = []
     for code, entry in courses.items():
         if exclude_code and code == exclude_code:
             continue
-        best = 0.0
-        if code_q:
-            if code == code_q:
-                best = 1.0
-            elif strip_tp_suffix(code) == base_q:
-                # Prefer theory over lab if query had no suffix
-                best = 0.94 if (not code_q.endswith("P") and code.endswith("T")) else 0.90
-            else:
-                best = max(best, difflib.SequenceMatcher(None, code_q, code).ratio() * 0.85)
-        if title_q:
-            t_score = _score_title_match(title_q, entry.get("normalized_title", ""), code, wants_lab)
-            best = max(best, t_score)
-        scored.append((best, entry))
+        score, signals = _score_candidate_multisignal(
+            entry,
+            code_q=code_q,
+            extracted_codes=extracted_codes,
+            title_queries=title_queries,
+            module_titles=mod_norms,
+            semester_hint=semester_hint,
+            credits_hint=credits_hint,
+            wants_lab=wants_lab,
+            has_explicit_code_mismatch=has_explicit_code_mismatch,
+        )
+        scored.append((score, signals, entry))
 
-    scored.sort(key=lambda pair: (-pair[0], pair[1]["code"]))
+    scored.sort(key=lambda item: (-item[0], -item[1]["code"], -item[1]["title"], -item[1]["modules"], item[2]["code"]))
     return scored[:limit]
 
 
@@ -1615,7 +1846,9 @@ def _assemble_scan_result(
         )
     if confidence == "not_found":
         warnings.append("Course was not found in the uploaded Programme Structure PDF. Review candidates or search manually.")
-    elif confidence in ("base_code", "fuzzy_title"):
+    elif confidence == "ambiguous":
+        warnings.append("Course could not be matched with high certainty. Confirm one of the top candidates below.")
+    elif confidence in ("base_code", "fuzzy_title", "multi_signal"):
         warnings.append(
             f"Matched via {confidence.replace('_', ' ')} (score {match_score:.2f}). Please verify it is the right course."
         )
@@ -1630,6 +1863,8 @@ def _assemble_scan_result(
         "source_pages": sorted(source_pages),
         "confidence": confidence,
         "match_score": round(float(match_score), 4),
+        "match_threshold": AUTO_SELECT_SCORE_THRESHOLD,
+        "match_margin": AUTO_SELECT_MARGIN_THRESHOLD,
         "candidates": candidates,
         "warnings": warnings,
         "validation": validation,
@@ -1656,6 +1891,11 @@ def scan_structure(
     *,
     prerequisite_codes: list[str] | str | None = None,
     prerequisite_for_codes: list[str] | str | None = None,
+    semester_hint: int | None = None,
+    credits_hint: float | None = None,
+    header_text: str | None = None,
+    footer_text: str | None = None,
+    module_titles: list[str] | None = None,
     allow_llm_fallback: bool = True,
     use_cache: bool = True,
 ) -> dict[str, Any]:
@@ -1674,6 +1914,11 @@ def scan_structure(
         course_title=course_title,
         prerequisite_codes=prerequisite_codes,
         prerequisite_for_codes=prerequisite_for_codes,
+        semester_hint=semester_hint,
+        credits_hint=credits_hint,
+        header_text=header_text,
+        footer_text=footer_text,
+        module_titles=module_titles,
         was_cached=was_cached,
     )
 
@@ -1685,66 +1930,88 @@ def match_course_in_index(
     course_title: str | None = None,
     prerequisite_codes: list[str] | str | None = None,
     prerequisite_for_codes: list[str] | str | None = None,
+    semester_hint: int | None = None,
+    credits_hint: float | None = None,
+    header_text: str | None = None,
+    footer_text: str | None = None,
+    module_titles: list[str] | None = None,
     was_cached: bool = True,
 ) -> dict[str, Any]:
-    """Match a course inside an already-parsed structure index."""
+    """
+    Match a course inside an already-parsed structure index using multi-signal scoring:
+      - tolerant course code (explicit code, spaced/dashed forms, header/footer extraction)
+      - normalized + stemmed title fuzzy match
+      - module-title stem overlap
+      - semester & credit hints
+    Auto-selects when `best_score >= AUTO_SELECT_SCORE_THRESHOLD (0.78)` AND
+    `(best_score - second_score) >= AUTO_SELECT_MARGIN_THRESHOLD (0.08)` (or exact code hit).
+    """
     courses: dict[str, dict[str, Any]] = index.get("courses") or {}
     code_q = clean_course_code(course_code)
-    title_q = normalize_title(course_title)
 
     matched: dict[str, Any] | None = None
     confidence = "not_found"
     match_score = 0.0
     candidates: list[dict[str, Any]] = []
 
-    # 1. Exact code match
+    ranked = _rank_candidates(
+        courses,
+        course_code,
+        course_title,
+        limit=3,
+        semester_hint=semester_hint,
+        credits_hint=credits_hint,
+        header_text=header_text,
+        footer_text=footer_text,
+        module_titles=module_titles,
+    )
+    candidates = [_candidate_summary(e, s, sig) for s, sig, e in ranked]
+
+    # 1. Exact explicit code match
     if code_q and code_q in courses:
         matched = courses[code_q]
         confidence = "exact_code"
         match_score = 1.0
-
-    # 2. Code match ignoring trailing T/P suffix
-    if matched is None and code_q:
-        base_q = strip_tp_suffix(code_q)
-        base_matches = [
-            entry for c, entry in courses.items()
-            if strip_tp_suffix(c) == base_q
-        ]
-        if base_matches:
-            # Prefer exact base, then theory (T), then practical (P)
-            base_matches.sort(
-                key=lambda e: (
-                    0 if e["code"] == base_q else (1 if e["code"].endswith("T") else 2),
-                    e["code"],
+    else:
+        # 2. Explicit base code T/P match when theory vs lab is clear
+        if code_q:
+            base_q = strip_tp_suffix(code_q)
+            base_matches = [
+                entry for c, entry in courses.items()
+                if strip_tp_suffix(c) == base_q
+            ]
+            if base_matches:
+                base_matches.sort(
+                    key=lambda e: (
+                        0 if e["code"] == base_q else (1 if e["code"].endswith("T") else 2),
+                        e["code"],
+                    )
                 )
-            )
-            matched = base_matches[0]
-            confidence = "base_code"
-            match_score = 0.94
-            ranked = _rank_candidates(courses, code_q, title_q, limit=3)
-            candidates = [_candidate_summary(e, s) for s, e in ranked]
+                matched = base_matches[0]
+                confidence = "base_code"
+                match_score = 0.94
 
-    # 3. Normalized title fuzzy match
-    if matched is None and title_q:
-        wants_lab = ("lab" in title_q.split() or "practical" in title_q.split())
-        title_scored = [
-            (_score_title_match(title_q, e.get("normalized_title", ""), code, wants_lab), e)
-            for code, e in courses.items()
-        ]
-        title_scored.sort(key=lambda pair: (-pair[0], pair[1]["code"]))
-        top3 = title_scored[:3]
-        candidates = [_candidate_summary(e, s) for s, e in top3]
-        if top3 and top3[0][0] >= 0.62:
-            match_score, matched = top3[0]
-            confidence = "exact_title" if match_score >= 0.999 else "fuzzy_title"
-
-    # 4. Not found: still return top 3 closest candidates (no crash)
-    if matched is None:
-        if not candidates:
-            ranked = _rank_candidates(courses, code_q, title_q, limit=3)
-            candidates = [_candidate_summary(e, s) for s, e in ranked]
-        confidence = "not_found"
-        match_score = candidates[0]["score"] if candidates else 0.0
+    # 3. Multi-signal auto-selection check (score >= threshold AND clear margin over runner-up)
+    if matched is None and ranked:
+        top_score, top_sig, top_entry = ranked[0]
+        second_score = ranked[1][0] if len(ranked) > 1 else 0.0
+        margin = top_score - second_score
+        if top_score >= AUTO_SELECT_SCORE_THRESHOLD and (len(ranked) == 1 or margin >= AUTO_SELECT_MARGIN_THRESHOLD):
+            matched = top_entry
+            match_score = top_score
+            if top_sig.get("code", 0.0) >= 0.96:
+                confidence = "exact_code"
+            elif top_sig.get("code_reason") == "base_code" and top_sig.get("code", 0.0) >= 0.85:
+                confidence = "base_code"
+            elif top_sig.get("title", 0.0) >= 0.999:
+                confidence = "exact_title"
+            elif top_sig.get("title", 0.0) > 0:
+                confidence = "fuzzy_title"
+            else:
+                confidence = "multi_signal"
+        else:
+            confidence = "ambiguous" if top_score >= 0.45 else "not_found"
+            match_score = top_score
 
     return _assemble_scan_result(
         index,
@@ -1758,22 +2025,50 @@ def match_course_in_index(
     )
 
 
-def search_scanned_catalogue(file_hash: str, query: str = "", limit: int = 15) -> list[dict[str, Any]]:
+def search_scanned_catalogue(
+    file_hash: str,
+    query: str = "",
+    limit: int = 15,
+    *,
+    course_code: str | None = None,
+    course_title: str | None = None,
+    semester_hint: int | None = None,
+    credits_hint: float | None = None,
+    header_text: str | None = None,
+    footer_text: str | None = None,
+    module_titles: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """
-    Search the cached scanned catalogue by code or title (used by the UI's
-    'Not the right course?' search box without re-parsing the PDF).
+    Search the cached scanned catalogue by code or title sorted by relevance
+    (never alphabetically when query or syllabus hints are present).
     """
     index = load_cached_index(file_hash)
     if not index:
         return []
     courses: dict[str, dict[str, Any]] = index.get("courses") or {}
     q_raw = (query or "").strip()
+    has_hints = any([course_code, course_title, header_text, footer_text, module_titles])
     if not q_raw:
+        if has_hints:
+            ranked = _rank_candidates(
+                courses,
+                course_code,
+                course_title,
+                limit=limit,
+                semester_hint=semester_hint,
+                credits_hint=credits_hint,
+                header_text=header_text,
+                footer_text=footer_text,
+                module_titles=module_titles,
+            )
+            return [_candidate_summary(e, s, sig) for s, sig, e in ranked if s > 0.0][:limit] or [
+                _candidate_summary(e, s, sig) for s, sig, e in ranked
+            ]
         ordered = sorted(
             courses.values(),
             key=lambda e: (e.get("preferred_semester") or 99, e["code"]),
         )
-        return [_candidate_summary(e, 1.0) for e in ordered[:limit]]
+        return [_candidate_summary(e, 0.0) for e in ordered[:limit]]
 
     q_code = clean_course_code(q_raw)
     q_norm = normalize_title(q_raw)
@@ -1792,7 +2087,7 @@ def search_scanned_catalogue(file_hash: str, query: str = "", limit: int = 15) -
         if q_norm and q_norm in entry.get("normalized_title", ""):
             t_score = max(t_score, 0.90)
         best = max(score, t_score)
-        if best >= 0.30:
+        if best >= 0.25:
             scored.append((best, entry))
 
     scored.sort(key=lambda pair: (-pair[0], pair[1]["code"]))

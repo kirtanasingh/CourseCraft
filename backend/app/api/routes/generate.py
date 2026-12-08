@@ -422,9 +422,14 @@ def get_assembly_preview(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Returns real course metadata, approved section counts, expected output DOCX/ZIP filenames, and real sizes on disk."""
+    """Returns real course metadata, canonical approved section counts, active job state, and real file sizes on disk."""
     from app.models.question_paper import QuestionPaper
-    from app.services.document_schemas import DOCUMENT_SECTIONS_MAP
+    from app.services.document_job_service import (
+        compute_assembly_input_fingerprint,
+        compute_canonical_section_counts,
+        get_active_job_for_course,
+        load_assembly_state,
+    )
     from app.services.export_service import (
         DOCUMENT_SPECS,
         _file_size_info,
@@ -434,17 +439,7 @@ def get_assembly_preview(
 
     course = _assert_owns_course(db, course_id, user)
     sections = db.query(AAPSection).filter(AAPSection.course_id == course_id).all()
-    aap_sections = [s for s in sections if (s.document_type or "aap") == "aap"]
-    total_aap = len(DOCUMENT_SECTIONS_MAP.get("aap", []))
-    approved_aap = sum(
-        1 for s in aap_sections
-        if s.status == "approved" or bool(s.approved)
-    )
-    total_all = sum(len(v) for v in DOCUMENT_SECTIONS_MAP.values())
-    approved_all = sum(
-        1 for s in sections
-        if s.status == "approved" or bool(s.approved)
-    )
+    counts = compute_canonical_section_counts(sections)
 
     safe_code = _safe_code({"course_code": course.course_code or "course"})
     paper = (
@@ -482,16 +477,37 @@ def get_assembly_preview(
     zip_filename = f"{safe_code}_VIT_Course_Documents.zip"
     zip_b, zip_lbl = _file_size_info(EXPORTS_DIR / zip_filename)
 
+    active_job = get_active_job_for_course(str(course.id), doc_type="all")
+    saved_state = load_assembly_state(str(course.id))
+    current_fp = compute_assembly_input_fingerprint(db, course)
+    saved_files = saved_state.get("files") or {}
+    saved_files_present = bool(saved_files) and all((EXPORTS_DIR / fn).exists() for fn in saved_files.values()) and (EXPORTS_DIR / zip_filename).exists()
+    is_up_to_date = bool(
+        saved_state.get("input_fingerprint") == current_fp
+        and saved_files_present
+        and len(saved_files) >= 4
+    )
+    all_approved = bool(counts["all_approved"])
+    needs_reassembly = bool(all_approved and not is_up_to_date)
+
     return {
         "course_id": str(course.id),
         "course_code": course.course_code or safe_code,
         "course_name": course.course_name,
         "semester": course.semester,
         "department": course.department,
-        "approved_sections_count": approved_all,
-        "total_sections_count": max(total_all, len(sections)),
-        "aap_approved_count": approved_aap,
-        "aap_total_count": total_aap,
+        "approved_sections_count": counts["approved_sections_count"],
+        "total_sections_count": counts["total_sections_count"],
+        "aap_approved_count": counts["aap_approved_count"],
+        "aap_total_count": counts["aap_total_count"],
+        "per_document_counts": counts["per_document_counts"],
+        "missing_sections": counts["missing_sections"],
+        "all_approved": all_approved,
+        "active_job_id": active_job.job_id if active_job else None,
+        "active_job": active_job.to_dict() if active_job else None,
+        "last_assembled_at": saved_state.get("assembled_at"),
+        "needs_reassembly": needs_reassembly,
+        "can_auto_start": bool(all_approved and needs_reassembly and not active_job),
         "documents": docs,
         "zip_filename": zip_filename,
         "zip_size_bytes": zip_b or 0,
@@ -504,10 +520,11 @@ def start_document_generation_job_endpoint(
     course_id: uuid.UUID,
     doc_type: str = "all",
     only: str | None = None,
+    force: bool = True,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Starts asynchronous background generation of course document(s). Returns job_id immediately."""
+    """Starts asynchronous background generation of course document(s) idempotently."""
     from app.services.export_service import DOCUMENT_SPECS
 
     _assert_owns_course(db, course_id, user)
@@ -518,7 +535,7 @@ def start_document_generation_job_endpoint(
         bad = [k for k in only_keys if k not in valid]
         if bad:
             raise HTTPException(status_code=400, detail=f"Unknown document type(s): {', '.join(bad)}")
-    job = start_document_job(course_id=course_id, user_id=user.id, doc_type=doc_type, only=only_keys)
+    job = start_document_job(course_id=course_id, user_id=user.id, doc_type=doc_type, only=only_keys, force=force)
     return job.to_dict()
 
 

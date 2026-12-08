@@ -16,6 +16,7 @@ Supports:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import math
 import re
@@ -643,22 +644,167 @@ def _extract_modules_from_docx_tables(doc: docx.Document) -> List[Dict[str, Any]
     return []
 
 
+_ROMAN_SEM_MAP = {
+    "I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8,
+}
+_YEAR_SEM_HINTS = {
+    "first year": 1,
+    "second year": 3,
+    "third year": 5,
+    "final year": 7,
+    "fourth year": 7,
+}
+_HEADER_NOISE_RE = re.compile(
+    r"(?:vidyalankar|vit\b|department\s+of|course\s+syllabus|module[-\s]*wise\s+syllabus|"
+    r"module\s+\d+|unit\s+\d+|prerequisites|credits?\b|course\s+code|program\b|r-\d{4}|semester\b)",
+    re.IGNORECASE,
+)
+
+
+def _normalize_extracted_code(raw: str | None) -> str:
+    if not raw:
+        return ""
+    return re.sub(r"[\s\-_]+", "", str(raw).strip().upper())
+
+
+def _extract_syllabus_metadata(
+    full_text: str,
+    modules: List[Dict[str, Any]],
+    *,
+    explicit_code: str = "",
+    explicit_name: str = "",
+    header_footer_extra: str = "",
+) -> Dict[str, Any]:
+    """
+    Extract deterministic metadata hints (code, title, semester, credits,
+    header/footer lines, module titles, and a stable fingerprint) from raw syllabus text.
+    """
+    lines = [_clean_line(ln) for ln in (full_text or "").splitlines() if _clean_line(ln)]
+    extra_lines = [_clean_line(ln) for ln in (header_footer_extra or "").splitlines() if _clean_line(ln)]
+    header_lines = (lines[:8] + extra_lines)[:10]
+    footer_lines = lines[-6:] if len(lines) > 8 else lines[:]
+
+    # Ignore prerequisite lines when scanning for the syllabus's own course code
+    non_prereq_lines = [
+        ln for ln in (lines + extra_lines)
+        if not re.match(r"^\s*pre[-\s]?requisites?\b", ln, re.IGNORECASE)
+    ]
+    searchable = "\n".join(non_prereq_lines)
+
+    code = _normalize_extracted_code(explicit_code)
+    if not code:
+        # 1. Explicit "Course Code" label (supports spaces/dashes like "PE IT 41 T" or "PCIT-05T")
+        m_code = re.search(
+            r"Course\s*Code\s*[:\-]?\s*((?:[A-Za-z]{2,5}[\s\-]*){1,3}\d{1,4}(?:[\s\-]*[A-Za-z])?)\b",
+            searchable,
+            re.IGNORECASE,
+        )
+        if m_code:
+            cand = _normalize_extracted_code(m_code.group(1))
+            if re.match(r"^[A-Z]{2,8}\d{1,4}[A-Z]?$", cand):
+                code = cand
+
+    if not code:
+        # 2. Trailing/parenthesized code in header or footer lines (e.g., "(AEC01T)", "Detailed Syllabus, PEIT29T.")
+        hf_text = "\n".join(header_lines + footer_lines)
+        for m in re.finditer(r"(?:\(|,\s*|\b)((?:[A-Za-z]{2,5}[\s\-]?){1,3}\d{2,4}(?:[\s\-]?[A-Za-z])?)(?:\)|\.|\b)", hf_text):
+            cand = _normalize_extracted_code(m.group(1))
+            if (
+                re.match(r"^[A-Z]{2,8}\d{2,4}[A-Z]?$", cand)
+                and not cand.startswith("R20")
+                and not re.match(r"^(?:CO|PO|LO|PI|PSO|MODULE|UNIT|SEM|SEMESTER)\d+$", cand)
+            ):
+                code = cand
+                break
+
+    title = str(explicit_name or "").strip()
+    if not title:
+        mn = re.search(r"Course\s*(?:Name|Title)\s*[:\-]\s*([^\n\|]+)", searchable, re.IGNORECASE)
+        if mn:
+            title = mn.group(1).strip()
+
+    if not title:
+        # Take clean top header lines before the first Module/Unit heading
+        for ln in lines[:6]:
+            if re.match(r"^(?:\d+\.\s*)?(?:Module|Unit)\s+(?:\d+|[IVX]+)\b", ln, re.IGNORECASE):
+                break
+            if len(ln) < 3 or len(ln) > 90:
+                continue
+            if _HEADER_NOISE_RE.search(ln):
+                continue
+            # Clean trailing acronym parentheticals like "Natural Language Processing (NLP)" -> keep full or cleaned
+            cleaned_t = re.sub(r"\s*\([A-Z]{2,8}\)\s*$", "", ln).strip()
+            title = cleaned_t or ln
+            break
+
+    semester: Optional[int] = None
+    m_sem = re.search(r"\bSem(?:ester)?\s*[:\-]?\s*(\d{1,2}|VIII|VII|VI|IV|V|III|II|I)\b", searchable, re.IGNORECASE)
+    if m_sem:
+        tok = m_sem.group(1).upper()
+        if tok.isdigit():
+            val = int(tok)
+            if 1 <= val <= 8:
+                semester = val
+        elif tok in _ROMAN_SEM_MAP:
+            semester = _ROMAN_SEM_MAP[tok]
+
+    credits: Optional[float] = None
+    m_cr = re.search(r"\bCredits?\s*[:\-]?\s*(\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s*Credits?\b", searchable, re.IGNORECASE)
+    if m_cr:
+        raw_cr = m_cr.group(1) or m_cr.group(2)
+        try:
+            credits = float(raw_cr)
+        except Exception:
+            credits = None
+
+    module_titles = [str(m.get("title") or "").strip() for m in (modules or []) if str(m.get("title") or "").strip()]
+    fp_src = "|".join([code, title.lower(), str(semester or ""), *module_titles[:8]]).strip()
+    if not fp_src:
+        fp_src = (full_text or "")[:500]
+    fingerprint = hashlib.sha256(fp_src.encode("utf-8")).hexdigest()[:16]
+
+    return {
+        "course_code": code,
+        "course_title": title,
+        "semester": semester,
+        "credits": credits,
+        "header_lines": header_lines[:6],
+        "footer_lines": footer_lines[-4:],
+        "header_text": " | ".join(header_lines[:6]),
+        "footer_text": " | ".join(footer_lines[-4:]),
+        "module_titles": module_titles,
+        "syllabus_fingerprint": fingerprint,
+    }
+
+
 def _finalize_parsed_modules_and_practicals(
     parsed: Dict[str, Any],
     *,
     course_name: str = "",
     course_code: str = "",
     allow_llm: bool = False,
+    full_text: str = "",
+    header_footer_extra: str = "",
 ) -> Dict[str, Any]:
     """Scrub header/footer leakage from parsed modules and surface parse diagnostics."""
     from app.services.detailed_syllabus_agents import ensure_module_topics_and_content
+
+    meta = _extract_syllabus_metadata(
+        full_text or parsed.get("raw_text_preview") or "",
+        parsed.get("modules") or [],
+        explicit_code=course_code,
+        explicit_name=course_name,
+        header_footer_extra=header_footer_extra,
+    )
+    eff_name = course_name or meta.get("course_title") or ""
+    eff_code = course_code or meta.get("course_code") or ""
 
     mods = parsed.get("modules") or []
     if mods:
         parsed["modules"] = ensure_module_topics_and_content(
             mods,
-            course_name=course_name,
-            course_code=course_code,
+            course_name=eff_name,
+            course_code=eff_code,
             allow_llm=allow_llm,
         )
         parsed["parse_hint"] = None
@@ -670,6 +816,8 @@ def _finalize_parsed_modules_and_practicals(
             "• 1. Title / 1) Title (followed by comma-separated topics)\n"
             "• Table rows: Module | Content | Hours"
         )
+    meta["module_titles"] = [str(m.get("title") or "").strip() for m in (parsed.get("modules") or []) if str(m.get("title") or "").strip()]
+    parsed["extracted_metadata"] = meta
     return parsed
 
 
@@ -731,8 +879,23 @@ def parse_syllabus_input(
                         if txt and not txt.lower().startswith("na"):
                             parsed["practicals"].append({"sr_no": len(parsed["practicals"]) + 1, "title": txt})
                     break
+        hf_parts: List[str] = []
+        for sec in doc.sections:
+            for p in sec.header.paragraphs:
+                if p.text.strip():
+                    hf_parts.append(p.text.strip())
+            for p in sec.footer.paragraphs:
+                if p.text.strip():
+                    hf_parts.append(p.text.strip())
         parsed["raw_text_preview"] = full_text[:1500]
-        return _finalize_parsed_modules_and_practicals(parsed, course_name=c_name, course_code=c_code, allow_llm=allow_llm)
+        return _finalize_parsed_modules_and_practicals(
+            parsed,
+            course_name=c_name,
+            course_code=c_code,
+            allow_llm=allow_llm,
+            full_text=full_text,
+            header_footer_extra="\n".join(hf_parts),
+        )
 
     if file_bytes and ext == ".pdf":
         pdf_text_parts: List[str] = []
@@ -773,7 +936,13 @@ def parse_syllabus_input(
         parsed["online_references"] = text_parsed["online_references"]
         parsed["practicals"] = text_parsed["practicals"]
         parsed["raw_text_preview"] = full_text[:1500]
-        return _finalize_parsed_modules_and_practicals(parsed, course_name=c_name, course_code=c_code, allow_llm=allow_llm)
+        return _finalize_parsed_modules_and_practicals(
+            parsed,
+            course_name=c_name,
+            course_code=c_code,
+            allow_llm=allow_llm,
+            full_text=full_text,
+        )
 
     # TXT file or pasted text
     text_source = raw_text or ""
@@ -782,7 +951,13 @@ def parse_syllabus_input(
     text_parsed = _parse_modules_from_plain_text(text_source)
     parsed.update(text_parsed)
     parsed["raw_text_preview"] = text_source[:1500]
-    return _finalize_parsed_modules_and_practicals(parsed, course_name=c_name, course_code=c_code, allow_llm=allow_llm)
+    return _finalize_parsed_modules_and_practicals(
+        parsed,
+        course_name=c_name,
+        course_code=c_code,
+        allow_llm=allow_llm,
+        full_text=text_source,
+    )
 
 
 # ---------------------------------------------------------------------------

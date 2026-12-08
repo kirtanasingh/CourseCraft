@@ -25,8 +25,12 @@ import {
   type AssemblyPreviewResponse,
   type AssemblyStepItem,
   type CourseListItem,
+  type DocumentJobResponse,
   type DocumentSummaryItem,
 } from "../lib/api";
+
+// Module-level deduplication map prevents React StrictMode double-mount from firing two starts
+const inFlightAutoStartByCourse = new Map<string, Promise<DocumentJobResponse>>();
 
 const DEFAULT_STEP_BLUEPRINT: AssemblyStepItem[] = [
   { key: "aap", label: "Generating Academic Administration Plan (AAP)", sub: "Document 1 of 5", status: "pending" },
@@ -53,10 +57,13 @@ export function AssemblyScreen() {
   const [statusMessage, setStatusMessage] = useState<string>("Ready to assemble course documents");
   const [loadingPreview, setLoadingPreview] = useState<boolean>(true);
   const [assembling, setAssembling] = useState<boolean>(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [estimatedRemainingSeconds, setEstimatedRemainingSeconds] = useState<number | null>(null);
   const [retryingKey, setRetryingKey] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   const pollTimerRef = useRef<number | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -66,6 +73,16 @@ export function AssemblyScreen() {
       if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
     };
   }, []);
+
+  // Client-side elapsed timer ticks smoothly while assembling
+  useEffect(() => {
+    if (!assembling) return;
+    const t = window.setInterval(() => {
+      setElapsedSeconds((prev) => Number((prev + 0.3).toFixed(1)));
+      setEstimatedRemainingSeconds((prev) => (prev !== null ? Math.max(0, Number((prev - 0.3).toFixed(1))) : null));
+    }, 300);
+    return () => window.clearInterval(t);
+  }, [assembling]);
 
   // Load user's courses and resolve active courseId cleanly
   useEffect(() => {
@@ -92,6 +109,18 @@ export function AssemblyScreen() {
     setDocuments(p.documents);
     setZipFilename(p.zip_filename);
     setZipSizeLabel(p.zip_size_label || "—");
+    if (p.active_job && Array.isArray(p.active_job.steps) && p.active_job.steps.length > 0) {
+      setSteps(p.active_job.steps);
+      setProgress(p.active_job.progress ?? 5);
+      setStatusMessage(p.active_job.current_message || "Assembling documents...");
+      if (typeof p.active_job.elapsed_seconds === "number") {
+        setElapsedSeconds(p.active_job.elapsed_seconds);
+      }
+      if (typeof p.active_job.estimated_remaining_seconds === "number") {
+        setEstimatedRemainingSeconds(p.active_job.estimated_remaining_seconds);
+      }
+      return;
+    }
     const derivedSteps: AssemblyStepItem[] = p.documents.map((d) => ({
       key: d.key,
       label: `Generating ${d.label}`,
@@ -113,39 +142,42 @@ export function AssemblyScreen() {
     });
     setSteps(derivedSteps);
     setProgress(allDone ? 100 : 0);
+    if (p.all_approved === false && (p.missing_sections?.length ?? 0) > 0) {
+      setStatusMessage("Approval incomplete — approve remaining sections in Review before assembly");
+    } else if (allDone && !p.needs_reassembly) {
+      setStatusMessage("All documents assembled and up to date");
+    } else {
+      setStatusMessage("Ready to assemble course documents");
+    }
   }, []);
 
-  const loadPreview = useCallback(async (cid: string) => {
-    if (!cid) return;
+  const loadPreview = useCallback(async (cid: string): Promise<AssemblyPreviewResponse | null> => {
+    if (!cid) return null;
     setLoadingPreview(true);
     try {
       const p = await courseDocumentsApi.getAssemblyPreview(cid);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current) return null;
       applyPreviewData(p);
+      return p;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load assembly preview");
+      return null;
     } finally {
       if (mountedRef.current) setLoadingPreview(false);
     }
   }, [applyPreviewData]);
 
-  useEffect(() => {
-    if (courseId) {
-      void loadPreview(courseId);
-    } else {
-      setLoadingPreview(false);
-    }
-  }, [courseId, loadPreview]);
-
   const pollJobUntilDone = useCallback(
     async (cid: string, jobId: string) => {
-      while (mountedRef.current) {
+      if (activeJobIdRef.current === jobId && assembling) return;
+      activeJobIdRef.current = jobId;
+      while (mountedRef.current && activeJobIdRef.current === jobId) {
         await new Promise<void>((resolve) => {
-          pollTimerRef.current = window.setTimeout(resolve, 900);
+          pollTimerRef.current = window.setTimeout(resolve, 400);
         });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || activeJobIdRef.current !== jobId) return;
         const job = await courseDocumentsApi.getJobStatus(cid, jobId);
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || activeJobIdRef.current !== jobId) return;
 
         if (Array.isArray(job.steps) && job.steps.length > 0) {
           setSteps(job.steps);
@@ -155,10 +187,17 @@ export function AssemblyScreen() {
         }
         if (job.zip_filename) setZipFilename(job.zip_filename);
         if (job.zip_size_label) setZipSizeLabel(job.zip_size_label);
+        if (typeof job.elapsed_seconds === "number") setElapsedSeconds(job.elapsed_seconds);
+        if (typeof job.estimated_remaining_seconds === "number") {
+          setEstimatedRemainingSeconds(job.estimated_remaining_seconds);
+        }
         setProgress(job.progress ?? 0);
         setStatusMessage(job.current_message || "Assembling documents...");
 
         if (["complete", "success", "partial", "failed"].includes(job.status)) {
+          activeJobIdRef.current = null;
+          setAssembling(false);
+          setEstimatedRemainingSeconds(0);
           await loadPreview(cid);
           if (job.status === "success" || job.status === "complete") {
             toast.success("All course documents assembled successfully.");
@@ -171,28 +210,117 @@ export function AssemblyScreen() {
         }
       }
     },
-    [loadPreview]
+    [assembling, loadPreview]
   );
 
-  const handleStartAssembly = async (onlyKeys?: string[]) => {
-    if (!courseId || assembling) return;
-    setAssembling(true);
-    setProgress(5);
-    setStatusMessage(
-      onlyKeys?.length
-        ? `Retrying ${onlyKeys.join(", ")}...`
-        : "Starting real backend document assembly..."
-    );
-    try {
-      const started = await courseDocumentsApi.startJob(courseId, "all", onlyKeys);
-      if (started.steps?.length) setSteps(started.steps);
-      await pollJobUntilDone(courseId, started.job_id);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to start document assembly");
-    } finally {
-      if (mountedRef.current) setAssembling(false);
+  const handleStartAssembly = useCallback(
+    async (onlyKeys?: string[], force = true) => {
+      if (!courseId || assembling) return;
+      setAssembling(true);
+      setElapsedSeconds(0);
+      setEstimatedRemainingSeconds(12);
+      setProgress(8);
+      setStatusMessage(
+        onlyKeys?.length
+          ? `Retrying ${onlyKeys.join(", ")}...`
+          : "Starting parallel document assembly..."
+      );
+      try {
+        const started = await courseDocumentsApi.startJob(courseId, "all", onlyKeys, force);
+        if (!mountedRef.current) return;
+        if (started.steps?.length) setSteps(started.steps);
+        if (typeof started.elapsed_seconds === "number") setElapsedSeconds(started.elapsed_seconds);
+        if (typeof started.estimated_remaining_seconds === "number") {
+          setEstimatedRemainingSeconds(started.estimated_remaining_seconds);
+        }
+        if (started.already_complete) {
+          setProgress(100);
+          setStatusMessage(started.current_message || "Already assembled for current approved sections.");
+          setAssembling(false);
+          await loadPreview(courseId);
+          return;
+        }
+        await pollJobUntilDone(courseId, started.job_id);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to start document assembly");
+        if (mountedRef.current) setAssembling(false);
+      }
+    },
+    [assembling, courseId, loadPreview, pollJobUntilDone]
+  );
+
+  // On course change / arrival: load preview, attach to active job, OR idempotently auto-start when all sections approved
+  useEffect(() => {
+    if (!courseId) {
+      setLoadingPreview(false);
+      return;
     }
-  };
+    let cancelled = false;
+    activeJobIdRef.current = null;
+    if (pollTimerRef.current) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+
+    void (async () => {
+      const p = await loadPreview(courseId);
+      if (!p || cancelled || !mountedRef.current) return;
+
+      // 1. If a job is already running (e.g. page refresh or second tab), attach cleanly
+      if (p.active_job_id) {
+        setAssembling(true);
+        await pollJobUntilDone(courseId, p.active_job_id);
+        return;
+      }
+
+      // 2. If sections are NOT all approved, do not auto-start (UI shows exact missing items)
+      if (p.all_approved === false) {
+        return;
+      }
+
+      // 3. If already assembled and nothing changed, show finished state with Re-assemble button
+      if (!p.needs_reassembly && p.can_auto_start === false) {
+        return;
+      }
+
+      // 4. Auto-start assembly cleanly with strict double-start guard (handles React StrictMode)
+      if (p.all_approved && p.needs_reassembly) {
+        setAssembling(true);
+        setElapsedSeconds(0);
+        setEstimatedRemainingSeconds(12);
+        setProgress(8);
+        setStatusMessage("Auto-starting document assembly...");
+        try {
+          let req = inFlightAutoStartByCourse.get(courseId);
+          if (!req) {
+            req = courseDocumentsApi.startJob(courseId, "all", undefined, false).finally(() => {
+              inFlightAutoStartByCourse.delete(courseId);
+            });
+            inFlightAutoStartByCourse.set(courseId, req);
+          }
+          const started = await req;
+          if (cancelled || !mountedRef.current) return;
+          if (started.steps?.length) setSteps(started.steps);
+          if (started.already_complete) {
+            setProgress(100);
+            setAssembling(false);
+            await loadPreview(courseId);
+            return;
+          }
+          await pollJobUntilDone(courseId, started.job_id);
+        } catch (err) {
+          if (!cancelled && mountedRef.current) {
+            setAssembling(false);
+            toast.error(err instanceof Error ? err.message : "Auto-assembly failed to start");
+          }
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [courseId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRetryStep = async (docKey: string) => {
     if (!courseId || docKey === "zip") {
@@ -276,6 +404,26 @@ export function AssemblyScreen() {
                     ? `${preview.approved_sections_count} of ${preview.total_sections_count} sections approved (${preview.aap_approved_count} of ${preview.aap_total_count} AAP sections approved)`
                     : "Compiling verified sections into official Word documents and ZIP archive"}
                 </p>
+                {preview?.per_document_counts && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {Object.entries(preview.per_document_counts).map(([dt, cnt]) => {
+                      const ok = cnt.approved >= cnt.total && cnt.total > 0;
+                      return (
+                        <span
+                          key={dt}
+                          className="text-[11px] font-medium px-2 py-0.5 rounded-md border"
+                          style={{
+                            background: ok ? T.status.success.bg : T.status.warning.bg,
+                            borderColor: ok ? T.status.success.border : T.status.warning.border,
+                            color: ok ? T.status.success.text : T.status.warning.text,
+                          }}
+                        >
+                          {cnt.label}: {cnt.approved}/{cnt.total}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -299,8 +447,8 @@ export function AssemblyScreen() {
 
                 <button
                   type="button"
-                  disabled={!courseId || assembling}
-                  onClick={() => void handleStartAssembly()}
+                  disabled={!courseId || assembling || preview?.all_approved === false}
+                  onClick={() => void handleStartAssembly(undefined, true)}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-50"
                   style={{ background: T.accent, color: T.textOnAccent }}
                 >
@@ -311,8 +459,8 @@ export function AssemblyScreen() {
                     </>
                   ) : (
                     <>
-                      <Play className="w-3.5 h-3.5" />
-                      {anyGenerated ? "Re-assemble Bundle" : "Start Assembly"}
+                      {anyGenerated ? <RotateCcw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      {anyGenerated ? "Re-assemble" : "Assemble Bundle"}
                     </>
                   )}
                 </button>
@@ -329,6 +477,41 @@ export function AssemblyScreen() {
                 </button>
               </div>
             </div>
+
+            {preview && preview.all_approved === false && (preview.missing_sections?.length ?? 0) > 0 && (
+              <div
+                className="rounded-xl border p-4 space-y-2"
+                style={{
+                  background: T.status.warning.bg,
+                  borderColor: T.status.warning.border,
+                  color: T.status.warning.text,
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                    <span>
+                      Assembly paused — {preview.missing_sections!.length} section
+                      {preview.missing_sections!.length === 1 ? "" : "s"} still need approval
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/review?course=${encodeURIComponent(courseId)}`)}
+                    className="text-xs font-semibold underline hover:opacity-80"
+                  >
+                    Go to Review
+                  </button>
+                </div>
+                <ul className="list-disc pl-5 text-xs space-y-0.5 max-h-36 overflow-y-auto">
+                  {preview.missing_sections!.map((m) => (
+                    <li key={`${m.document_type}:${m.section_key}`}>
+                      <strong>{m.document_label}:</strong> {m.title}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {loadingPreview && !preview ? (
               <div className="grid gap-6 md:grid-cols-5" aria-busy="true" aria-label="Loading course assembly details">
@@ -349,13 +532,33 @@ export function AssemblyScreen() {
               <div className="grid gap-6 md:grid-cols-5">
                 {/* LEFT — Real Assembly Progress Steps */}
                 <div className="md:col-span-3 rounded-2xl p-6" style={{ ...T.cardStyle }}>
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="font-medium" style={{ color: T.text, fontSize: 15 }}>
-                      Assembly Progress
-                    </h2>
-                    <span className="text-xs" style={{ color: T.textSecondary }}>
-                      {statusMessage}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                      <h2 className="font-medium" style={{ color: T.text, fontSize: 15 }}>
+                        Assembly Progress
+                      </h2>
+                      <p className="text-xs mt-0.5" style={{ color: T.textSecondary }}>
+                        {statusMessage}
+                      </p>
+                    </div>
+                    <div className="text-right text-xs" style={{ color: T.textSecondary }}>
+                      {(assembling || elapsedSeconds > 0) && (
+                        <span className="font-mono font-medium" style={{ color: T.text }}>
+                          {assembling
+                            ? `Elapsed: ${elapsedSeconds.toFixed(1)}s${
+                                estimatedRemainingSeconds !== null && estimatedRemainingSeconds > 0
+                                  ? ` · ~${Math.ceil(estimatedRemainingSeconds)}s left`
+                                  : ""
+                              }`
+                            : `Completed in ${elapsedSeconds.toFixed(1)}s`}
+                        </span>
+                      )}
+                      {!assembling && elapsedSeconds === 0 && preview?.last_assembled_at && (
+                        <span>
+                          Last assembled {new Date(preview.last_assembled_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-col divide-y" style={{ borderColor: T.divider }}>
@@ -415,6 +618,9 @@ export function AssemblyScreen() {
                             </p>
                             <p className="text-xs mt-0.5 truncate" style={{ color: T.textSecondary }}>
                               {step.sub}
+                              {typeof step.elapsed_seconds === "number" && isCompleted
+                                ? ` · ${step.elapsed_seconds.toFixed(1)}s`
+                                : ""}
                             </p>
                             {isFailed && step.reason && (
                               <p className="text-xs mt-1" style={{ color: T.status.failed.text }}>

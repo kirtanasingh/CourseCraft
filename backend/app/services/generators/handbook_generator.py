@@ -622,8 +622,15 @@ def fill_handbook_template(context: Dict[str, Any], output_path: Path) -> Path:
         set_cell_text(t_timing.rows[1].cells[1], "2 hours")
         set_cell_text(t_timing.rows[2].cells[1], f"{m_hrs} hours")
 
-    # Optional Groq narrative batch call
-    llm_modules = _generate_module_narratives_llm(course_name, course_code, modules)
+    # Skip external LLM narrative call when module_topic_blocks are already approved/present or offline assembly mode is active
+    has_hb_blocks = bool(
+        isinstance(hb_secs.get("module_topic_blocks"), list) and len(hb_secs["module_topic_blocks"]) > 0
+    )
+    llm_modules = (
+        []
+        if (has_hb_blocks or context.get("_assembly_offline"))
+        else _generate_module_narratives_llm(course_name, course_code, modules)
+    )
     llm_map = {m.get("module_number", i+1): m for i, m in enumerate(llm_modules) if isinstance(m, dict)} if llm_modules else {}
 
     # Prepare module datasets for only num_mods

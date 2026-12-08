@@ -309,6 +309,11 @@ async def scan_programme_structure_pdf(
     file: UploadFile = File(...),
     course_code: Optional[str] = Form(None),
     course_title: Optional[str] = Form(None),
+    semester_hint: Optional[int] = Form(None),
+    credits_hint: Optional[float] = Form(None),
+    header_text: Optional[str] = Form(None),
+    footer_text: Optional[str] = Form(None),
+    module_titles: Optional[str] = Form(None),
     prerequisite_codes: Optional[str] = Form(None),
     prerequisite_for_codes: Optional[str] = Form(None),
     user: User = Depends(get_current_user),
@@ -326,6 +331,13 @@ async def scan_programme_structure_pdf(
 
     prereq_in = _parse_prereq_form_value(prerequisite_codes)
     prereq_for_in = _parse_prereq_form_value(prerequisite_for_codes)
+    mod_titles_in: Optional[list[str]] = None
+    if module_titles and module_titles.strip():
+        parsed_mt = _parse_prereq_form_value(module_titles)
+        if isinstance(parsed_mt, list):
+            mod_titles_in = parsed_mt
+        elif isinstance(parsed_mt, str):
+            mod_titles_in = [x.strip() for x in parsed_mt.split("|") if x.strip()]
 
     try:
         result = await run_in_threadpool(
@@ -333,6 +345,11 @@ async def scan_programme_structure_pdf(
             pdf_bytes,
             course_code=course_code,
             course_title=course_title,
+            semester_hint=semester_hint,
+            credits_hint=credits_hint,
+            header_text=header_text,
+            footer_text=footer_text,
+            module_titles=mod_titles_in,
             prerequisite_codes=prereq_in,
             prerequisite_for_codes=prereq_for_in,
         )
@@ -380,15 +397,27 @@ def search_structure_catalogue(
     file_hash: str,
     q: str = Query(default="", description="Course code or title search query"),
     limit: int = Query(default=15, ge=1, le=50),
+    course_code: Optional[str] = Query(default=None),
+    course_title: Optional[str] = Query(default=None),
+    semester_hint: Optional[int] = Query(default=None),
+    credits_hint: Optional[float] = Query(default=None),
     user: User = Depends(get_current_user),
 ):
-    """Search the disposable cached index by code or title ('Not the right course?')."""
+    """Search the disposable cached index by code or title sorted by relevance ('Not the right course?')."""
     if load_cached_index(file_hash) is None:
         raise HTTPException(
             status_code=404,
             detail="Scanned structure cache not found for this file hash. Please re-upload the Programme Structure PDF.",
         )
-    results = search_scanned_catalogue(file_hash, query=q, limit=limit)
+    results = search_scanned_catalogue(
+        file_hash,
+        query=q,
+        limit=limit,
+        course_code=course_code,
+        course_title=course_title,
+        semester_hint=semester_hint,
+        credits_hint=credits_hint,
+    )
     return {"file_hash": file_hash, "query": q, "results": results}
 
 

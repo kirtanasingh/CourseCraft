@@ -164,6 +164,7 @@ def build_context_from_db(
             ctx,
             db_session=db,
             allow_network=allow_external_network,
+            allow_llm=allow_external_network,
         )
         if verified_data:
             ctx["verified_context"] = verified_data
@@ -402,6 +403,8 @@ def build_bundle_inputs(db, course: Course, *, wait_for_verification: bool = Fal
     sections = db.query(AAPSection).filter(AAPSection.course_id == course.id).all()
     allow_net = bool(wait_for_verification and _net_enabled)
     context = build_context_from_db(course, sections, allow_external_network=allow_net, db=db)
+    if not wait_for_verification:
+        context["_assembly_offline"] = True
     doc_sections = context.get("_document_sections") or {}
 
     papers = (

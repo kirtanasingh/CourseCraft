@@ -1051,7 +1051,7 @@ def get_or_create_verified_context(
                     AAPSection.section_key == "verification_audit",
                     AAPSection.document_type == "aap",
                 ).first()
-                if sec and sec.content and not (isinstance(sec.content, list) and len(sec.content) == 0):
+                if sec and isinstance(sec.content, dict):
                     cached_data = sec.content
             except Exception as e:
                 logger.debug("DB cache check skipped: %s", e)

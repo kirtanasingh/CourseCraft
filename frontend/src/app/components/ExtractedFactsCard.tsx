@@ -23,6 +23,7 @@ import {
   type AssessmentBreakdown,
   type ConfirmedStructureFacts,
   type ExtractedCourseFact,
+  type ExtractedSyllabusMetadata,
   type StructureCandidate,
   type StructureScanResponse,
 } from "../lib/api";
@@ -33,6 +34,7 @@ export interface ExtractedFactsCardProps {
   /** Current course code / title / prerequisites from the parent form used as scan hints */
   courseCode?: string;
   courseTitle?: string;
+  syllabusHints?: ExtractedSyllabusMetadata | null;
   prerequisiteCodes?: string;
   prerequisiteForCodes?: string;
   /** Previously confirmed facts loaded from course / approved Detailed Syllabus (no re-scan needed) */
@@ -124,6 +126,7 @@ export function ExtractedFactsCard({
   contextLabel = "Programme Structure",
   courseCode = "",
   courseTitle = "",
+  syllabusHints = null,
   prerequisiteCodes = "",
   prerequisiteForCodes = "",
   initialConfirmedFacts = null,
@@ -210,13 +213,36 @@ export function ExtractedFactsCard({
     [courseFact, pairedLab, theoryAssess, labAssess]
   );
 
-  // Combine non-formula server warnings (e.g. catalogue vs semester discrepancy, needs review) with live warnings
+  // Combine non-formula server warnings with live warnings
   const allWarnings = useMemo(() => {
     const preservedServer = serverWarnings.filter(
       (w) => !w.startsWith("Credit formula mismatch") && !w.startsWith("Assessment total mismatch")
     );
     return Array.from(new Set([...preservedServer, ...liveValidation.warnings]));
   }, [serverWarnings, liveValidation.warnings]);
+
+  const choiceStorageKey = (hash: string) => {
+    const fp = syllabusHints?.syllabus_fingerprint || "";
+    return fp ? `cc_structure_choice_${hash}_${fp}` : `cc_structure_choice_${hash}`;
+  };
+
+  const persistChoice = (hash: string, code: string) => {
+    try {
+      if (code) {
+        window.localStorage.setItem(choiceStorageKey(hash), code);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const loadSavedChoice = (hash: string): string | null => {
+    try {
+      return window.localStorage.getItem(choiceStorageKey(hash));
+    } catch {
+      return null;
+    }
+  };
 
   const markDirty = () => {
     if (isConfirmed) {
@@ -226,7 +252,7 @@ export function ExtractedFactsCard({
     }
   };
 
-  const applyScanResponse = (res: StructureScanResponse, filename?: string) => {
+  const applyScanResponse = (res: StructureScanResponse, filename?: string, manualSelection = false) => {
     setFileHash(res.file_hash);
     if (filename || res.source_filename) {
       setSourceFilename(filename || res.source_filename || "Programme_Structure.pdf");
@@ -234,12 +260,25 @@ export function ExtractedFactsCard({
     setConfidence(res.confidence);
     setCachedHit(Boolean(res.cached));
     setSourcePages(res.source_pages ?? []);
-    setServerWarnings(res.warnings ?? []);
+    const filteredWarnings = manualSelection
+      ? (res.warnings ?? []).filter(
+          (w) =>
+            !w.includes("not found") &&
+            !w.includes("Matched via") &&
+            !w.includes("high certainty")
+        )
+      : res.warnings ?? [];
+    setServerWarnings(filteredWarnings);
     setCandidates(res.candidates ?? []);
     setCatalogueCount(res.catalogue_count ?? 0);
-    setCourseFact(res.course ?? emptyCourseFact(courseCode, courseTitle));
+    setCourseFact(
+      res.course ??
+        (res.confidence === "not_found" || res.confidence === "ambiguous"
+          ? null
+          : emptyCourseFact(courseCode, courseTitle))
+    );
     setPairedLab(res.paired_lab_course ?? null);
-    setTheoryAssess(res.assessment?.theory ?? emptyAssessment());
+    setTheoryAssess(res.assessment?.theory ?? (res.course ? emptyAssessment() : null));
     setLabAssess(res.assessment?.practical ?? (res.paired_lab_course ? emptyAssessment() : null));
     setPrereqsResolved(
       res.prerequisites_resolved ?? { prerequisites: [], prerequisite_for: [] }
@@ -248,9 +287,10 @@ export function ExtractedFactsCard({
     setReusedFromSaved(false);
     onConfirmedChange(null);
 
-    if (res.confidence === "not_found") {
+    if (res.confidence === "not_found" || res.confidence === "ambiguous") {
       setSearchOpen(true);
-      setSearchResults(res.candidates ?? []);
+      setSearchQuery("");
+      setSearchResults([]);
     } else {
       setSearchOpen(false);
     }
@@ -262,13 +302,33 @@ export function ExtractedFactsCard({
     setScanning(true);
     setScanError(null);
     try {
-      const res = await structureApi.scan(file, {
-        course_code: courseCode,
-        course_title: courseTitle,
+      let res = await structureApi.scan(file, {
+        course_code: courseCode || syllabusHints?.course_code,
+        course_title: courseTitle || syllabusHints?.course_title,
+        semester_hint: syllabusHints?.semester ?? undefined,
+        credits_hint: syllabusHints?.credits ?? undefined,
+        header_text: syllabusHints?.header_text,
+        footer_text: syllabusHints?.footer_text,
+        module_titles: syllabusHints?.module_titles,
         prerequisite_codes: prerequisiteCodes,
         prerequisite_for_codes: prerequisiteForCodes,
       });
-      applyScanResponse(res, file.name);
+      // Remember prior faculty selection for this syllabus + PDF hash when matcher wasn't exact
+      const remembered = res.file_hash ? loadSavedChoice(res.file_hash) : null;
+      if (remembered && (!res.course || res.confidence !== "exact_code")) {
+        try {
+          res = await structureApi.selectCourse(res.file_hash, {
+            course_code: remembered,
+            prerequisite_codes: prerequisiteCodes || undefined,
+            prerequisite_for_codes: prerequisiteForCodes || undefined,
+          });
+          applyScanResponse(res, file.name, true);
+        } catch {
+          applyScanResponse(res, file.name);
+        }
+      } else {
+        applyScanResponse(res, file.name);
+      }
       if (res.course) {
         toast.success(
           `Extracted ${res.course.code}: ${res.course.title}`,
@@ -276,10 +336,6 @@ export function ExtractedFactsCard({
             description: `Pages ${(res.source_pages || []).join(", ") || "N/A"} · ${res.catalogue_count} courses indexed${res.cached ? " (cached)" : ""}`,
           }
         );
-      } else {
-        toast.warning("Course not matched automatically", {
-          description: "Pick from the top candidates or search the scanned catalogue below.",
-        });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to scan Programme Structure PDF.";
@@ -293,14 +349,55 @@ export function ExtractedFactsCard({
     }
   };
 
-  // Live debounced search inside scanned catalogue when "Not the right course?" is open
+  // Re-rank top candidates automatically if Step 2 syllabus metadata arrives after PDF scan
+  useEffect(() => {
+    if (!fileHash || !syllabusHints?.syllabus_fingerprint || isConfirmed) return;
+    const remembered = loadSavedChoice(fileHash);
+    if (remembered && (!courseFact?.code || confidence === "not_found" || confidence === "ambiguous")) {
+      void structureApi
+        .selectCourse(fileHash, {
+          course_code: remembered,
+          prerequisite_codes: prerequisiteCodes || undefined,
+          prerequisite_for_codes: prerequisiteForCodes || undefined,
+        })
+        .then((res) => applyScanResponse(res, undefined, true))
+        .catch(() => {});
+      return;
+    }
+    if (confidence === "not_found" || confidence === "ambiguous" || !courseFact?.code) {
+      void structureApi
+        .search(fileHash, "", 3, {
+          course_code: syllabusHints.course_code,
+          course_title: syllabusHints.course_title,
+          semester_hint: syllabusHints.semester ?? undefined,
+          credits_hint: syllabusHints.credits ?? undefined,
+        })
+        .then((res) => {
+          if (res.results?.length) setCandidates(res.results.slice(0, 3));
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syllabusHints?.syllabus_fingerprint]);
+
+  // Live debounced search inside scanned catalogue when search box has query or user explicitly searches
   useEffect(() => {
     if (!searchOpen || !fileHash) return;
+    if (!searchQuery.trim() && (confidence === "not_found" || confidence === "ambiguous") && candidates.length > 0) {
+      // Keep top-3 ranked candidates cleanly visible above without overwriting with catalogue order
+      setSearchResults([]);
+      return;
+    }
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setSearchLoading(true);
       try {
-        const res = await structureApi.search(fileHash, searchQuery, 12);
+        const res = await structureApi.search(fileHash, searchQuery, 12, {
+          course_code: courseCode || syllabusHints?.course_code,
+          course_title: courseTitle || syllabusHints?.course_title,
+          semester_hint: syllabusHints?.semester ?? undefined,
+          credits_hint: syllabusHints?.credits ?? undefined,
+        });
         if (!cancelled) {
           setSearchResults(res.results || []);
         }
@@ -316,7 +413,7 @@ export function ExtractedFactsCard({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [searchOpen, searchQuery, fileHash]);
+  }, [searchOpen, searchQuery, fileHash, confidence]);
 
   const handleSelectCandidate = async (code: string) => {
     if (!fileHash) return;
@@ -327,7 +424,8 @@ export function ExtractedFactsCard({
         prerequisite_codes: prerequisiteCodes || undefined,
         prerequisite_for_codes: prerequisiteForCodes || undefined,
       });
-      applyScanResponse(res);
+      persistChoice(fileHash, code);
+      applyScanResponse(res, undefined, true);
       toast.success(`Selected ${code}`, {
         description: res.course?.title || "Loaded extracted facts from scanned catalogue.",
       });
@@ -384,6 +482,17 @@ export function ExtractedFactsCard({
         const resp = await structureApi.confirmForCourse(courseId, confirmedPayload);
         savedRecord = resp.confirmed_structure_facts;
       }
+      if (fileHash && savedRecord.course?.code) {
+        persistChoice(fileHash, savedRecord.course.code);
+      }
+      setServerWarnings((prev) =>
+        prev.filter(
+          (w) =>
+            !w.includes("not found") &&
+            !w.includes("Matched via") &&
+            !w.includes("high certainty")
+        )
+      );
       setIsConfirmed(true);
       setReusedFromSaved(false);
       onConfirmedChange(savedRecord);
@@ -611,6 +720,78 @@ export function ExtractedFactsCard({
         </div>
       )}
 
+      {/* Inline amber banner when matcher could not auto-select with high certainty */}
+      {fileHash && (confidence === "not_found" || confidence === "ambiguous") && (
+        <div
+          className="rounded-xl border p-3 text-xs flex items-start gap-2.5 min-w-0 break-words whitespace-normal"
+          style={{
+            background: T.status.warning.bg,
+            borderColor: T.status.warning.border,
+            color: T.status.warning.text,
+          }}
+        >
+          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="font-semibold">
+              We couldn&apos;t tell which course this is. Please pick it below so the credits and hours are correct.
+            </p>
+            <p className="opacity-90">
+              Select one of the top matches below or search the scanned catalogue by code or title.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Top 3 candidate one-click cards shown ABOVE the search box */}
+      {fileHash && candidates.length > 0 && (searchOpen || confidence !== "exact_code") && (
+        <div
+          className="rounded-xl border p-3.5 space-y-2.5"
+          style={{ background: T.inputBg, borderColor: T.divider }}
+        >
+          <p className="text-xs font-semibold" style={{ color: T.textPrimary }}>
+            Suggested matches from the Programme Structure PDF:
+          </p>
+          <div className="grid grid-cols-1 gap-2">
+            {candidates.slice(0, 3).map((cand) => (
+              <button
+                key={cand.code}
+                type="button"
+                disabled={selectingCode === cand.code}
+                onClick={() => void handleSelectCandidate(cand.code)}
+                className="w-full text-left px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2 transition-all hover:opacity-90"
+                style={{
+                  background: T.subCardBg,
+                  borderColor: cand.code === courseFact?.code ? T.accentBorder : T.border,
+                  color: T.textPrimary,
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-medium break-words">
+                    Is this{" "}
+                    <span className="font-mono font-semibold" style={{ color: T.textAccent }}>
+                      {cand.code}
+                    </span>{" "}
+                    — {cand.title}?
+                  </div>
+                  <div className="text-[11px] flex flex-wrap items-center gap-2 mt-0.5" style={{ color: T.textSecondary }}>
+                    {cand.vertical && <span>{cand.vertical}</span>}
+                    {cand.preferred_semester != null && <span>· Sem {cand.preferred_semester}</span>}
+                    {cand.credits != null && <span>· {cand.credits} cr</span>}
+                    {cand.score > 0 && <span>· {Math.round(cand.score * 100)}% match</span>}
+                  </div>
+                </div>
+                <span
+                  className="text-[11px] font-medium px-2.5 py-1 rounded-md flex-shrink-0"
+                  style={{ background: T.status.info.bg, color: T.textAccent }}
+                >
+                  {selectingCode === cand.code ? "Selecting..." : "Select"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* "Not the right course?" live search box over scanned catalogue */}
       {searchOpen && fileHash && (
         <div
@@ -620,7 +801,7 @@ export function ExtractedFactsCard({
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: T.textPrimary }}>
               <Search className="w-3.5 h-3.5" style={{ color: T.accent }} />
-              Search Scanned Catalogue (Code or Title)
+              Search All {catalogueCount > 0 ? catalogueCount : ""} Courses (Code or Title)
             </span>
             <button
               type="button"
@@ -639,7 +820,6 @@ export function ExtractedFactsCard({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={INPUT_STYLE}
-              autoFocus
             />
             {searchLoading && (
               <Loader2
@@ -649,88 +829,57 @@ export function ExtractedFactsCard({
             )}
           </div>
 
-          <div className="max-h-52 overflow-y-auto space-y-1.5">
-            {(searchResults.length > 0 ? searchResults : candidates).map((cand) => (
-              <button
-                key={cand.code}
-                type="button"
-                disabled={selectingCode === cand.code}
-                onClick={() => void handleSelectCandidate(cand.code)}
-                className="w-full text-left px-3 py-2 rounded-lg border flex items-center justify-between gap-2 transition-all hover:opacity-90"
-                style={{
-                  background: T.subCardBg,
-                  borderColor: T.divider,
-                  color: T.textPrimary,
-                }}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-semibold" style={{ color: T.textAccent }}>
-                      {cand.code}
-                    </span>
-                    <span className="text-xs font-medium truncate">{cand.title}</span>
-                  </div>
-                  <div className="text-[11px] flex items-center gap-2 mt-0.5" style={{ color: T.textSecondary }}>
-                    {cand.vertical && <span>{cand.vertical}</span>}
-                    {cand.preferred_semester != null && <span>· Sem {cand.preferred_semester}</span>}
-                    {cand.credits != null && <span>· {cand.credits} cr</span>}
-                    {cand.source_pages?.length > 0 && <span>· p.{cand.source_pages.join(",")}</span>}
-                  </div>
-                </div>
-                <span
-                  className="text-[11px] font-medium px-2 py-1 rounded-md flex-shrink-0"
-                  style={{ background: T.status.info.bg, color: T.textAccent }}
+          {(searchQuery.trim().length > 0 || searchResults.length > 0) && (
+            <div className="max-h-52 overflow-y-auto space-y-1.5">
+              {searchResults.map((cand) => (
+                <button
+                  key={cand.code}
+                  type="button"
+                  disabled={selectingCode === cand.code}
+                  onClick={() => void handleSelectCandidate(cand.code)}
+                  className="w-full text-left px-3 py-2 rounded-lg border flex items-center justify-between gap-2 transition-all hover:opacity-90"
+                  style={{
+                    background: T.subCardBg,
+                    borderColor: T.divider,
+                    color: T.textPrimary,
+                  }}
                 >
-                  {selectingCode === cand.code ? "Loading..." : "Select"}
-                </span>
-              </button>
-            ))}
-            {!searchLoading && searchResults.length === 0 && candidates.length === 0 && (
-              <p className="text-xs py-2 text-center" style={{ color: T.textMuted }}>
-                No matching courses in the scanned catalogue.
-              </p>
-            )}
-          </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-semibold" style={{ color: T.textAccent }}>
+                        {cand.code}
+                      </span>
+                      <span className="text-xs font-medium break-words">{cand.title}</span>
+                    </div>
+                    <div className="text-[11px] flex flex-wrap items-center gap-2 mt-0.5" style={{ color: T.textSecondary }}>
+                      {cand.vertical && <span>{cand.vertical}</span>}
+                      {cand.preferred_semester != null && <span>· Sem {cand.preferred_semester}</span>}
+                      {cand.credits != null && <span>· {cand.credits} cr</span>}
+                      {cand.source_pages?.length > 0 && <span>· p.{cand.source_pages.join(",")}</span>}
+                    </div>
+                  </div>
+                  <span
+                    className="text-[11px] font-medium px-2 py-1 rounded-md flex-shrink-0"
+                    style={{ background: T.status.info.bg, color: T.textAccent }}
+                  >
+                    {selectingCode === cand.code ? "Loading..." : "Select"}
+                  </span>
+                </button>
+              ))}
+              {!searchLoading && searchQuery.trim().length > 0 && searchResults.length === 0 && (
+                <p className="text-xs py-2 text-center" style={{ color: T.textMuted }}>
+                  No matching courses in the scanned catalogue.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Top candidates suggestion strip when match was not exact_code */}
-      {!searchOpen && candidates.length > 0 && confidence !== "exact_code" && fileHash && (
-        <div
-          className="rounded-xl border p-3 space-y-2"
-          style={{ background: T.inputBg, borderColor: T.divider }}
-        >
-          <p className="text-xs font-medium" style={{ color: T.textSecondary }}>
-            Top matches from the Programme Structure PDF:
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {candidates.map((cand) => (
-              <button
-                key={cand.code}
-                type="button"
-                onClick={() => void handleSelectCandidate(cand.code)}
-                className="text-xs px-2.5 py-1 rounded-lg border transition-opacity hover:opacity-85"
-                style={{
-                  background: T.subCardBg,
-                  borderColor: cand.code === courseFact?.code ? T.accentBorder : T.border,
-                  color: T.textPrimary,
-                }}
-              >
-                <span className="font-mono font-semibold" style={{ color: T.textAccent }}>
-                  {cand.code}
-                </span>{" "}
-                — {cand.title}
-                {cand.preferred_semester != null ? ` (Sem ${cand.preferred_semester})` : ""}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Validation warnings */}
+      {/* Validation warnings (full text wrapped cleanly) */}
       {allWarnings.length > 0 && (
         <div
-          className="rounded-xl border p-3 space-y-1"
+          className="rounded-xl border p-3.5 space-y-1.5 min-w-0 w-full break-words whitespace-normal"
           style={{
             background: T.status.warning.bg,
             borderColor: T.status.warning.border,
@@ -739,11 +888,11 @@ export function ExtractedFactsCard({
         >
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
-            Validation Warnings ({allWarnings.length})
+            <span>Validation Warnings ({allWarnings.length})</span>
           </div>
-          <ul className="list-disc pl-5 text-xs space-y-0.5">
+          <ul className="list-disc pl-5 text-xs space-y-1 leading-relaxed break-words whitespace-normal">
             {allWarnings.map((w, idx) => (
-              <li key={idx}>{w}</li>
+              <li key={idx} className="break-words whitespace-normal">{w}</li>
             ))}
           </ul>
         </div>
