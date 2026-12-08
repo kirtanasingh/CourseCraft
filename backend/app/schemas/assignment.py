@@ -94,6 +94,7 @@ class CourseAssignmentSummaryResponse(BaseModel):
     suggested_module_scope: str
     suggested_duration: str = "1 week from date of issue"
     missing_notes: List[str] = Field(default_factory=list)
+    groq_quota: Optional[Dict[str, Any]] = None
 
 
 class AssignmentDivisionResponse(BaseModel):
@@ -156,6 +157,8 @@ class AssignmentBatchDetailResponse(AssignmentBatchListItemResponse):
     validation_report: Optional[Dict[str, Any]] = None
     content_validation_report: Optional[Dict[str, Any]] = None
     content_progress: Optional[Dict[str, Any]] = None
+    export_validation_report: Optional[Dict[str, Any]] = None
+    export_metadata: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
 
 

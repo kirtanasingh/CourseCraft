@@ -143,6 +143,7 @@ def execute_assignment_job_sync(
     job_id: Optional[str] = None,
     llm_call_fn: Optional[Callable[..., Any]] = None,
     dispatched_via_celery: bool = False,
+    division_index: Optional[int] = None,
 ) -> AssignmentJobInfo:
     """
     Execute a Phase 2 assignment job (`design`, `allocate`, or `full_phase2`) synchronously
@@ -302,6 +303,69 @@ def execute_assignment_job_sync(
                     progress_cb=_content_progress_cb,
                 )
 
+        if mode in ("export", "export_partial", "division_pdf_zip"):
+            from app.services.assignment_export_service import (
+                build_batch_export_bundle,
+                build_division_pdf_zip,
+            )
+
+            _update_job(
+                jid,
+                status="running",
+                step="exporting",
+                progress=10,
+                current_message=(
+                    f"Rendering Division {division_index} PDFs..."
+                    if mode == "division_pdf_zip"
+                    else "Building personalised DOCX files, Excel Bank & streamed ZIP..."
+                ),
+                batch_status=batch.status,
+            )
+
+            def _export_progress_cb(pct: int, msg_txt: str) -> None:
+                _update_job(
+                    jid,
+                    status="running",
+                    step="exporting",
+                    progress=pct,
+                    current_message=msg_txt,
+                    batch_status=batch.status,
+                )
+
+            if mode == "division_pdf_zip":
+                div_pdf_res = build_division_pdf_zip(
+                    db,
+                    batch=batch,
+                    division_index=int(division_index or 1),
+                    partial=False,
+                    progress_cb=_export_progress_cb,
+                )
+                final_msg = f"Division {div_pdf_res['division_index']} PDF ZIP ready ({div_pdf_res['pdf_count']} PDFs)."
+            else:
+                exp_meta = build_batch_export_bundle(
+                    db,
+                    batch=batch,
+                    partial=(mode == "export_partial"),
+                    progress_cb=_export_progress_cb,
+                )
+                final_msg = (
+                    f"Export ready ({exp_meta['included_count']}/{batch.total_students} DOCX, "
+                    f"validation={'PASS' if (batch.export_validation_report or {}).get('valid') else 'FAIL'})."
+                )
+            info = _update_job(
+                jid,
+                status="complete",
+                step="complete",
+                progress=100,
+                current_message=final_msg,
+                batch_status=batch.status,
+                error=None,
+                counters=batch.content_progress,
+                completed=True,
+            )
+            assert info is not None
+            return info
+
         db.refresh(batch)
         if batch.status in ("allocation_failed", "content_failed"):
             info = _update_job(
@@ -416,22 +480,33 @@ def enqueue_assignment_job(
     batch: AssignmentBatch,
     *,
     mode: str,
+    division_index: Optional[int] = None,
 ) -> AssignmentJobInfo:
-    """Enqueue an async Phase 2 job (Celery when available, else daemon thread)."""
+    """Enqueue an async Phase 2/3/4 job (Celery when available, else daemon thread)."""
     job_id = str(uuid.uuid4())
+    is_export_mode = mode in ("export", "export_partial", "division_pdf_zip")
     initial_status = (
-        "designing"
-        if mode in ("design", "full_phase2", "full_phase3")
-        else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
+        batch.status
+        if is_export_mode
+        else (
+            "designing"
+            if mode in ("design", "full_phase2", "full_phase3")
+            else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
+        )
     )
     initial_step = (
-        "analysing_syllabus"
-        if mode in ("design", "full_phase2", "full_phase3")
-        else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
+        "exporting"
+        if is_export_mode
+        else (
+            "analysing_syllabus"
+            if mode in ("design", "full_phase2", "full_phase3")
+            else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
+        )
     )
-    batch.status = initial_status
+    if not is_export_mode:
+        batch.status = initial_status
+        batch.error = None
     batch.job_id = job_id
-    batch.error = None
     db.commit()
     db.refresh(batch)
 
@@ -454,7 +529,7 @@ def enqueue_assignment_job(
         try:
             from app.tasks.assignment_tasks import run_assignment_phase2_task
 
-            run_assignment_phase2_task.delay(str(batch.id), mode, job_id)
+            run_assignment_phase2_task.delay(str(batch.id), mode, job_id, division_index)
             return job
         except Exception as exc:
             logger.warning("Celery enqueue failed for assignment job %s; falling back to thread: %s", job_id, exc)
@@ -467,7 +542,7 @@ def enqueue_assignment_job(
 
     t = threading.Thread(
         target=execute_assignment_job_sync,
-        kwargs={"batch_id": str(batch.id), "mode": mode, "job_id": job_id},
+        kwargs={"batch_id": str(batch.id), "mode": mode, "job_id": job_id, "division_index": division_index},
         daemon=True,
         name=f"assign-p2-{job_id[:8]}",
     )

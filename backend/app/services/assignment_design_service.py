@@ -70,11 +70,34 @@ class DesignRequirementSchema(BaseModel):
     rubric: RubricCriterionSchema
 
 
-def _sanitize_error_message(exc: Exception) -> str:
-    msg = str(exc) or type(exc).__name__
+def _sanitize_error_message(exc: Exception | str) -> str:
+    msg = str(exc) if not isinstance(exc, str) else exc
+    if not msg:
+        msg = type(exc).__name__
     msg = re.sub(r"gsk_[A-Za-z0-9_\-]+", "[REDACTED_KEY]", msg)
+    msg = re.sub(r"tvly-[A-Za-z0-9_\-]+", "[REDACTED_KEY]", msg)
     msg = re.sub(r"Bearer\s+[A-Za-z0-9._\-]+", "Bearer [REDACTED]", msg, flags=re.I)
+    msg = re.sub(r"((?:rediss?|postgres(?:ql)?|amqps?|https?)://[^:\s@/]+:)[^@\s]+(@)", r"\1[REDACTED]\2", msg, flags=re.I)
+    msg = re.sub(r"(?i)\b(api[_-]?key|jwt[_-]?secret|password|secret)\s*([:=])\s*['\"]?([^\s'\"`,;]{6,})['\"]?", r"\1\2[REDACTED]", msg)
     return msg[:500]
+
+
+def _extract_usage_tokens(resp: Any) -> Dict[str, int]:
+    """Read token counts cleanly from Groq response.usage (zeros when mocked without usage)."""
+    usage = getattr(resp, "usage", None)
+    if usage is None and isinstance(resp, dict):
+        usage = resp.get("usage")
+    if usage is None:
+        return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    if isinstance(usage, dict):
+        p = int(usage.get("prompt_tokens") or 0)
+        c = int(usage.get("completion_tokens") or 0)
+        t = int(usage.get("total_tokens") or (p + c))
+    else:
+        p = int(getattr(usage, "prompt_tokens", 0) or 0)
+        c = int(getattr(usage, "completion_tokens", 0) or 0)
+        t = int(getattr(usage, "total_tokens", 0) or (p + c))
+    return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": t}
 
 
 def _clean_text(val: Any) -> str:
@@ -634,6 +657,7 @@ def run_design_step_for_batch(
 
     model_name = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))
     last_error: Optional[str] = None
+    design_tokens = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     for attempt in range(2):
         prompt = _build_design_prompt(
@@ -658,6 +682,10 @@ def run_design_step_for_batch(
                 temperature=0.25 if attempt == 0 else 0.1,
                 max_completion_tokens=3200,
             )
+            u_tok = _extract_usage_tokens(resp)
+            design_tokens["prompt_tokens"] += u_tok["prompt_tokens"]
+            design_tokens["completion_tokens"] += u_tok["completion_tokens"]
+            design_tokens["total_tokens"] += u_tok["total_tokens"]
             content_str = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
         except Exception as exc:
             raise DesignGenerationError(f"LLM request failed: {_sanitize_error_message(exc)}") from exc
@@ -685,6 +713,7 @@ def run_design_step_for_batch(
                 batch_duration=batch_duration,
                 batch_mode=batch_mode,
             )
+            validated["token_usage"] = dict(design_tokens)
             return validated
         except DesignGenerationError as exc:
             last_error = str(exc)

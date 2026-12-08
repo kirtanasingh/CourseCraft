@@ -298,56 +298,59 @@ def _make_distinct_slot_for_item(
     import hashlib
     h = int(hashlib.md5(f"{sid}:{variant_seed}".encode()).hexdigest()[:8], 16)
     idx_num = (h % 90000) + 10000
-    verbs = ["Synthesize", "Construct", "Instrument", "Audit", "Calibrate", "Validate", "Profile", "Benchmark", "Trace", "Examine", "Reformulate", "Decompose", "Regularize"]
-    nouns = ["pipeline", "workflow", "scoring pass", "decoding pass", "error log", "boundary probe", "confusion table", "latency budget", "beam search", "lexicon index", "tagger trellis"]
-    contexts = ["telehealth ward", "harbor logistics", "solar telemetry", "transit dispatch", "courtroom docket", "biosensor stream", "customs manifest", "grid substation", "aviation bulletin", "archive ledger", "factory sensor"]
+    verbs = ["Synthesize", "Construct", "Instrument", "Audit", "Calibrate", "Validate", "Profile", "Benchmark", "Trace", "Examine", "Reformulate", "Decompose", "Regularize", "Inspect", "Quantify", "Harmonize", "Partition"]
+    nouns = ["pipeline", "workflow", "scoring pass", "decoding pass", "error log", "boundary probe", "confusion table", "latency budget", "beam search", "lexicon index", "tagger trellis", "feature graph", "smoothing lattice"]
+    contexts = ["telehealth ward", "harbor logistics", "solar telemetry", "transit dispatch", "courtroom docket", "biosensor stream", "customs manifest", "grid substation", "aviation bulletin", "archive ledger", "factory sensor", "civic helpline", "freight yard", "clinical pharmacy"]
+    artifacts = ["corpus manifest", "span validator", "ablation matrix", "drift monitor", "calibration plot", "error ledger", "token histogram", "constraint checker", "decoder trace", "cohort summary", "baseline table"]
     v1 = verbs[h % len(verbs)]
     v2 = verbs[(h // 7 + 3) % len(verbs)]
     n1 = nouns[(h // 13) % len(nouns)]
     n2 = nouns[(h // 29 + 5) % len(nouns)]
     ctx = contexts[(h // 47) % len(contexts)]
+    art = artifacts[(h // 61 + 2) % len(artifacts)]
 
     tuple_phrase = ", ".join(f"{k}: {v}" for k, v in tuple_vals.items())
     extra_ref = f" Consult {fake_url} before proceeding." if fake_url else ""
+    uniq_tag = f"{sid.replace(' ', '_')}_{idx_num}"
 
     return {
         "student_identifier": sid,
         "scenario": (
-            f"{v1} an authentic {ctx} deployment (case_{idx_num}, {n1}) addressing {tuple_phrase}. "
-            f"Telemetry trace_{idx_num + 11} demands quantitative bounds across {n2} stages.{extra_ref}"
+            f"{v1} an authentic {ctx} deployment (case_{idx_num}, {n1}, {art}_{idx_num + 3}) addressing {tuple_phrase}. "
+            f"Telemetry trace_{idx_num + 11} demands quantitative bounds across {n2} stages for slot {uniq_tag}.{extra_ref}"
         ),
         "tasks": [
             {
                 "requirement_name": "Architecture Formulation",
                 "marks": 99 if tamper_marks else 5,
-                "task_text": f"{v1} formal {ctx} {n1} build_{idx_num + 23} binding {tuple_phrase}.",
+                "task_text": f"{v1} formal {ctx} {n1} build_{idx_num + 23} ({art}) binding {tuple_phrase}.",
                 "sub_questions": [
-                    f"How does unit_{idx_num + 31} enforce {list(tuple_vals.values())[0]}?",
-                    f"Which state transitions govern {list(tuple_vals.values())[-1]} inside block_{idx_num + 41}?",
+                    f"How does unit_{idx_num + 31} enforce {list(tuple_vals.values())[0]} in {ctx}?",
+                    f"Which state transitions govern {list(tuple_vals.values())[-1]} inside block_{idx_num + 41} ({art})?",
                 ],
                 "estimated_hours": est_hours_per_req,
             },
             {
                 "requirement_name": "Comparative Protocol",
                 "marks": 1 if tamper_marks else 5,
-                "task_text": f"{v2} the {n2} benchmark run_{idx_num + 53} across {ctx} under {tuple_phrase}.",
+                "task_text": f"{v2} the {n2} benchmark run_{idx_num + 53} across {ctx} ({art}_{idx_num + 5}) under {tuple_phrase}.",
                 "sub_questions": [
-                    f"Measure fold_{idx_num + 61} precision trade-offs under assigned constraint.",
+                    f"Measure fold_{idx_num + 61} precision trade-offs on {n2} under assigned constraint.",
                 ],
                 "estimated_hours": est_hours_per_req,
             },
             {
                 "requirement_name": "Failure Mode Audit",
                 "marks": 2 if tamper_marks else 5,
-                "task_text": f"Diagnose edge-case drift probe_{idx_num + 71} involving {tuple_phrase}.",
+                "task_text": f"Diagnose edge-case drift probe_{idx_num + 71} on {art}_{idx_num + 7} involving {tuple_phrase}.",
                 "sub_questions": [
-                    f"Detail mitigation protocol check_{idx_num + 83} within {ctx}.",
+                    f"Detail mitigation protocol check_{idx_num + 83} within {ctx} {n1}.",
                 ],
                 "estimated_hours": est_hours_per_req,
             },
         ],
         "individual_requirements": [
-            f"Execute verification gate_{idx_num + 97} referencing all parameters ({tuple_phrase})."
+            f"Execute verification gate_{idx_num + 97} ({art}_{idx_num + 9}) referencing all parameters ({tuple_phrase})."
         ],
     }
 
@@ -1093,10 +1096,22 @@ def test_phase3b_canonical_phrases_strict_matchers_negative_twins_and_repair_exh
         assert batch.content_progress["needs_attention"] == 1
         assert batch.content_progress["ready"] == 3
         assert batch.content_validation_report["overall_ready"] is False
-        # Repair retried initial + single-student repairs (+ bounded remediation pass) and still refused to falsely pass!
-        assert 3 <= repair_attempts[items[0].student_identifier] <= 6
+        # Repair retried initial + single-student repairs (+ max 3 remediation rounds) and still refused to falsely pass!
+        assert 3 <= repair_attempts[items[0].student_identifier] <= 12
         assert (batch.content_progress.get("retry_breakdown") or {}).get("fidelity_repair", 0) >= 2
-        assert (batch.content_progress.get("retry_breakdown") or {}).get("remediation", 0) >= 1
+        assert (batch.content_progress.get("retry_breakdown") or {}).get("remediation", 0) >= 3
+        assert len(batch.content_progress.get("remediation_rounds") or []) == 3
+
+        # 7. Step 0c secret sanitization check (Redis password URL, Groq key, Bearer token)
+        from app.services.assignment_design_service import _sanitize_error_message
+        scrubbed = _sanitize_error_message(
+            "Connection failed for rediss://default:SuperSecretPass99@pet-rabbit.upstash.io:6379 "
+            "with Authorization: Bearer eyJabc.def.ghi and key gsk_1234567890abcdef"
+        )
+        assert "SuperSecretPass99" not in scrubbed
+        assert "eyJabc.def.ghi" not in scrubbed
+        assert "gsk_1234567890abcdef" not in scrubbed
+        assert "[REDACTED]" in scrubbed and "[REDACTED_KEY]" in scrubbed
 
         # Now confirm POST /regenerate-failed picks up `needs_attention` items too!
         fix_sids: list[str] = []

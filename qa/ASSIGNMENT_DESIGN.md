@@ -213,7 +213,11 @@ Given `N` students and `D` dimensions $d_0, \dots, d_{D-1}$ with value lists $V_
   - Every dimension frequency within `floor(N/k) .. ceil(N/k)`
   - No empty scenarios, no `Faculty to enter`, no `Section B` leaks, no unverified URLs, and all rubric rows distinct.
 - **Exports**:
-  - Individual `.docx` files stored under `EXPORTS_DIR / "assignments" / str(batch.id) / "students"` named cleanly (`Division_1_Student_001.docx`).
-  - Combined Teacher Master `.docx` + Teacher Personalisation Bank `.xlsx` (`openpyxl`: empty `Roll No.` & `Name` columns + `Student Identifier` + allocated dimensions + `Difficulty Tier`).
-  - Batch `.zip` archive downloadable via `GET /api/assignments/batches/{batch_id}/download-zip`.
-  - Single-item PDF on demand via `GET /api/assignments/items/{item_id}/pdf` using `render_docx_to_pdf`.
+  - **Storage Architecture Decision (Phase 4 Deterministic Render + Hash/Template Cache):**
+    - Instead of blindly regenerating via LLM or holding `N` giant binary blobs permanently in DB columns, every student assignment (`AssignmentItemVersion` `v1, v2, ...`) holds its immutable `content` JSON, `tuple_json`, and `design_snapshot` in PostgreSQL.
+    - DOCX rendering is **100% deterministic**: given `(batch_id, item_id, version, content_hash, TEMPLATE_VERSION)` where `TEMPLATE_VERSION = "assign_docx_v2"`, `assignment_export_service.render_student_docx_bytes(...)` produces the exact same structure on demand for **any historical version (`?version=N`) without touching the LLM**.
+    - Rendered artifacts are cached on disk under `EXPORTS_DIR / "assignments" / str(batch.id) / f"v{version}_{content_hash[:12]}_{TEMPLATE_VERSION}"` (`<DivDir>/<ShortFile>.docx`, cached PDFs `<ShortStem>.pdf`, `Personalisation_Bank.xlsx`, and streamed `TempZip`), guaranteeing O(1) repeated downloads, stale-free invalidation when `content_hash` or `TEMPLATE_VERSION` changes, and zero OneDrive `MAX_PATH` (`260`-char) overflow via `<= 60`-char ZIP arcnames.
+  - Per-student `.docx` files (`Division_1/Division1_Student01_Assignment.docx`, zero-padded to division width) + root `Personalisation_Bank.xlsx` (3 sheets: `Personalisation Bank`, `Batch Summary`, `Version History`, with formula-injection protection) streamed via temp-file `ZipFile`.
+  - On-demand per-student PDF via serialized `render_docx_to_pdf` (single-flight Word COM lock, timeout + orphan `WINWORD.EXE` cleanup, cached by `content_hash + TEMPLATE_VERSION`).
+  - Partial cohorts (`assignments_partial`) never masquerade as complete batches: full exports stay gated on `Assignments ready`; partial exports emit `"partial"` button labels and a root `MANIFEST.txt` listing excluded IDs and reasons.
+  - Stored `export_validation_report` on `AssignmentBatch` (checked before any export succeeds).

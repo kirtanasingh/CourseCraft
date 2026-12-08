@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Download,
   ExternalLink,
   Eye,
   FileArchive,
@@ -46,6 +47,13 @@ import {
 } from "../lib/api";
 
 const MAX_BATCH_STUDENTS = 1000;
+
+function formatBytesLabel(bytes?: number | null): string {
+  if (bytes === null || bytes === undefined || Number.isNaN(bytes) || bytes <= 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 const PIPELINE_PROGRESS_STEPS: Array<{ key: string; label: string }> = [
   { key: "analysing_syllabus", label: "Analysing syllabus" },
@@ -154,6 +162,13 @@ export function AssignmentGeneratorScreen() {
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewData, setPreviewData] = useState<AssignmentItemPreview | null>(null);
+
+  // Phase 4 Download / Export State
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
+  const [downloadingDivIdx, setDownloadingDivIdx] = useState<number | null>(null);
+  const [downloadingItemDocxId, setDownloadingItemDocxId] = useState<string | null>(null);
+  const [downloadingItemPdfId, setDownloadingItemPdfId] = useState<string | null>(null);
 
   const stopPolling = () => {
     if (pollTimerRef.current !== null) {
@@ -541,6 +556,83 @@ export function AssignmentGeneratorScreen() {
     }
   };
 
+  const refreshActiveBatchMeta = async (batchId: string) => {
+    const refreshed = await assignmentsApi.getBatch(batchId, false).catch(() => null);
+    if (refreshed) setActiveBatch(refreshed);
+  };
+
+  const handleDownloadBatchZip = async (opts?: { partial?: boolean; divisionIndex?: number; filename?: string }) => {
+    if (!activeBatch) return;
+    const isDiv = opts?.divisionIndex !== undefined;
+    if (isDiv) setDownloadingDivIdx(opts!.divisionIndex!);
+    else setDownloadingZip(true);
+    try {
+      await assignmentsApi.downloadZip(activeBatch.id, {
+        partial: Boolean(opts?.partial),
+        divisionIndex: opts?.divisionIndex,
+        fallbackName: opts?.filename,
+      });
+      await refreshActiveBatchMeta(activeBatch.id);
+      toast.success(isDiv ? `Downloaded Division ${opts?.divisionIndex} ZIP.` : "Downloaded Assignment Batch ZIP.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not download Assignment ZIP.");
+    } finally {
+      if (isDiv) setDownloadingDivIdx(null);
+      else setDownloadingZip(false);
+    }
+  };
+
+  const handleDownloadBatchExcel = async (partial = false) => {
+    if (!activeBatch) return;
+    setDownloadingExcel(true);
+    try {
+      await assignmentsApi.downloadExcel(activeBatch.id, {
+        partial,
+        fallbackName: `${activeBatch.course_code || "Course"}_Personalisation_Bank.xlsx`,
+      });
+      await refreshActiveBatchMeta(activeBatch.id);
+      toast.success("Downloaded Personalisation Bank Excel.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not download Excel Personalisation Bank.");
+    } finally {
+      setDownloadingExcel(false);
+    }
+  };
+
+  const handleDownloadStudentDocx = async (itemId: string, studentLabel: string, version?: number) => {
+    if (!activeBatch) return;
+    setDownloadingItemDocxId(itemId);
+    try {
+      await assignmentsApi.downloadItemDocx(activeBatch.id, itemId, {
+        version,
+        fallbackName: `${studentLabel.replace(/[^A-Za-z0-9]+/g, "_")}.docx`,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not download student DOCX.");
+    } finally {
+      setDownloadingItemDocxId(null);
+    }
+  };
+
+  const handleDownloadStudentPdf = async (itemId: string, studentLabel: string, version?: number) => {
+    if (!activeBatch) return;
+    setDownloadingItemPdfId(itemId);
+    try {
+      await assignmentsApi.downloadItemPdf(activeBatch.id, itemId, {
+        version,
+        fallbackName: `${studentLabel.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`,
+      });
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "PDF conversion failed or no local Word/LibreOffice converter is available. Download DOCX instead."
+      );
+    } finally {
+      setDownloadingItemPdfId(null);
+    }
+  };
+
   const handleSelectBatch = async (batchId: string) => {
     stopPolling();
     setLoadingBatchDetail(true);
@@ -601,6 +693,7 @@ export function AssignmentGeneratorScreen() {
   const contentValidation =
     bankData?.content_validation_report ?? activeBatch?.content_validation_report ?? null;
   const contentProgress = bankData?.content_progress ?? activeBatch?.content_progress ?? null;
+  const readyCount = Number(contentProgress?.ready ?? 0);
   const hasExistingDesignOrAlloc = Boolean(
     activeBatch && (activeBatch.design_version > 0 || activeBatch.design_json)
   );
@@ -935,6 +1028,34 @@ export function AssignmentGeneratorScreen() {
                 ))}
               </div>
             )}
+
+            {divisionValidation.isValid && divisionValidation.totalStudents >= 300 && (() => {
+              const tpm = courseInfo?.groq_quota?.tpm ?? 150000;
+              const rpm = courseInfo?.groq_quota?.rpm ?? 300;
+              const model = courseInfo?.groq_quota?.model ?? "openai/gpt-oss-20b";
+              const perStu = courseInfo?.groq_quota?.estimated_tokens_per_student ?? 1800;
+              const projTok = divisionValidation.totalStudents * perStu;
+              const projMin = Math.max(Math.round((projTok / Math.max(1, tpm)) * 10) / 10, Math.round((divisionValidation.totalStudents * 1.1) / 6) / 10);
+              return (
+                <div
+                  data-testid="preflight-quota-warning"
+                  className="rounded-xl border p-3 text-xs space-y-1"
+                  style={{
+                    background: T.status.warning.bg,
+                    color: T.status.warning.text,
+                    borderColor: T.status.warning.border,
+                  }}
+                >
+                  <div className="flex items-start gap-2 font-medium">
+                    <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                    <div>
+                      Large cohort quota notice ({divisionValidation.totalStudents} students): projected ~{(projTok / 1_000_000).toFixed(2)}M Groq tokens
+                      (~{projMin} min under {tpm.toLocaleString()} TPM / {rpm} RPM on {model}). Exceeds single-minute TPM and may approach daily plan limits; generation runs asynchronously with resumable caching.
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* 3. Collapsed Optional Assignment Details */}
@@ -1217,15 +1338,60 @@ export function AssignmentGeneratorScreen() {
                     </>
                   )}
 
-                  {/* Phase 4 Disabled Export Placeholders */}
-                  <Button type="button" size="sm" variant="outline" disabled title="ZIP export is Phase 4">
-                    <FileArchive className="h-3.5 w-3.5 mr-1.5" />
-                    ZIP (Phase 4)
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled title="Excel bank export is Phase 4">
-                    <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
-                    Excel (Phase 4)
-                  </Button>
+                  {/* Phase 4 Export Shortcuts */}
+                  {(() => {
+                    const isFullReady = activeBatch.status === "assignments_ready";
+                    const isPartial = activeBatch.status === "assignments_partial";
+                    const canExportAny = isFullReady || (isPartial && readyCount > 0);
+                    return (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid="quick-download-zip-btn"
+                          disabled={!canExportAny || isRunningJob || downloadingZip}
+                          onClick={() => handleDownloadBatchZip({ partial: isPartial })}
+                          title={
+                            isFullReady
+                              ? "Download full cohort ZIP + Excel Personalisation Bank"
+                              : isPartial
+                              ? "Partial export: includes only ready assignments + MANIFEST.txt"
+                              : "Generate assignments before downloading ZIP"
+                          }
+                        >
+                          {downloadingZip ? (
+                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                          ) : (
+                            <FileArchive className="h-3.5 w-3.5 mr-1.5" />
+                          )}
+                          {isPartial ? "Download ready items only (partial)" : "Download Batch ZIP"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid="quick-download-excel-btn"
+                          disabled={!canExportAny || isRunningJob || downloadingExcel}
+                          onClick={() => handleDownloadBatchExcel(isPartial)}
+                          title={
+                            isFullReady
+                              ? "Download 3-sheet Personalisation Bank Excel"
+                              : isPartial
+                              ? "Download Personalisation Bank Excel (partial cohort)"
+                              : "Generate assignments before downloading Excel Bank"
+                          }
+                        >
+                          {downloadingExcel ? (
+                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                          ) : (
+                            <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                          )}
+                          {isPartial ? "Excel Bank (partial)" : "Download Excel Bank"}
+                        </Button>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {/* Explicit Confirmation Prompt before Regenerating Design (invalidates allocations) */}
@@ -1548,6 +1714,177 @@ export function AssignmentGeneratorScreen() {
                     </div>
                   </div>
                 )}
+
+                {/* Phase 4 Downloads & Export Validation Card */}
+                {(() => {
+                  const isFullReady = activeBatch.status === "assignments_ready";
+                  const isPartial = activeBatch.status === "assignments_partial";
+                  const canExportAny = isFullReady || (isPartial && readyCount > 0);
+                  const expMeta = activeBatch.export_metadata;
+                  const expVal = activeBatch.export_validation_report;
+                  const expTone = expVal
+                    ? expVal.valid
+                      ? T.status.success
+                      : T.status.danger
+                    : isPartial
+                    ? T.status.warning
+                    : T.status.info;
+                  const divList = expMeta?.divisions?.length
+                    ? expMeta.divisions
+                    : activeBatch.divisions.map((d) => ({
+                        division_index: d.division_index,
+                        division_name: d.division_name,
+                        student_count: d.student_count,
+                        ready_count: isFullReady ? d.student_count : readyCount,
+                        filename: `${activeBatch.course_code || "Course"}_Division_${d.division_index}_Assignments${isPartial ? "_Partial" : ""}.zip`,
+                        size_bytes: 0,
+                      }));
+                  return (
+                    <div
+                      data-testid="downloads-card"
+                      className="rounded-xl border p-4 space-y-3"
+                      style={{ borderColor: T.border, background: T.surfaceSunken }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Download className="h-4 w-4" style={{ color: T.textAccent }} />
+                          <span className="text-xs font-semibold" style={{ color: T.text }}>
+                            Phase 4 Exports &amp; Validation
+                          </span>
+                        </div>
+                        <span
+                          data-testid="export-validation-badge"
+                          className="rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                          style={{ background: expTone.bg, color: expTone.text, borderColor: expTone.border }}
+                        >
+                          {expVal
+                            ? expVal.valid
+                              ? `Export validated (${expVal.checked_docx_count} DOCX${expVal.is_partial ? ", partial" : ""})`
+                              : `Export validation failed (${expVal.issues_count} issue${expVal.issues_count === 1 ? "" : "s"})`
+                            : isFullReady
+                            ? "Ready to package & validate"
+                            : isPartial
+                            ? `Partial cohort (${readyCount}/${activeBatch.total_students} ready)`
+                            : "Locked until content generation completes"}
+                        </span>
+                      </div>
+
+                      {!canExportAny && (
+                        <div className="text-[11px]" style={{ color: T.textMuted }}>
+                          Disabled reason: Complete Phase 2 allocation and Phase 3 assignment writing first.
+                        </div>
+                      )}
+
+                      {isPartial && (
+                        <div
+                          className="rounded-lg border px-3 py-2 text-[11px]"
+                          style={{ background: T.status.warning.bg, color: T.status.warning.text, borderColor: T.status.warning.border }}
+                        >
+                          Full cohort downloads stay disabled while {needsRetryCount} student(s) need attention or failed. Partial ZIP includes only {readyCount} ready DOCX files plus <code>MANIFEST.txt</code>.
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div
+                          className="rounded-lg border p-3 flex items-center justify-between gap-2"
+                          style={{ borderColor: T.border, background: T.cardBg }}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate" style={{ color: T.text }}>
+                              {isPartial ? "Ready Items ZIP (partial)" : "Full Batch ZIP + Bank"}
+                            </div>
+                            <div className="text-[11px]" style={{ color: T.textMuted }}>
+                              Size: {formatBytesLabel(expMeta?.zip_size_bytes)}
+                              {expMeta?.generated_at ? ` · ${new Date(expMeta.generated_at).toLocaleTimeString()}` : ""}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            data-testid="downloads-card-zip-btn"
+                            disabled={!canExportAny || isRunningJob || downloadingZip}
+                            onClick={() =>
+                              handleDownloadBatchZip({
+                                partial: isPartial,
+                                filename: expMeta?.zip_filename,
+                              })
+                            }
+                            style={canExportAny ? { background: T.accent, color: T.textOnAccent } : undefined}
+                          >
+                            {downloadingZip ? (
+                              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                            ) : (
+                              <FileArchive className="h-3.5 w-3.5 mr-1" />
+                            )}
+                            {isPartial ? "Download partial ZIP" : "Download ZIP"}
+                          </Button>
+                        </div>
+
+                        <div
+                          className="rounded-lg border p-3 flex items-center justify-between gap-2"
+                          style={{ borderColor: T.border, background: T.cardBg }}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate" style={{ color: T.text }}>
+                              Personalisation Bank (.xlsx){isPartial ? " — Partial" : ""}
+                            </div>
+                            <div className="text-[11px]" style={{ color: T.textMuted }}>
+                              3 sheets (blank Roll No/Name) · Size: {formatBytesLabel(expMeta?.excel_size_bytes)}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-testid="downloads-card-excel-btn"
+                            disabled={!canExportAny || isRunningJob || downloadingExcel}
+                            onClick={() => handleDownloadBatchExcel(isPartial)}
+                          >
+                            {downloadingExcel ? (
+                              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                            ) : (
+                              <FileSpreadsheet className="h-3.5 w-3.5 mr-1" />
+                            )}
+                            Download Excel
+                          </Button>
+                        </div>
+                      </div>
+
+                      {divList.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-medium" style={{ color: T.textMuted }}>
+                            Per-division ZIPs:
+                          </span>
+                          {divList.map((d) => (
+                            <Button
+                              key={d.division_index}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid={`downloads-div-zip-${d.division_index}`}
+                              disabled={!canExportAny || isRunningJob || downloadingDivIdx === d.division_index}
+                              onClick={() =>
+                                handleDownloadBatchZip({
+                                  partial: isPartial,
+                                  divisionIndex: d.division_index,
+                                  filename: d.filename,
+                                })
+                              }
+                            >
+                              {downloadingDivIdx === d.division_index ? (
+                                <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                              ) : (
+                                <FileArchive className="h-3 w-3 mr-1" />
+                              )}
+                              {d.division_name} ({d.student_count})
+                              {d.size_bytes > 0 ? ` · ${formatBytesLabel(d.size_bytes)}` : ""}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1882,6 +2219,40 @@ export function AssignmentGeneratorScreen() {
                                     type="button"
                                     size="sm"
                                     variant="outline"
+                                    data-testid={`docx-row-${row.global_index}`}
+                                    disabled={!row.has_content || downloadingItemDocxId === row.item_id}
+                                    onClick={() =>
+                                      handleDownloadStudentDocx(row.item_id, row.student_identifier, row.current_version)
+                                    }
+                                    title={row.has_content ? "Download student DOCX" : "Generate assignment content first"}
+                                  >
+                                    {downloadingItemDocxId === row.item_id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Download className="h-3 w-3" />
+                                    )}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    data-testid={`pdf-row-${row.global_index}`}
+                                    disabled={!row.has_content || downloadingItemPdfId === row.item_id}
+                                    onClick={() =>
+                                      handleDownloadStudentPdf(row.item_id, row.student_identifier, row.current_version)
+                                    }
+                                    title={row.has_content ? "Render and download student PDF" : "Generate assignment content first"}
+                                  >
+                                    {downloadingItemPdfId === row.item_id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <FileText className="h-3 w-3" />
+                                    )}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
                                     disabled={
                                       activeBatch.status === "created" ||
                                       activeBatch.status === "designed" ||
@@ -2041,9 +2412,50 @@ export function AssignmentGeneratorScreen() {
                     Change variation
                   </Button>
 
-                  <Button type="button" size="sm" variant="outline" disabled title="PDF export is Phase 4">
-                    <FileText className="h-3.5 w-3.5 mr-1" />
-                    PDF (Phase 4)
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="drawer-download-docx"
+                    disabled={!previewData.content || downloadingItemDocxId === previewData.item_id}
+                    onClick={() =>
+                      handleDownloadStudentDocx(
+                        previewData.item_id,
+                        previewData.student_identifier,
+                        previewData.selected_version
+                      )
+                    }
+                    title={`Download DOCX (v${previewData.selected_version})`}
+                  >
+                    {downloadingItemDocxId === previewData.item_id ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    Download DOCX
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="drawer-download-pdf"
+                    disabled={!previewData.content || downloadingItemPdfId === previewData.item_id}
+                    onClick={() =>
+                      handleDownloadStudentPdf(
+                        previewData.item_id,
+                        previewData.student_identifier,
+                        previewData.selected_version
+                      )
+                    }
+                    title={`Render and download PDF (v${previewData.selected_version})`}
+                  >
+                    {downloadingItemPdfId === previewData.item_id ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    Download PDF
                   </Button>
                 </div>
               )}

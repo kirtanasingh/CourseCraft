@@ -52,6 +52,8 @@ class AssignmentBatch(Base):
     validation_report = Column(JSON, nullable=True)
     content_validation_report = Column(JSON, nullable=True)
     content_progress = Column(JSON, nullable=True)
+    export_validation_report = Column(JSON, nullable=True)
+    export_metadata = Column(JSON, nullable=True)
 
     status = Column(String(64), nullable=False, default="created", server_default="created")
     total_students = Column(Integer, nullable=False)

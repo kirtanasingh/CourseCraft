@@ -46,7 +46,10 @@ from app.services.assignment_content_validator import (
     scan_for_fabricated_references,
     validate_batch_content,
 )
-from app.services.assignment_design_service import _sanitize_error_message
+from app.services.assignment_design_service import (
+    _extract_usage_tokens,
+    _sanitize_error_message,
+)
 from app.services.assignment_grounding_service import (
     CourseGroundingPayload,
     extract_course_grounding,
@@ -466,13 +469,13 @@ def _generate_chunk_via_llm(
     other_student_ids: set[str],
     llm_call_fn: Optional[Callable[..., Any]],
     steering_hint: Optional[str] = None,
-) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Tuple[Dict[str, Any], str]], Dict[str, str], int, int, Dict[str, int]]:
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Tuple[Dict[str, Any], str]], Dict[str, str], int, int, Dict[str, int], Dict[str, int]]:
     """
     Call LLM for up to 4 students cleanly:
     - Initial chunk call + at most 1 chunk JSON/array repair retry
     - Targeted single-student repair (max 2 tries) for any failed student -> `needs_attention` if usable
       content exists after 2 tries with a check omission, else `failed` if unusable.
-    Returns `(assembled_ok, needs_attention_map, failed_map, llm_calls, retries, retry_breakdown)`.
+    Returns `(assembled_ok, needs_attention_map, failed_map, llm_calls, retries, retry_breakdown, token_usage)`.
     """
     call_fn = llm_call_fn or request_groq_completion
     model_name = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))
@@ -491,6 +494,7 @@ def _generate_chunk_via_llm(
         "fidelity_repair": 0,
         "schema_repair": 0,
     }
+    tok_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     last_batch_err: Optional[str] = None
     parsed_slots_by_id: Optional[Dict[str, Dict[str, Any]]] = None
@@ -517,6 +521,10 @@ def _generate_chunk_via_llm(
                 temperature=0.4 if attempt == 0 else 0.15,
                 max_completion_tokens=max(2400, min(8000, 1050 * len(chunk_inputs))),
             )
+            _u = _extract_usage_tokens(resp)
+            tok_totals["prompt_tokens"] += _u["prompt_tokens"]
+            tok_totals["completion_tokens"] += _u["completion_tokens"]
+            tok_totals["total_tokens"] += _u["total_tokens"]
             raw_str = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
             parsed = _parse_json_object(raw_str) if isinstance(raw_str, str) else raw_str
             items_arr = parsed.get("items") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else None)
@@ -609,6 +617,10 @@ def _generate_chunk_via_llm(
                         temperature=0.2 if r_try == 1 else 0.1,
                         max_completion_tokens=2400,
                     )
+                    _u1 = _extract_usage_tokens(resp)
+                    tok_totals["prompt_tokens"] += _u1["prompt_tokens"]
+                    tok_totals["completion_tokens"] += _u1["completion_tokens"]
+                    tok_totals["total_tokens"] += _u1["total_tokens"]
                     raw_str = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
                     parsed = _parse_json_object(raw_str) if isinstance(raw_str, str) else raw_str
                     items_arr = parsed.get("items") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
@@ -673,7 +685,7 @@ def _generate_chunk_via_llm(
                 else:
                     failed[sid] = last_err
 
-    return assembled, needs_attention, failed, llm_calls, retries, retry_breakdown
+    return assembled, needs_attention, failed, llm_calls, retries, retry_breakdown, tok_totals
 
 
 def _persist_item_content_with_history(
@@ -687,12 +699,15 @@ def _persist_item_content_with_history(
     status_value: str = "ready",
     error_message: Optional[str] = None,
     force_new_version: bool = False,
+    overwrite_current: bool = False,
     preloaded_versions: Optional[List[AssignmentItemVersion]] = None,
 ) -> int:
     """
     Phase 3 Content History Rule:
     - Fills the current version's `content` column cleanly if it has no content yet.
-    - Any subsequent content regeneration appends a brand-new AssignmentItemVersion (v+1) without overwriting prior content.
+    - During internal pre-presentation remediation (`overwrite_current=True` and `not force_new_version`),
+      updates the active version cleanly without minting spurious v2/v3 rows before faculty preview.
+    - Any explicit user-triggered regeneration appends a brand-new AssignmentItemVersion (v+1).
     """
     cur_ver_num = int(item.current_version or 1)
     if preloaded_versions is not None:
@@ -706,7 +721,7 @@ def _persist_item_content_with_history(
         )
     cur_row = next((v for v in ver_rows if v.version == cur_ver_num), None)
 
-    if cur_row is not None and cur_row.content is None:
+    if cur_row is not None and (cur_row.content is None or (overwrite_current and not force_new_version)):
         cur_row.content = content_obj
         cur_row.content_hash = content_hash
         cur_row.scenario_text = content_obj["personal"]["scenario"]
@@ -899,7 +914,9 @@ def run_batch_content_generation(
         "sec_per_student": 0.0,
         "eta_seconds": None,
         "retry_breakdown": dict(retry_breakdown),
+        "remediation_rounds": [],
     }
+    content_tokens = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     pending_inputs: List[Dict[str, Any]] = []
     for it in items:
@@ -1018,14 +1035,16 @@ def run_batch_content_generation(
                 counters["queued"] = max(0, counters["queued"] - ch_size)
                 done_pending_n += ch_size
                 try:
-                    assembled_map, needs_att_map, failed_map, calls_n, retries_n, rb = fut.result()
+                    assembled_map, needs_att_map, failed_map, calls_n, retries_n, rb, c_tok = fut.result()
                 except Exception as exc:
                     assembled_map, needs_att_map = {}, {}
                     failed_map = {c["item"].student_identifier: _sanitize_error_message(exc) for c in ch}
-                    calls_n, retries_n, rb = 1, 0, {}
+                    calls_n, retries_n, rb, c_tok = 1, 0, {}, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
                 counters["llm_calls"] += calls_n
                 counters["retries"] += retries_n
+                for tk_k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    content_tokens[tk_k] += int((c_tok or {}).get(tk_k) or 0)
                 for bk, bv in (rb or {}).items():
                     retry_breakdown[bk] = retry_breakdown.get(bk, 0) + int(bv)
 
@@ -1101,40 +1120,76 @@ def run_batch_content_generation(
         run_llm_judge=(target_item_ids is None or len(items) <= 200),
     )
 
+    remediation_rounds_log: List[Dict[str, Any]] = []
     if ((target_item_ids is None) or (len(target_item_ids) >= 3)) and not report["overall_ready"] and (counters["ready"] + counters["needs_attention"]) > 0:
-        to_fix: Dict[str, str] = {}
-        chk_by_name = {c["name"]: c for c in report["checks"]}
-        item_outcomes_init = report.get("item_outcomes") or {}
+        for rem_round in range(1, 4):
+            if report["overall_ready"]:
+                break
+            pre_sum = report.get("summary") or {}
+            to_fix: Dict[str, str] = {}
+            chk_by_name = {c["name"]: c for c in report["checks"]}
+            item_outcomes_init = report.get("item_outcomes") or {}
 
-        # 1) Items flagged by item_outcomes (`needs_attention` -> missing verbatim phrase, structure mismatch, word outlier)
-        wl_chk = chk_by_name.get("workload_equivalence") or {}
-        modal_shape = (wl_chk.get("numbers") or {}).get("modal_subq_shape") or [2]
-        wc_info = (wl_chk.get("numbers") or {}).get("word_counts") or {}
-        wc_med = wc_info.get("median") or 280
-        wc_lo = wc_info.get("low") or int(0.75 * wc_med)
-        wc_hi = wc_info.get("high") or int(1.25 * wc_med)
+            wl_chk = chk_by_name.get("workload_equivalence") or {}
+            modal_shape = (wl_chk.get("numbers") or {}).get("modal_subq_shape") or [2]
+            wc_info = (wl_chk.get("numbers") or {}).get("word_counts") or {}
+            wc_med = float(wc_info.get("median") or 280)
+            wc_lo = float(wc_info.get("low") or int(0.70 * wc_med))
+            wc_hi = float(wc_info.get("high") or int(1.30 * wc_med))
+            target_lo = int(wc_lo + max(10, 0.05 * wc_med))
+            target_hi = int(wc_hi - max(10, 0.05 * wc_med))
 
-        for it_m in items:
-            ost, oreason = item_outcomes_init.get(it_m.student_identifier, ("ready", None))
-            if ost == "needs_attention" and oreason:
-                to_fix[str(it_m.id)] = (
-                    f"{oreason}. Copy EVERY required_verbatim_phrases verbatim inside scenario/tasks, "
-                    f"use EXACTLY sub_questions counts={modal_shape}, and keep total personal word count strictly within [{int(wc_lo)}, {int(wc_hi)}] (target ~{int(wc_med)} words)."
-                )
+            # Collect failing fidelity values per student for razor-sharp repair instructions
+            fid_chk = chk_by_name.get("tuple_fidelity") or {}
+            missing_by_sid = {
+                fi["student_identifier"]: fi.get("missing_values") or []
+                for fi in (fid_chk.get("numbers") or {}).get("failed_items") or []
+                if isinstance(fi, dict) and fi.get("student_identifier")
+            }
 
-        # 2) Near-duplicate pairs (> 0.50 personal Jaccard): rewrite the second item distinctly
-        uniq_chk = chk_by_name.get("content_uniqueness") or {}
-        for viol in (uniq_chk.get("numbers") or {}).get("violations") or []:
-            pair = viol.get("pair") or []
-            if len(pair) == 2:
-                it_m = next((x for x in items if x.student_identifier == pair[1]), None)
-                if it_m and str(it_m.id) not in to_fix:
-                    to_fix[str(it_m.id)] = (
-                        "High phrasing overlap detected with peer student. Rewrite scenario and ALL task descriptions "
-                        "using a completely different institutional setting and fresh phrasing."
-                    )
+            for it_m in items:
+                sid_m = it_m.student_identifier
+                ost, oreason = item_outcomes_init.get(sid_m, ("ready", None))
+                if ost == "needs_attention" and oreason:
+                    cur_wc = len(_item_personal_text(it_m.content_json).split()) if it_m.content_json else 0
+                    hints_parts = [f"Round {rem_round}/3 repair ({oreason})."]
+                    miss_vals = missing_by_sid.get(sid_m)
+                    if miss_vals:
+                        hints_parts.append(
+                            f"MISSING VERBATIM PHRASES: {miss_vals}. Copy EVERY ONE of those exact character strings verbatim inside scenario and tasks!"
+                        )
+                    else:
+                        hints_parts.append("Copy EVERY required_verbatim_phrases verbatim inside scenario/tasks.")
+                    if cur_wc > wc_hi:
+                        hints_parts.append(
+                            f"STRICT LENGTH CUT: Previous draft was {cur_wc} words (exceeds batch max {int(wc_hi)}w; cohort median {int(wc_med)}w). "
+                            f"Shorten scenario & task text concisely by ~{int(cur_wc - wc_med)} words so total personal words fall strictly within [{target_lo}, {target_hi}] (~{int(wc_med)} words)."
+                        )
+                    elif cur_wc < wc_lo:
+                        hints_parts.append(
+                            f"STRICT LENGTH EXPAND: Previous draft was {cur_wc} words (below batch min {int(wc_lo)}w; cohort median {int(wc_med)}w). "
+                            f"Expand analytical specifics by ~{int(wc_med - cur_wc)} words so total personal words fall strictly within [{target_lo}, {target_hi}] (~{int(wc_med)} words)."
+                        )
+                    else:
+                        hints_parts.append(f"Keep personal word count between [{target_lo}, {target_hi}] words (~{int(wc_med)}w).")
+                    hints_parts.append(f"Use EXACTLY sub_questions counts={modal_shape}.")
+                    to_fix[str(it_m.id)] = " ".join(hints_parts)
 
-        if to_fix and len(to_fix) <= max(20, int(0.45 * len(items))):
+            # Near-duplicate pairs (> 0.50 personal Jaccard): rewrite second item distinctly
+            uniq_chk = chk_by_name.get("content_uniqueness") or {}
+            for viol in (uniq_chk.get("numbers") or {}).get("violations") or []:
+                pair = viol.get("pair") or []
+                if len(pair) == 2:
+                    it_m = next((x for x in items if x.student_identifier == pair[1]), None)
+                    if it_m and str(it_m.id) not in to_fix:
+                        to_fix[str(it_m.id)] = (
+                            f"Round {rem_round}/3 deduplication: High phrasing overlap ({viol.get('similarity')}) detected. "
+                            f"Rewrite scenario and ALL task descriptions with a different institutional setting and fresh phrasing, keeping ~{int(wc_med)} words."
+                        )
+
+            if not to_fix or len(to_fix) > max(20, int(0.45 * len(items))):
+                break
+
             fix_inputs: List[Dict[str, Any]] = []
             for fix_id_str, fix_hint in to_fix.items():
                 it_m = next((x for x in items if str(x.id) == fix_id_str), None)
@@ -1143,11 +1198,14 @@ def run_batch_content_generation(
                 p_dict, src_ids = _build_prompt_dict_for_item(it_m, grounding, design, passages)
                 fix_inputs.append({"item": it_m, "hint": fix_hint, "prompt_dict": p_dict, "source_ids": src_ids})
 
+            if not fix_inputs:
+                break
+
             fix_chunks = [fix_inputs[i : i + eff_batch_size] for i in range(0, len(fix_inputs), eff_batch_size)]
             for fch in fix_chunks:
                 retry_breakdown["remediation"] += len(fch)
                 hints_joined = " | ".join(f"{x['item'].student_identifier}: {x['hint']}" for x in fch)
-                a_map, na_map, f_map, c_n, r_n, rb = _generate_chunk_via_llm(
+                a_map, na_map, f_map, c_n, r_n, rb, c_tok = _generate_chunk_via_llm(
                     chunk_inputs=[x["prompt_dict"] for x in fch],
                     common_part=common_part,
                     design=design,
@@ -1160,6 +1218,8 @@ def run_batch_content_generation(
                 )
                 counters["llm_calls"] += c_n
                 counters["retries"] += r_n + len(fch)
+                for tk_k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    content_tokens[tk_k] += int((c_tok or {}).get(tk_k) or 0)
                 for bk, bv in (rb or {}).items():
                     retry_breakdown[bk] = retry_breakdown.get(bk, 0) + int(bv)
 
@@ -1177,7 +1237,8 @@ def run_batch_content_generation(
                             action_name="content_remediation",
                             status_value="ready",
                             error_message=None,
-                            force_new_version=True,
+                            force_new_version=force_regenerate,
+                            overwrite_current=not force_regenerate,
                             preloaded_versions=versions_by_item.get(it_m.id),
                         )
                     elif sid_m in na_map:
@@ -1190,7 +1251,8 @@ def run_batch_content_generation(
                             action_name="content_remediation",
                             status_value="needs_attention",
                             error_message=na_map[sid_m][1],
-                            force_new_version=True,
+                            force_new_version=force_regenerate,
+                            overwrite_current=not force_regenerate,
                             preloaded_versions=versions_by_item.get(it_m.id),
                         )
                     elif sid_m in f_map:
@@ -1213,6 +1275,31 @@ def run_batch_content_generation(
                 llm_judge_fn=llm_judge_fn or llm_call_fn,
                 run_llm_judge=(len(items) <= 200),
             )
+            post_sum = report.get("summary") or {}
+            remediation_rounds_log.append(
+                {
+                    "round": rem_round,
+                    "targeted_count": len(fix_inputs),
+                    "targeted_sids": [x["item"].student_identifier for x in fix_inputs],
+                    "before_ready": int(pre_sum.get("ready", 0)),
+                    "before_needs_attention": int(pre_sum.get("needs_attention", 0)),
+                    "after_ready": int(post_sum.get("ready", 0)),
+                    "after_needs_attention": int(post_sum.get("needs_attention", 0)),
+                    "after_failed": int(post_sum.get("failed", 0)),
+                    "overall_ready": bool(report.get("overall_ready")),
+                }
+            )
+            if progress_cb:
+                progress_cb(
+                    {
+                        **counters,
+                        "ready": int(post_sum.get("ready", 0)),
+                        "needs_attention": int(post_sum.get("needs_attention", 0)),
+                        "failed": int(post_sum.get("failed", 0)),
+                        "remediation_rounds": list(remediation_rounds_log),
+                    },
+                    f"Auto-remediation round {rem_round}/3: {post_sum.get('ready', 0)}/{len(items)} ready, {post_sum.get('needs_attention', 0)} needs_attention...",
+                )
 
     # Stamp FINAL item statuses (`ready` / `needs_attention` / `failed`) deterministically from `report["item_outcomes"]`
     # so progress counters, bank rows, API responses, and validation report use IDENTICAL numbers.
@@ -1229,17 +1316,54 @@ def run_batch_content_generation(
     final_failed = int(rep_summary.get("failed", 0))
 
     elapsed_total = round(time.perf_counter() - t_gen_start, 2)
+    design_tok = dict((design.get("token_usage") or {}) if isinstance(design, dict) else {})
+    d_total_tok = int(design_tok.get("total_tokens") or 0)
+    c_total_tok = int(content_tokens.get("total_tokens") or 0)
+    n_students = max(1, len(items))
+    tok_per_stu = round(c_total_tok / n_students, 1) if c_total_tok else 0.0
+    rpm_cfg = int(getattr(settings, "GROQ_REQUESTS_PER_MINUTE", 20) or 20)
+    tpm_cfg = int(getattr(settings, "GROQ_TOKENS_PER_MINUTE", 7000) or 7000)
+    model_cfg = str(getattr(settings, "GROQ_MODEL", "openai/gpt-oss-20b"))
+    est_tok_for_proj = tok_per_stu or 1500.0
+    proj_160_tok = int(round(d_total_tok + est_tok_for_proj * 160))
+    proj_1000_tok = int(round(d_total_tok + est_tok_for_proj * 1000))
+    sec_per_stu_obs = round(elapsed_total / n_students, 3)
+    proj_160_min = round(max(proj_160_tok / max(1, tpm_cfg), (sec_per_stu_obs * 160) / 60.0), 1)
+    proj_1000_min = round(max(proj_1000_tok / max(1, tpm_cfg), (sec_per_stu_obs * 1000) / 60.0), 1)
+    token_telemetry = {
+        "design_tokens": design_tok or {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "content_tokens": dict(content_tokens),
+        "tokens_per_student": tok_per_stu,
+        "design_tokens_per_student": round(d_total_tok / n_students, 1) if d_total_tok else 0.0,
+        "total_tokens": d_total_tok + c_total_tok,
+        "projected_n160_tokens": proj_160_tok,
+        "projected_n1000_tokens": proj_1000_tok,
+        "projected_n160_minutes": proj_160_min,
+        "projected_n1000_minutes": proj_1000_min,
+        "groq_limits": {
+            "model": model_cfg,
+            "rpm": rpm_cfg,
+            "tpm": tpm_cfg,
+            "source": ".env / app.core.config.Settings",
+        },
+        "n1000_exceeds_single_minute_tpm_or_long_run": bool(proj_1000_tok > tpm_cfg and proj_1000_min >= 10.0),
+    }
+
     counters["queued"] = 0
     counters["generating"] = 0
     counters["ready"] = final_ready
     counters["needs_attention"] = final_att
     counters["failed"] = final_failed
     counters["elapsed_seconds"] = elapsed_total
-    counters["sec_per_student"] = round(elapsed_total / max(1, len(items)), 3)
+    counters["sec_per_student"] = sec_per_stu_obs
     counters["eta_seconds"] = 0.0
     counters["retry_breakdown"] = dict(retry_breakdown)
+    counters["remediation_rounds"] = list(remediation_rounds_log)
+    counters["token_usage"] = token_telemetry
 
     report["summary"]["retry_breakdown"] = dict(retry_breakdown)
+    report["summary"]["remediation_rounds"] = list(remediation_rounds_log)
+    report["summary"]["token_usage"] = token_telemetry
     report["summary"]["llm_calls"] = counters["llm_calls"]
     report["summary"]["retries"] = counters["retries"]
     report["summary"]["elapsed_seconds"] = elapsed_total
@@ -1247,6 +1371,11 @@ def run_batch_content_generation(
 
     batch.content_progress = dict(counters)
     batch.content_validation_report = report
+    db.query(AssignmentBatch).filter(AssignmentBatch.id == batch.id).update(
+        {"export_metadata": None, "export_validation_report": None}
+    )
+    batch.export_metadata = None
+    batch.export_validation_report = None
 
     if report["overall_ready"] and final_ready == len(items) and final_att == 0 and final_failed == 0:
         batch.status = "assignments_ready"

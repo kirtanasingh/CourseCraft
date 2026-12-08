@@ -2484,6 +2484,41 @@ export type AssignmentDesignJson = {
   extensions_applied?: string[];
 };
 
+export type AssignmentBatchExportMeta = {
+  generated_at?: string;
+  template_version?: string;
+  design_version?: number;
+  is_partial?: boolean;
+  included_count?: number;
+  excluded_count?: number;
+  excluded_students?: Array<{ student_identifier: string; status: string; reason: string }>;
+  zip_filename?: string;
+  zip_size_bytes?: number;
+  excel_filename?: string;
+  excel_size_bytes?: number;
+  pdf_converter_available?: boolean;
+  divisions?: Array<{
+    division_index: number;
+    division_name: string;
+    student_count: number;
+    ready_count: number;
+    filename: string;
+    size_bytes: number;
+  }>;
+};
+
+export type ExportValidationReport = {
+  valid: boolean;
+  status: string;
+  checked_docx_count: number;
+  total_cohort_count: number;
+  is_partial: boolean;
+  excluded_count: number;
+  issues_count: number;
+  issues: string[];
+  validated_at?: string;
+};
+
 export type AssignmentBatchDetail = AssignmentBatchListItem & {
   items: AssignmentItemRecord[];
   allocator_stats?: Record<string, unknown> | null;
@@ -2491,6 +2526,8 @@ export type AssignmentBatchDetail = AssignmentBatchListItem & {
   validation_report?: AssignmentValidationReport | null;
   content_validation_report?: AssignmentValidationReport | null;
   content_progress?: Record<string, unknown> | null;
+  export_validation_report?: ExportValidationReport | null;
+  export_metadata?: AssignmentBatchExportMeta | null;
   error?: string | null;
 };
 
@@ -2687,6 +2724,13 @@ export type CourseAssignmentSummary = {
   suggested_module_scope: string;
   suggested_duration: string;
   missing_notes: string[];
+  groq_quota?: {
+    model: string;
+    rpm: number;
+    tpm: number;
+    estimated_tokens_per_student: number;
+    source?: string;
+  } | null;
 };
 
 export type CreateAssignmentBatchPayload = {
@@ -2806,4 +2850,45 @@ export const assignmentsApi = {
       `/api/assignments/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/regenerate`,
       { method: "POST", body: JSON.stringify({ mode }) }
     ),
+
+  triggerExport: (batchId: string, opts?: { sync?: boolean; partial?: boolean }) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/export`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
+  downloadZip: (batchId: string, opts?: { partial?: boolean; divisionIndex?: number; fallbackName?: string }) => {
+    const q = new URLSearchParams();
+    if (opts?.partial) q.set("partial", "true");
+    if (opts?.divisionIndex) q.set("division_index", String(opts.divisionIndex));
+    const qs = q.toString();
+    return questionPaperApi._downloadWithAuth(
+      `${API_BASE_URL}/api/assignments/batches/${encodeURIComponent(batchId)}/download-zip${qs ? `?${qs}` : ""}`,
+      opts?.fallbackName ?? "Assignment_Batch.zip"
+    );
+  },
+
+  downloadExcel: (batchId: string, opts?: { partial?: boolean; fallbackName?: string }) => {
+    const qs = opts?.partial ? "?partial=true" : "";
+    return questionPaperApi._downloadWithAuth(
+      `${API_BASE_URL}/api/assignments/batches/${encodeURIComponent(batchId)}/download-excel${qs}`,
+      opts?.fallbackName ?? "Personalisation_Bank.xlsx"
+    );
+  },
+
+  downloadItemDocx: (batchId: string, itemId: string, opts?: { version?: number; fallbackName?: string }) => {
+    const qs = opts?.version ? `?version=${encodeURIComponent(String(opts.version))}` : "";
+    return questionPaperApi._downloadWithAuth(
+      `${API_BASE_URL}/api/assignments/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/docx${qs}`,
+      opts?.fallbackName ?? "Student_Assignment.docx"
+    );
+  },
+
+  downloadItemPdf: (batchId: string, itemId: string, opts?: { version?: number; fallbackName?: string }) => {
+    const qs = opts?.version ? `?version=${encodeURIComponent(String(opts.version))}` : "";
+    return questionPaperApi._downloadWithAuth(
+      `${API_BASE_URL}/api/assignments/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/pdf${qs}`,
+      opts?.fallbackName ?? "Student_Assignment.pdf"
+    );
+  },
 };

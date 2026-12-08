@@ -21,19 +21,27 @@ Phase 3 endpoints (Per-Student Grounded Content):
   GET    /batches/{batch_id}/items/{item_id}        Full preview for ONE student + version history selector
   POST   /batches/{batch_id}/items/{item_id}/regenerate  Regenerate ONE student (variation_only | content_only | variation_and_content)
 
-Phase 4 Stubs (return HTTP 501 explicitly until Phase 4 implementation):
-  GET    /batches/{batch_id}/download-zip
-  GET    /batches/{batch_id}/download-excel
-  GET    /items/{item_id}/pdf
+Phase 4 Export Endpoints (DOCX, ZIP, Excel, on-demand PDF & validation):
+  POST   /batches/{batch_id}/export                     Build & validate export bundle (sync or async job)
+  GET    /batches/{batch_id}/download-zip               Download Batch ZIP or Division ZIP (streamed FileResponse)
+  GET    /batches/{batch_id}/download-excel             Download Personalisation Bank Excel (3 sheets)
+  GET    /batches/{batch_id}/items/{item_id}/docx       Download ONE student's DOCX (?version=N supported)
+  GET    /batches/{batch_id}/items/{item_id}/pdf        Download ONE student's PDF on demand (?version=N supported)
+  GET    /items/{item_id}/docx                          Alias for per-student DOCX (?version=N)
+  GET    /items/{item_id}/pdf                           Alias for per-student PDF (?version=N)
+  POST   /batches/{batch_id}/divisions/{division_index}/download-pdf-zip  Slow job for division PDFs
 """
 
 from __future__ import annotations
 
 import math
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -74,10 +82,19 @@ from app.services.assignment_batch_service import (
     create_assignment_batch,
     get_owned_batch,
     get_owned_course_for_assignment,
-    render_item_pdf_stub,
     require_faculty_role,
 )
 from app.services.assignment_content_service import regenerate_single_student_content_action
+from app.services.assignment_export_service import (
+    ExportNotReadyError,
+    ExportValidationError,
+    PdfConverterUnavailableError,
+    PdfRenderTimeoutError,
+    build_batch_export_bundle,
+    get_or_render_student_docx_path,
+    get_or_render_student_pdf_path,
+    zip_arcname_for_item,
+)
 from app.services.assignment_job_service import (
     enqueue_assignment_job,
     execute_assignment_job_sync,
@@ -183,6 +200,8 @@ def _serialize_batch_detail(batch: AssignmentBatch, course: Course | None, *, in
         validation_report=batch.validation_report,
         content_validation_report=batch.content_validation_report,
         content_progress=batch.content_progress,
+        export_validation_report=batch.export_validation_report,
+        export_metadata=batch.export_metadata,
         error=batch.error,
         created_at=batch.created_at,
     )
@@ -618,33 +637,233 @@ def regenerate_student_item(
 
 
 # ---------------------------------------------------------------------------
-# Phase 4 Stub Endpoints (DOCX, ZIP, Excel, PDF)
+# Phase 4 Endpoints (DOCX, ZIP, Excel, On-Demand PDF, Export Validation)
 # ---------------------------------------------------------------------------
 
 
-@router.get("/batches/{batch_id}/download-zip")
-def stub_download_zip(
+class ExportBatchRequest(BaseModel):
+    sync: bool = False
+    partial: bool = False
+
+
+class DivisionPdfZipRequest(BaseModel):
+    sync: bool = False
+    partial: bool = False
+
+
+def _ensure_export_bundle(
+    db: Session,
+    batch: AssignmentBatch,
+    *,
+    partial: bool,
+) -> Dict[str, Any]:
+    meta = dict(batch.export_metadata or {})
+    val = dict(batch.export_validation_report or {})
+    same_mode = meta.get("is_partial") == partial or (
+        not partial and batch.status == "assignments_ready" and meta.get("is_partial") is False
+    )
+    if (
+        meta
+        and same_mode
+        and val.get("valid")
+        and int(meta.get("design_version") or 0) == int(batch.design_version or 0)
+        and meta.get("zip_path")
+        and Path(str(meta["zip_path"])).exists()
+        and meta.get("excel_path")
+        and Path(str(meta["excel_path"])).exists()
+    ):
+        return meta
+    return build_batch_export_bundle(db, batch=batch, partial=partial)
+
+
+@router.post("/batches/{batch_id}/export", response_model=AssignmentJobStatusResponse)
+def export_assignment_batch(
     batch_id: uuid.UUID,
+    body: Optional[ExportBatchRequest] = Body(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _ = get_owned_batch(db, batch_id, user)
-    raise HTTPException(status_code=501, detail="Phase 4: Batch ZIP download is not implemented yet.")
+    """Build & validate Batch ZIP + Division ZIPs + Excel Personalisation Bank (sync or async background job)."""
+    batch = get_owned_batch(db, batch_id, user)
+    req = body or ExportBatchRequest()
+    if batch.status not in ("assignments_ready", "assignments_partial"):
+        raise HTTPException(status_code=409, detail="Generate assignments before exporting.")
+    if batch.status == "assignments_partial" and not req.partial:
+        raise HTTPException(
+            status_code=409,
+            detail="Batch is partial ('needs_attention' or failed items remain). Pass partial=true for a ready-only export.",
+        )
+
+    mode = "export_partial" if req.partial or batch.status == "assignments_partial" else "export"
+    try:
+        if req.sync:
+            job = execute_assignment_job_sync(str(batch.id), mode=mode)
+        else:
+            job = enqueue_assignment_job(db, batch, mode=mode)
+    except ExportNotReadyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ExportValidationError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return AssignmentJobStatusResponse(**job.to_dict())
+
+
+@router.get("/batches/{batch_id}/download-zip")
+def download_assignment_batch_zip(
+    batch_id: uuid.UUID,
+    partial: bool = Query(default=False),
+    division_index: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Download validated Batch ZIP (or Division ZIP when ?division_index=k) using streamed FileResponse."""
+    batch = get_owned_batch(db, batch_id, user)
+    try:
+        meta = _ensure_export_bundle(db, batch, partial=partial)
+    except ExportNotReadyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ExportValidationError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if division_index is not None:
+        div_entry = next(
+            (d for d in (meta.get("divisions") or []) if int(d.get("division_index") or 0) == int(division_index)),
+            None,
+        )
+        if not div_entry or not div_entry.get("path") or not Path(str(div_entry["path"])).exists():
+            raise HTTPException(status_code=404, detail=f"Division {division_index} ZIP not found.")
+        return FileResponse(
+            path=str(div_entry["path"]),
+            media_type="application/zip",
+            filename=str(div_entry.get("filename") or f"Division_{division_index}_Assignments.zip"),
+        )
+
+    return FileResponse(
+        path=str(meta["zip_path"]),
+        media_type="application/zip",
+        filename=str(meta.get("zip_filename") or "Assignment_Batch.zip"),
+    )
 
 
 @router.get("/batches/{batch_id}/download-excel")
-def stub_download_excel(
+def download_assignment_batch_excel(
     batch_id: uuid.UUID,
+    partial: bool = Query(default=False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _ = get_owned_batch(db, batch_id, user)
-    raise HTTPException(status_code=501, detail="Phase 4: Teacher Excel bank export is not implemented yet.")
+    """Download the 3-sheet Excel Personalisation Bank."""
+    batch = get_owned_batch(db, batch_id, user)
+    try:
+        meta = _ensure_export_bundle(db, batch, partial=partial)
+    except ExportNotReadyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ExportValidationError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return FileResponse(
+        path=str(meta["excel_path"]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename=str(meta.get("excel_filename") or "Personalisation_Bank.xlsx"),
+    )
 
 
-@router.get("/items/{item_id}/pdf")
-def stub_download_item_pdf(
+def _download_single_item_docx(
+    *,
+    db: Session,
+    batch: AssignmentBatch,
+    item: AssignmentItem,
+    version: Optional[int],
+) -> FileResponse:
+    try:
+        docx_path, ver_used, _ = get_or_render_student_docx_path(
+            db,
+            batch=batch,
+            item=item,
+            version_number=version,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=409 if not item.content_json else 404, detail=str(exc)) from exc
+
+    div_obj = db.get(AssignmentDivision, item.division_id)
+    div_idx = int(div_obj.division_index if div_obj else 1)
+    div_sz = int(div_obj.student_count if div_obj else 100)
+    short_arc = Path(zip_arcname_for_item(div_idx, item.division_student_index, div_sz)).stem
+    dl_name = f"{short_arc}_v{ver_used}.docx"
+    return FileResponse(
+        path=str(docx_path),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=dl_name,
+    )
+
+
+def _download_single_item_pdf(
+    *,
+    db: Session,
+    batch: AssignmentBatch,
+    item: AssignmentItem,
+    version: Optional[int],
+) -> FileResponse:
+    try:
+        pdf_path, ver_used, _ = get_or_render_student_pdf_path(
+            db,
+            batch=batch,
+            item=item,
+            version_number=version,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=409 if not item.content_json else 404, detail=str(exc)) from exc
+    except PdfConverterUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PdfRenderTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+
+    div_obj = db.get(AssignmentDivision, item.division_id)
+    div_idx = int(div_obj.division_index if div_obj else 1)
+    div_sz = int(div_obj.student_count if div_obj else 100)
+    short_arc = Path(zip_arcname_for_item(div_idx, item.division_student_index, div_sz)).stem
+    dl_name = f"{short_arc}_v{ver_used}.pdf"
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        filename=dl_name,
+    )
+
+
+@router.get("/batches/{batch_id}/items/{item_id}/docx")
+def download_batch_item_docx(
+    batch_id: uuid.UUID,
     item_id: uuid.UUID,
+    version: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    batch = get_owned_batch(db, batch_id, user)
+    item = db.query(AssignmentItem).filter(AssignmentItem.id == item_id, AssignmentItem.batch_id == batch.id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Assignment item not found")
+    return _download_single_item_docx(db=db, batch=batch, item=item, version=version)
+
+
+@router.get("/batches/{batch_id}/items/{item_id}/pdf")
+def download_batch_item_pdf(
+    batch_id: uuid.UUID,
+    item_id: uuid.UUID,
+    version: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    batch = get_owned_batch(db, batch_id, user)
+    item = db.query(AssignmentItem).filter(AssignmentItem.id == item_id, AssignmentItem.batch_id == batch.id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Assignment item not found")
+    return _download_single_item_pdf(db=db, batch=batch, item=item, version=version)
+
+
+@router.get("/items/{item_id}/docx")
+def download_item_docx_alias(
+    item_id: uuid.UUID,
+    version: Optional[int] = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -652,8 +871,53 @@ def stub_download_item_pdf(
     item = db.get(AssignmentItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Assignment item not found")
-    _ = get_owned_batch(db, item.batch_id, user)
+    batch = get_owned_batch(db, item.batch_id, user)
+    return _download_single_item_docx(db=db, batch=batch, item=item, version=version)
+
+
+@router.get("/items/{item_id}/pdf")
+def download_item_pdf_alias(
+    item_id: uuid.UUID,
+    version: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_faculty_role(db, user)
+    item = db.get(AssignmentItem, item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Assignment item not found")
+    batch = get_owned_batch(db, item.batch_id, user)
+    return _download_single_item_pdf(db=db, batch=batch, item=item, version=version)
+
+
+@router.post("/batches/{batch_id}/divisions/{division_index}/download-pdf-zip", response_model=AssignmentJobStatusResponse)
+def export_division_pdf_zip(
+    batch_id: uuid.UUID,
+    division_index: int,
+    body: Optional[DivisionPdfZipRequest] = Body(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Optional slow background job for per-division PDF ZIP when converter is available."""
+    batch = get_owned_batch(db, batch_id, user)
+    req = body or DivisionPdfZipRequest()
     try:
-        render_item_pdf_stub(item.id)
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        if req.sync:
+            job = execute_assignment_job_sync(
+                str(batch.id),
+                mode="division_pdf_zip",
+                division_index=division_index,
+            )
+        else:
+            job = enqueue_assignment_job(
+                db,
+                batch,
+                mode="division_pdf_zip",
+                division_index=division_index,
+            )
+    except PdfConverterUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ExportNotReadyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return AssignmentJobStatusResponse(**job.to_dict())

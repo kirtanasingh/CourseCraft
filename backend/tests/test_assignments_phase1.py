@@ -396,9 +396,9 @@ def test_assignment_rbac_and_phase2_stubs():
         assert client.post(f"/api/assignments/batches/{batch_id}/allocate", headers=h1).status_code == 400
         # Generate content before Allocation (without include_design_and_allocate) -> 400 (Phase 3 active route)
         assert client.post(f"/api/assignments/batches/{batch_id}/generate", headers=h1).status_code == 400
-        # Phase 4 stubs -> 501 for owner
-        assert client.get(f"/api/assignments/batches/{batch_id}/download-zip", headers=h1).status_code == 501
-        assert client.get(f"/api/assignments/batches/{batch_id}/download-excel", headers=h1).status_code == 501
-        assert client.get(f"/api/assignments/items/{item_id}/pdf", headers=h1).status_code == 501
+        # Phase 4 active export endpoints -> 409/404 when batch has no generated content yet
+        assert client.get(f"/api/assignments/batches/{batch_id}/download-zip", headers=h1).status_code == 409
+        assert client.get(f"/api/assignments/batches/{batch_id}/download-excel", headers=h1).status_code == 409
+        assert client.get(f"/api/assignments/items/{item_id}/pdf", headers=h1).status_code in (404, 409)
     finally:
         db.close()

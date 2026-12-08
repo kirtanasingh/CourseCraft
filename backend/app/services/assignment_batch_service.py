@@ -109,6 +109,8 @@ def build_course_assignment_summary(
     else:
         suggested_module_scope = "Full Course Scope"
 
+    from app.core.config import settings
+
     return CourseAssignmentSummaryResponse(
         course_id=course.id,
         course_code=code_label,
@@ -136,6 +138,13 @@ def build_course_assignment_summary(
         suggested_module_scope=suggested_module_scope,
         suggested_duration="1 week from date of issue",
         missing_notes=grounding.missing_notes,
+        groq_quota={
+            "model": str(getattr(settings, "GROQ_MODEL", "openai/gpt-oss-20b")),
+            "rpm": int(getattr(settings, "GROQ_REQUESTS_PER_MINUTE", 20) or 20),
+            "tpm": int(getattr(settings, "GROQ_TOKENS_PER_MINUTE", 7000) or 7000),
+            "estimated_tokens_per_student": 1800,
+            "source": ".env / app.core.config.Settings",
+        },
     )
 
 
