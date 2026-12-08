@@ -3,12 +3,26 @@ import { useEffect, useState, type CSSProperties } from "react";
 export const MOTION_DURATION = {
   fast: 150,
   normal: 200,
-  slow: 300,
+  sidebar: 250,
+  slow: 280,
 } as const;
 
 export const MOTION_EASE = {
-  out: "cubic-bezier(0.16, 1, 0.3, 1)",
-  standard: "cubic-bezier(0.2, 0, 0, 1)",
+  out: "cubic-bezier(0.22, 1, 0.36, 1)",
+  standard: "cubic-bezier(0.22, 1, 0.36, 1)",
+} as const;
+
+export const MOTION_DISTANCE = {
+  routeY: 10,
+  slideY: 8,
+  sidebarLabelX: 6,
+} as const;
+
+export const LAYOUT_TOKENS = {
+  sidebarExpandedPx: 240,
+  sidebarCollapsedPx: 72,
+  headerHeightPx: 64,
+  pageMaxWidthPx: 1200,
 } as const;
 
 /**

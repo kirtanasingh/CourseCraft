@@ -231,8 +231,8 @@ export function OutputScreen() {
       <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
         <PipelineStepper currentStep={7} />
 
-        <div className="flex-1 p-8 overflow-auto">
-          <div className="max-w-4xl mx-auto space-y-6">
+        <div className="flex-1 cc-page-scroll">
+          <div className="cc-page-container space-y-6">
 
             {!courseId ? (
               <div className="rounded-2xl p-10 text-center" style={{ ...CARD }}>

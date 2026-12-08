@@ -389,10 +389,10 @@ export function AssemblyScreen() {
       <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
         <PipelineStepper currentStep={5} />
 
-        <div className="flex-1 p-8 overflow-auto">
-          <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex-1 cc-page-scroll">
+          <div className="cc-page-container space-y-6">
             {/* Header with Real Course Context & Selector */}
-            <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-4 min-w-0">
               <div>
                 <h1 className="text-2xl font-semibold" style={{ color: T.text }}>
                   {preview
@@ -531,7 +531,7 @@ export function AssemblyScreen() {
             ) : (
               <div className="grid gap-6 md:grid-cols-5">
                 {/* LEFT — Real Assembly Progress Steps */}
-                <div className="md:col-span-3 rounded-2xl p-6" style={{ ...T.cardStyle }}>
+                <div className="md:col-span-3 min-w-0 rounded-2xl p-4 sm:p-6" style={{ ...T.cardStyle }}>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <div>
                       <h2 className="font-medium" style={{ color: T.text, fontSize: 15 }}>
@@ -571,7 +571,7 @@ export function AssemblyScreen() {
                           key={step.key}
                           index={i}
                           stepMs={35}
-                          className="flex items-start gap-4 py-4"
+                          className="flex flex-wrap sm:flex-nowrap items-start gap-3 sm:gap-4 py-4 min-w-0"
                           style={{ minHeight: 56 }}
                         >
                           <div className="flex-shrink-0 pt-0.5">
@@ -690,7 +690,7 @@ export function AssemblyScreen() {
                 </div>
 
                 {/* RIGHT — Real Output Files + Unified ZIP */}
-                <div className="md:col-span-2 rounded-2xl p-6 space-y-2" style={{ ...T.cardStyle }}>
+                <div className="md:col-span-2 min-w-0 rounded-2xl p-4 sm:p-6 space-y-2" style={{ ...T.cardStyle }}>
                   <h2 className="font-medium mb-3" style={{ color: T.text, fontSize: 15 }}>
                     Output Files
                   </h2>

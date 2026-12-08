@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { UserCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
@@ -85,13 +86,13 @@ export function ProfilePromptModal({
     }
   };
 
-  return (
+  const modalBody = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 cc-fade-in"
       style={{ background: "rgba(15, 23, 42, 0.55)" }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border p-6 shadow-xl space-y-4"
+        className="w-full max-w-md rounded-2xl border p-6 shadow-xl space-y-4 cc-scale-in"
         style={{ background: T.surface, borderColor: T.border }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -181,4 +182,6 @@ export function ProfilePromptModal({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalBody, document.body) : modalBody;
 }

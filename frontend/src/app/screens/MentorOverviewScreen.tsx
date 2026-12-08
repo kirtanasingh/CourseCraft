@@ -65,8 +65,8 @@ export function MentorOverviewScreen() {
   return (
     <>
       <Toaster />
-      <div className="h-full overflow-y-auto p-6">
-        <div className="max-w-7xl mx-auto space-y-6">
+      <div className="h-full cc-page-scroll">
+        <div className="cc-page-container space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-bold" style={{ color: T.textPrimary }}>

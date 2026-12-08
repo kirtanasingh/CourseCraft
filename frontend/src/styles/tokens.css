@@ -42,11 +42,22 @@
   --skeleton-base: #e2e8f0;
   --skeleton-highlight: #f1f5f9;
 
-  /* Motion durations & curves */
+  /* Layout geometry tokens (never alters colour/theme) */
+  --layout-sidebar-expanded: 240px;
+  --layout-sidebar-collapsed: 72px;
+  --layout-header-height: 64px;
+  --layout-page-max-width: 1200px;
+  --layout-page-gutter-x: clamp(16px, 2.2vw, 28px);
+  --layout-page-gutter-y: clamp(20px, 2vw, 28px);
+  --layout-card-gap: 16px;
+
+  /* Motion durations, distances & curves */
   --duration-fast: 150ms;
   --duration-normal: 200ms;
-  --duration-slow: 300ms;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-sidebar: 250ms;
+  --duration-slow: 280ms;
+  --motion-route-y: 10px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -97,11 +108,42 @@
 @keyframes cc-route-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, var(--motion-route-y, 10px), 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cc-drawer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cc-drawer-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes cc-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -154,9 +196,46 @@
   animation: cc-slide-up var(--duration-normal) var(--ease-out) both;
 }
 
+/* Route entrance runs once without lingering transform or will-change (prevents trapping position:fixed overlays) */
 .cc-route-enter {
-  animation: cc-route-enter var(--duration-normal) var(--ease-out) both;
-  will-change: opacity, transform;
+  animation: cc-route-enter 190ms var(--ease-out);
+}
+
+.cc-fade-out {
+  animation: cc-fade-out var(--duration-normal) var(--ease-out) forwards;
+}
+
+.cc-drawer-enter {
+  animation: cc-drawer-in var(--duration-sidebar) var(--ease-out) forwards;
+}
+
+.cc-drawer-exit {
+  animation: cc-drawer-out var(--duration-normal) var(--ease-out) forwards;
+}
+
+.cc-page-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+.cc-page-container {
+  width: 100%;
+  max-width: var(--layout-page-max-width);
+  margin-left: auto;
+  margin-right: auto;
+  padding: var(--layout-page-gutter-y) var(--layout-page-gutter-x);
+}
+
+.cc-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.cc-sidebar-shell {
+  transition: width var(--duration-sidebar) var(--ease-out);
+  contain: layout style;
 }
 
 .cc-scale-in {

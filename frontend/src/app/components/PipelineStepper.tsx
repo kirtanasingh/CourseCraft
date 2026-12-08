@@ -73,13 +73,13 @@ export function PipelineStepper({ currentStep }: PipelineStepperProps) {
 
   return (
     <div
-      className="w-full px-8 py-4 flex-shrink-0 transition-colors"
+      className="w-full px-4 sm:px-6 lg:px-8 py-3.5 flex-shrink-0 overflow-x-auto transition-colors"
       style={{
         background: T.surfaceRaised,
         borderBottom: `1px solid ${T.border}`,
       }}
     >
-      <div className="flex items-center justify-between max-w-4xl mx-auto">
+      <div className="flex items-center justify-between max-w-[1200px] mx-auto min-w-[520px]">
         {steps.map((step, index) => {
           const isCompleted = step.status === "completed";
           const isActive = step.status === "active";

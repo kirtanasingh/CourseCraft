@@ -576,10 +576,11 @@ export function DetailedSyllabusStudioScreen() {
       <div className="h-full flex flex-col overflow-hidden" style={{ background: T.pageBg }}>
         {/* Top Studio Bar */}
         <div
-          className="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-4"
+          className="px-4 sm:px-6 lg:px-8 py-4 border-b"
           style={{ background: T.inputBg, borderColor: T.divider }}
         >
-          <div className="flex items-center gap-3">
+          <div className="max-w-[1200px] mx-auto w-full flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <div
               className="w-10 h-10 rounded-xl flex items-center justify-center"
               style={{ background: T.status.info.bg, color: T.accent }}
@@ -639,11 +640,12 @@ export function DetailedSyllabusStudioScreen() {
               </button>
             )}
           </div>
+          </div>
         </div>
 
         {/* Main Scroll Area */}
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="max-w-5xl mx-auto space-y-6">
+        <div className="flex-1 cc-page-scroll">
+          <div className="cc-page-container space-y-6">
             {/* ==================== CREATE NEW FORM ==================== */}
             {activeTab === "create" && (
               <>

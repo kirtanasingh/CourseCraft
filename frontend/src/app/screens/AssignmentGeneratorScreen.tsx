@@ -1232,9 +1232,9 @@ export function AssignmentGeneratorScreen() {
       ref={scrollRootRef}
       tabIndex={-1}
       data-testid="assignments-scroll-root"
-      className="h-full overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 lg:px-6 lg:py-4 outline-none"
+      className="h-full cc-page-scroll outline-none"
     >
-      <div className={`mx-auto max-w-7xl space-y-3.5 ${!hasResultView ? "pb-24 lg:pb-8" : "pb-12"}`}>
+      <div className={`cc-page-container space-y-3.5 ${!hasResultView ? "pb-24 lg:pb-8" : "pb-12"}`}>
         <Toaster position="top-right" richColors />
 
         {/* Compact Top Header Bar */}
@@ -3090,13 +3090,13 @@ export function AssignmentGeneratorScreen() {
         createPortal(
           <div
             data-testid="student-preview-drawer"
-            className="fixed inset-0 z-50 flex justify-end backdrop-blur-xs bg-foreground/25"
+            className="fixed inset-0 z-50 flex justify-end backdrop-blur-xs bg-foreground/25 cc-fade-in"
             onClick={(e) => {
               if (e.target === e.currentTarget) closeStudentPreview();
             }}
           >
             <div
-              className="h-full w-full max-w-2xl overflow-y-auto border-l flex flex-col"
+              className="h-full w-full max-w-2xl overflow-y-auto border-l flex flex-col cc-scale-in"
               style={{ background: T.cardBg, borderColor: T.cardBorder, color: T.text }}
             >
               <div

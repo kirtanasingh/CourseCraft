@@ -247,12 +247,12 @@ export function ReviewScreen() {
         <PipelineStepper currentStep={4} />
 
         {/* Top Header with Document Tabs */}
-        <div className="px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3" style={{ background: T.inputBg, borderColor: T.divider }}>
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-6 lg:px-8 py-2.5 border-b flex flex-wrap items-center justify-between gap-3" style={{ background: T.inputBg, borderColor: T.divider }}>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded" style={{ background: T.status.info.bg, color: T.textAccent }}>
               Review & Approve Hub
             </span>
-            <div className="flex items-center gap-1.5 ml-2">
+            <div className="flex items-center gap-1.5 ml-0 sm:ml-2 overflow-x-auto max-w-full pb-1 sm:pb-0">
               {DOC_TABS.map((tab) => {
                 const isActive = tab.key === activeDoc;
                 const docInfo = gateStatus?.documents?.[tab.key];
@@ -363,10 +363,10 @@ export function ReviewScreen() {
         )}
 
         {!tabLoading && !activeError && (
-          <div className="flex-1 overflow-hidden">
-            <div className="h-full flex gap-0">
+          <div className="flex-1 overflow-y-auto md:overflow-hidden">
+            <div className="h-full flex flex-col md:flex-row gap-0">
               {/* Left Sidebar: Canonical Sections for Active Document */}
-              <div className="w-72 flex flex-col border-r overflow-y-auto" style={{ background: T.inputBg, borderColor: T.divider }}>
+              <div className="w-full md:w-72 flex-shrink-0 flex flex-col border-b md:border-b-0 md:border-r md:overflow-y-auto max-h-64 md:max-h-none overflow-y-auto" style={{ background: T.inputBg, borderColor: T.divider }}>
                 <div className="p-3.5 border-b flex items-center justify-between" style={{ borderColor: T.divider }}>
                   <div>
                     <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textPrimary }}>

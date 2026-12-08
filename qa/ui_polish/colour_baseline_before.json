@@ -1,0 +1,2246 @@
+{
+  "light": {
+    "dashboard": {
+      "body": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(79, 70, 229, 0.08)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(79, 70, 229)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_4": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_5": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(153, 27, 27)",
+        "backgroundColor": "rgb(254, 226, 226)",
+        "borderTopColor": "rgb(252, 165, 165)",
+        "borderLeftColor": "rgb(252, 165, 165)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(146, 64, 14)",
+        "backgroundColor": "rgb(254, 243, 199)",
+        "borderTopColor": "rgb(252, 211, 77)",
+        "borderLeftColor": "rgb(252, 211, 77)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_7": {
+        "color": "rgb(146, 64, 14)",
+        "backgroundColor": "rgb(254, 243, 199)",
+        "borderTopColor": "rgb(252, 211, 77)",
+        "borderLeftColor": "rgb(252, 211, 77)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_0": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgba(79, 70, 229, 0.1)",
+        "borderTopColor": "rgba(79, 70, 229, 0.3)",
+        "borderLeftColor": "rgba(79, 70, 229, 0.3)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_1": {
+        "color": "rgb(146, 64, 14)",
+        "backgroundColor": "rgb(254, 243, 199)",
+        "borderTopColor": "rgb(252, 211, 77)",
+        "borderLeftColor": "rgb(252, 211, 77)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_2": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_3": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_4": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_5": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_6": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_7": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    },
+    "upload": {
+      "body": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(79, 70, 229, 0.08)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(79, 70, 229)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "rgba(0, 0, 0, 0.08) 0px 1px 3px 0px, rgba(0, 0, 0, 0.04) 0px 4px 16px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_2": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_4": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_5": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_0": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_4": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_5": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    },
+    "detailed_syllabus": {
+      "body": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(99, 102, 241)",
+        "borderLeftColor": "rgb(99, 102, 241)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_2": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_3": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_4": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "rgba(0, 0, 0, 0.08) 0px 1px 3px 0px, rgba(0, 0, 0, 0.04) 0px 4px 16px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_5": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(99, 102, 241)",
+        "borderLeftColor": "rgb(99, 102, 241)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_7": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_0": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_4": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_5": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_0": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    },
+    "assignments": {
+      "body": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(241, 245, 249)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(71, 85, 105)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "rgba(0, 0, 0, 0.08) 0px 1px 3px 0px, rgba(0, 0, 0, 0.04) 0px 4px 16px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(226, 232, 240)",
+        "borderLeftColor": "rgb(226, 232, 240)",
+        "boxShadow": "rgba(0, 0, 0, 0.08) 0px 1px 3px 0px, rgba(0, 0, 0, 0.04) 0px 4px 16px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(248, 250, 252)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(67, 56, 202)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(79, 70, 229)",
+        "borderLeftColor": "rgb(79, 70, 229)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_7": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_0": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_1": {
+        "color": "rgb(51, 65, 85)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(51, 65, 85)",
+        "borderLeftColor": "rgb(51, 65, 85)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_2": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_3": {
+        "color": "rgb(15, 23, 42)",
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_0": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_1": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_2": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_3": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_4": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_5": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_6": {
+        "color": "rgb(55, 48, 163)",
+        "backgroundColor": "rgb(224, 231, 255)",
+        "borderTopColor": "rgb(165, 180, 252)",
+        "borderLeftColor": "rgb(165, 180, 252)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    }
+  },
+  "dark": {
+    "dashboard": {
+      "body": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(79, 70, 229, 0.12)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(79, 70, 229)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_4": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_5": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(254, 202, 202)",
+        "backgroundColor": "rgba(239, 68, 68, 0.16)",
+        "borderTopColor": "rgba(239, 68, 68, 0.45)",
+        "borderLeftColor": "rgba(239, 68, 68, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(253, 230, 138)",
+        "backgroundColor": "rgba(245, 158, 11, 0.16)",
+        "borderTopColor": "rgba(245, 158, 11, 0.45)",
+        "borderLeftColor": "rgba(245, 158, 11, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_7": {
+        "color": "rgb(253, 230, 138)",
+        "backgroundColor": "rgba(245, 158, 11, 0.16)",
+        "borderTopColor": "rgba(245, 158, 11, 0.45)",
+        "borderLeftColor": "rgba(245, 158, 11, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_0": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(129, 140, 248, 0.35)",
+        "borderLeftColor": "rgba(129, 140, 248, 0.35)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_1": {
+        "color": "rgb(253, 230, 138)",
+        "backgroundColor": "rgba(245, 158, 11, 0.16)",
+        "borderTopColor": "rgba(245, 158, 11, 0.45)",
+        "borderLeftColor": "rgba(245, 158, 11, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_2": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_3": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_4": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_5": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_6": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_7": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    },
+    "upload": {
+      "body": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(79, 70, 229, 0.12)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(79, 70, 229)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(8, 9, 32, 0.6) 0px 4px 32px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_2": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_4": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_5": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_0": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_4": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_5": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    },
+    "detailed_syllabus": {
+      "body": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(79, 70, 229)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(129, 140, 248)",
+        "borderLeftColor": "rgb(129, 140, 248)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_2": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_3": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_4": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(8, 9, 32, 0.6) 0px 4px 32px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_5": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(129, 140, 248)",
+        "borderLeftColor": "rgb(129, 140, 248)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(255, 255, 255)",
+        "backgroundColor": "rgb(79, 70, 229)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_7": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_0": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_4": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_5": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_0": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "oklab(0.182931 0.00593534 -0.0500098 / 0.3)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    },
+    "assignments": {
+      "body": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(8, 9, 32)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "sidebar_shell": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_0": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_2": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "header_btn_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(12, 13, 36)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgba(0, 0, 0, 0)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_active_icon": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "nav_inactive_icon": {
+        "color": "rgb(148, 163, 184)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "page_h1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "section_h2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_0": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(8, 9, 32, 0.6) 0px 4px 32px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "card_1": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(16, 18, 42)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "rgba(8, 9, 32, 0.6) 0px 4px 32px 0px",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_0": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "oklab(0.182931 0.00593534 -0.0500098 / 0.3)",
+        "borderTopColor": "rgb(13, 15, 40)",
+        "borderLeftColor": "rgb(13, 15, 40)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_1": {
+        "color": "rgb(129, 140, 248)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgb(79, 70, 229)",
+        "borderLeftColor": "rgb(79, 70, 229)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_4": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_5": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_6": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "main_btn_7": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_0": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_1": {
+        "color": "rgb(203, 213, 225)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(203, 213, 225)",
+        "borderLeftColor": "rgb(203, 213, 225)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_2": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "borderTopColor": "rgb(30, 32, 80)",
+        "borderLeftColor": "rgb(30, 32, 80)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "input_3": {
+        "color": "rgb(248, 250, 252)",
+        "backgroundColor": "rgb(13, 15, 40)",
+        "borderTopColor": "rgb(45, 49, 103)",
+        "borderLeftColor": "rgb(45, 49, 103)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_0": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_1": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_2": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_3": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_4": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_5": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      },
+      "badge_6": {
+        "color": "rgb(199, 210, 254)",
+        "backgroundColor": "rgba(99, 102, 241, 0.16)",
+        "borderTopColor": "rgba(99, 102, 241, 0.45)",
+        "borderLeftColor": "rgba(99, 102, 241, 0.45)",
+        "boxShadow": "none",
+        "fontFamily": "Inter, system-ui, -apple-system, sans-serif"
+      }
+    }
+  }
+}

@@ -1870,8 +1870,8 @@ export function QuestionPaperScreen() {
         </div>
       )}
 
-      <div className="h-full flex flex-col overflow-auto p-8" style={{ background: T.pageBg, color: T.textPrimary }}>
-        <div className="max-w-6xl mx-auto w-full space-y-6">
+      <div className="h-full cc-page-scroll" style={{ background: T.pageBg, color: T.textPrimary }}>
+        <div className="cc-page-container space-y-6">
 
           {/* Header Bar */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl" style={{ ...CARD, borderColor: T.border }}>

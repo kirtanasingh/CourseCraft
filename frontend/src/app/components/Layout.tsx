@@ -36,7 +36,7 @@ export function Layout() {
         <Header onOpenMobileMenu={() => setMobileMenuOpen(true)} />
         <main
           className="flex-1 min-w-0 overflow-hidden"
-          style={{ background: T.pageBg, transition: "background 200ms" }}
+          style={{ background: T.pageBg, transition: "background 200ms", scrollbarGutter: "stable" }}
         >
           <div key={location.pathname} className="h-full cc-route-enter">
             <Outlet />

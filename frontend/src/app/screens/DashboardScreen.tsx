@@ -382,8 +382,8 @@ export function DashboardScreen() {
 
   if (loading) {
     return (
-      <div className="h-full overflow-y-auto p-4 sm:p-6 lg:p-8" aria-busy="true" aria-label="Loading faculty dashboard">
-        <div className="max-w-7xl mx-auto space-y-6">
+      <div className="h-full cc-page-scroll" aria-busy="true" aria-label="Loading faculty dashboard">
+        <div className="cc-page-container space-y-6">
           <SkeletonPageHeader />
           <SkeletonStatGrid count={4} />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -402,8 +402,8 @@ export function DashboardScreen() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="h-full cc-page-scroll">
+      <div className="cc-page-container space-y-6">
         {/* Top Greeting + Quick Actions */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">

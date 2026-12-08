@@ -499,8 +499,8 @@ export function UploadScreen() {
       <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
         <PipelineStepper currentStep={0} />
 
-        <div className="flex-1 p-8 overflow-auto">
-          <div className="max-w-4xl mx-auto">
+        <div className="flex-1 cc-page-scroll">
+          <div className="cc-page-container">
             {loadingExisting ? (
               <div className="p-8 rounded-2xl flex items-center justify-center gap-3" style={{ ...T.cardStyle }}>
                 <Loader2 className="w-5 h-5 animate-spin" style={{ color: T.accent }} />
@@ -542,7 +542,7 @@ export function UploadScreen() {
                 </div>
               </div>
             ) : (
-              <div className="p-8 rounded-2xl space-y-8" style={{ ...T.cardStyle }}>
+              <div className="p-5 sm:p-8 rounded-2xl space-y-8" style={{ ...T.cardStyle }}>
                 {/* Header */}
                 <div>
                   <h1 className="text-2xl font-semibold mb-1" style={{ color: T.textPrimary }}>
@@ -579,7 +579,7 @@ export function UploadScreen() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <input
                         ref={importDsInputRef}
                         type="file"

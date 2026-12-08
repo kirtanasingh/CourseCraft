@@ -327,7 +327,8 @@ export function SendForReviewScreen() {
   return (
     <>
       <Toaster />
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="h-full cc-page-scroll">
+        <div className="cc-page-container space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold" style={{ color: T.textPrimary }}>
@@ -877,6 +878,7 @@ export function SendForReviewScreen() {
             </div>
           </div>
         )}
+        </div>
       </div>
     </>
   );

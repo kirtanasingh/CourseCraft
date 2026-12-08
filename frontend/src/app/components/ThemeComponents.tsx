@@ -67,7 +67,7 @@ export function StatusBadge({
   return (
     <span
       id={id}
-      className={`inline-flex items-center gap-1.5 rounded-full font-medium flex-shrink-0 transition-colors ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full font-medium flex-shrink-0 transition-colors ${variant === "success" ? "cc-chip-animate" : ""} ${className}`}
       style={{
         background: pair.bg,
         color: pair.text,

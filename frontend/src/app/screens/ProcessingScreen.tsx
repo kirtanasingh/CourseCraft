@@ -149,8 +149,8 @@ export function ProcessingScreen() {
     <div className="h-full flex flex-col" style={{ background: T.pageBg, transition: "background 200ms" }}>
       <PipelineStepper currentStep={1} />
 
-      <div className="flex-1 p-8 overflow-auto">
-        <div className="max-w-5xl mx-auto">
+      <div className="flex-1 cc-page-scroll">
+        <div className="cc-page-container">
           <div className="mb-8">
             <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Processing Course Materials</h1>
             <p className="text-sm mt-1" style={{ color: T.textSecondary }}>

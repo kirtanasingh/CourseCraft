@@ -30,9 +30,11 @@ const PAGE_TITLES: Record<string, string> = {
   "/review":           "Review AAP",
   "/assembly":         "Assembly",
   "/output":           "Output",
-  "/analytics":        "Analytics",
-  "/question-paper":   "Question Paper Studio",
-  "/send-for-review":  "Send for Review",
+  "/analytics":         "Analytics",
+  "/detailed-syllabus": "Detailed Syllabus Studio",
+  "/question-paper":    "Question Paper Studio",
+  "/assignments":       "Assignment Generator",
+  "/send-for-review":   "Send for Review",
   "/clusters/manage":  "Manage Clusters & Mentors",
   "/mentor-dashboard": "Cluster Mentor Review",
   "/mentor/overview":  "Mentor Overview",
@@ -187,7 +189,7 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="lg:hidden cc-pressable p-2 rounded-lg border flex-shrink-0"
+            className="md:hidden cc-pressable cc-focus-ring min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border flex-shrink-0"
             style={{
               background: T.surfaceSunken,
               borderColor: T.border,
