@@ -88,7 +88,7 @@ class DesignRequirementSchema(BaseModel):
 _BANNED_STUDENT_PATTERNS: List[tuple[str, re.Pattern[str]]] = [
     ("PII", re.compile(r"\bpii\b", re.I)),
     ("tuple", re.compile(r"\btuple\b", re.I)),
-    ("allocation", re.compile(r"\ballocat(?:ion|or|ed)\b", re.I)),
+    ("allocation", re.compile(r"\ballocator\b|\b(?:student|cohort|parameter|dimension|tuple|seed|batch|slot|group|division|fairness|assigned|unique)\s+allocat(?:ion|ed)\b|\ballocat(?:ion|ed)\s+(?:batch|seed|table|step|fairness|status|version|matrix|report)\b", re.I)),
     ("seed", re.compile(r"\ballocator_seed\b|\bseed\b", re.I)),
     ("Faculty to enter", re.compile(r"\bfaculty to enter\b|\bfaculty to add\b", re.I)),
     ("TODO", re.compile(r"\btodo\b", re.I)),
