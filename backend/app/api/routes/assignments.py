@@ -276,7 +276,11 @@ def delete_batch(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    import shutil
+    from app.core.paths import EXPORTS_DIR
+
     batch = get_owned_batch(db, batch_id, user)
+    shutil.rmtree(EXPORTS_DIR / "assign_cache" / str(batch.id), ignore_errors=True)
     db.delete(batch)
     db.commit()
     return None
@@ -362,6 +366,22 @@ def run_full_phase2_pipeline(
     _assert_confirm_if_allocated_or_designed(db, batch, req)
 
     info = execute_assignment_job_sync(str(batch.id), mode="full_phase2") if req.sync else enqueue_assignment_job(db, batch, mode="full_phase2")
+    return _to_job_response(info, batch.id)
+
+
+@router.post("/batches/{batch_id}/run-all", response_model=AssignmentJobStatusResponse)
+def run_complete_assignment_pipeline(
+    batch_id: uuid.UUID,
+    body: Optional[DesignStepRequest] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """One-click end-to-end pipeline: Planning -> Different Versions -> Writing -> Quality Checks -> Preparing Downloads."""
+    batch = get_owned_batch(db, batch_id, user)
+    req = body or DesignStepRequest()
+    _assert_confirm_if_allocated_or_designed(db, batch, req)
+
+    info = execute_assignment_job_sync(str(batch.id), mode="full_phase4") if req.sync else enqueue_assignment_job(db, batch, mode="full_phase4")
     return _to_job_response(info, batch.id)
 
 
@@ -644,6 +664,7 @@ def regenerate_student_item(
 class ExportBatchRequest(BaseModel):
     sync: bool = False
     partial: bool = False
+    sheet_only: bool = False
 
 
 class DivisionPdfZipRequest(BaseModel):
@@ -683,9 +704,15 @@ def export_assignment_batch(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Build & validate Batch ZIP + Division ZIPs + Excel Personalisation Bank (sync or async background job)."""
+    """Build & validate Batch ZIP + Division ZIPs + Excel + DAV-style Assignment Sheet (sync or async job)."""
     batch = get_owned_batch(db, batch_id, user)
     req = body or ExportBatchRequest()
+    if req.sheet_only:
+        if batch.status not in ("allocation_ready", "writing_assignments", "assignments_ready", "assignments_partial"):
+            raise HTTPException(status_code=409, detail="Create assignments before generating the Assignment Sheet.")
+        info = execute_assignment_job_sync(str(batch.id), mode="sheet") if req.sync else enqueue_assignment_job(db, batch, mode="sheet")
+        return AssignmentJobStatusResponse(**info.to_dict())
+
     if batch.status not in ("assignments_ready", "assignments_partial"):
         raise HTTPException(status_code=409, detail="Generate assignments before exporting.")
     if batch.status == "assignments_partial" and not req.partial:
@@ -706,6 +733,32 @@ def export_assignment_batch(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     return AssignmentJobStatusResponse(**job.to_dict())
+
+
+@router.get("/batches/{batch_id}/download-sheet")
+def download_assignment_sheet(
+    batch_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Download the DAV-style class-wide Assignment Sheet DOCX (with full Personalisation Bank)."""
+    from app.services.assignment_sheet_service import get_or_build_assignment_sheet
+
+    batch = get_owned_batch(db, batch_id, user)
+    if not isinstance(batch.design_json, dict):
+        raise HTTPException(status_code=409, detail="Assignment plan must finish before downloading the Assignment Sheet.")
+    try:
+        res = get_or_build_assignment_sheet(db, batch=batch)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return FileResponse(
+        path=str(res["sheet_path"]),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=str(res["sheet_download_name"]),
+    )
 
 
 @router.get("/batches/{batch_id}/download-zip")

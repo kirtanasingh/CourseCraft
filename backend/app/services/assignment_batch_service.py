@@ -99,15 +99,8 @@ def build_course_assignment_summary(
     code_label = grounding.course_code
     name_label = grounding.course_name
     course_heading = f"{code_label} – {name_label}".strip(" –") if (code_label or name_label) else "Course Assignment"
-    suggested_title = f"{course_heading} Personalised Assignment"
-
-    if modules_list:
-        if len(modules_list) == 1:
-            suggested_module_scope = f"Module {modules_list[0].module_number}: {modules_list[0].title}"
-        else:
-            suggested_module_scope = f"Modules 1–{len(modules_list)} ({name_label or code_label})"
-    else:
-        suggested_module_scope = "Full Course Scope"
+    suggested_title = f"Assignment on {name_label or code_label}" if (name_label or code_label) else "Course Assignment"
+    suggested_module_scope = "Let CourseCraft choose"
 
     from app.core.config import settings
 
@@ -157,8 +150,13 @@ def create_assignment_batch(
     course = get_owned_course_for_assignment(db, payload.course_id, user)
     summary = build_course_assignment_summary(db, course)
 
-    title = (payload.title or "").strip() or summary.suggested_title
-    module_scope = (payload.module_scope or "").strip() or summary.suggested_module_scope
+    raw_title = (payload.title or "").strip()
+    title_is_auto = not raw_title or raw_title == summary.suggested_title
+    title = raw_title or summary.suggested_title
+    module_scope = (payload.module_scope or "").strip() or "Let CourseCraft choose"
+    extra_opts = dict(payload.extra_options or {})
+    if title_is_auto:
+        extra_opts.setdefault("auto_title_from_module", True)
     duration = (payload.duration or "").strip() or summary.suggested_duration
     mode = (payload.mode or "").strip() or "Individual"
     assignment_type = (payload.assignment_type or "").strip() or None
@@ -192,7 +190,7 @@ def create_assignment_batch(
         duration=duration,
         issue_date=issue_date,
         deadline_date=deadline_date,
-        extra_options=payload.extra_options,
+        extra_options=extra_opts or None,
         allocator_seed=seed,
         status="created",
         total_students=total_students,

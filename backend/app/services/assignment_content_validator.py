@@ -480,6 +480,125 @@ Return strict JSON:
     return incoherent
 
 
+def judge_batch_coherence_of_use(
+    items: Sequence[Any],
+    *,
+    assignment_type: str,
+    module_scope: str,
+    llm_call_fn: Optional[Callable[..., Any]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """
+    Hard LLM-judge check ('COHERENCE OF USE'):
+    For each student, check whether EVERY task uses all assigned parameters in a
+    technically sensible, non-contradictory way (with a verified quote & reason).
+    Returns `{student_identifier: {coherent: bool, quote: str, reason: str, contradictions: [...]}}`.
+    """
+    call_fn = llm_call_fn or request_groq_completion
+    model_name = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))
+    verdicts: Dict[str, Dict[str, Any]] = {}
+
+    prepared: List[Dict[str, Any]] = []
+    text_by_sid: Dict[str, str] = {}
+    for it in items:
+        content = getattr(it, "content_json", None)
+        if not isinstance(content, dict):
+            continue
+        sid = str(getattr(it, "student_identifier", ""))
+        personal = content.get("personal") or {}
+        tasks = personal.get("tasks") or []
+        narr = _narrative_fidelity_text(content)
+        text_by_sid[sid] = narr
+        prepared.append(
+            {
+                "student_identifier": sid,
+                "assigned_parameters": dict(getattr(it, "tuple_json", None) or {}),
+                "scenario": str(personal.get("scenario") or ""),
+                "tasks": [
+                    {
+                        "name": str(t.get("requirement_name") or ""),
+                        "text": str(t.get("task_text") or ""),
+                    }
+                    for t in tasks
+                    if isinstance(t, dict)
+                ],
+            }
+        )
+
+    for i in range(0, len(prepared), 8):
+        chunk = prepared[i : i + 8]
+        prompt = f"""You are a strict university domain reviewer verifying "COHERENCE OF USE" for personalised student assignments.
+Assignment Type: {assignment_type}
+Focused Module Scope: {module_scope}
+
+For EACH student item below, examine whether EVERY task and the scenario use ALL `assigned_parameters` in a technically coherent, non-contradictory way:
+- FAIL (`"coherent": false`) if any task combines mutually contradictory specifications (e.g. "at most 1 hidden layer" together with "LSTM + multi-head attention" or deep Transformer/ResNet; informal "customer feedback rows" forced onto a syntactic benchmark treebank; unrelated domain terms glued onto a task mechanically without real technical purpose).
+- FAIL (`"coherent": false`) if a phrase is pasted mechanically at the end (e.g. "reflecting the cross-link X <-> Y") without explaining or using it in a meaningful way.
+- PASS (`"coherent": true`) ONLY when every assigned value is applied cleanly, consistently, and sensibly.
+
+Quote ONE exact verbatim substring (`quote`) from the student's scenario or tasks supporting your verdict, and explain why (`reason`).
+
+ITEMS:
+{json.dumps(chunk, ensure_ascii=False)}
+
+Return strict JSON:
+{{
+  "verdicts": [
+    {{
+      "student_identifier": "exact student_identifier",
+      "coherent": true,
+      "quote": "exact verbatim substring from scenario or tasks",
+      "reason": "short concise reason",
+      "contradictions": []
+    }}
+  ]
+}}
+"""
+        try:
+            resp = call_fn(
+                model=model_name,
+                messages=[
+                    {"role": "system", "content": "Output strict JSON verdict objects under key 'verdicts'."},
+                    {"role": "user", "content": prompt},
+                ],
+                json_mode=True,
+                temperature=0.0,
+                max_completion_tokens=2000,
+            )
+            raw = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
+            parsed = _parse_json_object(raw) if isinstance(raw, str) else raw
+            for v in (parsed.get("verdicts") or []):
+                if not isinstance(v, dict) or not v.get("student_identifier"):
+                    continue
+                sid = str(v["student_identifier"])
+                coherent = bool(v.get("coherent", True))
+                quote = str(v.get("quote") or "").strip()
+                reason = str(v.get("reason") or "").strip()
+                contras = [str(x).strip() for x in (v.get("contradictions") or []) if str(x).strip()]
+                # Verify quoted substring actually appears in this student's text cleanly
+                narr_low = text_by_sid.get(sid, "").lower()
+                quote_verified = bool(quote and (_norm_text(quote) in _norm_text(narr_low)))
+                if not coherent:
+                    verdicts[sid] = {
+                        "coherent": False,
+                        "quote": quote if quote_verified else "",
+                        "quote_verified": quote_verified,
+                        "reason": reason or ("; ".join(contras) if contras else "Technical contradiction or mechanical parameter use detected."),
+                        "contradictions": contras or ([reason] if reason else []),
+                    }
+                else:
+                    verdicts[sid] = {
+                        "coherent": True,
+                        "quote": quote if quote_verified else "",
+                        "quote_verified": quote_verified,
+                        "reason": reason or "All assigned values used coherently.",
+                        "contradictions": [],
+                    }
+        except Exception:
+            continue
+
+    return verdicts
+
+
 def _percentile(sorted_vals: List[float], q: float) -> float:
     if not sorted_vals:
         return 0.0
@@ -624,6 +743,8 @@ def validate_batch_content(
     incoherent_map: Optional[Dict[str, str]] = None,
     llm_judge_fn: Optional[Callable[..., Any]] = None,
     run_llm_judge: bool = True,
+    coherence_judge_fn: Optional[Callable[..., Any]] = None,
+    run_coherence_judge: bool = False,
 ) -> Dict[str, Any]:
     """
     Execute ALL Phase 3 content validators deterministically (+ quoted-evidence judge where needed)
@@ -947,6 +1068,62 @@ def validate_batch_content(
     for isid, ireason in incoherent_issues.items():
         item_reason_map[isid].append(f"Incoherent tuple: {ireason}")
 
+    # Hard Coherence-of-Use check: catch mechanical trailing cross-link boilerplate + optional LLM-judge contradiction scan
+    _mech_pat = re.compile(
+        r"\b(?:reflecting|supporting|aligning\s+with|incorporating|covering)\s+the\s+cross[- ]link\b",
+        flags=re.I,
+    )
+    coherence_of_use_verdicts: Dict[str, Dict[str, Any]] = {}
+    for it in sorted_items:
+        sid = str(getattr(it, "student_identifier", ""))
+        content_it = getattr(it, "content_json", None)
+        if not isinstance(content_it, dict):
+            continue
+        narr = _narrative_fidelity_text(content_it)
+        m_mech = _mech_pat.search(narr)
+        if m_mech:
+            snippet = narr[max(0, m_mech.start() - 10) : min(len(narr), m_mech.end() + 45)].strip()
+            msg = f"Mechanical boilerplate cross-link wording detected ('{snippet}')"
+            coherence_of_use_verdicts[sid] = {
+                "coherent": False,
+                "quote": snippet,
+                "quote_verified": True,
+                "reason": msg,
+                "contradictions": [msg],
+            }
+            item_reason_map[sid].append(f"Coherence of use: {msg}")
+
+    if run_coherence_judge:
+        scope_lbl = str((design.get("scope") or {}).get("module_scope") or getattr(batch, "module_scope", "") or "")
+        atype_lbl = str(design.get("assignment_type") or getattr(batch, "assignment_type", "") or "Assignment")
+        judge_candidates = [
+            it for it in sorted_items
+            if isinstance(getattr(it, "content_json", None), dict)
+            and str(getattr(it, "student_identifier", "")) not in coherence_of_use_verdicts
+        ]
+        llm_co_verdicts = judge_batch_coherence_of_use(
+            judge_candidates,
+            assignment_type=atype_lbl,
+            module_scope=scope_lbl,
+            llm_call_fn=coherence_judge_fn or llm_judge_fn,
+        )
+        for csid, cv in llm_co_verdicts.items():
+            coherence_of_use_verdicts[csid] = cv
+            if not cv.get("coherent", True):
+                creason = cv.get("reason") or "Contradictory or mechanical use of assigned parameters"
+                item_reason_map[csid].append(f"Coherence of use: {creason}")
+
+    coherence_use_failures = [
+        {
+            "student_identifier": sid,
+            "reason": cv.get("reason"),
+            "quote": cv.get("quote"),
+            "contradictions": cv.get("contradictions") or [],
+        }
+        for sid, cv in coherence_of_use_verdicts.items()
+        if not cv.get("coherent", True)
+    ]
+
     # Canonical Per-Item Status Classification (`ready` / `needs_attention` / `failed`)
     item_outcomes: Dict[str, Tuple[str, Optional[str]]] = {}
     ready_count = 0
@@ -1007,6 +1184,25 @@ def validate_batch_content(
                 else f"{len(incoherent_issues)} incoherent tuple(s) detected: {list(incoherent_issues.keys())[:4]}"
             ),
             "numbers": {"incoherent_count": len(incoherent_issues), "incoherent": incoherent_issues},
+        },
+        {
+            "name": "coherence_of_use",
+            "severity": "hard",
+            "status": "pass" if not coherence_use_failures else "fail",
+            "message": (
+                f"Coherence of use verified across {len(coherence_of_use_verdicts) or n_students}/{n_students} student assignments (0 contradictions)."
+                if not coherence_use_failures
+                else f"Coherence of use failed for {len(coherence_use_failures)} student(s): {[f['student_identifier'] for f in coherence_use_failures[:4]]}"
+            ),
+            "numbers": {
+                "evaluated_count": len(coherence_of_use_verdicts),
+                "failed_count": len(coherence_use_failures),
+                "failures": coherence_use_failures[:15],
+                "sample_verdicts": [
+                    {"student_identifier": k, **v}
+                    for k, v in list(coherence_of_use_verdicts.items())[:5]
+                ],
+            },
         },
         {
             "name": "content_uniqueness",

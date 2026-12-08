@@ -2469,9 +2469,14 @@ export type AssignmentDesignJson = {
   title: string;
   scope?: {
     module_scope?: string;
+    selected_modules?: number[];
+    module_choice_reason?: string;
     topics_in_scope?: string[];
     cos_covered?: string[];
   };
+  learning_intent?: string;
+  estimated_total_hours?: number;
+  workload_budget_hours?: number;
   mode: string;
   duration: string;
   total_marks: number;
@@ -2496,6 +2501,10 @@ export type AssignmentBatchExportMeta = {
   zip_size_bytes?: number;
   excel_filename?: string;
   excel_size_bytes?: number;
+  sheet_download_name?: string;
+  sheet_size_bytes?: number;
+  sheet_template_version?: string;
+  sheet_generated_at?: string;
   pdf_converter_available?: boolean;
   divisions?: Array<{
     division_index: number;
@@ -2517,6 +2526,16 @@ export type ExportValidationReport = {
   issues_count: number;
   issues: string[];
   validated_at?: string;
+  sheet_validation?: {
+    valid: boolean;
+    status: string;
+    bank_row_count: number;
+    expected_student_count: number;
+    repeating_header?: boolean;
+    cant_split_rows?: boolean;
+    issues_count: number;
+    issues: string[];
+  };
 };
 
 export type AssignmentBatchDetail = AssignmentBatchListItem & {
@@ -2627,9 +2646,14 @@ export type StudentAssignmentCommonPart = {
   total_marks: number;
   scope?: {
     module_scope?: string;
+    selected_modules?: number[];
+    module_choice_reason?: string;
     topics_in_scope?: string[];
     cos_covered?: string[];
   };
+  learning_intent?: string;
+  estimated_total_hours?: number;
+  workload_budget_hours?: number;
   write_in_fields?: {
     name_label: string;
     roll_no_label: string;
@@ -2778,6 +2802,12 @@ export const assignmentsApi = {
       { method: "DELETE" }
     ),
 
+  runAll: (batchId: string, opts?: { regenerate?: boolean; confirm_invalidate?: boolean; sync?: boolean }) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/run-all`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
   runPhase2: (batchId: string, opts?: { regenerate?: boolean; confirm_invalidate?: boolean }) =>
     authorizedRequest<AssignmentJobStatus>(
       `/api/assignments/batches/${encodeURIComponent(batchId)}/run`,
@@ -2851,10 +2881,16 @@ export const assignmentsApi = {
       { method: "POST", body: JSON.stringify({ mode }) }
     ),
 
-  triggerExport: (batchId: string, opts?: { sync?: boolean; partial?: boolean }) =>
+  triggerExport: (batchId: string, opts?: { sync?: boolean; partial?: boolean; sheet_only?: boolean }) =>
     authorizedRequest<AssignmentJobStatus>(
       `/api/assignments/batches/${encodeURIComponent(batchId)}/export`,
       { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
+  downloadSheet: (batchId: string, opts?: { fallbackName?: string }) =>
+    questionPaperApi._downloadWithAuth(
+      `${API_BASE_URL}/api/assignments/batches/${encodeURIComponent(batchId)}/download-sheet`,
+      opts?.fallbackName ?? "Assignment_Sheet.docx"
     ),
 
   downloadZip: (batchId: string, opts?: { partial?: boolean; divisionIndex?: number; fallbackName?: string }) => {

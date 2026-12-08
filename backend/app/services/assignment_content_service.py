@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy.orm import Session
 
 from app.agents.base import _parse_json_object, request_groq_completion
+_ORIG_REQUEST_GROQ_COMPLETION = request_groq_completion
 from app.core.config import settings
 from app.models.assignment import (
     AssignmentBatch,
@@ -437,11 +438,12 @@ OUTPUT FORMAT: Return ONE valid JSON object with key "items" containing EXACTLY 
 }}
 
 STRICT RULES:
-1. CRITICAL VERBATIM FIDELITY: Every item in `required_verbatim_phrases` (each topic title including BOTH halves of any cross-link pair, exact application domain, and every constraint/numeric phrase) MUST be copied verbatim inside `scenario` or `tasks[*].task_text` (NOT only in `individual_requirements`). Never omit or replace distinguishing words.
-2. COMPLETE UNIFORM TASKS: Each student object MUST include ALL {len(reqs_spec)} tasks matching {[r['requirement_name'] for r in reqs_spec]} with EXACTLY 2 concrete sub_questions per task. Target a balanced ~260-320 total personal words per student.
-3. GENUINE DIVERSITY: Vary domain framing, concrete system context, metric reasoning, and sentence openers across students so every scenario and task wording is non-repetitive. Scenarios <= 90 words.
-4. REALISTIC EFFORT HOURS: Set per-task `estimated_hours` proportionally to complexity and requirement scope for {common_part['duration']} (do not emit identical numbers blindly if complexity varies).
-5. NO FABRICATION: NEVER name external public benchmark datasets (e.g., CIFAR-10, ImageNet, MNIST, Kaggle URLs) or invent URLs/DOIs unless verbatim in VERIFIED REFERENCES; describe datasets by type, schema, size, and properties instead.
+1. CRITICAL VERBATIM FIDELITY: Every item in `required_verbatim_phrases` MUST appear verbatim where it is applied inside `scenario` or `tasks[*].task_text` (NOT only in `individual_requirements`). Never omit or replace distinguishing words.
+2. COHERENCE OF USE (NO MECHANICAL TACK-ONS): NEVER paste mechanical trailing boilerplate like "reflecting the cross-link X <-> Y" or "supporting the cross-link X <-> Y" onto unrelated tasks. Apply each assigned value ONLY in tasks where it makes genuine technical sense, and carry the assigned cross-link, anchor example, and constraint in their dedicated requirement tasks with a concrete 1-line technical explanation! Every task and constraint MUST stay consistent and non-contradictory.
+3. COMPLETE UNIFORM TASKS: Each student object MUST include ALL {len(reqs_spec)} tasks matching {[r['requirement_name'] for r in reqs_spec]} with EXACTLY 2 concrete sub_questions per task. Target a balanced ~240-310 total personal words per student.
+4. GENUINE DIVERSITY: Vary domain framing, concrete system context, metric reasoning, and sentence openers across students so every scenario and task wording differs in substance (not just swapped numbers). Scenarios <= 90 words.
+5. REALISTIC EFFORT HOURS: Set per-task `estimated_hours` proportionally to complexity and requirement scope so total effort fits within {common_part['duration']}.
+6. NO FABRICATION OR PROXY DATASETS: NEVER name external public benchmark datasets (e.g., UCI Wine, Iris, Titanic, Boston Housing, CIFAR-10, ImageNet, MNIST, Kaggle URLs) or invent URLs/DOIs unless verbatim in VERIFIED REFERENCES; describe realistic synthetic or domain-native schemas (fields, record types, row/feature counts) that genuinely fit the student's assigned Application Domain.
 """
 
 
@@ -1118,6 +1120,13 @@ def run_batch_content_generation(
         incoherent_map=incoherent_map,
         llm_judge_fn=llm_judge_fn or llm_call_fn,
         run_llm_judge=(target_item_ids is None or len(items) <= 200),
+        coherence_judge_fn=llm_judge_fn,
+        run_coherence_judge=(
+            run_coherence_check
+            and llm_call_fn is None
+            and request_groq_completion is _ORIG_REQUEST_GROQ_COMPLETION
+            and len(items) <= 200
+        ),
     )
 
     remediation_rounds_log: List[Dict[str, Any]] = []
@@ -1274,6 +1283,13 @@ def run_batch_content_generation(
                 incoherent_map=incoherent_map,
                 llm_judge_fn=llm_judge_fn or llm_call_fn,
                 run_llm_judge=(len(items) <= 200),
+                coherence_judge_fn=llm_judge_fn,
+                run_coherence_judge=(
+                    run_coherence_check
+                    and llm_call_fn is None
+                    and request_groq_completion is _ORIG_REQUEST_GROQ_COMPLETION
+                    and len(items) <= 200
+                ),
             )
             post_sum = report.get("summary") or {}
             remediation_rounds_log.append(

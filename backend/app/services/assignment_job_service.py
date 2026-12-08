@@ -178,7 +178,7 @@ def execute_assignment_job_sync(
         batch.job_id = jid
         failed_design_phase = False
 
-        if mode in ("design", "full_phase2", "full_phase3"):
+        if mode in ("design", "full_phase2", "full_phase3", "full_phase4"):
             failed_design_phase = True
             batch.status = "designing"
             batch.error = None
@@ -186,9 +186,9 @@ def execute_assignment_job_sync(
             _update_job(
                 jid,
                 status="running",
-                step="analysing_syllabus",
-                progress=10 if mode == "full_phase3" else 15,
-                current_message="Analysing course syllabus, COs, LOs & Programme Structure...",
+                step="designing",
+                progress=8 if mode == "full_phase4" else (10 if mode == "full_phase3" else 15),
+                current_message="Planning the assignment from your course syllabus...",
                 batch_status="designing",
             )
 
@@ -198,15 +198,15 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="designing",
-                progress=25 if mode == "full_phase3" else 42,
-                current_message="Designing assignment brief, criterion rubrics & personalisation dimensions...",
+                progress=18 if mode == "full_phase4" else (25 if mode == "full_phase3" else 42),
+                current_message="Planning the assignment requirements, marking rubric & module focus...",
                 batch_status="designing",
             )
             design = run_design_step_for_batch(
                 grounding,
                 batch_title=batch.title,
                 batch_type=batch.assignment_type,
-                batch_module_scope=batch.module_scope or "Full Course Scope",
+                batch_module_scope=batch.module_scope or "Let CourseCraft choose",
                 batch_co_target=batch.co_target,
                 batch_total_marks=batch.total_marks,
                 batch_duration=batch.duration or "1 week from date of issue",
@@ -216,7 +216,7 @@ def execute_assignment_job_sync(
             persist_validated_design_to_batch(db, batch, design, invalidate_allocations=True)
             failed_design_phase = False
 
-        if mode in ("allocate", "full_phase2", "full_phase3"):
+        if mode in ("allocate", "full_phase2", "full_phase3", "full_phase4"):
             batch.status = "allocating"
             batch.error = None
             db.commit()
@@ -224,8 +224,8 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="allocating",
-                progress=45 if mode == "full_phase3" else 72,
-                current_message=f"Allocating unique balanced combinations for {batch.total_students} students...",
+                progress=28 if mode == "full_phase4" else (45 if mode == "full_phase3" else 72),
+                current_message=f"Giving each student a different version ({batch.total_students} students)...",
                 batch_status="allocating",
             )
             run_batch_allocation(db, batch, llm_call_fn=llm_call_fn)
@@ -234,8 +234,8 @@ def execute_assignment_job_sync(
                 jid,
                 status="running",
                 step="validating",
-                progress=55 if mode == "full_phase3" else 92,
-                current_message="Finalizing fairness, coverage & uniqueness report...",
+                progress=38 if mode == "full_phase4" else (55 if mode == "full_phase3" else 92),
+                current_message="Checking fairness & unique student combinations...",
                 batch_status=batch.status,
             )
 
@@ -254,7 +254,7 @@ def execute_assignment_job_sync(
             assert info is not None
             return info
 
-        if mode in ("content", "regenerate_failed", "full_phase3"):
+        if mode in ("content", "regenerate_failed", "full_phase3", "full_phase4"):
             from app.services.assignment_content_service import (
                 regenerate_failed_batch_items,
                 run_batch_content_generation,
@@ -263,17 +263,18 @@ def execute_assignment_job_sync(
             batch.status = "writing_assignments"
             batch.error = None
             db.commit()
-            base_pct = 60 if mode == "full_phase3" else 15
-            span_pct = 35 if mode == "full_phase3" else 80
+            base_pct = 42 if mode == "full_phase4" else (60 if mode == "full_phase3" else 15)
+            span_pct = 43 if mode == "full_phase4" else (35 if mode == "full_phase3" else 80)
 
             def _content_progress_cb(cnt: Dict[str, int], msg_txt: str) -> None:
                 done_n = int(cnt.get("ready", 0)) + int(cnt.get("failed", 0))
                 tot_n = max(1, int(cnt.get("total", 1)))
-                pct = min(96, base_pct + int(span_pct * done_n / tot_n))
+                pct = min(86 if mode == "full_phase4" else 96, base_pct + int(span_pct * done_n / tot_n))
+                step_tag = "checking_quality" if ("repair" in msg_txt.lower() or "remediat" in msg_txt.lower() or "validat" in msg_txt.lower()) else "writing_assignments"
                 _update_job(
                     jid,
                     status="running",
-                    step="writing_assignments",
+                    step=step_tag,
                     progress=pct,
                     current_message=msg_txt,
                     batch_status="writing_assignments",
@@ -285,7 +286,7 @@ def execute_assignment_job_sync(
                 status="running",
                 step="writing_assignments",
                 progress=base_pct,
-                current_message=f"Writing assignments (0/{batch.total_students})...",
+                current_message=f"Writing the assignments (0/{batch.total_students})...",
                 batch_status="writing_assignments",
             )
             if mode == "regenerate_failed":
@@ -303,21 +304,64 @@ def execute_assignment_job_sync(
                     progress_cb=_content_progress_cb,
                 )
 
-        if mode in ("export", "export_partial", "division_pdf_zip"):
-            from app.services.assignment_export_service import (
-                build_batch_export_bundle,
-                build_division_pdf_zip,
-            )
+        db.refresh(batch)
+        if mode == "full_phase4" and batch.status in ("assignments_ready", "assignments_partial"):
+            from app.services.assignment_export_service import build_batch_export_bundle
 
             _update_job(
                 jid,
                 status="running",
-                step="exporting",
+                step="checking_quality",
+                progress=88,
+                current_message="Checking quality & coherence across all student assignments...",
+                batch_status=batch.status,
+                counters=batch.content_progress,
+            )
+            _update_job(
+                jid,
+                status="running",
+                step="preparing_downloads",
+                progress=92,
+                current_message="Preparing Assignment Sheet, student ZIP & Excel downloads...",
+                batch_status=batch.status,
+                counters=batch.content_progress,
+            )
+            build_batch_export_bundle(
+                db,
+                batch=batch,
+                partial=(batch.status == "assignments_partial"),
+                progress_cb=lambda p, m: _update_job(
+                    jid,
+                    status="running",
+                    step="preparing_downloads",
+                    progress=min(99, 92 + int(p * 0.07)),
+                    current_message="Preparing downloads...",
+                    batch_status=batch.status,
+                    counters=batch.content_progress,
+                ),
+            )
+            db.refresh(batch)
+
+        if mode in ("export", "export_partial", "division_pdf_zip", "sheet"):
+            from app.services.assignment_export_service import (
+                build_batch_export_bundle,
+                build_division_pdf_zip,
+            )
+            from app.services.assignment_sheet_service import get_or_build_assignment_sheet
+
+            _update_job(
+                jid,
+                status="running",
+                step="preparing_downloads",
                 progress=10,
                 current_message=(
                     f"Rendering Division {division_index} PDFs..."
                     if mode == "division_pdf_zip"
-                    else "Building personalised DOCX files, Excel Bank & streamed ZIP..."
+                    else (
+                        "Building cohort Assignment Sheet & checking student rows..."
+                        if mode == "sheet"
+                        else "Preparing Assignment Sheet, student ZIP & Excel downloads..."
+                    )
                 ),
                 batch_status=batch.status,
             )
@@ -326,13 +370,20 @@ def execute_assignment_job_sync(
                 _update_job(
                     jid,
                     status="running",
-                    step="exporting",
+                    step="preparing_downloads",
                     progress=pct,
                     current_message=msg_txt,
                     batch_status=batch.status,
                 )
 
-            if mode == "division_pdf_zip":
+            if mode == "sheet":
+                sh_res = get_or_build_assignment_sheet(
+                    db,
+                    batch=batch,
+                    progress_cb=_export_progress_cb,
+                )
+                final_msg = f"Assignment Sheet ready ({sh_res['sheet_validation']['bank_row_count']} students)."
+            elif mode == "division_pdf_zip":
                 div_pdf_res = build_division_pdf_zip(
                     db,
                     batch=batch,
@@ -349,8 +400,7 @@ def execute_assignment_job_sync(
                     progress_cb=_export_progress_cb,
                 )
                 final_msg = (
-                    f"Export ready ({exp_meta['included_count']}/{batch.total_students} DOCX, "
-                    f"validation={'PASS' if (batch.export_validation_report or {}).get('valid') else 'FAIL'})."
+                    f"Downloads ready ({exp_meta['included_count']}/{batch.total_students} assignments)."
                 )
             info = _update_job(
                 jid,
@@ -484,22 +534,22 @@ def enqueue_assignment_job(
 ) -> AssignmentJobInfo:
     """Enqueue an async Phase 2/3/4 job (Celery when available, else daemon thread)."""
     job_id = str(uuid.uuid4())
-    is_export_mode = mode in ("export", "export_partial", "division_pdf_zip")
+    is_export_mode = mode in ("export", "export_partial", "division_pdf_zip", "sheet")
     initial_status = (
         batch.status
         if is_export_mode
         else (
             "designing"
-            if mode in ("design", "full_phase2", "full_phase3")
+            if mode in ("design", "full_phase2", "full_phase3", "full_phase4")
             else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
         )
     )
     initial_step = (
-        "exporting"
+        "preparing_downloads"
         if is_export_mode
         else (
-            "analysing_syllabus"
-            if mode in ("design", "full_phase2", "full_phase3")
+            "designing"
+            if mode in ("design", "full_phase2", "full_phase3", "full_phase4")
             else ("writing_assignments" if mode in ("content", "regenerate_failed") else "allocating")
         )
     )
@@ -519,7 +569,11 @@ def enqueue_assignment_job(
         status="queued",
         step=initial_step,
         progress=5,
-        current_message=f"Queued {mode} assignment job...",
+        current_message=(
+            "Preparing assignment plan..."
+            if mode in ("full_phase4", "design", "full", "full_phase3")
+            else "Starting assignment update..."
+        ),
         batch_status=initial_status,
         counters=batch.content_progress,
         dispatched_via_celery=use_celery,

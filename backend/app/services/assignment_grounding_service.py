@@ -24,6 +24,7 @@ from app.models.course import Course
 from app.models.detailed_syllabus import DetailedSyllabus
 from app.models.document_chunk import DocumentChunk
 from app.models.question_paper import ReferenceMaterial
+from app.models.user import User
 
 _NOISE_PATTERNS = (
     "faculty to enter",
@@ -55,6 +56,8 @@ class CourseGroundingPayload:
     modules_in_scope: List[Dict[str, Any]] = field(default_factory=list)
     topics_in_scope: List[str] = field(default_factory=list)
     course_outcomes: List[Dict[str, str]] = field(default_factory=list)
+    all_course_outcomes: List[Dict[str, str]] = field(default_factory=list)
+    module_co_map: Dict[int, List[str]] = field(default_factory=dict)
     learning_outcomes: List[Dict[str, str]] = field(default_factory=list)
     verified_resources: List[Dict[str, str]] = field(default_factory=list)
     missing_notes: List[str] = field(default_factory=list)
@@ -105,6 +108,13 @@ def _normalize_modules(raw_modules: Any) -> List[Dict[str, Any]]:
                 hrs = None
             raw_topics = mod.get("topics") or mod.get("content") or mod.get("subtopics") or ""
             subtopics = _split_subtopics(raw_topics)
+            raw_mod_cos = mod.get("co_mapping") or mod.get("cos") or mod.get("co_codes") or []
+            if isinstance(raw_mod_cos, str):
+                mod_cos = [c.strip().upper() for c in re.findall(r"CO\d+", raw_mod_cos, flags=re.I)]
+            elif isinstance(raw_mod_cos, list):
+                mod_cos = [str(c).strip().upper() for c in raw_mod_cos if str(c).strip()]
+            else:
+                mod_cos = []
             if not _is_noise_text(title):
                 out.append(
                     {
@@ -113,6 +123,7 @@ def _normalize_modules(raw_modules: Any) -> List[Dict[str, Any]]:
                         "hours": hrs,
                         "subtopics": subtopics,
                         "raw_topics": raw_topics if isinstance(raw_topics, str) else "; ".join(subtopics),
+                        "co_mapping": mod_cos,
                     }
                 )
         elif isinstance(mod, str) and not _is_noise_text(mod):
@@ -128,11 +139,17 @@ def _normalize_modules(raw_modules: Any) -> List[Dict[str, Any]]:
     return out
 
 
+def is_auto_module_scope(module_scope: Optional[str]) -> bool:
+    """Return True when the faculty left module choice to CourseCraft (default focused-scope selection)."""
+    s = (module_scope or "").strip().lower()
+    return (not s) or s == "auto" or s.startswith("let coursecraft choose")
+
+
 def filter_modules_by_scope(modules: List[Dict[str, Any]], module_scope: Optional[str]) -> List[Dict[str, Any]]:
     if not modules or not module_scope:
         return list(modules)
     scope = module_scope.strip()
-    if not scope or "full" in scope.lower() or "all" in scope.lower():
+    if is_auto_module_scope(scope):
         return list(modules)
 
     # Check numeric ranges like "Modules 1-3" or explicit mentions "Module 5" / "Module 2, 4"
@@ -243,7 +260,11 @@ def _collect_verified_resources(sources: List[Dict[str, Any]]) -> List[Dict[str,
                             continue
                         title = str(item.get("title") or item.get("citation") or "").strip()
                         url = str(item.get("url") or item.get("link") or "").strip()
-                        authors = str(item.get("authors") or item.get("author") or "")
+                        raw_auth = item.get("authors") or item.get("author") or ""
+                        if isinstance(raw_auth, list):
+                            authors = ", ".join(str(a).strip() for a in raw_auth if str(a).strip())
+                        else:
+                            authors = str(raw_auth)
                         _add(title, url, kind, authors)
                     elif isinstance(item, str):
                         _add(item, None, kind)
@@ -315,7 +336,7 @@ def extract_course_grounding(
         db.query(AAPSection)
         .filter(
             AAPSection.course_id == course.id,
-            AAPSection.section_key.in_(["course_outcomes", "syllabus_analysis", "course_info"]),
+            AAPSection.section_key.in_(["course_outcomes", "syllabus_analysis", "course_info", "curriculum_mapping"]),
         )
         .all()
     )
@@ -350,6 +371,46 @@ def extract_course_grounding(
     )
     cos = _normalize_course_outcomes(raw_cos)
 
+    # Build deterministic module_number -> [CO_code, ...] mapping from AAP curriculum_mapping, module metadata, or keyword/positional fit
+    module_co_map: Dict[int, List[str]] = {}
+    cm_content = aap_map.get("curriculum_mapping") if isinstance(aap_map.get("curriculum_mapping"), dict) else {}
+    co_mod_chain = (cm_content.get("chain") or {}).get("co_module_map") if isinstance(cm_content.get("chain"), dict) else None
+    if isinstance(co_mod_chain, dict):
+        for co_code, m_nums in co_mod_chain.items():
+            cc = str(co_code).strip().upper()
+            if isinstance(m_nums, list):
+                for mn in m_nums:
+                    try:
+                        mn_i = int(mn)
+                        module_co_map.setdefault(mn_i, [])
+                        if cc not in module_co_map[mn_i]:
+                            module_co_map[mn_i].append(cc)
+                    except Exception:
+                        pass
+    for m in modules_all:
+        mn_i = int(m["module_number"])
+        for cc in (m.get("co_mapping") or []):
+            module_co_map.setdefault(mn_i, [])
+            if cc not in module_co_map[mn_i]:
+                module_co_map[mn_i].append(cc)
+    if cos:
+        for idx_m, m in enumerate(modules_all):
+            mn_i = int(m["module_number"])
+            if not module_co_map.get(mn_i):
+                m_words = set(re.findall(r"[a-z]{4,}", f"{m.get('title', '')} {m.get('raw_topics', '')}".lower()))
+                best_co = None
+                best_score = 0
+                for co in cos:
+                    c_words = set(re.findall(r"[a-z]{4,}", co.get("statement", "").lower()))
+                    sc = len(m_words & c_words)
+                    if sc > best_score:
+                        best_score = sc
+                        best_co = co["code"]
+                if best_co and best_score >= 1:
+                    module_co_map[mn_i] = [best_co]
+                else:
+                    module_co_map[mn_i] = [cos[min(idx_m, len(cos) - 1)]["code"]]
+
     raw_los = (
         ds_content.get("learning_outcomes")
         or snap_ds.get("learning_outcomes")
@@ -376,13 +437,19 @@ def extract_course_grounding(
             "Confirmed Programme Structure ISA marks were not found; total marks use a suggested default unless edited."
         )
 
+    owner_dept = None
+    if not (course.department or "").strip() and course.user_id:
+        owner = db.get(User, course.user_id)
+        owner_dept = (getattr(owner, "department", "") or "").strip() or None
+    resolved_dept = (course.department or "").strip() or owner_dept
+
     return CourseGroundingPayload(
         course_id=str(course.id),
         course_code=(course.course_code or "").strip(),
         course_name=(course.course_name or "").strip(),
         semester=course.semester or "",
         program=course.program,
-        department=course.department,
+        department=resolved_dept,
         academic_year=course.academic_year,
         credits=course.credits,
         teaching_hours=course.teaching_hours,
@@ -394,9 +461,68 @@ def extract_course_grounding(
         modules_in_scope=modules_in_scope,
         topics_in_scope=topics_in_scope,
         course_outcomes=cos,
+        all_course_outcomes=cos,
+        module_co_map=module_co_map,
         learning_outcomes=los,
         verified_resources=verified_resources,
         missing_notes=missing_notes,
+    )
+
+
+def select_focused_grounding(
+    grounding: CourseGroundingPayload,
+    selected_module_numbers: List[int],
+) -> CourseGroundingPayload:
+    """Return a shallow-copied CourseGroundingPayload restricted strictly to the selected module(s) & mapped CO(s)."""
+    chosen_set = {int(n) for n in selected_module_numbers}
+    scoped_mods = [m for m in grounding.modules_all if int(m.get("module_number") or 0) in chosen_set]
+    if not scoped_mods:
+        scoped_mods = list(grounding.modules_in_scope or grounding.modules_all[:1])
+        chosen_set = {int(m.get("module_number") or 0) for m in scoped_mods}
+
+    topics: List[str] = []
+    seen_t: set[str] = set()
+    mapped_co_codes: List[str] = []
+    for m in scoped_mods:
+        t = str(m.get("title") or "").strip()
+        if t and t.lower() not in seen_t:
+            seen_t.add(t.lower())
+            topics.append(t)
+        for cc in grounding.module_co_map.get(int(m.get("module_number") or 0), []):
+            if cc not in mapped_co_codes:
+                mapped_co_codes.append(cc)
+
+    base_cos = grounding.all_course_outcomes or grounding.course_outcomes
+    if mapped_co_codes:
+        scoped_cos = [c for c in base_cos if c.get("code") in mapped_co_codes]
+        if not scoped_cos:
+            scoped_cos = list(base_cos[:1])
+    else:
+        scoped_cos = list(base_cos)
+
+    return CourseGroundingPayload(
+        course_id=grounding.course_id,
+        course_code=grounding.course_code,
+        course_name=grounding.course_name,
+        semester=grounding.semester,
+        program=grounding.program,
+        department=grounding.department,
+        academic_year=grounding.academic_year,
+        credits=grounding.credits,
+        teaching_hours=grounding.teaching_hours,
+        has_approved_detailed_syllabus=grounding.has_approved_detailed_syllabus,
+        has_draft_detailed_syllabus=grounding.has_draft_detailed_syllabus,
+        has_confirmed_structure=grounding.has_confirmed_structure,
+        isa_marks=grounding.isa_marks,
+        modules_all=grounding.modules_all,
+        modules_in_scope=scoped_mods,
+        topics_in_scope=topics,
+        course_outcomes=scoped_cos,
+        all_course_outcomes=base_cos,
+        module_co_map=grounding.module_co_map,
+        learning_outcomes=grounding.learning_outcomes,
+        verified_resources=grounding.verified_resources,
+        missing_notes=grounding.missing_notes,
     )
 
 

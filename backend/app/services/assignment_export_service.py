@@ -836,10 +836,19 @@ def build_batch_export_bundle(
         is_partial=is_partial_export,
         excluded_items=excluded_items,
     )
-    batch.export_validation_report = export_val
     if not export_val["valid"]:
+        batch.export_validation_report = export_val
         db.commit()
         raise ExportValidationError(f"Export validation failed: {'; '.join(export_val['issues'][:3])}")
+
+    if progress_cb:
+        progress_cb(95, "Building & validating DAV-style cohort Assignment Sheet...")
+
+    from app.services.assignment_sheet_service import get_or_build_assignment_sheet
+
+    sheet_res = get_or_build_assignment_sheet(db, batch=batch)
+    export_val["sheet_validation"] = sheet_res["sheet_validation"]
+    batch.export_validation_report = export_val
 
     div_meta = []
     for d in divisions:
@@ -882,6 +891,9 @@ def build_batch_export_bundle(
         "excel_filename": f"{course_prefix}_Personalisation_Bank.xlsx",
         "excel_path": str(xlsx_path),
         "excel_size_bytes": xlsx_path.stat().st_size,
+        "sheet_download_name": sheet_res["sheet_download_name"],
+        "sheet_path": sheet_res["sheet_path"],
+        "sheet_size_bytes": sheet_res["sheet_size_bytes"],
         "divisions": div_meta,
         "pdf_converter_available": bool(_has_pdf_converter()),
     }

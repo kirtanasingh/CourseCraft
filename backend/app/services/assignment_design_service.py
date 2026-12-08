@@ -30,6 +30,8 @@ from app.models.assignment import AssignmentBatch, AssignmentItem
 from app.services.assignment_grounding_service import (
     CourseGroundingPayload,
     build_syllabus_dimensions,
+    is_auto_module_scope,
+    select_focused_grounding,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,7 +69,110 @@ class DesignRequirementSchema(BaseModel):
     description: str
     marks: int = Field(..., ge=1)
     co_mapping: List[str] = Field(default_factory=list)
+    estimated_hours: Optional[float] = Field(default=None, ge=0.2, le=40.0)
     rubric: RubricCriterionSchema
+
+
+def _duration_budget_hours(duration: str) -> float:
+    """Map relative assignment duration phrase to a realistic student take-home workload ceiling (hours)."""
+    low = (duration or "").strip().lower()
+    m_days = re.search(r"(\d+)\s*day", low)
+    if m_days:
+        d = max(1, int(m_days.group(1)))
+        return min(10.0, round(d * 1.25, 1)) if d <= 6 else 8.0
+    m_wks = re.search(r"(\d+)\s*week", low)
+    if m_wks:
+        w = max(1, int(m_wks.group(1)))
+        return 8.0 if w == 1 else min(24.0, round(w * 7.0, 1))
+    if "month" in low:
+        return 20.0
+    return 8.0
+
+
+def validate_dimension_compatibility(
+    assignment_type: str,
+    dimensions: List[Dict[str, Any]],
+    scope_text: str = "",
+) -> List[str]:
+    """
+    Detect technical/pedagogical contradictions across dimension pools or between a dimension value
+    and the overall assignment_type so incompatible personalisation bundles cannot reach students.
+    """
+    issues: List[str] = []
+    atype_low = (assignment_type or "").lower()
+
+    all_vals: List[tuple[str, str, str]] = []
+    for dim in dimensions or []:
+        if not isinstance(dim, dict):
+            continue
+        dname = str(dim.get("name") or "")
+        for val_obj in (dim.get("values") or []):
+            vstr = str(val_obj.get("value") if isinstance(val_obj, dict) else val_obj or "").strip()
+            if vstr:
+                all_vals.append((dname, vstr, vstr.lower()))
+
+    shallow_markers = (
+        "at most 1 hidden layer", "at most one hidden layer", "1 hidden layer",
+        "single hidden layer", "no hidden layer", "linear model only", "perceptron only",
+    )
+    deep_arch_markers = (
+        "multi-head attention", "multi head attention", "self-attention", "transformer",
+        "seq2seq", "sequence-to-sequence", "encoder-decoder", "lstm +", "bilstm +",
+        "resnet", "deep neural", "more than 2 hidden", "at least 3 hidden", "bert", "gpt",
+    )
+    shallow_hits = [(dn, vs) for dn, vs, vl in all_vals if any(m in vl for m in shallow_markers)]
+    deep_hits = [(dn, vs) for dn, vs, vl in all_vals if any(m in vl for m in deep_arch_markers)]
+    if shallow_hits and deep_hits:
+        issues.append(
+            f"Incompatible architecture & capacity constraints: '{shallow_hits[0][1]}' ({shallow_hits[0][0]}) "
+            f"contradicts '{deep_hits[0][1]}' ({deep_hits[0][0]})."
+        )
+
+    non_coding_types = ("mind map", "concept map", "diagram", "flowchart", "analytical brief", "case discussion")
+    coding_heavy_markers = ("cuda", "gpu", "hidden layer", "learning rate", "hyperparameter", "batch size", "docker")
+    if any(t in atype_low for t in non_coding_types):
+        bad_coding = [(dn, vs) for dn, vs, vl in all_vals if any(k in vl for k in coding_heavy_markers)]
+        if bad_coding:
+            issues.append(
+                f"Dimension '{bad_coding[0][1]}' ({bad_coding[0][0]}) contradicts non-coding assignment type '{assignment_type}'."
+            )
+
+    treebank_hits = [
+        (dn, vs) for dn, vs, vl in all_vals
+        if "treebank" in vl or "penn treebank" in vl or ("pos tagger" in vl and "benchmark" in vl)
+    ]
+    informal_rows_hits = [
+        (dn, vs) for dn, vs, vl in all_vals
+        if ("customer" in vl and "rows" in vl) or ("product review" in vl and "rows" in vl)
+    ]
+    if treebank_hits and informal_rows_hits:
+        issues.append(
+            f"Corpus mismatch: '{informal_rows_hits[0][1]}' ({informal_rows_hits[0][0]}) "
+            f"conflicts with benchmark corpus constraint '{treebank_hits[0][1]}' ({treebank_hits[0][0]})."
+        )
+
+    tabular_hits = [(dn, vs) for dn, vs, vl in all_vals if "rows" in vl or "csv" in vl]
+    vision_audio_hits = [(dn, vs) for dn, vs, vl in all_vals if any(k in vl for k in ("pixel mask", "image segmentation", "spectrogram", "audio waveform"))]
+    if tabular_hits and vision_audio_hits:
+        issues.append(
+            f"Modality conflict: tabular constraint '{tabular_hits[0][1]}' conflicts with '{vision_audio_hits[0][1]}'."
+        )
+
+    scope_low = (scope_text or "").lower()
+    if scope_low.strip():
+        neural_scope_markers = (
+            "neural", "mlp", "perceptron", "deep learning", "cnn", "rnn",
+            "lstm", "gru", "transformer", "backprop", "autoencoder", "attention",
+        )
+        neural_dim_markers = ("hidden layer", "dropout", "backprop", "convolutional")
+        if not any(m in scope_low for m in neural_scope_markers):
+            bad_nn = [(dn, vs) for dn, vs, vl in all_vals if any(k in vl for k in neural_dim_markers)]
+            if bad_nn:
+                issues.append(
+                    f"Neural-architecture dimension '{bad_nn[0][1]}' ({bad_nn[0][0]}) does not apply to selected non-neural module scope."
+                )
+
+    return issues
 
 
 def _sanitize_error_message(exc: Exception | str) -> str:
@@ -345,12 +450,98 @@ def _normalize_and_validate_design(
     batch_duration: str,
     batch_mode: str,
 ) -> Dict[str, Any]:
+    # Focused auto-scope selection when faculty left module choice to CourseCraft
+    auto_scope = is_auto_module_scope(batch_module_scope)
+    selected_mod_nums: List[int] = []
+    raw_scope_obj = raw.get("scope") if isinstance(raw.get("scope"), dict) else {}
+    raw_sel = raw.get("selected_modules") or raw_scope_obj.get("selected_modules") or []
+    if isinstance(raw_sel, list):
+        for x in raw_sel:
+            try:
+                selected_mod_nums.append(int(x))
+            except Exception:
+                pass
+    valid_mod_nums = {int(m["module_number"]) for m in grounding.modules_all if m.get("module_number") is not None}
+    selected_mod_nums = [n for n in selected_mod_nums if n in valid_mod_nums]
+    module_choice_reason = _clean_text(
+        raw.get("module_choice_reason") or raw_scope_obj.get("module_choice_reason") or ""
+    )
+
+    if auto_scope and grounding.modules_all:
+        if not selected_mod_nums:
+            best_fallback = max(
+                grounding.modules_all,
+                key=lambda m: (len(m.get("subtopics") or []), -int(m.get("module_number") or 0)),
+            )
+            selected_mod_nums = [int(best_fallback["module_number"])]
+        if len(selected_mod_nums) > 2:
+            raise DesignGenerationError(
+                f"Scope too wide ({len(selected_mod_nums)} modules): pick 1 focused module (2 adjacent modules at most) so the assignment fits {batch_duration}."
+            )
+        if len(selected_mod_nums) == 2:
+            s_sorted = sorted(selected_mod_nums)
+            if abs(s_sorted[1] - s_sorted[0]) > 1:
+                raise DesignGenerationError(
+                    f"Selected modules {s_sorted} are not adjacent. Choose 1 module or 2 adjacent modules at most."
+                )
+        grounding = select_focused_grounding(grounding, selected_mod_nums)
+        syllabus_dims = build_syllabus_dimensions(grounding)
+        if len(grounding.modules_in_scope) == 1:
+            m0 = grounding.modules_in_scope[0]
+            resolved_scope_label = f"Module {m0['module_number']}: {m0['title']}"
+            if not module_choice_reason:
+                module_choice_reason = f"Selected Module {m0['module_number']} ({m0['title']}) for focused single-module depth within {batch_duration}."
+        else:
+            m_nums = [str(m["module_number"]) for m in grounding.modules_in_scope]
+            resolved_scope_label = f"Modules {' & '.join(m_nums)}: {' / '.join(m['title'] for m in grounding.modules_in_scope)}"
+            if not module_choice_reason:
+                module_choice_reason = f"Selected adjacent Modules {' & '.join(m_nums)} for cohesive sub-topic breadth within {batch_duration}."
+    else:
+        scoped_nums = [int(m["module_number"]) for m in grounding.modules_in_scope if m.get("module_number") is not None]
+        if scoped_nums:
+            grounding = select_focused_grounding(grounding, scoped_nums)
+            syllabus_dims = build_syllabus_dimensions(grounding)
+        resolved_scope_label = batch_module_scope
+        selected_mod_nums = scoped_nums
+        if not module_choice_reason:
+            if len(grounding.modules_in_scope) == 1:
+                m0 = grounding.modules_in_scope[0]
+                module_choice_reason = f"Focused on faculty-selected Module {m0['module_number']}: {m0['title']}."
+            else:
+                module_choice_reason = f"Scoped to {resolved_scope_label}."
+
+    auto_title_default = ""
+    if grounding.modules_in_scope:
+        if len(grounding.modules_in_scope) == 1:
+            auto_title_default = f"Assignment on {grounding.modules_in_scope[0]['title']}"
+        else:
+            auto_title_default = f"Assignment on {' & '.join(m['title'] for m in grounding.modules_in_scope[:2])}"
+    is_placeholder_course_title = bool(
+        batch_title_hint and (
+            batch_title_hint.strip() == f"Assignment on {grounding.course_name}"
+            or batch_title_hint.strip() == f"Assignment on {grounding.course_code}"
+            or batch_title_hint.strip() == f"{grounding.course_code} – {grounding.course_name} Personalised Assignment"
+        )
+    )
+    resolved_title_hint = (
+        auto_title_default
+        if (auto_title_default and (not batch_title_hint or is_placeholder_course_title))
+        else batch_title_hint
+    )
+
     assignment_type = _clean_text(batch_type_hint or raw.get("assignment_type") or "Personalised Task")
-    title = _clean_text(batch_title_hint or raw.get("title") or f"{grounding.course_code} Personalised Assignment")
+    title = _clean_text(resolved_title_hint or raw.get("title") or auto_title_default or f"Assignment on {grounding.course_name or grounding.course_code}")
     if _is_placeholder(assignment_type):
         raise DesignGenerationError("LLM returned empty or placeholder assignment_type.")
     if _is_placeholder(title):
         raise DesignGenerationError("LLM returned empty or placeholder title.")
+
+    learning_intent = _clean_text(raw.get("learning_intent") or "")
+    if not learning_intent and grounding.modules_in_scope:
+        learning_intent = (
+            f"These concepts in {resolved_scope_label} reinforce one another in real engineering practice; "
+            "your personalised constraint and cross-link ensure you connect theory with concrete trade-offs rather than memorising isolated definitions."
+        )
 
     duration = _sanitize_relative_duration(str(raw.get("duration") or ""), batch_duration or "1 week from date of issue")
 
@@ -386,6 +577,15 @@ def _normalize_and_validate_design(
             rmarks = 1
         raw_map = req.get("co_mapping") or req.get("cos") or []
         co_map = [str(c).strip().upper() for c in raw_map if str(c).strip()] if isinstance(raw_map, list) else []
+        if available_co_codes:
+            co_map = [c for c in co_map if c in available_co_codes] or [available_co_codes[0]]
+        raw_est = req.get("estimated_hours")
+        est_hrs: Optional[float] = None
+        if raw_est is not None:
+            try:
+                est_hrs = round(max(0.25, min(20.0, float(raw_est))), 2)
+            except Exception:
+                est_hrs = None
         rub = req.get("rubric") or {}
         cleaned_reqs.append(
             {
@@ -393,12 +593,31 @@ def _normalize_and_validate_design(
                 "description": rdesc,
                 "marks": rmarks,
                 "co_mapping": co_map,
+                "estimated_hours": est_hrs,
                 "rubric": rub,
             }
         )
 
     if len(cleaned_reqs) < 2:
         raise DesignGenerationError("At least 2 valid requirements are needed after normalization.")
+
+    budget_hours = _duration_budget_hours(duration)
+    est_total_hours = round(
+        sum(float(r["estimated_hours"]) if r.get("estimated_hours") is not None else 1.0 for r in cleaned_reqs),
+        2,
+    )
+    if est_total_hours > budget_hours:
+        raise DesignGenerationError(
+            f"Workload gate exceeded: estimated {est_total_hours:.1f}h exceeds {budget_hours:.1f}h budget for '{duration}'. "
+            "Narrow to 1 focused module with 5-7 concise requirements whose total effort fits within the deadline."
+        )
+    logger.info(
+        "[WORKLOAD GATE] scope=%s estimated=%.1fh budget=%.1fh req_count=%d status=PASS",
+        resolved_scope_label,
+        est_total_hours,
+        budget_hours,
+        len(cleaned_reqs),
+    )
 
     # Marks total resolution & strict repair
     resolved_total_marks = int(target_marks)
@@ -475,6 +694,17 @@ def _normalize_and_validate_design(
             "Design Step must produce at least 1 valid course-specific 'llm' personalisation dimension with >= 2 distinct values."
         )
 
+    scope_and_req_blob = (
+        " ".join(grounding.topics_in_scope)
+        + " "
+        + " ".join(f"{r['name']} {r['description']}" for r in cleaned_reqs)
+    )
+    compat_issues = validate_dimension_compatibility(assignment_type, final_dims, scope_text=scope_and_req_blob)
+    if compat_issues:
+        raise DesignGenerationError(
+            "Incompatible personalisation dimensions: " + "; ".join(compat_issues)
+        )
+
     # Topic coverage check: every syllabus module/topic in scope appears in syllabus dimensions or requirement text
     req_blob = " ".join(f"{r['name']} {r['description']}" for r in cleaned_reqs).lower()
     dim_blob = " ".join(v["value"] for d in final_dims for v in d["values"]).lower()
@@ -510,8 +740,13 @@ def _normalize_and_validate_design(
     return {
         "assignment_type": assignment_type,
         "title": title,
+        "learning_intent": learning_intent,
+        "estimated_total_hours": est_total_hours,
+        "workload_budget_hours": budget_hours,
         "scope": {
-            "module_scope": batch_module_scope,
+            "module_scope": resolved_scope_label,
+            "selected_modules": selected_mod_nums,
+            "module_choice_reason": module_choice_reason,
             "topics_in_scope": grounding.topics_in_scope,
             "cos_covered": target_cos,
         },
@@ -540,20 +775,34 @@ def _build_design_prompt(
     duration_hint: str,
     repair_feedback: Optional[str] = None,
 ) -> str:
+    auto_scope = is_auto_module_scope(module_scope)
+    mods_source = grounding.modules_all if (auto_scope and grounding.modules_all) else grounding.modules_in_scope
     mods_text = "\n".join(
-        f"- Module {m['module_number']}: {m['title']} (topics: {m.get('raw_topics') or 'N/A'})"
-        for m in grounding.modules_in_scope
+        f"- Module {m['module_number']}: {m['title']} | mapped COs: {grounding.module_co_map.get(int(m['module_number']), [])} | topics: {m.get('raw_topics') or 'N/A'}"
+        for m in mods_source
     )
-    cos_text = "\n".join(f"- {c['code']}: {c['statement']}" for c in grounding.course_outcomes) or "- None provided"
+    all_cos = grounding.all_course_outcomes or grounding.course_outcomes
+    cos_text = "\n".join(f"- {c['code']}: {c['statement']}" for c in all_cos) or "- None provided"
     los_text = "\n".join(f"- {l['code']}: {l['statement']}" for l in grounding.learning_outcomes[:15]) or "- None provided"
     refs_text = "\n".join(
         f"- [{r['id']}] {r['title']}" + (f" ({r['url']})" if r.get("url") else "")
         for r in grounding.verified_resources
     ) or "- NONE (do not invent any books or URLs; return [] for references)"
 
-    sys_dims_preview = json.dumps(
-        [{"name": d["name"], "kind": "syllabus", "sample_count": len(d["values"])} for d in syllabus_dims],
-        ensure_ascii=False,
+    budget_h = _duration_budget_hours(duration_hint)
+    sys_dims_preview = (
+        json.dumps(
+            [{"name": d["name"], "kind": "syllabus", "sample_count": len(d["values"])} for d in syllabus_dims],
+            ensure_ascii=False,
+        )
+        if not auto_scope
+        else "Built automatically in code from your chosen single module's subtopics: Anchor Topic + Topic Cross-Link Pair."
+    )
+
+    scope_guidance = (
+        f'AUTOMATIC FOCUSED MODULE CHOICE: Pick the SINGLE best module (or at most 2 adjacent modules) from SYLLABUS MODULES above for a cohesive take-home assignment fitting within {budget_h:.1f} hours total student effort. Output `"selected_modules": [<module_number>]` and `"module_choice_reason": "<1-2 concise sentences>"`.'
+        if auto_scope
+        else f"FIXED MODULE SCOPE: Use only module(s) in {module_scope}."
     )
 
     repair_block = (
@@ -562,20 +811,21 @@ def _build_design_prompt(
         else ""
     )
 
-    return f"""You are designing a personalised academic assignment specification for a university course.
+    return f"""You are designing a focused, single-module personalised academic assignment for a university course.
 Ground your response STRICTLY in the syllabus data below. Do NOT copy examples from other subjects.
 {repair_block}
 COURSE DETAILS:
 - Code & Name: {grounding.course_code} — {grounding.course_name}
 - Semester / Program / Dept: {grounding.semester or 'N/A'} | {grounding.program or 'N/A'} | {grounding.department or 'N/A'}
-- Target Module Scope: {module_scope}
+- Target Module Scope: {scope_guidance}
 - Target Total Marks: {total_marks} (requirement marks MUST sum EXACTLY to {total_marks})
-- Optional Title Hint: {title_hint or 'Choose a clear course-grounded title'}
-- Optional Assignment Type Hint: {type_hint or 'Choose the single best pedagogical type for this course and COs (e.g. Case Study, Coding Lab, Mind Map, Mini-Project, Problem Set, Communication Brief)'}
-- Optional CO Target Hint: {co_hint or 'Select relevant COs from the list below'}
+- Effort Budget: Total student work MUST fit within <= {budget_h:.1f} hours for "{duration_hint}" (NEVER cram 5 separate heavy projects across the whole semester!)
+- Optional Title Hint: {title_hint or 'Write "Assignment on <chosen module title>"'}
+- Optional Assignment Type Hint: {type_hint or 'Choose the single best pedagogical activity for this module (e.g. Concept & Architecture Mapping Brief, Applied Modelling Investigation, Structured Problem Analysis, Focused Implementation Lab)'}
+- Optional CO Target Hint: {co_hint or 'Use ONLY the CO(s) mapped to the selected module(s)'}
 - Relative Duration Constraint: "{duration_hint}" (NEVER output an absolute calendar date!)
 
-SYLLABUS MODULES & TOPICS IN SCOPE:
+SYLLABUS MODULES & TOPICS:
 {mods_text}
 
 COURSE OUTCOMES:
@@ -587,23 +837,27 @@ SAMPLE LEARNING OUTCOMES:
 VERIFIED REFERENCES ALLOWED (USE ONLY THESE; NEVER INVENT URLs OR TITLES):
 {refs_text}
 
-PRE-BUILT SYLLABUS DIMENSIONS (ALREADY BUILT IN CODE — DO NOT RE-GENERATE OR DUPLICATE THESE):
+PRE-BUILT SYLLABUS DIMENSIONS (BUILT IN CODE FROM CHOSEN MODULE — DO NOT DUPLICATE THESE):
 {sys_dims_preview}
 
 YOUR TASK: Return ONE strict JSON object with these exact keys:
 {{
+  "selected_modules": [1],
+  "module_choice_reason": "1-2 plain sentences explaining why this single module makes a focused, authentic take-home assignment.",
   "assignment_type": "string",
-  "title": "string",
+  "title": "Assignment on <chosen module title>",
+  "learning_intent": "2 concise sentences explaining why the subtopics in this module interact in real practice rather than staying isolated.",
   "scope": {{
-    "cos_covered": ["CO1", "..."]
+    "cos_covered": ["CO1"]
   }},
   "duration": "{duration_hint}",
   "total_marks": {total_marks},
   "requirements": [
     {{
-      "name": "Criterion name (4-7 requirements recommended)",
-      "description": "Clear concrete expectation grounded in module topics",
+      "name": "Core module criterion OR personalised element criterion (5-7 requirements total)",
+      "description": "Clear focused expectation on the chosen module (keep total effort <= {budget_h:.1f}h)",
       "marks": 3,
+      "estimated_hours": 1.2,
       "co_mapping": ["CO1"],
       "rubric": {{
         "full_marks": "DISTINCT criterion-specific standard for full marks on THIS exact requirement",
@@ -612,11 +866,11 @@ YOUR TASK: Return ONE strict JSON object with these exact keys:
       }}
     }}
   ],
-  "deliverables": ["Exact student artifact(s) to submit"],
-  "submission_format": ["Formatting & LMS rule (write-in Name/Roll No; zero PII)"],
+  "deliverables": ["Exact single/paired student artifact(s) to submit"],
+  "submission_format": ["Upload single PDF/file to LMS with write-in Name and Roll No. (zero student PII in files)"],
   "dimensions": [
     {{
-      "name": "Subject-appropriate personalisation dimension (e.g. Application Domain, Dataset/Case Context, Technique Constraint, Deliverable Twist — DO NOT copy generic dimensions unrelated to this subject)",
+      "name": "Subject-appropriate personalisation dimension fitting the chosen activity (e.g. Application Domain, Evaluation Lens, Implementation Focus, Constraint)",
       "kind": "llm",
       "values": [
         {{"value": "Distinct specific value", "difficulty": "easy | medium | hard"}}
@@ -627,11 +881,13 @@ YOUR TASK: Return ONE strict JSON object with these exact keys:
 }}
 
 RULES:
-1. CRITICAL: Sum of requirements[*].marks MUST equal {total_marks} exactly.
-2. CRITICAL: Every requirement's rubric.full_marks, rubric.partial_marks, and rubric.zero_marks MUST be distinct and specific to THAT requirement — NEVER repeat generic text across rows.
-3. Produce 2 to 4 rich "llm" dimensions tailored specifically to {grounding.course_name} (each having 6 to 18 distinct concise values of 2–7 words tagged with difficulty "easy", "medium", or "hard"). Write short verbatim plain-English phrases WITHOUT parenthetical example lists like "(e.g., ...)" and WITHOUT inequality symbols ("<", "≤") — write explicit words like "under 5,000 rows" or "at most 2 hidden layers". You may optionally add 1 "numeric" dimension if mathematically fitting for the course.
-4. Keep duration strictly relative (e.g. "1 week from date of issue"). No absolute dates.
-5. For "references", ONLY cite verified ids from the VERIFIED REFERENCES list above (or [] if NONE).
+1. CRITICAL: Sum of requirements[*].marks MUST equal {total_marks} exactly, with 5 to 7 focused requirements matching the workload budget (sum of estimated_hours <= {budget_h:.1f}h).
+2. CRITICAL: Include dedicated graded requirements for the personalised elements alongside common module requirements — e.g., (a) common core coverage of the module's key topics, (b) "Your Personalised Anchor Example" (applying the student's Anchor Topic + Domain/Context), (c) "Your Mandatory Cross-Link (with 1-line explanation)", and (d) "Your Assigned Technique/Constraint" — each with its own unique rubric row!
+3. CRITICAL: Every requirement's rubric.full_marks, rubric.partial_marks, and rubric.zero_marks MUST be distinct and specific to THAT requirement — NEVER repeat generic text across rows.
+4. COMPATIBILITY RULE: ALL dimension values MUST belong strictly to the chosen module's models/topics, match the chosen assignment_type, AND stay 100% compatible with EVERY value in EVERY other dimension! NEVER invent neural-network constraints (e.g. hidden layers, dropout, epochs, CNN/LSTM) unless neural networks appear in the selected module topics; NEVER mix non-coding activities with GPU/coding constraints; NEVER force a small generic dataset constraint that conflicts with an application domain.
+5. Produce 2 to 3 rich "llm" dimensions tailored specifically to the chosen module (keeping total dimensions compact at 4–5 overall, each with 6 to 15 distinct concise values of 2–6 words tagged "easy", "medium", or "hard"). Use short verbatim English phrases without "(e.g., ...)" or inequality symbols ("<", "≤") — write "under 5,000 rows" or "Python with scikit-learn".
+6. Keep duration strictly relative (e.g. "1 week from date of issue"). No absolute dates or ungrounded policy claims.
+7. For "references", ONLY cite verified ids from VERIFIED REFERENCES above (or [] if NONE).
 """
 
 
@@ -747,6 +1003,11 @@ def persist_validated_design_to_batch(
     batch.design_json = design
     batch.title = design["title"]
     batch.assignment_type = design["assignment_type"]
+    scope_dict = design.get("scope") or {}
+    if scope_dict.get("module_scope"):
+        batch.module_scope = str(scope_dict["module_scope"])[:500]
+    if scope_dict.get("cos_covered"):
+        batch.co_target = ", ".join(str(c) for c in scope_dict["cos_covered"])[:120]
     batch.total_marks = design["total_marks"]
     batch.duration = design["duration"]
     batch.status = "designed"
