@@ -2,7 +2,7 @@ import { Suspense, lazy, type ReactNode } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LoginScreen } from "./screens/LoginScreen";
-import { HomeScreen } from "./screens/HomeScreen";
+const HomeScreen = lazy(() => import("./screens/HomeScreen"));
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { CourseDetailScreen } from "./screens/CourseDetailScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -99,7 +99,11 @@ function AssignmentGeneratorRoute() {
 export const router = createBrowserRouter([
   {
     path: "/",
-    Component: HomeScreen,
+    element: (
+      <Suspense fallback={<div className="min-h-screen" aria-busy="true" />}>
+        <HomeScreen />
+      </Suspense>
+    ),
     errorElement: <RouteErrorBoundary title="Home failed to load" />,
   },
   {
