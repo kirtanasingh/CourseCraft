@@ -45,6 +45,8 @@ export interface ExtractedFactsCardProps {
   onConfirmedChange: (facts: ConfirmedStructureFacts | null) => void;
   /** Optional callback to sync confirmed course fields back into parent form inputs */
   onApplyToForm?: (facts: ConfirmedStructureFacts) => void;
+  /** Hide redundant yellow match/search warning boxes when candidate picker is visible */
+  suppressCoursePickWarnings?: boolean;
 }
 
 function parseNullableNum(val: string): number | null {
@@ -133,6 +135,7 @@ export function ExtractedFactsCard({
   courseId = null,
   onConfirmedChange,
   onApplyToForm,
+  suppressCoursePickWarnings = false,
 }: ExtractedFactsCardProps) {
   const T = useTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -215,11 +218,20 @@ export function ExtractedFactsCard({
 
   // Combine non-formula server warnings with live warnings
   const allWarnings = useMemo(() => {
-    const preservedServer = serverWarnings.filter(
-      (w) => !w.startsWith("Credit formula mismatch") && !w.startsWith("Assessment total mismatch")
-    );
+    const preservedServer = serverWarnings.filter((w) => {
+      if (w.startsWith("Credit formula mismatch") || w.startsWith("Assessment total mismatch")) {
+        return false;
+      }
+      if (
+        suppressCoursePickWarnings &&
+        /not found in the uploaded Programme Structure PDF|Review candidates or search manually|Multiple plausible/i.test(w)
+      ) {
+        return false;
+      }
+      return true;
+    });
     return Array.from(new Set([...preservedServer, ...liveValidation.warnings]));
-  }, [serverWarnings, liveValidation.warnings]);
+  }, [serverWarnings, liveValidation.warnings, suppressCoursePickWarnings]);
 
   const choiceStorageKey = (hash: string) => {
     const fp = syllabusHints?.syllabus_fingerprint || "";
@@ -721,7 +733,7 @@ export function ExtractedFactsCard({
       )}
 
       {/* Inline amber banner when matcher could not auto-select with high certainty */}
-      {fileHash && (confidence === "not_found" || confidence === "ambiguous") && (
+      {!suppressCoursePickWarnings && fileHash && (confidence === "not_found" || confidence === "ambiguous") && (
         <div
           className="rounded-xl border p-3 text-xs flex items-start gap-2.5 min-w-0 break-words whitespace-normal"
           style={{
@@ -877,7 +889,7 @@ export function ExtractedFactsCard({
       )}
 
       {/* Validation warnings (full text wrapped cleanly) */}
-      {allWarnings.length > 0 && (
+      {allWarnings.length > 0 && (!suppressCoursePickWarnings || Boolean(courseFact)) && (
         <div
           className="rounded-xl border p-3.5 space-y-1.5 min-w-0 w-full break-words whitespace-normal"
           style={{

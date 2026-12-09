@@ -708,6 +708,7 @@ export function DetailedSyllabusStudioScreen() {
                   </h2>
                   <ExtractedFactsCard
                     contextLabel="Detailed Syllabus Studio"
+                    suppressCoursePickWarnings
                     courseCode={
                       courses.find((c) => c.id === selectedCourseId)?.course_code ||
                       parsedSyllabusMeta?.course_code ||
