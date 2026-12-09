@@ -158,7 +158,7 @@ def main():
             pg_fb.wait_for_timeout(200)
             assert pg_fb.locator("text=COURSECRAFT ENGINE").count() == 0
             # Test static orbital click + folder tabs keyboard ArrowRight
-            pg_fb.locator("button:has-text('Handbook.docx')").first.click()
+            pg_fb.locator("button:has-text('Lecturer Handbook')").first.click()
             assert pg_fb.locator("text=Lecturer Handbook:").is_visible()
             tab0 = pg_fb.locator("#doc-tab-aap")
             tab0.focus()
@@ -285,7 +285,7 @@ def main():
             vp.wait_for_timeout(800)
             vp.locator("#doc-tab-syllabus").click()
             vp.wait_for_timeout(600)
-            vp.locator("#doc-tab-audit").click()
+            vp.locator("#doc-tab-qp-studio").click()
             vp.wait_for_timeout(600)
             vp.locator("header nav a:has-text('Roles')").click()
             vp.wait_for_timeout(800)

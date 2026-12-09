@@ -7,8 +7,10 @@ import {
   GitBranch,
   MessageSquareText,
   ScanSearch,
+  SlidersHorizontal,
   Sparkles,
   UploadCloud,
+  Users,
 } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import { MOTION_DURATION, usePrefersReducedMotion } from "../../lib/motion";
@@ -58,6 +60,20 @@ const STEPS = [
   },
   {
     num: "07",
+    title: "Set the question paper",
+    desc: "Configure style counts across theory, numerical, derivation, real-world, application, and thought-provoking questions paired with a synchronized Audit.",
+    icon: SlidersHorizontal,
+    kind: "studio" as const,
+  },
+  {
+    num: "08",
+    title: "Create assignments for every student",
+    desc: "Generate a distinct, coherent version for every student across divisions — exported as one master sheet, individual student files (ZIP), and an Excel table.",
+    icon: Users,
+    kind: "assignments" as const,
+  },
+  {
+    num: "09",
     title: "Assemble & download",
     desc: "Export formatted VIT DOCX templates individually or as one complete institutional submission ZIP.",
     icon: Download,
@@ -239,7 +255,7 @@ function StepMiniVisual({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold" style={{ color: T.text }}>
-            Mentor: Section 1.d CO–PO
+            Sample Mentor Comment · Section 1.d
           </span>
           <span
             className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
@@ -258,6 +274,60 @@ function StepMiniVisual({
     );
   }
 
+  if (kind === "studio") {
+    const styles = ["Theory", "Numerical", "Derivation"];
+    return (
+      <div
+        className="rounded-lg border p-3 text-xs space-y-1.5"
+        style={{ background: T.surfaceSunken, borderColor: T.border }}
+      >
+        <div className="flex items-center justify-between font-mono text-[11px]" style={{ color: T.textMuted }}>
+          <span>Sample Paper + Audit</span>
+          <span style={{ color: T.status.success.text }}>Bloom Balanced</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {styles.map((s, idx) => (
+            <span
+              key={s}
+              className="px-2 py-0.5 rounded border text-[11px] font-medium"
+              style={{
+                background: phase >= idx ? T.navActiveBg : T.surface,
+                borderColor: phase >= idx ? T.accentBorder : T.border,
+                color: phase >= idx ? T.textAccent : T.textMuted,
+              }}
+            >
+              {s}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === "assignments") {
+    const rows = [
+      { id: "Div1-01", pair: "Medical · Max 2 layers" },
+      { id: "Div1-02", pair: "Legal · Zero external corpus" },
+    ];
+    return (
+      <div
+        className="rounded-lg border p-3 text-xs space-y-1.5 font-mono"
+        style={{ background: T.surfaceSunken, borderColor: T.border }}
+      >
+        <div className="flex items-center justify-between text-[11px]" style={{ color: T.textMuted }}>
+          <span>Sample Cohort Rows</span>
+          <span style={{ color: T.status.success.text }}>No repeats</span>
+        </div>
+        {rows.map((r, idx) => (
+          <div key={r.id} className="flex items-center justify-between text-[11px]">
+            <span style={{ color: T.textAccent }}>{r.id}</span>
+            <span style={{ color: phase >= idx ? T.text : T.textMuted }}>{r.pair}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div
       className="rounded-lg border p-3 font-mono text-xs flex items-center justify-between gap-2"
@@ -271,7 +341,7 @@ function StepMiniVisual({
         className="px-2 py-0.5 rounded font-sans font-semibold shrink-0"
         style={{ background: T.status.success.bg, color: T.status.success.text }}
       >
-        5 DOCX ready
+        Submission Ready
       </span>
     </div>
   );
@@ -286,7 +356,6 @@ export function ScrollStorySection() {
   const [inView, setInView] = useState(false);
   const [tick, setTick] = useState(0);
 
-  // Track section visibility & loop tick only while onscreen
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
@@ -309,7 +378,6 @@ export function ScrollStorySection() {
     return () => window.clearInterval(id);
   }, [inView, reducedMotion]);
 
-  // Update vertical SVG spine stroke-dashoffset directly on DOM ref (0 React re-renders per scroll pixel)
   useEffect(() => {
     if (reducedMotion) {
       progressLineRef.current?.setAttribute("stroke-dashoffset", "0");
@@ -353,19 +421,18 @@ export function ScrollStorySection() {
         <div className="max-w-2xl space-y-2">
           <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest" style={{ color: T.textAccent }}>
             <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>How it works · 7-step workflow</span>
+            <span>How it works · {STEPS.length}-step workflow</span>
           </div>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight" style={{ color: T.text }}>
             From scheme PDF to signed-off academic bundle
           </h2>
           <p className="text-sm sm:text-base" style={{ color: T.textSecondary }}>
-            Follow every stage cleanly as structural facts, outcome mappings, live link checks, and mentor feedback snap together.
+            Follow every stage cleanly as structural facts, outcome mappings, live link checks, exam blueprints, cohort assignments, and mentor feedback snap together.
           </p>
         </div>
 
-        {/* Scroll-drawn vertical SVG timeline + 7 steps */}
+        {/* Scroll-drawn vertical SVG timeline + 9 steps */}
         <div className="relative pl-8 sm:pl-12">
-          {/* Vertical Spine SVG (stroke-dashoffset driven) */}
           <svg
             aria-hidden="true"
             className="absolute left-3 sm:left-5 top-2 bottom-4 w-2 h-[calc(100%-24px)]"
@@ -400,7 +467,6 @@ export function ScrollStorySection() {
                     boxShadow: "var(--shadow-sm)",
                   }}
                 >
-                  {/* Step marker dot on spine */}
                   <span
                     aria-hidden="true"
                     className="absolute -left-[27px] sm:-left-[35px] top-6 w-3.5 h-3.5 rounded-full border-2"

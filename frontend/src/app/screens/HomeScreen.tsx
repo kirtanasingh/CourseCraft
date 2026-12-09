@@ -15,7 +15,7 @@ import { TrustQualitySection } from "../components/landing/TrustQualitySection";
 
 const NAV_LINKS = [
   { id: "how-it-works", href: "#how-it-works", label: "Pipeline" },
-  { id: "documents", href: "#documents", label: "Documents" },
+  { id: "documents", href: "#documents", label: "Documents & Studios" },
   { id: "roles", href: "#roles", label: "Roles" },
   { id: "trust", href: "#trust", label: "Quality" },
 ];
@@ -24,8 +24,9 @@ const ROTATING_DOCS = [
   "Academic Admin Plan (AAP)",
   "Lecturer Handbook",
   "Detailed Syllabus",
+  "Question Paper Studio",
   "Question Paper Audit",
-  "Question Paper",
+  "Personalised Assignments",
 ];
 
 const HERO_HEADLINE_WORDS = ["One", "syllabus", "in.", "Five", "verified", "documents", "out."];
@@ -416,7 +417,7 @@ export function HomeScreen() {
               </div>
 
               <p className="text-sm sm:text-base leading-relaxed max-w-xl" style={{ color: T.textSecondary }}>
-                Import a Programme Structure PDF and course syllabus once. CourseCraft computes single-source CO–PO matrices, drafts structured Word documents, verifies external citations, and routes frozen snapshots through Cluster Mentor sign-off.
+                Import a Programme Structure PDF and course syllabus once. CourseCraft computes single-source CO–PO matrices, drafts institutional documents, configures Question Papers and Audits in Studio, builds a distinct Personalised Assignment for every student, and routes snapshots through Cluster Mentor sign-off.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -439,7 +440,7 @@ export function HomeScreen() {
                     color: T.text,
                   }}
                 >
-                  <span>See the 7-step pipeline</span>
+                  <span>See the pipeline</span>
                 </a>
               </div>
             </div>
@@ -504,7 +505,7 @@ export function HomeScreen() {
               Ready to streamline your next course submission?
             </h2>
             <p className="text-sm sm:text-base max-w-xl mx-auto" style={{ color: T.textSecondary }}>
-              Start with a Programme Structure PDF and export AAP, Detailed Syllabus, Lecturer Handbook, Question Paper, and Audit bundles cleanly.
+              Start with a Programme Structure PDF and export AAP, Detailed Syllabus, Lecturer Handbook, Question Paper + Audit, and cohort Assignment bundles cleanly.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <MagneticLink

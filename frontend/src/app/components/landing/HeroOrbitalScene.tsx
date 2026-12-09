@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, BookOpenCheck, CheckCircle2, FileCheck, FileQuestion, FileSpreadsheet, Sparkles } from "lucide-react";
+import {
+  BookOpen,
+  BookOpenCheck,
+  CheckCircle2,
+  ClipboardList,
+  FileCheck,
+  FileQuestion,
+  FileSpreadsheet,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import { usePrefersReducedMotion } from "../../lib/motion";
 
@@ -11,42 +21,66 @@ export type OrbitDocNode = {
   coTag: string;
 };
 
-const ORBIT_DOCS: OrbitDocNode[] = [
+export const ORBIT_DOCS: OrbitDocNode[] = [
   {
     id: "aap",
     shortLabel: "AAP.docx",
     title: "Academic Admin Plan",
-    subtitle: "12 institutional sections · CO-PO matrix · verified refs",
-    coTag: "CO1–CO6",
+    subtitle: "12 institutional sections · CO–PO matrix · verified refs",
+    coTag: "12 Sections",
   },
   {
     id: "syllabus",
-    shortLabel: "Syllabus.docx",
+    shortLabel: "Detailed Syllabus",
     title: "Detailed Syllabus",
-    subtitle: "Confirmed hours, credits, LO-PI chain & practicals",
-    coTag: "LO → PI",
+    subtitle: "Confirmed L/T/P hours, credits, LO–PI chain & practicals",
+    coTag: "LO → PI Chain",
   },
   {
     id: "handbook",
-    shortLabel: "Handbook.docx",
+    shortLabel: "Lecturer Handbook",
     title: "Lecturer Handbook",
-    subtitle: "Session pacing, classroom guides & private study",
-    coTag: "Pedagogy",
+    subtitle: "Session pacing, classroom guides & private study plan",
+    coTag: "Session Plan",
   },
   {
     id: "audit",
-    shortLabel: "QP_Audit.docx",
+    shortLabel: "Question Paper Audit",
     title: "Question Paper Audit",
-    subtitle: "Parts A1/A2/B Bloom & module weightage checks",
+    subtitle: "Parts A1/A2/B Bloom & module weightage compliance",
     coTag: "Bloom L1–L6",
   },
   {
     id: "qp",
-    shortLabel: "Paper.docx",
+    shortLabel: "Question Paper",
     title: "Question Paper",
     subtitle: "MSE/ESE paper formatted & synchronized with Audit",
-    coTag: "Verified",
+    coTag: "MSE / ESE",
   },
+  {
+    id: "studio",
+    shortLabel: "Question Paper Studio",
+    title: "Question Paper Studio",
+    subtitle: "Custom paper + audit · theory, numerical, derivation, real-world, application, thought-provoking",
+    coTag: "6 Styles",
+  },
+  {
+    id: "assignments",
+    shortLabel: "Personalised Assignments",
+    title: "Personalised Assignments",
+    subtitle: "Unique version per student · sheet (Word), student files (ZIP), & Excel table",
+    coTag: "Per-Student",
+  },
+];
+
+const STATIC_ICONS = [
+  FileSpreadsheet,
+  BookOpenCheck,
+  BookOpen,
+  FileCheck,
+  FileQuestion,
+  SlidersHorizontal,
+  ClipboardList,
 ];
 
 function checkWebGLCapability(): boolean {
@@ -67,12 +101,13 @@ export function HeroOrbitalScene() {
   const T = useTheme();
   const reducedMotion = usePrefersReducedMotion();
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
 
   const [inView, setInView] = useState(false);
   const [webglReady, setWebglReady] = useState(false);
   const [hoveredDoc, setHoveredDoc] = useState<(OrbitDocNode & { x: number; y: number }) | null>(null);
-  const [selectedStaticId, setSelectedStaticId] = useState<string>("aap");
+  const [selectedStaticId, setSelectedStaticId] = useState<string>(ORBIT_DOCS[0].id);
 
   // Detect hero visibility so Three.js only loads when hero is onscreen
   useEffect(() => {
@@ -83,9 +118,7 @@ export function HeroOrbitalScene() {
       return;
     }
     const obs = new IntersectionObserver(
-      (entries) => {
-        setInView(entries.some((e) => e.isIntersecting));
-      },
+      (entries) => setInView(entries.some((e) => e.isIntersecting)),
       { threshold: 0.08 }
     );
     obs.observe(el);
@@ -113,21 +146,15 @@ export function HeroOrbitalScene() {
       host.innerHTML = "";
 
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
-      camera.position.set(0, 0, 7.2);
+      const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100);
+      camera.position.set(0, 0, 8.2);
 
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.domElement.style.display = "block";
+      renderer.domElement.style.width = "100%";
+      renderer.domElement.style.height = "100%";
       host.appendChild(renderer.domElement);
-
-      const syncSize = () => {
-        if (!renderer) return;
-        const w = Math.max(240, host.clientWidth);
-        const h = Math.max(220, host.clientHeight);
-        renderer.setSize(w, h, false);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-      };
 
       const styles = getComputedStyle(document.documentElement);
       const accentColor = new THREE.Color(styles.getPropertyValue("--accent-color").trim() || T.accent);
@@ -166,27 +193,37 @@ export function HeroOrbitalScene() {
 
       const blendMode = T.isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
       const innerGlow = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: makeGlowTex(accentColor, T.isDark ? 0.82 : 0.45), transparent: true, blending: blendMode, depthWrite: false })
+        new THREE.SpriteMaterial({
+          map: makeGlowTex(accentColor, T.isDark ? 0.78 : 0.42),
+          transparent: true,
+          blending: blendMode,
+          depthWrite: false,
+        })
       );
-      innerGlow.scale.set(2.9, 2.9, 1);
+      innerGlow.scale.set(2.3, 2.3, 1);
       group.add(innerGlow);
 
       const outerGlow = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: makeGlowTex(secondaryColor, T.isDark ? 0.45 : 0.22), transparent: true, blending: blendMode, depthWrite: false })
+        new THREE.SpriteMaterial({
+          map: makeGlowTex(secondaryColor, T.isDark ? 0.42 : 0.2),
+          transparent: true,
+          blending: blendMode,
+          depthWrite: false,
+        })
       );
-      outerGlow.scale.set(4.8, 4.8, 1);
+      outerGlow.scale.set(3.8, 3.8, 1);
       group.add(outerGlow);
 
-      // Central Syllabus Core crystal + radiating knowledge spikes
+      // Central Syllabus Core crystal + radiating spikes (smaller radius so ring clears cleanly)
       const coreMesh = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(0.42, 1),
-        new THREE.MeshBasicMaterial({ color: accentColor, wireframe: false, transparent: true, opacity: 0.94 })
+        new THREE.IcosahedronGeometry(0.32, 1),
+        new THREE.MeshBasicMaterial({ color: accentColor, transparent: true, opacity: 0.96 })
       );
       group.add(coreMesh);
 
       const coreWire = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(0.56, 0),
-        new THREE.MeshBasicMaterial({ color: secondaryColor, wireframe: true, transparent: true, opacity: 0.55 })
+        new THREE.IcosahedronGeometry(0.44, 0),
+        new THREE.MeshBasicMaterial({ color: secondaryColor, wireframe: true, transparent: true, opacity: 0.6 })
       );
       group.add(coreWire);
 
@@ -194,9 +231,9 @@ export function HeroOrbitalScene() {
       const dirs = new THREE.IcosahedronGeometry(1, 0).attributes.position;
       for (let i = 0; i < dirs.count; i += 3) {
         const dir = new THREE.Vector3(dirs.getX(i), dirs.getY(i), dirs.getZ(i)).normalize();
-        const len = 0.85 + (i % 4) * 0.14;
+        const len = 0.65 + (i % 4) * 0.1;
         const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(0.045, len, 6),
+          new THREE.ConeGeometry(0.036, len, 6),
           new THREE.MeshBasicMaterial({
             color: accentColor.clone().lerp(secondaryColor, (i % 5) / 5),
             transparent: true,
@@ -211,48 +248,53 @@ export function HeroOrbitalScene() {
       }
       group.add(spikeGroup);
 
-      // Orbit rings
-      const rings: import("three").Mesh[] = [];
-      [1.85, 2.65].forEach((rad, idx) => {
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(rad, 0.012, 8, 96),
-          new THREE.MeshBasicMaterial({
-            color: idx === 0 ? accentColor : successColor,
-            transparent: true,
-            opacity: T.isDark ? 0.34 : 0.28,
-          })
-        );
-        ring.rotation.x = idx === 0 ? 1.05 : -0.78;
-        ring.rotation.y = idx === 0 ? 0.35 : -0.45;
-        ring.userData.spin = idx === 0 ? 0.0022 : -0.0018;
-        group.add(ring);
-        rings.push(ring);
-      });
+      // Centered elliptical orbit rings matched to card orbits
+      const outerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1, 0.01, 8, 96),
+        new THREE.MeshBasicMaterial({
+          color: accentColor,
+          transparent: true,
+          opacity: T.isDark ? 0.3 : 0.25,
+        })
+      );
+      group.add(outerRing);
 
-      // Ambient particle shell
-      const pCount = 110;
+      const innerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.58, 0.008, 8, 72),
+        new THREE.MeshBasicMaterial({
+          color: successColor,
+          transparent: true,
+          opacity: T.isDark ? 0.28 : 0.22,
+        })
+      );
+      innerRing.rotation.x = 0.42;
+      innerRing.rotation.y = -0.3;
+      group.add(innerRing);
+
+      // Subtle background particle shell scaled safely inside view
+      const pCount = 90;
       const pPos = new Float32Array(pCount * 3);
       for (let i = 0; i < pCount; i++) {
-        const r = 2.5 + ((i * 37) % 100) / 60;
+        const r = 1.6 + ((i * 37) % 100) / 80;
         const theta = (i * 2.399) % (Math.PI * 2);
         const phi = Math.acos(1 - (2 * (i + 0.5)) / pCount);
         pPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-        pPos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-        pPos[i * 3 + 2] = r * Math.cos(phi);
+        pPos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta) * 0.72;
+        pPos[i * 3 + 2] = r * Math.cos(phi) * 0.5;
       }
       const pGeo = new THREE.BufferGeometry();
       pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
       const pts = new THREE.Points(
         pGeo,
-        new THREE.PointsMaterial({ color: accentColor, size: 0.045, transparent: true, opacity: T.isDark ? 0.45 : 0.35 })
+        new THREE.PointsMaterial({ color: accentColor, size: 0.04, transparent: true, opacity: T.isDark ? 0.4 : 0.3 })
       );
       group.add(pts);
 
-      // 5 Document Cards rendered as clean CanvasTexture Sprites orbiting core + CO-PO link lines
+      // Build crisp sprite cards wide enough for longest label ("Personalised Assignments")
       const makeDocSpriteTexture = (doc: OrbitDocNode, idx: number) => {
         const cv = document.createElement("canvas");
-        cv.width = 296;
-        cv.height = 112;
+        cv.width = 340;
+        cv.height = 104;
         const c2 = cv.getContext("2d")!;
         const surf = styles.getPropertyValue("--surface").trim() || T.surface;
         const bdr = styles.getPropertyValue("--accent-border").trim() || T.accentBorder;
@@ -261,7 +303,7 @@ export function HeroOrbitalScene() {
 
         c2.fillStyle = surf;
         c2.beginPath();
-        c2.roundRect(4, 4, 288, 104, 18);
+        c2.roundRect(4, 4, 332, 96, 18);
         c2.fill();
         c2.lineWidth = 3;
         c2.strokeStyle = bdr;
@@ -269,50 +311,84 @@ export function HeroOrbitalScene() {
 
         c2.fillStyle = badgeCol.getStyle();
         c2.beginPath();
-        c2.arc(32, 36, 9, 0, Math.PI * 2);
+        c2.arc(28, 36, 8, 0, Math.PI * 2);
         c2.fill();
 
         c2.fillStyle = txt;
-        c2.font = "700 21px Inter, system-ui, sans-serif";
-        c2.fillText(doc.shortLabel, 52, 44);
+        c2.font = "700 20px Inter, system-ui, sans-serif";
+        c2.fillText(doc.shortLabel, 46, 43);
 
         c2.globalAlpha = 0.78;
-        c2.font = "500 16px JetBrains Mono, monospace";
-        c2.fillText(doc.coTag, 52, 78);
+        c2.font = "500 15px JetBrains Mono, monospace";
+        c2.fillText(doc.coTag, 46, 75);
         c2.globalAlpha = 1;
 
         return new THREE.CanvasTexture(cv);
       };
 
       const docSprites: import("three").Sprite[] = [];
-      const linePositions: number[] = [];
+      const linePositions = new Float32Array(ORBIT_DOCS.length * 6);
 
       ORBIT_DOCS.forEach((doc, i) => {
-        const angle = (i / ORBIT_DOCS.length) * Math.PI * 2;
-        const radius = i % 2 === 0 ? 2.45 : 2.1;
-        const yOff = Math.sin(angle * 2) * 0.65;
-        const pos = new THREE.Vector3(Math.cos(angle) * radius, yOff, Math.sin(angle) * radius * 0.72);
+        const angle = (i / ORBIT_DOCS.length) * Math.PI * 2 - Math.PI / 2;
         const sprite = new THREE.Sprite(
-          new THREE.SpriteMaterial({ map: makeDocSpriteTexture(doc, i), transparent: true })
+          new THREE.SpriteMaterial({ map: makeDocSpriteTexture(doc, i), transparent: true, depthTest: false })
         );
-        sprite.position.copy(pos);
-        sprite.scale.set(1.74, 0.66, 1);
-        sprite.userData = { doc, basePos: pos.clone(), angle, radius, baseScaleX: 1.74, baseScaleY: 0.66 };
+        sprite.renderOrder = 2;
+        sprite.userData = { doc, angle, baseOpacity: 0.94 };
         group.add(sprite);
         docSprites.push(sprite);
-        linePositions.push(0, 0, 0, pos.x, pos.y, pos.z);
       });
 
-      // Dynamic lines updated each frame connecting core -> doc sprites
       const linkGeo = new THREE.BufferGeometry();
-      linkGeo.setAttribute("position", new THREE.Float32BufferAttribute(linePositions, 3));
+      linkGeo.setAttribute("position", new THREE.BufferAttribute(linePositions, 3));
       const linkMat = new THREE.LineBasicMaterial({
         color: accentColor,
         transparent: true,
-        opacity: T.isDark ? 0.38 : 0.32,
+        opacity: T.isDark ? 0.34 : 0.28,
       });
       const linkLines = new THREE.LineSegments(linkGeo, linkMat);
       group.add(linkLines);
+
+      // Layout metrics updated dynamically from ResizeObserver + camera frustum
+      const layoutState = {
+        w: 446,
+        h: 370,
+        rx: 1.9,
+        ry: 1.6,
+        spriteW: 1.48,
+        spriteH: 0.45,
+      };
+
+      const syncSize = () => {
+        if (!renderer) return;
+        const w = Math.max(260, host.clientWidth);
+        const h = Math.max(240, host.clientHeight);
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+
+        // Compute visible half-extents at z=0 and derive centered orbit + sprite scale with guaranteed margin
+        const halfH = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const halfW = halfH * camera.aspect;
+
+        const baseSw = Math.min(1.56, Math.max(1.12, halfW * 0.44));
+        const baseSh = baseSw * (104 / 340);
+
+        // Leave margin >= half sprite size + 0.35 world units for bounded mouse parallax
+        const safeRx = Math.max(1.05, halfW - baseSw * 0.62 - 0.32);
+        const safeRy = Math.max(1.05, halfH - baseSh * 0.72 - 0.28);
+
+        layoutState.w = w;
+        layoutState.h = h;
+        layoutState.rx = safeRx;
+        layoutState.ry = safeRy;
+        layoutState.spriteW = baseSw;
+        layoutState.spriteH = baseSh;
+
+        outerRing.scale.set(safeRx, safeRy, 1);
+        innerRing.scale.set(safeRx * 0.65, safeRy * 0.65, 1);
+      };
 
       const raycaster = new THREE.Raycaster();
       const mouseNDC = new THREE.Vector2(10, 10);
@@ -322,13 +398,14 @@ export function HeroOrbitalScene() {
       let curRotY = 0;
       let hoveredSprite: import("three").Sprite | null = null;
 
+      // Limit parallax angles to +/- 0.11 rad so outer cards & core stay well inside frame
       const onPointerMove = (e: PointerEvent) => {
         const rect = host.getBoundingClientRect();
         const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
         const ny = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
         mouseNDC.set(nx, ny);
-        targetRotY = nx * 0.32;
-        targetRotX = -ny * 0.18;
+        targetRotY = Math.max(-1, Math.min(1, nx)) * 0.11;
+        targetRotX = Math.max(-1, Math.min(1, -ny)) * 0.08;
       };
       const onPointerLeave = () => {
         mouseNDC.set(10, 10);
@@ -351,6 +428,8 @@ export function HeroOrbitalScene() {
       const clock = new THREE.Clock();
       setWebglReady(true);
 
+      const originVec = new THREE.Vector3(0, 0, 0);
+
       const animate = () => {
         if (cancelled) return;
         if (!document.hidden) {
@@ -358,50 +437,88 @@ export function HeroOrbitalScene() {
           coreMesh.rotation.y += 0.008;
           coreWire.rotation.y -= 0.006;
           spikeGroup.rotation.y -= 0.003;
-          rings.forEach((r) => {
-            r.rotation.z += r.userData.spin;
-          });
+          outerRing.rotation.z += 0.0014;
+          innerRing.rotation.z -= 0.0018;
 
+          // Update smooth camera parallax
+          curRotX += (targetRotX - curRotX) * 0.08;
+          curRotY += (targetRotY - curRotY) * 0.08;
+          camera.position.x = Math.sin(curRotY) * 8.2;
+          camera.position.z = Math.cos(curRotY) * 8.2 * Math.cos(curRotX);
+          camera.position.y = Math.sin(curRotX) * 2.2;
+          camera.lookAt(0, 0, 0);
+          camera.updateMatrixWorld();
+
+          // Position cards evenly around an unobstructed XY ellipse with subtle Z wobble
           const posAttr = linkGeo.getAttribute("position") as import("three").BufferAttribute;
           docSprites.forEach((sp, idx) => {
-            const ang = sp.userData.angle + t * 0.18;
-            const rad = sp.userData.radius;
-            const nx = Math.cos(ang) * rad;
-            const nz = Math.sin(ang) * rad * 0.72;
-            const ny = Math.sin(ang * 2 + t * 0.6) * 0.55;
+            const ang = sp.userData.angle + t * 0.14;
+            const nx = Math.cos(ang) * layoutState.rx;
+            const ny = Math.sin(ang) * layoutState.ry;
+            const nz = Math.sin(ang + idx) * 0.25;
             sp.position.set(nx, ny, nz);
+            posAttr.setXYZ(idx * 2, 0, 0, 0);
             posAttr.setXYZ(idx * 2 + 1, nx, ny, nz);
           });
           posAttr.needsUpdate = true;
 
-          curRotX += (targetRotX - curRotX) * 0.06;
-          curRotY += (targetRotY - curRotY) * 0.06;
-          camera.position.x = Math.sin(curRotY) * 7.2;
-          camera.position.z = Math.cos(curRotY) * 7.2 * Math.cos(curRotX);
-          camera.position.y = Math.sin(curRotX) * 2.8;
-          camera.lookAt(0, 0, 0);
-
           raycaster.setFromCamera(mouseNDC, camera);
           const hits = raycaster.intersectObjects(docSprites);
-          if (hits.length > 0) {
-            const hit = hits[0].object as import("three").Sprite;
-            if (hoveredSprite && hoveredSprite !== hit) {
-              hoveredSprite.scale.set(hoveredSprite.userData.baseScaleX, hoveredSprite.userData.baseScaleY, 1);
-            }
-            hoveredSprite = hit;
-            hit.scale.set(hit.userData.baseScaleX * 1.18, hit.userData.baseScaleY * 1.18, 1);
-            const projected = hit.position.clone().project(camera);
-            const rect = host.getBoundingClientRect();
-            const px = Math.max(84, Math.min(rect.width - 84, (projected.x * 0.5 + 0.5) * rect.width));
-            const py = Math.max(24, Math.min(rect.height - 48, (-projected.y * 0.5 + 0.5) * rect.height - 26));
-            setHoveredDoc({ ...(hit.userData.doc as OrbitDocNode), x: px, y: py });
-          } else if (hoveredSprite) {
-            hoveredSprite.scale.set(hoveredSprite.userData.baseScaleX, hoveredSprite.userData.baseScaleY, 1);
-            hoveredSprite = null;
+          const activeHit = hits.length > 0 ? (hits[0].object as import("three").Sprite) : null;
+          hoveredSprite = activeHit;
+
+          docSprites.forEach((sp) => {
+            const isHov = sp === hoveredSprite;
+            sp.renderOrder = isHov ? 10 : 2;
+            const mat = sp.material as import("three").SpriteMaterial;
+            mat.opacity = hoveredSprite ? (isHov ? 1.0 : 0.52) : 0.96;
+            const scaleMul = isHov ? 1.16 : 1.0;
+            sp.scale.set(layoutState.spriteW * scaleMul, layoutState.spriteH * scaleMul, 1);
+          });
+
+          if (hoveredSprite) {
+            const projected = hoveredSprite.position.clone().project(camera);
+            const px = Math.max(96, Math.min(layoutState.w - 96, (projected.x * 0.5 + 0.5) * layoutState.w));
+            const py = Math.max(30, Math.min(layoutState.h - 48, (-projected.y * 0.5 + 0.5) * layoutState.h - 24));
+            setHoveredDoc({ ...(hoveredSprite.userData.doc as OrbitDocNode), x: px, y: py });
+          } else {
             setHoveredDoc(null);
           }
 
           renderer?.render(scene, camera);
+
+          // Expose deterministic projected core & card bounds for QA verification
+          if (frameRef.current) {
+            const coreProj = originVec.clone().project(camera);
+            const corePx = Math.round((coreProj.x * 0.5 + 0.5) * layoutState.w);
+            const corePy = Math.round((-coreProj.y * 0.5 + 0.5) * layoutState.h);
+            const cardBoxes = docSprites.map((sp) => {
+              const p = sp.position.clone().project(camera);
+              const cx = (p.x * 0.5 + 0.5) * layoutState.w;
+              const cy = (-p.y * 0.5 + 0.5) * layoutState.h;
+              const halfHWorld = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+              const pxPerUnit = layoutState.h / (2 * halfHWorld);
+              const bw = sp.scale.x * pxPerUnit;
+              const bh = sp.scale.y * pxPerUnit;
+              return {
+                id: (sp.userData.doc as OrbitDocNode).id,
+                cx: Math.round(cx),
+                cy: Math.round(cy),
+                left: Math.round(cx - bw / 2),
+                right: Math.round(cx + bw / 2),
+                top: Math.round(cy - bh / 2),
+                bottom: Math.round(cy + bh / 2),
+              };
+            });
+            frameRef.current.dataset.heroTelemetry = JSON.stringify({
+              mode: "webgl",
+              frameW: layoutState.w,
+              frameH: layoutState.h,
+              coreX: corePx,
+              coreY: corePy,
+              cards: cardBoxes,
+            });
+          }
         }
         rafId = requestAnimationFrame(animate);
       };
@@ -421,14 +538,24 @@ export function HeroOrbitalScene() {
   }, [inView, reducedMotion, T.isDark, T.accent, T.accentBorder, T.surface, T.text, T.status.info.text, T.status.success.text]);
 
   const activeStatic = ORBIT_DOCS.find((d) => d.id === selectedStaticId) || ORBIT_DOCS[0];
-  const icons = [FileSpreadsheet, BookOpenCheck, BookOpen, FileCheck, FileQuestion];
+
+  // Evenly distribute 7 nodes around a centered radial ellipse keeping all chips inside bounds and non-overlapping from 320px+
+  const radialCoords = ORBIT_DOCS.map((doc, i) => {
+    const theta = (i / ORBIT_DOCS.length) * Math.PI * 2 - Math.PI / 2;
+    const isBottomPair = i === 3 || i === 4;
+    const pctX = i === 3 ? 73 : i === 4 ? 27 : Math.round(50 + Math.cos(theta) * 27);
+    const pctY = isBottomPair ? 84 : Math.round(50 + Math.sin(theta) * 35);
+    const svgX = i === 3 ? 278 : i === 4 ? 122 : Math.round(200 + Math.cos(theta) * 108);
+    const svgY = isBottomPair ? 216 : Math.round(130 + Math.sin(theta) * 86);
+    return { doc, pctX, pctY, svgX, svgY };
+  });
 
   return (
     <div
       ref={wrapperRef}
       role="region"
-      aria-label="Interactive syllabus core connected to 5 CourseCraft documents"
-      className="rounded-2xl border overflow-hidden flex flex-col"
+      aria-label={`Interactive syllabus core connected to ${ORBIT_DOCS.length} CourseCraft deliverables`}
+      className="w-full mx-auto rounded-2xl border overflow-hidden flex flex-col"
       style={{
         background: T.surface,
         borderColor: T.border,
@@ -459,84 +586,75 @@ export function HeroOrbitalScene() {
       </div>
 
       {/* Viewport */}
-      <div className="relative h-[340px] sm:h-[370px] w-full">
-        {/* Accessible SVG / Interactive Static Fallback (visible whenever Three.js isn't mounted) */}
+      <div ref={frameRef} className="relative h-[380px] sm:h-[400px] w-full overflow-hidden">
+        {/* Accessible SVG / Interactive Static Fallback */}
         <div
-          className="absolute inset-0 p-5 flex flex-col justify-between"
+          className="absolute inset-0 p-3 sm:p-4 flex flex-col justify-between"
           style={{
             opacity: webglReady ? 0 : 1,
             pointerEvents: webglReady ? "none" : "auto",
             transition: "opacity 220ms ease",
           }}
         >
-          <div className="relative flex-1 flex items-center justify-center">
+          <div className="relative flex-1 w-full">
             <svg
-              viewBox="0 0 380 230"
-              className="w-full h-full max-w-[360px]"
+              viewBox="0 0 400 260"
+              className="w-full h-full block"
               role="img"
-              aria-label="Central Syllabus Hub connected by CO-PO edges to 5 CourseCraft document templates"
+              aria-label={`Central Syllabus Hub connected to ${ORBIT_DOCS.length} CourseCraft templates`}
             >
-              <circle cx="190" cy="115" r="78" fill="none" stroke={T.border} strokeDasharray="4 4" />
-              <circle cx="190" cy="115" r="50" fill="none" stroke={T.accentBorder} />
-              {[
-                { x: 64, y: 42 },
-                { x: 316, y: 42 },
-                { x: 328, y: 122 },
-                { x: 294, y: 192 },
-                { x: 86, y: 192 },
-              ].map((pt, i) => (
+              <ellipse cx="200" cy="130" rx="104" ry="86" fill="none" stroke={T.border} strokeDasharray="4 4" />
+              <circle cx="200" cy="130" r="44" fill="none" stroke={T.accentBorder} />
+              {radialCoords.map(({ doc, svgX, svgY }) => (
                 <line
-                  key={i}
-                  x1="190"
-                  y1="115"
-                  x2={pt.x}
-                  y2={pt.y}
-                  stroke={ORBIT_DOCS[i].id === selectedStaticId ? T.accent : T.border}
-                  strokeWidth={ORBIT_DOCS[i].id === selectedStaticId ? 2 : 1.2}
+                  key={doc.id}
+                  x1="200"
+                  y1="130"
+                  x2={svgX}
+                  y2={svgY}
+                  stroke={doc.id === selectedStaticId ? T.accent : T.border}
+                  strokeWidth={doc.id === selectedStaticId ? 2 : 1.2}
                 />
               ))}
-              <circle cx="190" cy="115" r="28" fill={T.accent} />
-              <text x="190" y="112" textAnchor="middle" fontSize="10" fontWeight="700" fill={T.textOnAccent}>
+              <circle cx="200" cy="130" r="24" fill={T.accent} />
+              <text x="200" y="127" textAnchor="middle" fontSize="9" fontWeight="700" fill={T.textOnAccent}>
                 SYLLABUS
               </text>
-              <text x="190" y="124" textAnchor="middle" fontSize="8" fill={T.textOnAccent}>
+              <text x="200" y="138" textAnchor="middle" fontSize="7.5" fill={T.textOnAccent}>
                 CORE PDF
               </text>
             </svg>
 
-            {/* Interactive orbital chips */}
-            {ORBIT_DOCS.map((doc, idx) => {
-              const Icon = icons[idx];
+            {/* Radial orbital chips centered symmetrically around the core */}
+            {radialCoords.map(({ doc, pctX, pctY }, idx) => {
+              const Icon = STATIC_ICONS[idx % STATIC_ICONS.length];
               const isSel = doc.id === selectedStaticId;
-              const posClasses = [
-                "top-2 left-2",
-                "top-2 right-2",
-                "top-1/2 -translate-y-1/2 right-1",
-                "bottom-2 right-4",
-                "bottom-2 left-4",
-              ][idx];
               return (
                 <button
                   key={doc.id}
                   type="button"
+                  data-orbit-card={doc.id}
                   onClick={() => setSelectedStaticId(doc.id)}
                   aria-pressed={isSel}
-                  className={`absolute ${posClasses} inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors`}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-medium cursor-pointer transition-colors max-w-[120px] sm:max-w-none"
                   style={{
+                    left: `${pctX}%`,
+                    top: `${pctY}%`,
                     background: isSel ? T.navActiveBg : T.surfaceSunken,
                     borderColor: isSel ? T.accent : T.border,
                     color: isSel ? T.textAccent : T.text,
+                    zIndex: isSel ? 5 : 2,
                   }}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{doc.shortLabel}</span>
+                  <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{doc.shortLabel}</span>
                 </button>
               );
             })}
           </div>
 
           <div
-            className="mt-2 px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs"
+            className="mt-1 px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs"
             style={{ background: T.surfaceSunken, borderColor: T.border }}
           >
             <div className="truncate">
@@ -560,7 +678,7 @@ export function HeroOrbitalScene() {
         {webglReady && hoveredDoc && (
           <div
             role="tooltip"
-            className="absolute pointer-events-none px-3 py-2 rounded-xl border text-xs -translate-x-1/2 -translate-y-full"
+            className="absolute pointer-events-none px-3 py-2 rounded-xl border text-xs -translate-x-1/2 -translate-y-full z-20 max-w-[260px]"
             style={{
               left: hoveredDoc.x,
               top: hoveredDoc.y,
@@ -571,24 +689,24 @@ export function HeroOrbitalScene() {
             }}
           >
             <div className="font-semibold flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3" style={{ color: T.accent }} aria-hidden="true" />
+              <Sparkles className="w-3 h-3 shrink-0" style={{ color: T.accent }} aria-hidden="true" />
               <span>{hoveredDoc.title}</span>
             </div>
-            <div className="text-[11px]" style={{ color: T.textSecondary }}>
+            <div className="text-[11px] leading-snug" style={{ color: T.textSecondary }}>
               {hoveredDoc.subtitle}
             </div>
           </div>
         )}
       </div>
 
-      {/* Window footer */}
+      {/* Dynamic footer caption derived from ORBIT_DOCS.length */}
       <div
         className="px-4 py-2 border-t flex items-center justify-between text-xs"
         style={{ background: T.surfaceSunken, borderColor: T.border, color: T.textMuted }}
       >
         <span>{webglReady ? "Move pointer to tilt · Hover cards to inspect" : "Select a node to inspect template role"}</span>
         <span className="font-mono font-semibold" style={{ color: T.textAccent }}>
-          5 outputs · 1 source
+          {ORBIT_DOCS.length} outputs · 1 source
         </span>
       </div>
     </div>
