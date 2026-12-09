@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { LoginScreen } from "./screens/LoginScreen";
@@ -13,7 +13,7 @@ import { EvaluatorScreen } from "./screens/EvaluatorScreen";
 import { ReviewScreen } from "./screens/ReviewScreen";
 import { AssemblyScreen } from "./screens/AssemblyScreen";
 import { OutputScreen } from "./screens/OutputScreen";
-import { AnalyticsScreen } from "./screens/AnalyticsScreen";
+const AnalyticsScreen = lazy(() => import("./screens/AnalyticsScreen"));
 import { QuestionPaperScreen } from "./screens/QuestionPaperScreen";
 import { DetailedSyllabusStudioScreen } from "./screens/DetailedSyllabusStudioScreen";
 import { AssignmentGeneratorScreen } from "./screens/AssignmentGeneratorScreen";
@@ -28,7 +28,27 @@ import { MentorClustersScreen } from "./screens/MentorClustersScreen";
 import { MentorInsightsScreen } from "./screens/MentorInsightsScreen";
 import { MentorHistoryScreen } from "./screens/MentorHistoryScreen";
 import { ErrorBoundary, RouteErrorBoundary } from "./components/ErrorBoundary";
+import { Skeleton } from "./components/ui/skeleton";
 import { useAuth } from "./context/AuthContext";
+
+function AnalyticsRouteFallback() {
+  return (
+    <div className="cc-page-scroll">
+      <div className="cc-page-container space-y-6" aria-busy="true" aria-label="Loading analytics workspace">
+        <Skeleton className="h-10 w-72" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-28 w-full rounded-xl" />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Skeleton className="h-80 w-full rounded-xl" />
+          <Skeleton className="h-80 w-full rounded-xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function FacultyOnlyRoute({ children }: { children: ReactNode }) {
   const { loading, isMentorOnly } = useAuth();
@@ -106,7 +126,16 @@ export const router = createBrowserRouter([
       { path: "review",            element: <FacultyOnlyRoute><ReviewScreen /></FacultyOnlyRoute> },
       { path: "assembly",          element: <FacultyOnlyRoute><AssemblyScreen /></FacultyOnlyRoute> },
       { path: "output",            element: <FacultyOnlyRoute><OutputScreen /></FacultyOnlyRoute> },
-      { path: "analytics",         element: <FacultyOnlyRoute><AnalyticsScreen /></FacultyOnlyRoute> },
+      {
+        path: "analytics",
+        element: (
+          <FacultyOnlyRoute>
+            <Suspense fallback={<AnalyticsRouteFallback />}>
+              <AnalyticsScreen />
+            </Suspense>
+          </FacultyOnlyRoute>
+        ),
+      },
       { path: "detailed-syllabus", Component: DetailedSyllabusRoute },
       { path: "question-paper",    Component: QuestionPaperRoute },
       { path: "assignments",       Component: AssignmentGeneratorRoute },

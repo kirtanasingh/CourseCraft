@@ -1432,12 +1432,255 @@ export type AnalyticsDashboardResponse = {
   recent_activity: ActivityEventItem[];
 };
 
+export type AnalyticsCourseSummary = {
+  id: string;
+  course_code: string;
+  course_name: string;
+  semester: string;
+  credits: number;
+  total_hours: number;
+  has_mappings: boolean;
+  has_qp: boolean;
+  has_audit: boolean;
+  has_batches: boolean;
+  has_reviews: boolean;
+  co_coverage_pct: number;
+  bloom_levels_count: number;
+  verified_resources_pct: number;
+  approved_sections_pct: number;
+  open_comments: number;
+  batch_count: number;
+  health_score: number;
+};
+
+export type AnalyticsMatrixCell = {
+  co: string;
+  col: string;
+  n: number;
+  N: number;
+  raw: string;
+  ratio: number;
+  lo_pi_tags: string[];
+};
+
+export type AnalyticsCoPoMatrix = {
+  co_keys: string[];
+  po_cols: string[];
+  pso_cols: string[];
+  total_los: number;
+  mapped_cos_count: number;
+  po_cells: AnalyticsMatrixCell[];
+  pso_cells: AnalyticsMatrixCell[];
+  sankey_links: { source: string; target: string; value: number; N: number; raw: string }[];
+  co_descriptions: Record<string, string>;
+  co_blooms: Record<string, string>;
+  co_modules: Record<string, number[]>;
+};
+
+export type AnalyticsBloomRow = {
+  level: string;
+  short_label: string;
+  co_count: number;
+  target_pct: number;
+  equiv_marks: number;
+  actual_marks: number;
+  actual_pct: number;
+  qp_question_count: number;
+  qp_marks: number;
+};
+
+export type AnalyticsBloomAnalytics = {
+  levels: string[];
+  target_vs_actual: AnalyticsBloomRow[];
+  by_co: { co: string; co_bloom: string; qp_marks: number; blooms: Record<string, number> }[];
+  by_module: { module_no: number; module_title: string; total_marks: number; blooms: Record<string, number> }[];
+  gaps: string[];
+  hots_pct: number;
+  has_qp_audit: boolean;
+};
+
+export type AnalyticsModuleSummary = {
+  module_no: number;
+  title: string;
+  hours: number;
+  topic_count: number;
+  topics: string[];
+  mapped_cos: string[];
+  pct_hours: number;
+};
+
+export type AnalyticsHoursWeightage = {
+  modules: AnalyticsModuleSummary[];
+  total_hours: number;
+  credits: number;
+  theory_hours: number;
+  practical_hours: number;
+  tutorial_hours: number;
+  vertical?: string | null;
+  assessment_components: {
+    component: string;
+    isa: number;
+    mse: number;
+    ese: number;
+    total: number;
+    isa_pct: number;
+    mse_pct: number;
+    ese_pct: number;
+  }[];
+};
+
+export type AnalyticsAssessmentCoverage = {
+  co_cols: string[];
+  matrix_rows: {
+    module_no: number;
+    module_title: string;
+    cells: {
+      co: string;
+      marks: number;
+      question_count: number;
+      blooms: string[];
+      mapped_expected: boolean;
+      is_gap: boolean;
+    }[];
+  }[];
+  empty_gaps: string[];
+  has_qp: boolean;
+  sankey: {
+    nodes: { id: string; label: string; stage: string; module_no?: number; co?: string }[];
+    links: { source: string; target: string; value: number; co?: string; module_no?: number }[];
+  };
+};
+
+export type AnalyticsResourceQuality = {
+  sections: {
+    section_code: string;
+    key: string;
+    label: string;
+    verified_count: number;
+    unverified_count: number;
+    total_count: number;
+  }[];
+  total_verified: number;
+  total_items: number;
+  verified_pct: number;
+  dropped_items: {
+    section_code: string;
+    entity: string;
+    url: string;
+    status: string;
+    reason: string;
+  }[];
+  dropped_count: number;
+  missing_placeholder_fields: { section?: string; field?: string; label?: string; reason?: string }[];
+  missing_placeholder_count: number;
+};
+
+export type AnalyticsReviewProgress = {
+  submissions: {
+    id: string;
+    document_type: string;
+    document_label: string;
+    version_no: number;
+    status: string;
+    rating?: number | null;
+    submitted_at?: string | null;
+    decided_at?: string | null;
+    hours_in_status: number;
+  }[];
+  status_summary: { status: string; count: number }[];
+  comment_heat_strip: {
+    section_key: string;
+    total_comments: number;
+    open_comments: number;
+    resolved_comments: number;
+    required_changes: number;
+  }[];
+  section_approval_by_doc: { doc_type: string; label: string; approved: number; total: number }[];
+  approved_sections: number;
+  total_sections: number;
+  open_comments: number;
+  resolved_comments: number;
+  total_comments: number;
+};
+
+export type AnalyticsAssignmentBatch = {
+  id: string;
+  title: string;
+  assignment_type: string;
+  status: string;
+  total_students: number;
+  total_marks: number;
+  overall_ready: boolean;
+  avg_neighbor_diff?: number | null;
+  min_neighbor_diff?: number | null;
+  worst_tier_deviation?: number | null;
+  passed_hard?: number | null;
+  failed_hard?: number | null;
+  divisions: { name: string; count: number }[];
+  dimensions: { name: string; unique_count: number; values: { value: string; count: number }[] }[];
+  word_histogram: { bucket: string; count: number }[];
+  tier_histogram: { tier: string; count: number }[];
+  validation_checks: { name: string; severity: string; status: string; message: string }[];
+};
+
+export type AnalyticsWorkspaceResponse = {
+  empty: boolean;
+  scope: string;
+  courses: AnalyticsCourseSummary[];
+  semesters: string[];
+  selected_course: {
+    id: string;
+    course_code: string;
+    course_name: string;
+    semester: string;
+    program: string;
+    department: string;
+    credits: number;
+    theory_hours: number;
+    practical_hours: number;
+    tutorial_hours: number;
+    vertical?: string | null;
+  } | null;
+  filters: { course_id: string | null; semester: string; doc_type: string };
+  health_strip?: {
+    co_coverage: { mapped_cos: number; total_cos: number; pct: number; total_lo_pi_links: number; sparkline: number[] };
+    bloom_coverage: { active_levels: number; total_levels: number; hots_pct: number; pct: number; sparkline: number[] };
+    verified_resources: { verified_count: number; total_count: number; pct: number; dropped_count: number; sparkline: number[] };
+    documents_approved: { approved_sections: number; total_sections: number; pct: number; docs_fully_approved: number; total_docs: number; sparkline: number[] };
+    review_comments: { open_count: number; resolved_count: number; total_count: number; sparkline: number[] };
+  };
+  co_po_matrix?: AnalyticsCoPoMatrix;
+  bloom_analytics?: AnalyticsBloomAnalytics;
+  hours_and_weightage?: AnalyticsHoursWeightage;
+  assessment_coverage?: AnalyticsAssessmentCoverage;
+  resource_quality?: AnalyticsResourceQuality;
+  review_progress?: AnalyticsReviewProgress;
+  assignment_analytics?: { batches: AnalyticsAssignmentBatch[] };
+  multi_course_comparison?: AnalyticsCourseSummary[];
+  insights?: Record<string, string>;
+  cached: boolean;
+  content_hash?: string;
+  timing_ms: number;
+};
+
 export const analyticsApi = {
   getDashboard: (range = "This Semester") =>
     authorizedRequest<AnalyticsDashboardResponse>(
       `/api/analytics/dashboard?range=${encodeURIComponent(range)}`,
       { method: "GET" }
     ),
+  getWorkspace: (params?: { course_id?: string | null; semester?: string | null; doc_type?: string | null; scope?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.course_id) qs.set("course_id", params.course_id);
+    if (params?.semester && params.semester !== "all") qs.set("semester", params.semester);
+    if (params?.doc_type && params.doc_type !== "all") qs.set("doc_type", params.doc_type);
+    if (params?.scope) qs.set("scope", params.scope);
+    const qStr = qs.toString();
+    return authorizedRequest<AnalyticsWorkspaceResponse>(
+      `/api/analytics/workspace${qStr ? `?${qStr}` : ""}`,
+      { method: "GET" }
+    );
+  },
 };
 
 // ---------------------------------------------------------------------------

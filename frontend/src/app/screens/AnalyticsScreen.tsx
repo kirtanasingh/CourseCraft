@@ -1,411 +1,413 @@
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Cell,
-} from "recharts";
-import { useTheme } from "../context/ThemeContext";
-import {
-  BarChart2, ShieldCheck, Target, Star, BookOpen,
-  ChevronDown, AlertTriangle, Clock, RefreshCw,
-  CheckCircle2, ArrowRight, FolderPlus
+  AlertCircle,
+  BookOpen,
+  FilterX,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
-import { analyticsApi, AnalyticsDashboardResponse } from "../lib/api";
+import { useTheme } from "../context/ThemeContext";
+import { analyticsApi, type AnalyticsWorkspaceResponse } from "../lib/api";
+import { Skeleton } from "../components/ui/skeleton";
+import { CourseHealthStrip } from "../components/analytics/CourseHealthStrip";
+import { CoPoMatrixSection } from "../components/analytics/CoPoMatrixSection";
+import { BloomCoverageSection } from "../components/analytics/BloomCoverageSection";
+import { HoursResourcesSection } from "../components/analytics/HoursResourcesSection";
+import { ReviewAssignmentMultiSection } from "../components/analytics/ReviewAssignmentMultiSection";
 
-const BLOOM_COLORS = ["#4F46E5", "#5B52E8", "#6A61EB", "#7A70EE", "#8A80F1", "#818CF8"]; // color-ok: chart spectrum tokens
-
-const ICON_MAP: Record<string, any> = {
-  bar_chart: BarChart2,
-  shield_check: ShieldCheck,
-  target: Target,
-  star: Star,
-  book_open: BookOpen,
-};
+type DocFocusFilter = "all" | "mappings" | "bloom" | "resources" | "review" | "assignments";
 
 export function AnalyticsScreen() {
   const T = useTheme();
-  const CARD = T.cardStyle;
-  const TOOLTIP_STYLE = { backgroundColor: T.tooltipBg, border: `1px solid ${T.tooltipBorder}`, borderRadius: 8 };
+  const navigate = useNavigate();
 
-  const [range, setRange] = useState("This Semester");
-  const [data, setData] = useState<AnalyticsDashboardResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [courseId, setCourseId] = useState<string>("");
+  const [semester, setSemester] = useState<string>("all");
+  const [docFocus, setDocFocus] = useState<DocFocusFilter>("all");
+
+  // Interactive cross-filters across all charts
+  const [selectedCo, setSelectedCo] = useState<string | null>(null);
+  const [selectedModuleNo, setSelectedModuleNo] = useState<number | null>(null);
+
+  const [data, setData] = useState<AnalyticsWorkspaceResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchDashboard = useCallback(async (isBackground = false) => {
-    try {
-      if (!isBackground) setLoading(true);
-      else setRefreshing(true);
+  const fetchWorkspace = useCallback(
+    async (opts?: { cid?: string; sem?: string; df?: DocFocusFilter }) => {
+      const targetCid = opts?.cid !== undefined ? opts.cid : courseId;
+      const targetSem = opts?.sem !== undefined ? opts.sem : semester;
+      const targetDf = opts?.df !== undefined ? opts.df : docFocus;
+
+      setLoading(true);
       setError(null);
-      const res = await analyticsApi.getDashboard(range);
-      setData(res);
-    } catch (err: any) {
-      if (!isBackground) {
-        setError(err.message || "Failed to load faculty analytics");
+      try {
+        const res = await analyticsApi.getWorkspace({
+          course_id: targetCid || null,
+          semester: targetSem || "all",
+          doc_type: targetDf || "all",
+          scope: "faculty",
+        });
+        setData(res);
+        if (res.selected_course?.id && !targetCid) {
+          setCourseId(res.selected_course.id);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load curriculum analytics");
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [range]);
+    },
+    [courseId, semester, docFocus]
+  );
 
-  // Initial fetch and fetch on range change
   useEffect(() => {
-    fetchDashboard(false);
-  }, [fetchDashboard]);
+    void fetchWorkspace();
+  }, [fetchWorkspace]);
 
-  // Polling every 45s
-  useEffect(() => {
-    const timer = setInterval(() => {
-      fetchDashboard(true);
-    }, 45000);
-    return () => clearInterval(timer);
-  }, [fetchDashboard]);
+  const handleCourseChange = (newId: string) => {
+    setSelectedCo(null);
+    setSelectedModuleNo(null);
+    setCourseId(newId);
+  };
+
+  const handleSemesterChange = (newSem: string) => {
+    setSelectedCo(null);
+    setSelectedModuleNo(null);
+    setCourseId("");
+    setSemester(newSem);
+  };
+
+  const insights = data?.insights || {};
+  const showSection = (key: DocFocusFilter) => docFocus === "all" || docFocus === key;
 
   return (
-    <div className="h-full overflow-auto" style={{ background: T.pageBg, transition: "background 200ms" }}>
-      <div className="p-8 max-w-7xl mx-auto">
-
-        {/* Page header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-semibold" style={{ color: T.textPrimary }}>Faculty Analytics</h1>
-              {refreshing && <RefreshCw className="w-4 h-4 animate-spin" style={{ color: T.accent }} />}
-            </div>
-            <p className="text-sm mt-0.5" style={{ color: T.textSecondary }}>
-              Comprehensive real-time analysis of your course dossiers, outcomes, and audit readiness
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={range}
-              onChange={(e) => setRange(e.target.value)}
-              className="px-3 py-2 rounded-xl text-sm font-medium border transition-colors cursor-pointer outline-none"
-              style={{
-                borderColor: T.border,
-                color: T.textPrimary,
-                background: T.inputBg || T.pageBg,
-                colorScheme: T.isDark ? "dark" : "light",
-              }}
-            >
-              <option value="This Semester" style={{ backgroundColor: T.surface, color: T.text }}>This Semester</option>
-              <option value="Last 30 Days" style={{ backgroundColor: T.surface, color: T.text }}>Last 30 Days</option>
-              <option value="All Time" style={{ backgroundColor: T.surface, color: T.text }}>All Time</option>
-            </select>
-            <button
-              onClick={() => fetchDashboard(false)}
-              className="p-2 rounded-xl border transition-colors"
-              style={{ borderColor: T.border, color: T.textSecondary, background: T.surfaceSunken }}
-              title="Refresh now"
-            >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
-            </button>
-          </div>
-        </div>
-
-        {/* Loading Skeleton */}
-        {loading && !data && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="h-32 rounded-2xl animate-pulse" style={{ background: T.divider }} />
-              ))}
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="h-72 rounded-2xl animate-pulse" style={{ background: T.divider }} />
-              <div className="h-72 rounded-2xl animate-pulse" style={{ background: T.divider }} />
-            </div>
-          </div>
-        )}
-
-        {/* Error State */}
-        {error && !loading && (
-          <div
-            className="p-6 rounded-2xl border mb-6 flex items-center justify-between"
-            style={{ background: T.status.danger.bg, borderColor: T.status.danger.border }}
-          >
-            <div className="flex items-center gap-3">
-              <AlertTriangle className="w-5 h-5 flex-shrink-0" style={{ color: T.status.danger.text }} />
-              <p className="text-sm font-medium" style={{ color: T.status.danger.text }}>{error}</p>
-            </div>
-            <button
-              onClick={() => fetchDashboard(false)}
-              className="px-4 py-1.5 text-xs font-medium rounded-lg border transition-all"
-              style={{ background: T.surfaceSunken, color: T.status.danger.text, borderColor: T.status.danger.border }}
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {/* Empty State Banner (if account has 0 courses) */}
-        {data && data.empty && (
-          <div
-            className="p-8 rounded-2xl mb-8 border text-center"
-            style={{ ...CARD, background: T.status.info.bg, borderColor: T.status.info.border }}
-          >
-            <FolderPlus className="w-12 h-12 mx-auto mb-3" style={{ color: T.accent }} />
-            <h2 className="text-lg font-semibold mb-1" style={{ color: T.textPrimary }}>No Course Data Yet</h2>
-            <p className="text-sm max-w-md mx-auto mb-5" style={{ color: T.textSecondary }}>
-              Upload your course syllabus and marking scheme to unlock autonomous dossier generation, Bloom analytics, and NBA compliance tracking.
-            </p>
-            <a
-              href="/"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm"
-              style={{ background: T.accent, color: T.textOnAccent }}
-            >
-              Go to Courses <ArrowRight className="w-4 h-4" />
-            </a>
-          </div>
-        )}
-
-        {data && (
-          <>
-            {/* KPI Cards */}
-            <div className="grid grid-cols-1 gap-4 mb-6 md:grid-cols-2 xl:grid-cols-3">
-              {data.kpis.map((k) => {
-                const IconComponent = ICON_MAP[k.icon_type] || BarChart2;
-                return (
-                  <div key={k.label} className="p-5 rounded-2xl" style={CARD}>
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.status.info.bg }}>
-                        <IconComponent className="w-5 h-5" style={{ color: T.accent }} />
-                      </div>
-                      <p className="text-xs" style={{ color: T.textSecondary }}>{k.label}</p>
-                    </div>
-                    <p className="text-3xl font-bold" style={{ color: T.textPrimary }}>{k.value}</p>
-                    <span
-                      className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full border font-medium"
-                      style={{
-                        background: T.status.success.bg,
-                        color: T.status.success.text,
-                        borderColor: T.status.success.border,
-                      }}
-                    >
-                      {k.sub}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Charts row */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-              {/* CO Coverage chart */}
-              <div className="p-6 rounded-2xl" style={CARD}>
-                <h3 className="font-medium mb-1" style={{ color: T.textPrimary, fontSize: 15 }}>CO Coverage by Course Outcome</h3>
-                <p className="text-xs mb-5" style={{ color: T.textMuted }}>Attainment percentages across active courses</p>
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={data.co_data} barSize={36} style={{ background: "transparent" }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
-                    <XAxis dataKey="co" stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} />
-                    <YAxis stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} domain={[0, 100]} unit="%" />
-                    <Tooltip
-                      formatter={(v) => [`${v}%`, "Coverage"]}
-                      contentStyle={TOOLTIP_STYLE as React.CSSProperties}
-                      labelStyle={{ color: T.textPrimary }}
-                    />
-                    <Bar dataKey="pct" radius={[6, 6, 0, 0]}>
-                      {data.co_data.map((d, i) => (
-                        <Cell key={i} fill={d.pct < 75 ? T.status.warning.text : T.accent} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* Bloom's chart */}
-              <div className="p-6 rounded-2xl" style={CARD}>
-                <h3 className="font-medium mb-1" style={{ color: T.textPrimary, fontSize: 15 }}>Bloom&apos;s Taxonomy Distribution</h3>
-                <p className="text-xs mb-5" style={{ color: T.textMuted }}>Outcome count per cognitive level</p>
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={data.bloom_data} barSize={36} style={{ background: "transparent" }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
-                    <XAxis dataKey="level" stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} />
-                    <YAxis stroke={T.textMuted} tick={{ fontSize: 12, fill: T.textSecondary }} allowDecimals={false} />
-                    <Tooltip
-                      formatter={(v, _n, props) => [v, props.payload.label]}
-                      contentStyle={TOOLTIP_STYLE as React.CSSProperties}
-                      labelStyle={{ color: T.textPrimary }}
-                    />
-                    <Bar dataKey="count" radius={[6, 6, 0, 0]}>
-                      {data.bloom_data.map((_d, i) => (
-                        <Cell key={i} fill={BLOOM_COLORS[i % BLOOM_COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* CO Distribution + Quality Report */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-              {/* CO Attainment Distribution List */}
-              <div className="p-6 rounded-2xl" style={CARD}>
-                <h3 className="font-medium mb-4" style={{ color: T.textPrimary, fontSize: 14 }}>CO Attainment Distribution</h3>
-                {data.co_data.length === 0 ? (
-                  <p className="text-xs" style={{ color: T.textMuted }}>No outcomes evaluated yet.</p>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {data.co_data.map((co) => {
-                      const warn = co.pct < 75 && co.pct > 0;
-                      return (
-                        <div key={co.co}>
-                          <div className="flex items-center justify-between mb-1">
-                            <div className="flex items-center gap-1.5">
-                              <span style={{ color: T.textSecondary, fontSize: 12 }}>{co.co}</span>
-                              {warn && <AlertTriangle className="w-3 h-3" style={{ color: T.status.warning.text }} />}
-                            </div>
-                            <span style={{ color: T.textPrimary, fontSize: 12, fontWeight: 500 }}>{co.pct}%</span>
-                          </div>
-                          <div className="h-2 rounded-full overflow-hidden" style={{ background: T.border }}>
-                            <div
-                              className="h-full rounded-full transition-all duration-700"
-                              style={{
-                                width: `${Math.max(co.pct, 0)}%`,
-                                background: warn ? T.status.warning.text : T.accent,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Quality Report */}
-              <div className="p-6 rounded-2xl" style={CARD}>
-                <h3 className="font-medium mb-5" style={{ color: T.textPrimary, fontSize: 14 }}>Quality & Compliance Report</h3>
-                <div className="flex flex-col gap-5">
-                  {/* Strengths */}
-                  <div className="pl-3" style={{ borderLeft: `3px solid ${T.status.success.border}` }}>
-                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: T.status.success.text }}>Strengths</p>
-                    {data.quality_report.strengths.map((s, idx) => (
-                      <p key={idx} className="text-sm mb-1" style={{ color: T.textSecondary }}>• {s}</p>
-                    ))}
-                  </div>
-
-                  {/* Improvements */}
-                  <div className="pl-3" style={{ borderLeft: `3px solid ${T.status.warning.border}` }}>
-                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: T.status.warning.text }}>Areas for Improvement</p>
-                    {data.quality_report.improvements.map((s, idx) => (
-                      <p key={idx} className="text-sm mb-1" style={{ color: T.textSecondary }}>• {s}</p>
-                    ))}
-                  </div>
-
-                  {/* Recommendations */}
-                  <div className="pl-3" style={{ borderLeft: `3px solid ${T.status.info.border}` }}>
-                    <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: T.status.info.text }}>Recommendations</p>
-                    {data.quality_report.recommendations.map((s, idx) => (
-                      <p key={idx} className="text-sm mb-1" style={{ color: T.textSecondary }}>• {s}</p>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Time Saved Analysis */}
-            <div className="p-7 rounded-2xl mb-5" style={CARD}>
-              <h3 className="font-medium mb-6" style={{ color: T.textPrimary, fontSize: 15 }}>Time Saved Analysis</h3>
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-                {/* Traditional */}
-                <div className="flex-1 flex flex-col items-center text-center">
-                  <p className="text-xs mb-2" style={{ color: T.textSecondary }}>Traditional Preparation</p>
-                  <p className="font-bold leading-none" style={{ color: T.status.danger.text, fontSize: 44 }}>
-                    {data.traditional_hours}h
-                  </p>
-                  <p className="text-xs mt-2" style={{ color: T.textMuted }}>~40h per course manual</p>
-                </div>
-
-                {/* VS */}
-                <div className="flex items-center gap-4">
-                  <div className="hidden sm:block w-px h-16" style={{ background: T.border }} />
-                  <span className="font-medium" style={{ color: T.textMuted, fontSize: 16 }}>VS</span>
-                  <div className="hidden sm:block w-px h-16" style={{ background: T.border }} />
-                </div>
-
-                {/* CourseCraft */}
-                <div className="flex-1 flex flex-col items-center text-center">
-                  <p className="text-xs mb-2" style={{ color: T.textSecondary }}>CourseCraft Preparation</p>
-                  <p className="font-bold leading-none" style={{ color: T.textAccent, fontSize: 44 }}>
-                    {data.coursecraft_hours}h
-                  </p>
-                  <p className="text-xs mt-2" style={{ color: T.textMuted }}>~8h review & validation</p>
-                </div>
-
-                {/* Divider */}
-                <div className="hidden sm:block w-px h-16" style={{ background: T.border }} />
-
-                {/* Saved */}
-                <div className="flex-1 flex flex-col items-center text-center">
-                  <p className="font-bold leading-none" style={{ color: T.status.success.text, fontSize: 36 }}>
-                    {data.hours_saved}h Saved
-                  </p>
-                  <p className="text-xs mt-2" style={{ color: T.textMuted }}>autonomous dossier generation</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Recent Faculty Activity Feed */}
-            <div className="p-6 rounded-2xl" style={CARD}>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-medium" style={{ color: T.textPrimary, fontSize: 15 }}>Recent System Activity</h3>
-                <span className="text-xs" style={{ color: T.textMuted }}>Auto-refreshes every 45s</span>
-              </div>
-              {data.recent_activity.length === 0 ? (
-                <p className="text-sm py-4 text-center" style={{ color: T.textSecondary }}>
-                  No recent activity recorded yet.
-                </p>
-              ) : (
-                <div className="divide-y" style={{ borderColor: T.border }}>
-                  {data.recent_activity.map((event) => (
-                    <div key={event.id} className="py-3 flex items-start justify-between gap-4">
-                      <div className="flex items-start gap-3">
-                        <div
-                          className="mt-0.5 w-6 h-6 rounded-full flex items-center justify-center border"
-                          style={{
-                            background: T.status.info.bg,
-                            color: T.status.info.text,
-                            borderColor: T.status.info.border,
-                          }}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium" style={{ color: T.textPrimary }}>
-                            {event.description}
-                          </p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span
-                              className="text-xs capitalize px-1.5 py-0.5 rounded border font-mono"
-                              style={{
-                                background: T.surfaceSunken,
-                                color: T.textSecondary,
-                                borderColor: T.border,
-                              }}
-                            >
-                              {event.event_type.replace('_', ' ')}
-                            </span>
-                            <span className="text-xs flex items-center gap-1" style={{ color: T.textMuted }}>
-                              <Clock className="w-3 h-3" /> {event.timestamp}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.status.success.text }}>
-                        {event.status}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+    <div className="cc-page-scroll">
+      <div className="cc-page-container space-y-6">
+        {/* Standardized Page Header + Global Filter Bar */}
+        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1
+                className="text-2xl font-semibold tracking-tight"
+                style={{ color: T.text }}
+              >
+                Curriculum Analytics
+              </h1>
+              {data?.selected_course && (
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-xs font-semibold border"
+                  style={{
+                    background: T.navActiveBg,
+                    borderColor: T.accentBorder,
+                    color: T.textAccent,
+                  }}
+                >
+                  {data.selected_course.course_code}
+                </span>
               )}
             </div>
-          </>
+            <p className="text-sm" style={{ color: T.textSecondary }}>
+              Interactive evidence from CO–PO mappings, Bloom&apos;s audits, resource verification, reviews, and personalised assignments.
+            </p>
+          </div>
+
+          {/* Global Filter Controls */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {data && !data.empty && (
+              <>
+                <label className="inline-flex items-center gap-1.5 text-xs">
+                  <span className="sr-only">Filter by course</span>
+                  <select
+                    aria-label="Filter by course"
+                    value={data.selected_course?.id || courseId}
+                    onChange={(e) => handleCourseChange(e.target.value)}
+                    className="h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer max-w-[260px]"
+                    style={{
+                      background: T.inputBg,
+                      borderColor: T.inputBorder,
+                      color: T.inputColor,
+                    }}
+                  >
+                    {data.courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.course_code} — {c.course_name} (Sem {c.semester})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-xs">
+                  <span className="sr-only">Filter by semester</span>
+                  <select
+                    aria-label="Filter by semester"
+                    value={semester}
+                    onChange={(e) => handleSemesterChange(e.target.value)}
+                    className="h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer"
+                    style={{
+                      background: T.inputBg,
+                      borderColor: T.inputBorder,
+                      color: T.inputColor,
+                    }}
+                  >
+                    <option value="all">All Semesters</option>
+                    {data.semesters.map((sem) => (
+                      <option key={sem} value={sem}>
+                        Semester {sem}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-xs">
+                  <SlidersHorizontal className="w-3.5 h-3.5 hidden sm:inline" style={{ color: T.textMuted }} aria-hidden="true" />
+                  <select
+                    aria-label="Filter by focus area"
+                    value={docFocus}
+                    onChange={(e) => setDocFocus(e.target.value as DocFocusFilter)}
+                    className="h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer"
+                    style={{
+                      background: T.inputBg,
+                      borderColor: T.inputBorder,
+                      color: T.inputColor,
+                    }}
+                  >
+                    <option value="all">All Analytics Views</option>
+                    <option value="mappings">CO–PO &amp; Syllabus Flow</option>
+                    <option value="bloom">Bloom&apos;s &amp; Coverage Matrix</option>
+                    <option value="resources">Hours &amp; Section 4 Audit</option>
+                    <option value="review">Mentor Review Progress</option>
+                    <option value="assignments">Assignment Batch Balance</option>
+                  </select>
+                </label>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void fetchWorkspace()}
+              disabled={loading}
+              aria-label="Refresh analytics data"
+              className="h-9 px-3 rounded-lg border inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+              style={{
+                background: T.surface,
+                borderColor: T.border,
+                color: T.textSecondary,
+              }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Active Cross-Filter Banner */}
+        {(selectedCo || selectedModuleNo != null) && (
+          <div
+            className="px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs"
+            style={{
+              background: T.status.info.bg,
+              borderColor: T.status.info.border,
+              color: T.status.info.text,
+            }}
+          >
+            <div className="flex flex-wrap items-center gap-2 font-medium">
+              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Cross-filtering workspace by:
+                {selectedCo ? ` ${selectedCo}` : ""}
+                {selectedCo && selectedModuleNo != null ? " •" : ""}
+                {selectedModuleNo != null ? ` Module ${selectedModuleNo}` : ""}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCo(null);
+                setSelectedModuleNo(null);
+              }}
+              className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 cursor-pointer"
+              style={{
+                background: T.surface,
+                borderColor: T.status.info.border,
+                color: T.text,
+              }}
+            >
+              <FilterX className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Clear filter</span>
+            </button>
+          </div>
         )}
 
+        {/* Loading Skeleton */}
+        {loading && !data ? (
+          <div className="space-y-6" aria-busy="true" aria-label="Loading analytics charts">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-28 w-full rounded-xl" />
+              ))}
+            </div>
+            <Skeleton className="h-80 w-full rounded-xl" />
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              <Skeleton className="h-80 w-full rounded-xl" />
+              <Skeleton className="h-80 w-full rounded-xl" />
+            </div>
+          </div>
+        ) : error ? (
+          <div
+            className="p-6 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            style={{
+              background: T.status.danger.bg,
+              borderColor: T.status.danger.border,
+              color: T.status.danger.text,
+            }}
+            role="alert"
+          >
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1 text-sm">
+                <div className="font-semibold">Unable to load analytics workspace</div>
+                <div className="text-xs">{error}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchWorkspace()}
+              className="px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer shrink-0"
+              style={{
+                background: T.surface,
+                borderColor: T.status.danger.border,
+                color: T.text,
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        ) : !data || data.empty ? (
+          <div
+            className="p-10 rounded-xl border text-center space-y-3"
+            style={{ background: T.surface, borderColor: T.border }}
+          >
+            <div
+              className="w-12 h-12 rounded-xl mx-auto flex items-center justify-center border"
+              style={{ background: T.surfaceSunken, borderColor: T.border }}
+            >
+              <BookOpen className="w-6 h-6" style={{ color: T.accent }} aria-hidden="true" />
+            </div>
+            <h2 className="text-base font-semibold" style={{ color: T.text }}>
+              No courses found for the selected filter
+            </h2>
+            <p className="text-xs max-w-md mx-auto" style={{ color: T.textSecondary }}>
+              Upload a course syllabus or switch the semester filter to view computed CO–PO mappings, Bloom&apos;s audits, resource quality, and assignment batch analytics.
+            </p>
+            <div className="pt-2 flex flex-wrap justify-center gap-2">
+              {semester !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => handleSemesterChange("all")}
+                  className="px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer"
+                  style={{ background: T.surfaceSunken, borderColor: T.border, color: T.text }}
+                >
+                  Reset semester filter
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate("/upload")}
+                className="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                style={{ background: T.accent, color: T.textOnAccent }}
+              >
+                Upload a Syllabus
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* (a) Course Health Overview Strip */}
+            {data.health_strip && (
+              <CourseHealthStrip
+                health={data.health_strip}
+                headline={insights.health || ""}
+              />
+            )}
+
+            {/* (b) CO-PO/PSO Heatmap + Sankey Flow */}
+            {showSection("mappings") && data.co_po_matrix && (
+              <CoPoMatrixSection
+                matrix={data.co_po_matrix}
+                headline={insights.co_po || ""}
+                selectedCo={selectedCo}
+                onSelectCo={setSelectedCo}
+              />
+            )}
+
+            {/* (c) Bloom's Target vs Actual & (e) Assessment Coverage Matrix / Sankey */}
+            {(showSection("bloom") || showSection("mappings")) &&
+              data.bloom_analytics &&
+              data.assessment_coverage && (
+                <BloomCoverageSection
+                  bloom={data.bloom_analytics}
+                  coverage={data.assessment_coverage}
+                  bloomHeadline={insights.bloom || ""}
+                  coverageHeadline={insights.coverage || ""}
+                  selectedCo={selectedCo}
+                  selectedModuleNo={selectedModuleNo}
+                  onSelectCo={setSelectedCo}
+                  onSelectModuleNo={setSelectedModuleNo}
+                />
+              )}
+
+            {/* (d) Module Hours / Weightage & (f) AAP Section 4 Resource Quality */}
+            {showSection("resources") &&
+              data.hours_and_weightage &&
+              data.resource_quality && (
+                <HoursResourcesSection
+                  hoursWeightage={data.hours_and_weightage}
+                  resourceQuality={data.resource_quality}
+                  hoursHeadline={insights.hours || ""}
+                  resourcesHeadline={insights.resources || ""}
+                  selectedCo={selectedCo}
+                  selectedModuleNo={selectedModuleNo}
+                  onSelectModuleNo={setSelectedModuleNo}
+                  onSelectCo={setSelectedCo}
+                />
+              )}
+
+            {/* (g) Review Progress, (h) Assignment Batches & (i) Portfolio Small Multiples */}
+            {(showSection("review") || showSection("assignments") || docFocus === "all") &&
+              data.review_progress &&
+              data.assignment_analytics && (
+                <ReviewAssignmentMultiSection
+                  reviewProgress={data.review_progress}
+                  assignmentBatches={data.assignment_analytics.batches}
+                  courses={data.multi_course_comparison || data.courses}
+                  selectedCourseId={data.selected_course?.id || ""}
+                  reviewHeadline={insights.review || ""}
+                  assignHeadline={insights.assignments || ""}
+                  comparisonHeadline={insights.comparison || ""}
+                  onSelectCourse={handleCourseChange}
+                />
+              )}
+
+            {/* Single-source-of-truth Footer */}
+            <footer
+              className="pt-2 pb-4 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{ borderColor: T.divider, color: T.textMuted }}
+            >
+              <span>
+                Showing real DB artifacts for {data.selected_course?.course_code} ({data.selected_course?.course_name})
+              </span>
+              <span className="tabular-nums">
+                Snapshot hash {data.content_hash || "live"} • {data.cached ? "Cached" : "Computed"} in {data.timing_ms}ms
+              </span>
+            </footer>
+          </div>
+        )}
       </div>
     </div>
   );
 }
+
+export default AnalyticsScreen;
