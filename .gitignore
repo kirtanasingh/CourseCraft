@@ -35,3 +35,16 @@ tests/*_ml/
 tests/test_scanner_output/
 tests/baseline_generators/
 tests/output_grounding/
+.env
+.env.*
+!.env.example
+!.env.sample
+.venv/
+venv/
+node_modules/
+__pycache__/
+qa/backups/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
