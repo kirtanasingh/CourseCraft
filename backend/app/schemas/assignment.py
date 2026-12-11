@@ -183,6 +183,8 @@ class AssignmentBatchListItemResponse(BaseModel):
     design_version: int = 0
     total_students: int
     divisions: List[AssignmentDivisionResponse] = Field(default_factory=list)
+    error_code: Optional[str] = None
+    user_message: Optional[str] = None
     created_at: Optional[datetime] = None
 
 
@@ -196,6 +198,7 @@ class AssignmentBatchDetailResponse(AssignmentBatchListItemResponse):
     export_validation_report: Optional[Dict[str, Any]] = None
     export_metadata: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+    technical_detail: Optional[str] = None
 
 
 class DesignStepRequest(BaseModel):
@@ -217,6 +220,12 @@ class RegenerateItemRequest(BaseModel):
     mode: Literal["variation_only", "content_only", "variation_and_content"] = "variation_only"
 
 
+class RetryBatchRequest(BaseModel):
+    sync: bool = False
+    continue_pipeline: bool = False
+    new_seed: Optional[int] = Field(default=None, ge=1, le=2_147_483_647)
+
+
 class AssignmentJobStatusResponse(BaseModel):
     job_id: str
     batch_id: uuid.UUID
@@ -228,6 +237,9 @@ class AssignmentJobStatusResponse(BaseModel):
     batch_status: str
     counters: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+    error_code: Optional[str] = None
+    user_message: Optional[str] = None
+    technical_detail: Optional[str] = None
 
 
 class BankDimensionHeader(BaseModel):

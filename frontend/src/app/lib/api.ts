@@ -2746,6 +2746,8 @@ export type AssignmentBatchListItem = {
   design_version: number;
   total_students: number;
   divisions: AssignmentDivisionRecord[];
+  error_code?: string | null;
+  user_message?: string | null;
   created_at?: string | null;
 };
 
@@ -2902,6 +2904,7 @@ export type AssignmentBatchDetail = AssignmentBatchListItem & {
   export_validation_report?: ExportValidationReport | null;
   export_metadata?: AssignmentBatchExportMeta | null;
   error?: string | null;
+  technical_detail?: string | null;
 };
 
 export type AssignmentJobStatus = {
@@ -2924,6 +2927,9 @@ export type AssignmentJobStatus = {
   batch_status: string;
   counters?: Record<string, unknown> | null;
   error?: string | null;
+  error_code?: string | null;
+  user_message?: string | null;
+  technical_detail?: string | null;
 };
 
 export type BankDimensionHeader = {
@@ -3195,6 +3201,15 @@ export const assignmentsApi = {
   runAll: (batchId: string, opts?: { regenerate?: boolean; confirm_invalidate?: boolean; sync?: boolean }) =>
     authorizedRequest<AssignmentJobStatus>(
       `/api/assignments/batches/${encodeURIComponent(batchId)}/run-all`,
+      { method: "POST", body: JSON.stringify(opts ?? {}) }
+    ),
+
+  retryBatch: (
+    batchId: string,
+    opts?: { continue_pipeline?: boolean; sync?: boolean; new_seed?: number }
+  ) =>
+    authorizedRequest<AssignmentJobStatus>(
+      `/api/assignments/batches/${encodeURIComponent(batchId)}/retry`,
       { method: "POST", body: JSON.stringify(opts ?? {}) }
     ),
 

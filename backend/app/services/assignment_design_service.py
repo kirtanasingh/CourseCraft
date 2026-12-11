@@ -14,6 +14,7 @@ Produces a validated, course-grounded AssignmentDesign in 1 LLM call:
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -840,7 +841,7 @@ def _normalize_and_validate_design(
 
     # Requirements (auto-synthesize from `questions` when LLM returns only structured questions)
     raw_questions = raw.get("questions") if isinstance(raw.get("questions"), list) else []
-    raw_reqs = raw.get("requirements")
+    raw_reqs = raw.get("requirements") or raw.get("sections") or raw.get("items")
     if (not isinstance(raw_reqs, list) or len(raw_reqs) == 0) and raw_questions:
         raw_reqs = [
             {
@@ -991,9 +992,13 @@ def _normalize_and_validate_design(
             for q in cleaned_questions
         ]
 
-    # Parse Numerical Parameter Sets when present or required by a Numerical / Calculation question
+    # Parse Numerical Parameter Sets ONLY when a Numerical / Calculation question is present
     has_numerical_q = any(q.get("style_key") == "numerical" for q in cleaned_questions)
-    raw_param_sets = raw.get("parameter_sets") if isinstance(raw.get("parameter_sets"), list) else []
+    raw_param_sets = (
+        (raw.get("parameter_sets") if isinstance(raw.get("parameter_sets"), list) else [])
+        if has_numerical_q
+        else []
+    )
     seen_ps_summaries: set[str] = set()
     for ps_idx, ps_obj in enumerate(raw_param_sets, start=1):
         if not isinstance(ps_obj, dict):
@@ -1447,8 +1452,12 @@ def _build_design_prompt(
         if has_numerical_requested or (not style_mix and type_spec["id"] == "written"):
             param_sets_schema_block = """
   "parameter_sets": [
-    {"set_id": "Set 01", "question_number": 2, "values_summary": "<concrete numeric input quantities with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "easy"},
-    {"set_id": "Set 02", "question_number": 2, "values_summary": "<distinct numeric inputs #2>", "numbers": ["<n1>", "<n2>"], "difficulty": "medium"}
+    {"set_id": "Set 01", "question_number": 2, "values_summary": "<concrete numeric inputs #1 with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "easy"},
+    {"set_id": "Set 02", "question_number": 2, "values_summary": "<distinct numeric inputs #2 with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "easy"},
+    {"set_id": "Set 03", "question_number": 2, "values_summary": "<distinct numeric inputs #3 with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "medium"},
+    {"set_id": "Set 04", "question_number": 2, "values_summary": "<distinct numeric inputs #4 with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "medium"},
+    {"set_id": "Set 05", "question_number": 2, "values_summary": "<distinct numeric inputs #5 with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "hard"},
+    {"set_id": "Set 06", "question_number": 2, "values_summary": "<distinct numeric inputs #6 with units>", "numbers": ["<n1>", "<n2>"], "difficulty": "hard"}
   ],"""
     req_schema_block = (
         ""
@@ -1457,7 +1466,7 @@ def _build_design_prompt(
   "requirements": [
     {{
       "name": "<Section/Milestone 1 Title (produce 4 to 6 distinct graded sections summing to total_marks)>",
-      "description": "<Focused task prompt naming bank column(s) explicitly via 'your assigned Anchor Topic', 'your assigned Topic Cross-Link Pair', 'your assigned Application Domain', 'your assigned Evaluation Lens'>",
+      "description": "<Focused task prompt naming bank column(s) explicitly — NEVER write concrete domain/topic examples here, ONLY write 'your assigned Anchor Topic', 'your assigned Topic Cross-Link Pair', 'your assigned Application Domain', 'your assigned Evaluation Lens'>",
       "marks": 3,
       "estimated_hours": 1.2,
       "co_mapping": ["CO1"],
@@ -1469,7 +1478,7 @@ def _build_design_prompt(
     }},
     {{
       "name": "<Section/Milestone 2 Title>",
-      "description": "<Focused task prompt using 'your assigned ...' columns>",
+      "description": "<Focused task prompt using 'your assigned ...' columns (zero hardcoded examples)>",
       "marks": 4,
       "estimated_hours": 1.5,
       "co_mapping": ["CO1"],
@@ -1483,6 +1492,13 @@ def _build_design_prompt(
     )
 
     type_block_txt = "\n".join(f"- {ln}" for ln in type_lines)
+    syl_col_names = [d["name"] for d in syllabus_dims] if syllabus_dims else ["Anchor Topic", "Topic Cross-Link Pair"]
+    if "Topic Cross-Link Pair" not in syl_col_names and len(syl_col_names) < 2:
+        syl_col_names = ["Anchor Topic", "Topic Cross-Link Pair"]
+    mandatory_cols_preview = ", ".join(f"`{c}`" for c in syl_col_names) + ", EVERY custom dimension you define in `dimensions` (e.g. `Application Domain`, `Evaluation Lens`)"
+    if has_numerical_requested or (not style_mix and type_spec["id"] == "written"):
+        mandatory_cols_preview += ", and `Parameter Set`"
+
     repair_block = (
         f"\nPREVIOUS ATTEMPT WAS REJECTED FOR THIS REASON:\n{repair_feedback}\nFIX THIS ISSUE COMPLETELY IN YOUR NEW JSON OUTPUT.\n"
         if repair_feedback
@@ -1505,6 +1521,18 @@ COURSE DETAILS:
 
 ASSIGNMENT TYPE & STRUCTURE SPEC:
 {type_block_txt}
+
+MANDATORY BANK COLUMNS CHECKLIST (MUST PASS ON FIRST ATTEMPT):
+- Syllabus bank columns automatically included by CourseCraft: {sys_dims_preview}
+- Your `dimensions` array MUST define 2 custom `"kind": "llm"` dimensions (e.g. `"Application Domain"`, `"Evaluation Lens"`) with 6–10 DISTINCT 2–6 word phrases EACH, balanced across `"easy"`, `"medium"`, `"hard"`. NEVER reuse `"Anchor Topic"`, `"Topic Cross-Link Pair"`, or `"Parameter Set"` as dimension names inside `"dimensions"`.
+- EVERY single bank column ({mandatory_cols_preview}) MUST appear verbatim as `"your assigned <Column Name>"` in at least one `question_text` or `description`! Recommended 1-per-item mapping:
+  * Item #1 -> explicitly include `"your assigned {syl_col_names[0]}"`
+  * Item #2 -> explicitly include `"your assigned {syl_col_names[1] if len(syl_col_names) > 1 else 'Topic Cross-Link Pair'}"`{' and `"your assigned Parameter Set"`' if (has_numerical_requested or (not style_mix and type_spec['id'] == 'written')) else ''}
+  * Item #3 -> explicitly include `"your assigned <your 1st custom llm dimension>"` (e.g. `"your assigned Application Domain"`)
+  * Item #4 -> explicitly include `"your assigned <your 2nd custom llm dimension>"` (e.g. `"your assigned Evaluation Lens"`)
+- ZERO LITERALS OR INLINE EXAMPLES IN COMMON PROSE:
+  * NEVER copy ANY phrase from `dimensions[*].values` (not even in `(e.g., ...)` parentheses!) into ANY `question_text` or `description` — write ONLY `"your assigned <Column Name>"`.
+  * NEVER write concrete multi-digit numbers or percentages (such as `50%`, `10%`, `1000`, `500`) inside a Numerical `question_text`! Reference ONLY `"the values in your assigned Parameter Set"` and put all concrete numbers exclusively in `"parameter_sets"` (produce ALL 6 entries `Set 01`–`Set 06` whenever a Numerical question exists; omit `"parameter_sets"` completely when there is NO Numerical question).
 
 SYLLABUS MODULES & TOPICS:
 {mods_text}
@@ -1567,7 +1595,7 @@ YOUR TASK: Return ONE strict JSON object with these keys:
 RULES:
 1. CRITICAL BANK COLUMN RULE: EVERY bank column (`Anchor Topic`, `Topic Cross-Link Pair`, every column you define in `dimensions`, plus `Parameter Set` if numerical) MUST be named explicitly inside at least one requirement/question by its exact column name (e.g., `"your assigned Application Domain"`, `"your assigned Evaluation Lens"`, `"your assigned Implementation Focus"`, `"your assigned Parameter Set"`). Unused bank columns will be rejected!
 2. CRITICAL NO-HARDCODING RULE: NEVER hardcode a literal bank value (e.g. `"medical abstracts"`) or a single fixed cross-link pair (`"A <-> B"`) inside common requirements/questions. Write common prompts referencing `"your assigned <Column Name>"` so every row in the Personalisation Bank produces a distinct valid version.
-3. NUMERICAL QUESTIONS RULE (when any question uses `Numerical / Calculation`): Do NOT put concrete numeric input values in common `question_text` that belong to a single variant; reference `"your assigned Parameter Set"` and provide 6 to 8 distinct entries in `"parameter_sets"` (`"Set 01"`, `"Set 02"`, ...) each containing concrete numeric inputs and a non-empty `"numbers"` list!
+3. NUMERICAL QUESTIONS RULE (ONLY when a `Numerical / Calculation` question exists; omit `parameter_sets` completely for non-numerical assignments): Put ZERO concrete sample percentages/counts inside `question_text`; reference `"the numeric values in your assigned Parameter Set"` and provide ALL 6 distinct entries in `"parameter_sets"` (`Set 01`..`Set 06`) with non-empty `"numbers"` lists!
 4. CLEAN STUDENT WORDING: NEVER use internal words like `"PII"`, `"tuple"`, `"allocation"`, `"allocator"`, `"seed"`, `"Faculty to enter"`, `"TODO"` anywhere in requirements, deliverables, or submission format.
 5. TOPIC & STYLE COVERAGE: Cover EVERY selected topic across questions/requirements and omit ALL unselected syllabus topics. Ensure every question in `questions` strictly conforms to its declared style (`Numerical`, `Derivation`, `Real-World`, `Application`, `Thought-Provoking`, `Theory`).
 6. COMPATIBILITY & DIMENSIONS: Produce 2 to 3 rich `"llm"` dimensions tailored to this activity (6–15 concise verbatim phrases of 2–6 words tagged `"easy"`, `"medium"`, or `"hard"`). NEVER invent neural-network constraints (`hidden layers`, `epochs`, `dropout`) unless neural networks are in the selected syllabus topics.
@@ -1720,6 +1748,112 @@ def _llm_complete_rubrics(
     return True
 
 
+def _repair_missing_columns_targeted(
+    parsed: Dict[str, Any],
+    *,
+    syllabus_dims: List[Dict[str, Any]],
+    call_fn: Callable[..., Any],
+    model_name: str,
+    design_tokens: Optional[Dict[str, int]] = None,
+) -> bool:
+    """
+    Deterministic check + targeted micro-repair for missing bank columns ONLY.
+    Edits only the specific item(s) assigned to carry missing columns rather than regenerating or rewriting everything.
+    """
+    target_key = "questions" if isinstance(parsed.get("questions"), list) and parsed["questions"] else "requirements"
+    rows = parsed.get(target_key) or []
+    if not rows:
+        return False
+    text_field = "question_text" if target_key == "questions" else "description"
+
+    # Build normalized list of bank column names expected for this draft
+    dim_names: List[str] = [str(d["name"]) for d in syllabus_dims if d.get("name")]
+    seen_low = {dn.lower() for dn in dim_names}
+    for d in parsed.get("dimensions") or []:
+        if isinstance(d, dict) and d.get("name"):
+            dn = str(d["name"]).strip()
+            if dn.lower() not in seen_low and dn.lower() != "parameter set":
+                seen_low.add(dn.lower())
+                dim_names.append(dn)
+    has_num_q = (
+        target_key == "questions"
+        and any(isinstance(r, dict) and normalize_style_key(r.get("style_key") or r.get("style")) == "numerical" for r in rows)
+    )
+    if has_num_q and parsed.get("parameter_sets") and "parameter set" not in seen_low:
+        dim_names.append("Parameter Set")
+
+    combined_low = " ".join(
+        str(r.get(text_field) or r.get("description") or r.get("question_text") or "").lower()
+        for r in rows
+        if isinstance(r, dict)
+    )
+    combined_norm = re.sub(r"[^a-z0-9]+", " ", combined_low)
+    missing_cols = [
+        dn for dn in dim_names
+        if dn.lower() not in combined_low and re.sub(r"[^a-z0-9]+", " ", dn.lower()).strip() not in combined_norm
+    ]
+    if not missing_cols:
+        return False
+
+    # Assign each missing column to a distinct item index cleanly
+    targets: List[Dict[str, Any]] = []
+    used_indices: set[int] = set()
+    for dn in missing_cols:
+        if dn.lower() == "parameter set":
+            pref = next(
+                (i for i, r in enumerate(rows) if isinstance(r, dict) and normalize_style_key(r.get("style_key") or r.get("style")) == "numerical"),
+                0,
+            )
+        else:
+            pref = next((i for i in range(len(rows)) if i not in used_indices), len(targets) % len(rows))
+        used_indices.add(pref)
+        r_obj = rows[pref]
+        targets.append({
+            "item_index": pref + 1,
+            "missing_column": dn,
+            "title": str(r_obj.get("title") or r_obj.get("name") or f"Item {pref + 1}"),
+            "text": str(r_obj.get(text_field) or r_obj.get("description") or r_obj.get("question_text") or ""),
+        })
+
+    prompt = (
+        f"Update ONLY the `{len(targets)}` item(s) below so each item weaves in the literal phrase "
+        "`your assigned <missing_column>` naturally while keeping all other meaning, verbs, and question style intact.\n"
+        "NEVER hardcode literal example values.\n\n"
+        f"ITEMS TO UPDATE: {json.dumps(targets, ensure_ascii=False)}\n\n"
+        'Return ONLY strict JSON matching item_index: {"updates": [{"item_index": 1, "text": "<updated text>"}]}'
+    )
+    resp = call_fn(
+        model=model_name,
+        messages=[
+            {"role": "system", "content": "Output valid JSON with key updates editing ONLY the specified items."},
+            {"role": "user", "content": prompt},
+        ],
+        json_mode=True,
+        temperature=0.1,
+        max_completion_tokens=1600,
+    )
+    if design_tokens is not None:
+        u_tok = _extract_usage_tokens(resp)
+        for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            design_tokens[k] = design_tokens.get(k, 0) + u_tok.get(k, 0)
+
+    obj = _parse_json_object((resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp))
+    updates = obj.get("updates") if isinstance(obj, dict) else None
+    if not isinstance(updates, list) or not updates:
+        return False
+    applied = False
+    for u in updates:
+        if isinstance(u, dict) and u.get("item_index") is not None:
+            idx = int(u["item_index"]) - 1
+            new_t = str(u.get("text") or "").strip()
+            if 0 <= idx < len(rows) and isinstance(rows[idx], dict) and new_t:
+                rows[idx][text_field] = new_t
+                if target_key == "questions":
+                    rows[idx].pop("description", None)
+                applied = True
+    return applied
+
+
 def _llm_repair_sheet_column_parity(
     parsed: Dict[str, Any],
     *,
@@ -1732,7 +1866,11 @@ def _llm_repair_sheet_column_parity(
     dim_names = [d["name"] for d in syllabus_dims] + [
         str(d.get("name")) for d in (parsed.get("dimensions") or []) if isinstance(d, dict) and d.get("name")
     ]
-    if parsed.get("parameter_sets"):
+    has_num_q = (
+        isinstance(parsed.get("questions"), list)
+        and any(isinstance(r, dict) and normalize_style_key(r.get("style_key") or r.get("style")) == "numerical" for r in parsed["questions"])
+    )
+    if has_num_q and parsed.get("parameter_sets"):
         dim_names.append("Parameter Set")
     target_key = "questions" if isinstance(parsed.get("questions"), list) and parsed["questions"] else "requirements"
     rows = parsed.get(target_key) or []
@@ -1770,10 +1908,10 @@ def _llm_repair_sheet_column_parity(
         + "\n".join(plan_lines)
         + "\n\nRULES:\n"
         "1. Do NOT paste all columns into every item — follow the 1-per-item plan above!\n"
-        "2. Delete or paraphrase ANY forbidden literal bank value named in ERROR above (never copy a bank column value verbatim into `text`), remove inline sample numbers from Numerical questions using `Parameter Set`, replace 'parameter set 3'/'set 3' with 'your assigned Parameter Set', replace fixed nouns like 'tweet' with 'a sample matching your assigned Application Domain', and replace arrow pairs ('X <-> Y' or 'X ↔ Y') with 'your assigned Topic Cross-Link Pair'.\n"
+        "2. Delete or paraphrase ANY forbidden literal bank value named in ERROR above from BOTH `title` and `text` (never copy a bank column value verbatim into either field!), remove inline sample numbers from Numerical questions using `Parameter Set`, replace 'parameter set 3'/'set 3' with 'your assigned Parameter Set', replace fixed nouns like 'tweet' with 'a sample matching your assigned Application Domain', and replace arrow pairs ('X <-> Y' or 'X ↔ Y') with 'your assigned Topic Cross-Link Pair'.\n"
         "3. Keep Numerical calculation verbs ('Compute' + 'your assigned Parameter Set') and Thought-Provoking verbs ('Why', 'Critique', 'Trade-off', 'Defend') intact.\n\n"
         f"ITEMS: {json.dumps(slim_rows, ensure_ascii=False)}\n\n"
-        'Return ONLY strict JSON matching item_index 1..N: {"edited_texts": [{"item_index": 1, "text": "<updated text>"}, ...]}'
+        'Return ONLY strict JSON matching item_index 1..N: {"edited_texts": [{"item_index": 1, "title": "<updated title>", "text": "<updated text>"}, ...]}'
     )
     resp = call_fn(
         model=model_name,
@@ -1799,6 +1937,10 @@ def _llm_repair_sheet_column_parity(
             continue
         ed = by_idx.get(i + 1) or (edited_list[i] if i < len(edited_list) and isinstance(edited_list[i], dict) else None)
         if ed:
+            title_field = "title" if target_key == "questions" else "name"
+            new_title = str(ed.get("title") or ed.get("name") or "").strip()
+            if new_title:
+                old_r[title_field] = new_title
             new_t = str(ed.get("text") or ed.get(text_field) or ed.get("description") or ed.get("question_text") or "").strip()
             if new_t:
                 old_r[text_field] = new_t
@@ -1963,7 +2105,7 @@ def run_design_step_for_batch(
             resp = call_fn(
                 model=model_name,
                 messages=[
-                    {"role": "system", "content": "Output ONLY valid JSON containing ALL required top-level keys (dimensions with >=2 dims and >=6 values each, questions or requirements, parameter_sets with >=6 sets when numerical, deliverables, submission_format, references)."},
+                    {"role": "system", "content": f"Output ONLY valid JSON matching the requested {type_spec_pre['label'] if 'type_spec_pre' in locals() else (batch_type or 'assignment')} schema cleanly on the first attempt."},
                     {"role": "user", "content": prompt},
                 ],
                 json_mode=True,
@@ -1990,15 +2132,22 @@ def run_design_step_for_batch(
                 continue
             raise DesignGenerationError(f"LLM returned invalid JSON after repair retry: {_sanitize_error_message(exc)}") from exc
 
-        # Pre-populate missing `dimensions`, undersized `llm` dimensions, `parameter_sets`, or per-question/requirement `rubric`
+        # Pre-populate missing/undersized `llm` dimensions (filtering reserved names & deduping first)
         if llm_call_fn is None:
             raw_dims_cur = parsed.get("dimensions") if isinstance(parsed.get("dimensions"), list) else []
-            has_llm_dim = any(
-                isinstance(d, dict) and str(d.get("kind") or "llm").lower() == "llm"
-                and isinstance(d.get("values"), list) and len(d["values"]) >= 2
-                for d in raw_dims_cur
-            )
-            if not has_llm_dim:
+            reserved_names = {d["name"].lower() for d in syllabus_dims} | {"parameter set"}
+            valid_llm_dims = []
+            for d_cand in raw_dims_cur:
+                if not isinstance(d_cand, dict):
+                    continue
+                dn = _clean_text(d_cand.get("name"))
+                dk = _clean_text(d_cand.get("kind") or "llm").lower()
+                if not dn or _is_placeholder(dn) or dk == "syllabus" or dn.lower() in reserved_names:
+                    continue
+                ded = _fuzzy_dedupe_values(d_cand.get("values") or [], is_numeric=(dk == "numeric"))
+                if len(ded) >= 2 and dk != "numeric":
+                    valid_llm_dims.append(d_cand)
+            if not valid_llm_dims:
                 try:
                     dim_gen_prompt = (
                         f"Design 2 course-specific `" + 'llm' + f"` personalisation dimensions for {grounding.course_code} ({grounding.course_name}, "
@@ -2013,6 +2162,9 @@ def run_design_step_for_batch(
                         temperature=0.25,
                         max_completion_tokens=1800,
                     )
+                    u_dg = _extract_usage_tokens(dg_resp)
+                    for k_u in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                        design_tokens[k_u] += u_dg.get(k_u, 0)
                     dg_obj = _parse_json_object((dg_resp.choices[0].message.content or "").strip())
                     if isinstance(dg_obj, dict) and isinstance(dg_obj.get("dimensions"), list) and dg_obj["dimensions"]:
                         parsed["dimensions"] = dg_obj["dimensions"]
@@ -2052,11 +2204,25 @@ def run_design_step_for_batch(
                     logger.warning("[PRE-VALIDATE DIMS] expansion failed: %s", exc_d)
 
         if llm_call_fn is None:
-            if isinstance(parsed.get("questions"), list) and len(parsed.get("parameter_sets") or []) < 4:
-                try:
-                    _llm_complete_parameter_sets(parsed, grounding=grounding, call_fn=call_fn, model_name=model_name, extra_options=extra)
-                except Exception as exc_ps:
-                    logger.warning("[PRE-VALIDATE PARAM_SETS] call failed: %s", exc_ps)
+            questions_cur = parsed.get("questions") if isinstance(parsed.get("questions"), list) else []
+            has_num_cur = any(
+                isinstance(q, dict) and normalize_style_key(q.get("style_key") or q.get("style")) == "numerical"
+                for q in questions_cur
+            )
+            if has_num_cur:
+                raw_ps_cur = parsed.get("parameter_sets") if isinstance(parsed.get("parameter_sets"), list) else []
+                valid_ps_cnt = sum(
+                    1
+                    for ps in raw_ps_cur
+                    if isinstance(ps, dict) and re.search(r"\d", str(ps.get("values_summary") or ps.get("numbers") or ps.get("values") or ""))
+                )
+                if valid_ps_cnt < 4:
+                    try:
+                        _llm_complete_parameter_sets(parsed, grounding=grounding, call_fn=call_fn, model_name=model_name, extra_options=extra)
+                    except Exception as exc_ps:
+                        logger.warning("[PRE-VALIDATE PARAM_SETS] call failed: %s", exc_ps)
+            elif "parameter_sets" in parsed and not questions_cur:
+                parsed["parameter_sets"] = []
 
             check_list = (parsed.get("questions") if isinstance(parsed.get("questions"), list) and parsed["questions"] else parsed.get("requirements")) or []
             missing_rub_items = [
@@ -2092,9 +2258,14 @@ def run_design_step_for_batch(
                             pass
                     elif "Sheet column parity error" in last_error:
                         try:
-                            repaired = _llm_repair_sheet_column_parity(
-                                parsed, syllabus_dims=syllabus_dims, error_msg=last_error, call_fn=call_fn, model_name=model_name
-                            )
+                            if "hardcoded" not in last_error.lower() and "inline" not in last_error.lower():
+                                repaired = _repair_missing_columns_targeted(
+                                    parsed, syllabus_dims=syllabus_dims, call_fn=call_fn, model_name=model_name, design_tokens=design_tokens
+                                )
+                            if not repaired:
+                                repaired = _llm_repair_sheet_column_parity(
+                                    parsed, syllabus_dims=syllabus_dims, error_msg=last_error, call_fn=call_fn, model_name=model_name
+                                )
                         except Exception:
                             pass
                     elif "Style conformity check failed" in last_error:
@@ -2168,3 +2339,119 @@ def persist_validated_design_to_batch(
     db_session.commit()
     db_session.refresh(batch)
     return batch
+
+
+def rebalance_design_dimension_tiers(
+    design: Dict[str, Any],
+    *,
+    total_students: int,
+    llm_call_fn: Optional[Callable[..., Any]] = None,
+) -> tuple[Dict[str, Any], Dict[str, int]]:
+    """
+    Re-run the Design LLM ONLY for difficulty tier tags (`easy`/`medium`/`hard`) on existing
+    dimension values when every allocator restart misses tolerance, preserving all value strings,
+    requirements, questions, marks, and rubrics untouched.
+    """
+    from app.services.assignment_allocator import analyze_tier_feasibility
+
+    updated = copy.deepcopy(design)
+    raw_dims = list(updated.get("dimensions") or [])
+    if not raw_dims:
+        raise DesignGenerationError("Cannot rebalance tiers without existing dimensions.")
+
+    call_fn = llm_call_fn or request_groq_completion
+    model_name = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))
+    tokens = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+    dim_summary = [
+        {
+            "name": str(d.get("name") or ""),
+            "values": [
+                {
+                    "value": str(v.get("value") if isinstance(v, dict) else v),
+                    "current_difficulty": str(v.get("difficulty") or "medium") if isinstance(v, dict) else "medium",
+                }
+                for v in (d.get("values") or [])
+            ],
+        }
+        for d in raw_dims
+        if isinstance(d, dict) and (d.get("values") or [])
+    ]
+
+    last_feas_reason = ""
+    for attempt in range(2):
+        feedback = (
+            f"\nPREVIOUS TAGGING STILL FAILED FEASIBILITY CHECK: {last_feas_reason}\nMake sure AT LEAST 2 dimensions distribute 'easy', 'medium', and 'hard' evenly (~1/3 each)."
+            if last_feas_reason
+            else ""
+        )
+        prompt = (
+            f"Re-tag the difficulty levels (`easy`, `medium`, or `hard`) for EACH value in these existing personalisation dimensions "
+            f"for a cohort of {total_students} students so composite student difficulty balances evenly.\n{feedback}\n"
+            "STRICT RULES:\n"
+            "1. Keep EVERY dimension `name` and EVERY value `value` string VERBATIM — do NOT add, delete, or rename any values.\n"
+            "2. Across AT LEAST TWO dimensions, balance labels roughly equally across `easy`, `medium`, and `hard` (~1/3 each), rather than assigning `medium` to every value in syllabus dimensions.\n\n"
+            f"DIMENSIONS:\n{json.dumps(dim_summary, ensure_ascii=False)}\n\n"
+            'Return ONLY strict JSON: {"dimensions": [{"name": "...", "values": [{"value": "...", "difficulty": "easy|medium|hard"}]}]}'
+        )
+        resp = call_fn(
+            model=model_name,
+            messages=[
+                {"role": "system", "content": "Output valid JSON reassigning ONLY easy/medium/hard difficulty tags verbatim for the given values."},
+                {"role": "user", "content": prompt},
+            ],
+            json_mode=True,
+            temperature=0.15,
+            max_completion_tokens=2000,
+        )
+        u_tok = _extract_usage_tokens(resp)
+        for k_u in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            tokens[k_u] += u_tok.get(k_u, 0)
+
+        txt = (resp.choices[0].message.content or "").strip() if hasattr(resp, "choices") else str(resp)
+        obj = _parse_json_object(txt)
+        returned_dims = obj.get("dimensions") if isinstance(obj, dict) else None
+        if not isinstance(returned_dims, list):
+            last_feas_reason = "Response omitted dimensions list."
+            continue
+
+        tag_map: Dict[str, Dict[str, str]] = {}
+        for rd in returned_dims:
+            if not isinstance(rd, dict) or not rd.get("name"):
+                continue
+            dn_low = str(rd["name"]).strip().lower()
+            tag_map[dn_low] = {}
+            for rv in rd.get("values") or []:
+                if isinstance(rv, dict) and rv.get("value"):
+                    diff = str(rv.get("difficulty") or "").strip().lower()
+                    if diff in DIFFICULTY_WEIGHTS:
+                        tag_map[dn_low][str(rv["value"]).strip().lower()] = diff
+
+        candidate_dims = copy.deepcopy(raw_dims)
+        changed = 0
+        for d in candidate_dims:
+            if not isinstance(d, dict):
+                continue
+            dn_low = str(d.get("name") or "").strip().lower()
+            dmap = tag_map.get(dn_low, {})
+            for v in d.get("values") or []:
+                if not isinstance(v, dict):
+                    continue
+                vlow = str(v.get("value") or "").strip().lower()
+                new_diff = dmap.get(vlow)
+                if new_diff and new_diff in DIFFICULTY_WEIGHTS:
+                    if v.get("difficulty") != new_diff:
+                        changed += 1
+                    v["difficulty"] = new_diff
+                    v["tier"] = DIFFICULTY_WEIGHTS[new_diff]
+
+        feas = analyze_tier_feasibility(candidate_dims, total_students)
+        if not feas["is_impossible"] and int(feas.get("varying_dims_count") or 0) >= 2:
+            updated["dimensions"] = candidate_dims
+            notes = list(updated.get("extensions_applied") or [])
+            notes.append(f"Difficulty tier tags rebalanced across {len(candidate_dims)} dimensions ({changed} labels updated).")
+            updated["extensions_applied"] = notes
+            return updated, tokens
+        last_feas_reason = feas.get("reason") or "Re-tagged dimensions remain uneven or single-dimension-only."
+
+    raise DesignGenerationError(f"Tier tag rebalancing failed feasibility check: {last_feas_reason}")

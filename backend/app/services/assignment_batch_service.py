@@ -13,6 +13,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
+from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
 from app.models.assignment import (
@@ -256,7 +257,9 @@ def create_assignment_batch(
     ]
     total_students = sum(slot_counts)
 
+    batch_id = uuid.uuid4()
     batch = AssignmentBatch(
+        id=batch_id,
         course_id=course.id,
         user_id=user.id,
         title=title,
@@ -278,38 +281,53 @@ def create_assignment_batch(
     db.add(batch)
     db.flush()
 
+    div_rows: List[Dict[str, Any]] = []
+    item_rows: List[Dict[str, Any]] = []
+    ver_rows: List[Dict[str, Any]] = []
+
     global_idx = 0
     for div_idx, (div_in, slot_n) in enumerate(zip(payload.divisions, slot_counts), start=1):
-        division = AssignmentDivision(
-            batch_id=batch.id,
-            division_index=div_idx,
-            division_name=div_in.division_name,
-            student_count=slot_n,
+        div_id = uuid.uuid4()
+        div_rows.append(
+            {
+                "id": div_id,
+                "batch_id": batch_id,
+                "division_index": div_idx,
+                "division_name": div_in.division_name,
+                "student_count": slot_n,
+            }
         )
-        db.add(division)
-        db.flush()
-
         for student_idx in range(1, slot_n + 1):
             global_idx += 1
             ident = format_student_identifier(div_in.division_name, student_idx, unit_label=unit_lbl)
-            item = AssignmentItem(
-                batch_id=batch.id,
-                division_id=division.id,
-                global_index=global_idx,
-                division_student_index=student_idx,
-                student_identifier=ident,
-                current_version=1,
-                status="pending_design",
+            item_id = uuid.uuid4()
+            item_rows.append(
+                {
+                    "id": item_id,
+                    "batch_id": batch_id,
+                    "division_id": div_id,
+                    "global_index": global_idx,
+                    "division_student_index": student_idx,
+                    "student_identifier": ident,
+                    "current_version": 1,
+                    "status": "pending_design",
+                }
             )
-            db.add(item)
-            db.flush()
+            ver_rows.append(
+                {
+                    "id": uuid.uuid4(),
+                    "item_id": item_id,
+                    "version": 1,
+                    "created_by_action": "batch_created",
+                }
+            )
 
-            ver = AssignmentItemVersion(
-                item_id=item.id,
-                version=1,
-                created_by_action="batch_created",
-            )
-            db.add(ver)
+    if div_rows:
+        db.execute(insert(AssignmentDivision), div_rows)
+    if item_rows:
+        db.execute(insert(AssignmentItem), item_rows)
+    if ver_rows:
+        db.execute(insert(AssignmentItemVersion), ver_rows)
 
     db.commit()
     db.refresh(batch)

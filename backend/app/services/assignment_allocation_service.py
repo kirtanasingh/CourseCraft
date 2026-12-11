@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import os
 import re
@@ -32,14 +33,21 @@ from app.models.assignment import (
 )
 from app.services.assignment_allocator import (
     CapacityExceededError,
+    TierFeasibilityError,
     allocate_student_tuples,
+    analyze_tier_feasibility,
+    classify_assignment_error,
     regenerate_student_tuple,
 )
 from app.services.assignment_design_service import (
+    DesignGenerationError,
     _fuzzy_dedupe_values,
     _sanitize_error_message,
+    rebalance_design_dimension_tiers,
 )
 from app.services.assignment_fairness_validator import validate_batch_fairness_and_uniqueness
+
+logger = logging.getLogger(__name__)
 
 MAX_EXTENSION_ROUNDS = 3
 
@@ -178,6 +186,7 @@ def _persist_item_allocation_with_versioning(
     difficulty_tier: float,
     design_snapshot: Dict[str, Any],
     reallocation_action: str,
+    preloaded_versions: Optional[List[AssignmentItemVersion]] = None,
 ) -> str:
     """
     Phase 1 History Rule:
@@ -185,10 +194,14 @@ def _persist_item_allocation_with_versioning(
     - Once v1 has real tuple data (or version > 1), NEVER overwrite earlier versions; append v2+ instead.
     """
     existing_versions = (
-        db.query(AssignmentItemVersion)
-        .filter(AssignmentItemVersion.item_id == item.id)
-        .order_by(AssignmentItemVersion.version.asc())
-        .all()
+        preloaded_versions
+        if preloaded_versions is not None
+        else (
+            db.query(AssignmentItemVersion)
+            .filter(AssignmentItemVersion.item_id == item.id)
+            .order_by(AssignmentItemVersion.version.asc())
+            .all()
+        )
     )
     action_used = "initial_allocation"
 
@@ -234,10 +247,12 @@ def run_batch_allocation(
     batch: AssignmentBatch,
     *,
     llm_call_fn: Optional[Callable[..., Any]] = None,
+    allow_tier_rebalance: bool = True,
 ) -> AssignmentBatch:
     """
     Run combinatorial capacity check (+ up to 3 LLM extension rounds if C < N),
-    deterministic seeded allocation, immutable version persistence, and fairness validation.
+    deterministic seeded allocation (with multi-restart & tier-tag rebalance fallback if needed),
+    immutable version persistence, and fairness validation.
     """
     if not isinstance(batch.design_json, dict) or not batch.design_json.get("dimensions"):
         raise AllocationExecutionError("Design Step must be completed before allocating combinations.")
@@ -270,16 +285,18 @@ def run_batch_allocation(
         )
         # Update batch failure state cleanly with exact numbers
         batch.status = "allocation_failed"
-        err = CapacityExceededError(
-            requested=n_students,
-            capacity=capacity,
-            smallest_dimensions=smallest,
-        )
-        batch.error = (
+        tech_msg = (
             f"Capacity still short after {MAX_EXTENSION_ROUNDS} extension rounds: "
             f"capacity={capacity} < requested={n_students}. Smallest dimensions: "
             + ", ".join(f"{d['name']} ({d['count']})" for d in smallest)
         )
+        err_code, user_msg, tech_detail = classify_assignment_error(
+            tech_msg, batch_status="allocation_failed", stage="allocate"
+        )
+        batch.error = tech_msg
+        batch.error_code = err_code
+        batch.user_message = user_msg
+        batch.technical_detail = tech_detail
         design["dimensions"] = dimensions
         design["combinatorial_capacity"] = capacity
         design["extensions_applied"] = extensions_notes
@@ -297,11 +314,39 @@ def run_batch_allocation(
     design["combinatorial_capacity"] = capacity
     design["extensions_applied"] = extensions_notes
 
+    base_seed = int(batch.allocator_seed)
     alloc_result = allocate_student_tuples(
         dimensions,
         n_students,
-        seed=int(batch.allocator_seed),
+        seed=base_seed,
     )
+
+    tier_rebalanced = False
+    if allow_tier_rebalance and (not alloc_result.tier_feasible or alloc_result.worst_tier_deviation > alloc_result.tier_tolerance):
+        logger.warning(
+            "[ALLOC_TIER_REBALANCE] batch_id=%s worst_dev=%.3f tol=%.3f feasible=%s; re-running design tier tags only.",
+            batch.id,
+            alloc_result.worst_tier_deviation,
+            alloc_result.tier_tolerance,
+            alloc_result.tier_feasible,
+        )
+        try:
+            rebalanced_design, _reb_tok = rebalance_design_dimension_tiers(
+                design,
+                total_students=n_students,
+                llm_call_fn=llm_call_fn,
+            )
+            design = rebalanced_design
+            dimensions = list(design.get("dimensions") or [])
+            extensions_notes = list(design.get("extensions_applied") or [])
+            tier_rebalanced = True
+            alloc_result = allocate_student_tuples(
+                dimensions,
+                n_students,
+                seed=base_seed,
+            )
+        except (DesignGenerationError, Exception) as exc_reb:
+            logger.warning("[ALLOC_TIER_REBALANCE_FAILED] batch_id=%s err=%s", batch.id, exc_reb)
 
     items = (
         db.query(AssignmentItem)
@@ -321,6 +366,20 @@ def run_batch_allocation(
         .all()
     )
 
+    # Preload AssignmentItemVersion rows in one IN query (eliminates N+1 per student)
+    item_ids = [it.id for it in items]
+    all_versions = (
+        db.query(AssignmentItemVersion)
+        .filter(AssignmentItemVersion.item_id.in_(item_ids))
+        .order_by(AssignmentItemVersion.version.asc())
+        .all()
+        if item_ids
+        else []
+    )
+    versions_by_item: Dict[Any, List[AssignmentItemVersion]] = {}
+    for ver_row in all_versions:
+        versions_by_item.setdefault(ver_row.item_id, []).append(ver_row)
+
     version_actions: set[str] = set()
     for item, slot in zip(items, alloc_result.slots):
         act = _persist_item_allocation_with_versioning(
@@ -331,6 +390,7 @@ def run_batch_allocation(
             difficulty_tier=slot.difficulty_tier,
             design_snapshot=design,
             reallocation_action="reallocation",
+            preloaded_versions=versions_by_item.get(item.id, []),
         )
         version_actions.add(act)
 
@@ -343,8 +403,16 @@ def run_batch_allocation(
 
     batch.design_json = design
     batch.validation_report = report
+    batch.allocator_seed = int(alloc_result.seed)
     batch.allocator_stats = {
         "seed": alloc_result.seed,
+        "used_seed": alloc_result.seed,
+        "base_seed": alloc_result.base_seed,
+        "restarts_used": alloc_result.restarts_used,
+        "worst_tier_deviation": alloc_result.worst_tier_deviation,
+        "tier_tolerance": alloc_result.tier_tolerance,
+        "internal_target": alloc_result.internal_target,
+        "tier_rebalanced": tier_rebalanced,
         "capacity": alloc_result.capacity,
         "per_dimension_counts": alloc_result.per_dimension_counts,
         "avg_neighbor_diff": alloc_result.avg_neighbor_diff,
@@ -356,10 +424,22 @@ def run_batch_allocation(
     if report["overall_ready"]:
         batch.status = "allocation_ready"
         batch.error = None
+        batch.error_code = None
+        batch.user_message = None
+        batch.technical_detail = None
     else:
         batch.status = "allocation_failed"
         failed_msgs = [c["message"] for c in report["checks"] if c["severity"] == "hard" and c["status"] != "pass"]
-        batch.error = "; ".join(failed_msgs) or "Fairness/uniqueness validation failed."
+        tech_msg = "; ".join(failed_msgs) or "Fairness/uniqueness validation failed."
+        if not alloc_result.tier_feasible and alloc_result.feasibility_reason:
+            tech_msg = f"{tech_msg} ({alloc_result.feasibility_reason})"
+        err_code, user_msg, tech_detail = classify_assignment_error(
+            tech_msg, batch_status="allocation_failed", stage="allocate"
+        )
+        batch.error = tech_msg
+        batch.error_code = err_code
+        batch.user_message = user_msg
+        batch.technical_detail = tech_detail
 
     db.commit()
     db.refresh(batch)

@@ -75,6 +75,14 @@ with engine.connect() as conn:
     except Exception as e:
         print(f"Question papers migration notice: {e}")
 
+    try:
+        conn.execute(text("ALTER TABLE assignment_batches ADD COLUMN IF NOT EXISTS error_code VARCHAR(64);"))
+        conn.execute(text("ALTER TABLE assignment_batches ADD COLUMN IF NOT EXISTS user_message TEXT;"))
+        conn.execute(text("ALTER TABLE assignment_batches ADD COLUMN IF NOT EXISTS technical_detail TEXT;"))
+        conn.commit()
+    except Exception as e:
+        print(f"Assignment batches migration notice: {e}")
+
     # Performance indexes for Review Hub, Generation polling, and Question Paper Studio
     _index_statements = [
         "CREATE INDEX IF NOT EXISTS ix_aap_sections_course_doc ON aap_sections (course_id, document_type);",

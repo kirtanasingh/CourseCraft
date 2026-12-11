@@ -35,6 +35,7 @@ Phase 4 Export Endpoints (DOCX, ZIP, Excel, on-demand PDF & validation):
 from __future__ import annotations
 
 import math
+import secrets
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -70,13 +71,14 @@ from app.schemas.assignment import (
     ItemVersionDetailResponse,
     PersonalisationBankResponse,
     RegenerateItemRequest,
+    RetryBatchRequest,
     SingleStudentRegenerateResponse,
 )
 from app.services.assignment_allocation_service import (
     AllocationExecutionError,
     regenerate_single_student,
 )
-from app.services.assignment_allocator import CapacityExceededError
+from app.services.assignment_allocator import CapacityExceededError, classify_assignment_error
 from app.services.assignment_batch_service import (
     build_course_assignment_summary,
     create_assignment_batch,
@@ -146,7 +148,22 @@ def _serialize_item(it: AssignmentItem) -> AssignmentItemResponse:
     )
 
 
+def _resolve_batch_error_fields(batch: AssignmentBatch) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    raw_err = batch.technical_detail or batch.error
+    is_failed = str(batch.status or "").endswith("_failed")
+    if not is_failed and not raw_err and not batch.error_code and not batch.user_message:
+        return None, None, None
+    if batch.error_code and batch.user_message:
+        return batch.error_code, batch.user_message, raw_err
+    err_code, user_msg, tech_detail = classify_assignment_error(
+        raw_err or "Job failed.",
+        batch_status=str(batch.status or ""),
+    )
+    return (batch.error_code or err_code), (batch.user_message or user_msg), (raw_err or tech_detail)
+
+
 def _serialize_batch_list_item(batch: AssignmentBatch, course: Course | None) -> AssignmentBatchListItemResponse:
+    err_code, user_msg, _ = _resolve_batch_error_fields(batch)
     return AssignmentBatchListItemResponse(
         id=batch.id,
         course_id=batch.course_id,
@@ -168,11 +185,14 @@ def _serialize_batch_list_item(batch: AssignmentBatch, course: Course | None) ->
         design_version=int(batch.design_version or 0),
         total_students=batch.total_students,
         divisions=list(batch.divisions or []),
+        error_code=err_code,
+        user_message=user_msg,
         created_at=batch.created_at,
     )
 
 
 def _serialize_batch_detail(batch: AssignmentBatch, course: Course | None, *, include_items: bool = True) -> AssignmentBatchDetailResponse:
+    err_code, user_msg, tech_detail = _resolve_batch_error_fields(batch)
     return AssignmentBatchDetailResponse(
         id=batch.id,
         course_id=batch.course_id,
@@ -203,6 +223,9 @@ def _serialize_batch_detail(batch: AssignmentBatch, course: Course | None, *, in
         export_validation_report=batch.export_validation_report,
         export_metadata=batch.export_metadata,
         error=batch.error,
+        error_code=err_code,
+        user_message=user_msg,
+        technical_detail=tech_detail,
         created_at=batch.created_at,
     )
 
@@ -316,6 +339,9 @@ def _to_job_response(info: Any, batch_uuid: uuid.UUID) -> AssignmentJobStatusRes
         batch_status=info.batch_status,
         counters=info.counters,
         error=info.error,
+        error_code=getattr(info, "error_code", None),
+        user_message=getattr(info, "user_message", None),
+        technical_detail=getattr(info, "technical_detail", None),
     )
 
 
@@ -382,6 +408,42 @@ def run_complete_assignment_pipeline(
     _assert_confirm_if_allocated_or_designed(db, batch, req)
 
     info = execute_assignment_job_sync(str(batch.id), mode="full_phase4") if req.sync else enqueue_assignment_job(db, batch, mode="full_phase4")
+    return _to_job_response(info, batch.id)
+
+
+@router.post("/batches/{batch_id}/retry", response_model=AssignmentJobStatusResponse)
+def retry_failed_assignment_batch(
+    batch_id: uuid.UUID,
+    body: Optional[RetryBatchRequest] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Fast retry endpoint: when stored `design_json` exists, reuses the saved design,
+    skips the design LLM step completely, rotates `allocator_seed`, and reallocates cleanly
+    in seconds (or continues to content/export when `continue_pipeline=true`).
+    """
+    batch = get_owned_batch(db, batch_id, user)
+    req = body or RetryBatchRequest()
+
+    has_saved_design = isinstance(batch.design_json, dict) and bool(batch.design_json.get("dimensions"))
+    if has_saved_design:
+        if batch.status == "content_failed":
+            mode = "regenerate_failed"
+        else:
+            batch.allocator_seed = int(req.new_seed or (secrets.randbelow(2_147_483_646) + 1))
+            mode = "allocate_to_export" if req.continue_pipeline else "allocate"
+    else:
+        mode = "full_phase4"
+
+    batch.error = None
+    batch.error_code = None
+    batch.user_message = None
+    batch.technical_detail = None
+    db.commit()
+    db.refresh(batch)
+
+    info = execute_assignment_job_sync(str(batch.id), mode=mode) if req.sync else enqueue_assignment_job(db, batch, mode=mode)
     return _to_job_response(info, batch.id)
 
 

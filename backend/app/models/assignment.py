@@ -59,6 +59,9 @@ class AssignmentBatch(Base):
     total_students = Column(Integer, nullable=False)
     job_id = Column(String(128), nullable=True)
     error = Column(Text, nullable=True)
+    error_code = Column(String(64), nullable=True)
+    user_message = Column(Text, nullable=True)
+    technical_detail = Column(Text, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

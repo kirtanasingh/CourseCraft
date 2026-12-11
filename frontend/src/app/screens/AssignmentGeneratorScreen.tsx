@@ -170,6 +170,8 @@ function getFriendlyStatusLabel(
   const needFix = att + failed;
 
   switch (status) {
+    case "allocation_ready":
+      return `Balanced versions ready (${totalStudents ?? 0} students)`;
     case "assignments_ready":
       return `${total || ready} assignments ready`;
     case "assignments_partial":
@@ -232,6 +234,11 @@ function sanitizeFriendlyMessage(msg: string): string {
     .replace(/Jaccard/gi, "overlap")
     .replace(/allocation/gi, "distribution")
     .replace(/allocator/gi, "planner")
+    .replace(/difficulty tier skew/gi, "difficulty balance")
+    .replace(/\btier\b/gi, "difficulty level")
+    .replace(/\btolerance\b/gi, "limit")
+    .replace(/\bdeviation\b/gi, "spread")
+    .replace(/\bseed\b/gi, "attempt")
     .replace(/Phase\s*\d+[a-z]?/gi, "");
 }
 
@@ -567,7 +574,9 @@ export function AssignmentGeneratorScreen() {
               toast.warning(getFriendlyStatusLabel(detail.status, detail.content_progress, detail.total_students));
             }
           } else {
-            toast.error(st.error || "Could not finish creating assignments.");
+            toast.error(
+              st.user_message || "We couldn't finish creating the assignments. Click Try again to continue."
+            );
           }
         }
       } catch {
@@ -907,6 +916,36 @@ export function AssignmentGeneratorScreen() {
     }
   };
 
+  const handleRetryBatch = async (targetBatchId?: string) => {
+    const bid = targetBatchId || activeBatch?.id;
+    if (!bid) return;
+    stopPolling();
+    setPreviousOpen(false);
+    setEditingForm(false);
+    try {
+      if (!activeBatch || activeBatch.id !== bid) {
+        const detail = await assignmentsApi.getBatch(bid, false);
+        setActiveBatch(detail);
+      }
+      const st = await assignmentsApi.retryBatch(bid, { continue_pipeline: false });
+      setJobStatus(st);
+      startJobPolling(bid);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restart assignment creation.");
+    }
+  };
+
+  const handleGenerateDownloadsFromReady = async () => {
+    if (!activeBatch) return;
+    try {
+      const st = await assignmentsApi.generateContent(activeBatch.id, { include_design_and_allocate: false });
+      setJobStatus(st);
+      startJobPolling(activeBatch.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not finish preparing student files.");
+    }
+  };
+
   const handleOpenBatch = async (batchId: string) => {
     stopPolling();
     setPreviousOpen(false);
@@ -1111,6 +1150,7 @@ export function AssignmentGeneratorScreen() {
     activeBatch &&
       (activeBatch.status === "assignments_ready" || activeBatch.status === "assignments_partial")
   );
+  const isAllocationReady = Boolean(activeBatch && activeBatch.status === "allocation_ready");
   const isPartialBatch = activeBatch?.status === "assignments_partial";
   const isFailedBatch = Boolean(
     activeBatch &&
@@ -1401,6 +1441,7 @@ export function AssignmentGeneratorScreen() {
             {/* Failure Notice */}
             {isFailedBatch && !isRunningJob && (
               <div
+                data-testid="assignment-failure-banner"
                 className="rounded-2xl border p-5 space-y-3"
                 style={{
                   background: T.status.danger.bg,
@@ -1413,18 +1454,34 @@ export function AssignmentGeneratorScreen() {
                     <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <h2 className="text-sm font-semibold">We hit a problem creating this assignment</h2>
-                      <p className="text-xs">{sanitizeFriendlyMessage(activeBatch.error || "Please try again.")}</p>
+                      <p data-testid="failure-user-message" className="text-xs">
+                        {activeBatch.user_message ||
+                          "We couldn't balance the difficulty evenly across all students. Click Try again to assign a fresh balanced set."}
+                      </p>
                     </div>
                   </div>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setEditingForm(true)}>
-                    Edit &amp; retry
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-testid="try-again-btn"
+                      onClick={() => void handleRetryBatch(activeBatch.id)}
+                      className="cc-pressable"
+                      style={{ background: T.accent, color: T.textOnAccent }}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                      Try again
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setEditingForm(true)}>
+                      Edit options
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
 
             {/* Full-width Result Panel */}
-            {!isRunningJob && !loadingBatchDetail && (isFinished || designJson) && (
+            {!isRunningJob && !loadingBatchDetail && (isFinished || isAllocationReady || designJson) && (
               <div data-testid="assignment-result-panel" className="space-y-4 cc-slide-up">
                 {/* Status Banner & Chosen Module */}
                 <div
@@ -1441,7 +1498,7 @@ export function AssignmentGeneratorScreen() {
                       </p>
                     </div>
 
-                    {isFinished && (
+                    {(isFinished || isAllocationReady) && (
                       <div className="flex flex-wrap items-center gap-2">
                         <div
                           data-testid="result-status-pill"
@@ -1455,6 +1512,19 @@ export function AssignmentGeneratorScreen() {
                           {isPartialBatch ? <AlertTriangle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                           <span>{getFriendlyStatusLabel(activeBatch.status, activeBatch.content_progress, activeBatch.total_students)}</span>
                         </div>
+
+                        {isAllocationReady && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            data-testid="finish-downloads-btn"
+                            onClick={() => void handleGenerateDownloadsFromReady()}
+                            className="cc-pressable"
+                            style={{ background: T.accent, color: T.textOnAccent }}
+                          >
+                            Prepare Word &amp; ZIP files
+                          </Button>
+                        )}
 
                         {isPartialBatch && (
                           <Button
@@ -1743,6 +1813,21 @@ export function AssignmentGeneratorScreen() {
                               </div>
                             )}
                           </div>
+                        </div>
+                      )}
+
+                      {(activeBatch.technical_detail || activeBatch.error) && (
+                        <div
+                          data-testid="technical-detail-box"
+                          className="rounded-xl border p-3 text-xs space-y-1"
+                          style={{ background: T.surfaceSunken, borderColor: T.border }}
+                        >
+                          <div className="font-semibold" style={{ color: T.textSecondary }}>
+                            Technical diagnostic note ({activeBatch.error_code || "LOG"})
+                          </div>
+                          <p className="font-mono text-[11px] break-words" style={{ color: T.textMuted }}>
+                            {activeBatch.technical_detail || activeBatch.error}
+                          </p>
                         </div>
                       )}
 
@@ -2056,6 +2141,18 @@ export function AssignmentGeneratorScreen() {
                                       >
                                         {isReadyRow ? "Ready" : isPartRow ? "Needs fix" : friendlySt}
                                       </span>
+                                      {(b.status === "allocation_failed" || b.status === "content_failed" || b.status === "design_failed") && (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          data-testid={`retry-batch-${idx}`}
+                                          onClick={() => void handleRetryBatch(b.id)}
+                                          className="h-7 px-2 text-xs"
+                                        >
+                                          Try again
+                                        </Button>
+                                      )}
                                       <Button
                                         type="button"
                                         size="sm"

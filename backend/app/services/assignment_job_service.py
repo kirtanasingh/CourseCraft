@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -29,7 +30,7 @@ from app.core.paths import JOB_STATE_DIR
 from app.models.assignment import AssignmentBatch, AssignmentItem
 from app.models.course import Course
 from app.services.assignment_allocation_service import run_batch_allocation
-from app.services.assignment_allocator import CapacityExceededError
+from app.services.assignment_allocator import CapacityExceededError, classify_assignment_error
 from app.services.assignment_design_service import (
     DesignGenerationError,
     _sanitize_error_message,
@@ -55,6 +56,9 @@ class AssignmentJobInfo:
     current_message: str
     batch_status: str = "created"
     error: Optional[str] = None
+    error_code: Optional[str] = None
+    user_message: Optional[str] = None
+    technical_detail: Optional[str] = None
     counters: Optional[Dict[str, int]] = None
     pid: int = field(default_factory=os.getpid)
     dispatched_via_celery: bool = False
@@ -109,6 +113,9 @@ def _update_job(
     current_message: Optional[str] = None,
     batch_status: Optional[str] = None,
     error: Optional[str] = None,
+    error_code: Optional[str] = None,
+    user_message: Optional[str] = None,
+    technical_detail: Optional[str] = None,
     counters: Optional[Dict[str, int]] = None,
     completed: bool = False,
 ) -> Optional[AssignmentJobInfo]:
@@ -128,6 +135,12 @@ def _update_job(
             job.batch_status = batch_status
         if error is not None:
             job.error = error
+        if error_code is not None:
+            job.error_code = error_code
+        if user_message is not None:
+            job.user_message = user_message
+        if technical_detail is not None:
+            job.technical_detail = technical_detail
         if counters is not None:
             job.counters = counters
         if completed:
@@ -177,11 +190,16 @@ def execute_assignment_job_sync(
 
         batch.job_id = jid
         failed_design_phase = False
+        current_stage = mode
 
         if mode in ("design", "full_phase2", "full_phase3", "full_phase4"):
+            current_stage = "design"
             failed_design_phase = True
             batch.status = "designing"
             batch.error = None
+            batch.error_code = None
+            batch.user_message = None
+            batch.technical_detail = None
             db.commit()
             _update_job(
                 jid,
@@ -224,45 +242,90 @@ def execute_assignment_job_sync(
             persist_validated_design_to_batch(db, batch, design, invalidate_allocations=True)
             failed_design_phase = False
 
-        if mode in ("allocate", "full_phase2", "full_phase3", "full_phase4"):
+        if mode in ("allocate", "full_phase2", "full_phase3", "full_phase4", "allocate_to_export"):
+            current_stage = "allocate"
             batch.status = "allocating"
             batch.error = None
+            batch.error_code = None
+            batch.user_message = None
+            batch.technical_detail = None
             db.commit()
             _update_job(
                 jid,
                 status="running",
                 step="allocating",
-                progress=28 if mode == "full_phase4" else (45 if mode == "full_phase3" else 72),
+                progress=28 if mode in ("full_phase4", "allocate_to_export") else (45 if mode == "full_phase3" else 72),
                 current_message=f"Giving each student a different version ({batch.total_students} students)...",
                 batch_status="allocating",
             )
             run_batch_allocation(db, batch, llm_call_fn=llm_call_fn)
+            db.refresh(batch)
+
+            # Background auto-retry ONCE with a fresh seed set before reporting allocation failure
+            if batch.status == "allocation_failed" and batch.error_code != "NOT_ENOUGH_COMBINATIONS":
+                _update_job(
+                    jid,
+                    status="running",
+                    step="allocating",
+                    progress=32 if mode in ("full_phase4", "allocate_to_export") else 78,
+                    current_message="We couldn't balance the difficulty evenly across students. We're trying again.",
+                    batch_status="allocating",
+                )
+                batch.allocator_seed = secrets.randbelow(2_147_483_646) + 1
+                batch.error = None
+                batch.error_code = None
+                batch.user_message = None
+                batch.technical_detail = None
+                db.commit()
+                run_batch_allocation(db, batch, llm_call_fn=llm_call_fn)
+                db.refresh(batch)
 
             _update_job(
                 jid,
                 status="running",
                 step="validating",
-                progress=38 if mode == "full_phase4" else (55 if mode == "full_phase3" else 92),
+                progress=38 if mode in ("full_phase4", "allocate_to_export") else (55 if mode == "full_phase3" else 92),
                 current_message="Checking fairness & unique student combinations...",
                 batch_status=batch.status,
             )
 
         db.refresh(batch)
         if batch.status == "allocation_failed":
+            err_code, user_msg, tech_detail = classify_assignment_error(
+                batch.technical_detail or batch.error or "Fairness or uniqueness validation failed.",
+                batch_status="allocation_failed",
+                stage="allocate",
+            )
+            batch.error_code = err_code
+            batch.user_message = user_msg
+            batch.technical_detail = tech_detail
+            batch.error = tech_detail
+            db.commit()
+            logger.error(
+                "[ASSIGNMENT_JOB_FAILED] batch_id=%s job_id=%s stage=allocate error_code=%s reason=%s",
+                batch_id,
+                jid,
+                err_code,
+                tech_detail,
+            )
             info = _update_job(
                 jid,
                 status="failed",
                 step="failed",
                 progress=100,
-                current_message=batch.error or "Fairness or uniqueness validation failed.",
+                current_message=user_msg,
                 batch_status=batch.status,
-                error=batch.error,
+                error=tech_detail,
+                error_code=err_code,
+                user_message=user_msg,
+                technical_detail=tech_detail,
                 completed=True,
             )
             assert info is not None
             return info
 
-        if mode in ("content", "regenerate_failed", "full_phase3", "full_phase4"):
+        if mode in ("content", "regenerate_failed", "full_phase3", "full_phase4", "allocate_to_export"):
+            current_stage = "content"
             from app.services.assignment_content_service import (
                 regenerate_failed_batch_items,
                 run_batch_content_generation,
@@ -271,13 +334,13 @@ def execute_assignment_job_sync(
             batch.status = "writing_assignments"
             batch.error = None
             db.commit()
-            base_pct = 42 if mode == "full_phase4" else (60 if mode == "full_phase3" else 15)
-            span_pct = 43 if mode == "full_phase4" else (35 if mode == "full_phase3" else 80)
+            base_pct = 42 if mode in ("full_phase4", "allocate_to_export") else (60 if mode == "full_phase3" else 15)
+            span_pct = 43 if mode in ("full_phase4", "allocate_to_export") else (35 if mode == "full_phase3" else 80)
 
             def _content_progress_cb(cnt: Dict[str, int], msg_txt: str) -> None:
                 done_n = int(cnt.get("ready", 0)) + int(cnt.get("failed", 0))
                 tot_n = max(1, int(cnt.get("total", 1)))
-                pct = min(86 if mode == "full_phase4" else 96, base_pct + int(span_pct * done_n / tot_n))
+                pct = min(86 if mode in ("full_phase4", "allocate_to_export") else 96, base_pct + int(span_pct * done_n / tot_n))
                 step_tag = "checking_quality" if ("repair" in msg_txt.lower() or "remediat" in msg_txt.lower() or "validat" in msg_txt.lower()) else "writing_assignments"
                 _update_job(
                     jid,
@@ -313,7 +376,8 @@ def execute_assignment_job_sync(
                 )
 
         db.refresh(batch)
-        if mode == "full_phase4" and batch.status in ("assignments_ready", "assignments_partial"):
+        if mode in ("full_phase4", "allocate_to_export") and batch.status in ("assignments_ready", "assignments_partial"):
+            current_stage = "export"
             from app.services.assignment_export_service import build_batch_export_bundle
 
             _update_job(
@@ -426,14 +490,34 @@ def execute_assignment_job_sync(
 
         db.refresh(batch)
         if batch.status in ("allocation_failed", "content_failed"):
+            err_code, user_msg, tech_detail = classify_assignment_error(
+                batch.technical_detail or batch.error or "Generation failed.",
+                batch_status=batch.status,
+                stage=current_stage,
+            )
+            batch.error_code = err_code
+            batch.user_message = user_msg
+            batch.technical_detail = tech_detail
+            db.commit()
+            logger.error(
+                "[ASSIGNMENT_JOB_FAILED] batch_id=%s job_id=%s stage=%s error_code=%s reason=%s",
+                batch_id,
+                jid,
+                current_stage,
+                err_code,
+                tech_detail,
+            )
             info = _update_job(
                 jid,
                 status="failed",
                 step="failed",
                 progress=100,
-                current_message=batch.error or "Generation failed.",
+                current_message=user_msg,
                 batch_status=batch.status,
-                error=batch.error,
+                error=tech_detail,
+                error_code=err_code,
+                user_message=user_msg,
+                technical_detail=tech_detail,
                 counters=batch.content_progress,
                 completed=True,
             )
@@ -472,43 +556,65 @@ def execute_assignment_job_sync(
 
     except (DesignGenerationError, CapacityExceededError, Exception) as exc:
         err_msg = _sanitize_error_message(exc)
-        logger.warning("Assignment Phase 2 job %s (%s) failed: %s", jid, mode, err_msg)
         db.rollback()
+        final_bstatus = (
+            "design_failed"
+            if mode == "design"
+            else ("content_failed" if mode in ("content", "regenerate_failed") else "allocation_failed")
+        )
+        failed_stage = current_stage if "current_stage" in locals() else mode
         try:
             batch_row = db.get(AssignmentBatch, uuid.UUID(str(batch_id)))
             if batch_row:
                 if mode == "design" or batch_row.status == "designing" or isinstance(exc, DesignGenerationError):
                     batch_row.status = "design_failed"
+                    failed_stage = "design"
                 elif mode in ("content", "regenerate_failed") or batch_row.status == "writing_assignments":
                     ready_cnt = int((batch_row.content_progress or {}).get("ready") or 0)
                     att_cnt = int((batch_row.content_progress or {}).get("needs_attention") or 0)
                     batch_row.status = "assignments_partial" if (ready_cnt > 0 or att_cnt > 0) else "content_failed"
+                    failed_stage = "content"
                 else:
                     batch_row.status = "allocation_failed"
-                batch_row.error = err_msg
+                    failed_stage = "allocate"
+                err_code, user_msg, tech_detail = classify_assignment_error(
+                    err_msg, batch_status=batch_row.status, stage=failed_stage
+                )
+                batch_row.error = tech_detail
+                batch_row.error_code = err_code
+                batch_row.user_message = user_msg
+                batch_row.technical_detail = tech_detail
                 db.commit()
                 final_bstatus = batch_row.status
             else:
-                final_bstatus = (
-                    "design_failed"
-                    if mode == "design"
-                    else ("content_failed" if mode in ("content", "regenerate_failed") else "allocation_failed")
+                err_code, user_msg, tech_detail = classify_assignment_error(
+                    err_msg, batch_status=final_bstatus, stage=failed_stage
                 )
         except Exception:
-            final_bstatus = (
-                "design_failed"
-                if mode == "design"
-                else ("content_failed" if mode in ("content", "regenerate_failed") else "allocation_failed")
+            err_code, user_msg, tech_detail = classify_assignment_error(
+                err_msg, batch_status=final_bstatus, stage=failed_stage
             )
+
+        logger.error(
+            "[ASSIGNMENT_JOB_FAILED] batch_id=%s job_id=%s stage=%s error_code=%s reason=%s",
+            batch_id,
+            jid,
+            failed_stage,
+            err_code,
+            tech_detail,
+        )
 
         info = _update_job(
             jid,
             status="failed",
             step="failed",
             progress=100,
-            current_message=err_msg,
+            current_message=user_msg,
             batch_status=final_bstatus,
-            error=err_msg,
+            error=tech_detail,
+            error_code=err_code,
+            user_message=user_msg,
+            technical_detail=tech_detail,
             completed=True,
         )
         if info is None:
@@ -520,9 +626,12 @@ def execute_assignment_job_sync(
                 status="failed",
                 step="failed",
                 progress=100,
-                current_message=err_msg,
+                current_message=user_msg,
                 batch_status=final_bstatus,
-                error=err_msg,
+                error=tech_detail,
+                error_code=err_code,
+                user_message=user_msg,
+                technical_detail=tech_detail,
                 completed_at=datetime.now(timezone.utc).isoformat(),
             )
             _persist_job(info)
@@ -564,6 +673,9 @@ def enqueue_assignment_job(
     if not is_export_mode:
         batch.status = initial_status
         batch.error = None
+        batch.error_code = None
+        batch.user_message = None
+        batch.technical_detail = None
     batch.job_id = job_id
     db.commit()
     db.refresh(batch)
@@ -655,14 +767,25 @@ def get_assignment_job_status(db: Session, batch: AssignmentBatch) -> Assignment
         return _mark_batch_stalled_without_snapshot(db, batch)
     elif batch.status in ("design_failed", "allocation_failed", "content_failed"):
         derived_status, derived_step, derived_pct = "failed", "failed", 100
+        err_code, user_msg, tech_detail = classify_assignment_error(
+            batch.technical_detail or batch.error or "Job failed.",
+            batch_status=batch.status,
+        )
+        msg = batch.user_message or user_msg
     elif batch.status == "assignments_partial":
         derived_status, derived_step, derived_pct = "complete", "complete", 100
+        err_code, user_msg, tech_detail = None, None, None
     elif batch.status == "assignments_ready":
         derived_status, derived_step, derived_pct, msg = "complete", "complete", 100, "Assignments ready (documents will be rendered in Phase 4)."
+        err_code, user_msg, tech_detail = None, None, None
     elif batch.status == "designed":
         derived_status, derived_step, derived_pct, msg = "complete", "designed", 60, "Design validated. Ready for allocation."
+        err_code, user_msg, tech_detail = None, None, None
     elif batch.status == "allocation_ready":
         derived_status, derived_step, derived_pct, msg = "complete", "complete", 100, "Allocation ready (assignments ready to write in Phase 3)."
+        err_code, user_msg, tech_detail = None, None, None
+    else:
+        err_code, user_msg, tech_detail = None, None, None
 
     return AssignmentJobInfo(
         job_id=jid or str(batch.id),
@@ -675,6 +798,9 @@ def get_assignment_job_status(db: Session, batch: AssignmentBatch) -> Assignment
         current_message=msg,
         batch_status=batch.status,
         error=batch.error,
+        error_code=batch.error_code or err_code,
+        user_message=batch.user_message or user_msg,
+        technical_detail=batch.technical_detail or tech_detail,
         counters=batch.content_progress,
     )
 
@@ -691,16 +817,32 @@ def _mark_job_stalled(db: Session, batch: AssignmentBatch, job: AssignmentJobInf
             att_cnt = int((batch.content_progress or {}).get("needs_attention") or 0)
             batch.status = "assignments_partial" if (ready_cnt > 0 or att_cnt > 0) else "content_failed"
             stall_msg = "Content generation paused/stalled on restart. Finished students are preserved — click Regenerate failed to resume."
+        err_code, user_msg, tech_detail = classify_assignment_error(stall_msg, batch_status=batch.status, stage="watchdog")
         batch.error = stall_msg
+        batch.error_code = err_code
+        batch.user_message = user_msg
+        batch.technical_detail = tech_detail
         db.commit()
         db.refresh(batch)
+    else:
+        err_code, user_msg, tech_detail = classify_assignment_error(stall_msg, batch_status=batch.status, stage="watchdog")
 
+    logger.warning(
+        "[ASSIGNMENT_JOB_FAILED] batch_id=%s job_id=%s stage=watchdog error_code=%s reason=%s",
+        batch.id,
+        job.job_id,
+        err_code,
+        tech_detail,
+    )
     job.status = "failed"
     job.step = "failed"
     job.progress = 100
     job.batch_status = batch.status
     job.error = stall_msg
-    job.current_message = stall_msg
+    job.error_code = err_code
+    job.user_message = user_msg
+    job.technical_detail = tech_detail
+    job.current_message = user_msg
     job.counters = batch.content_progress
     job.completed_at = datetime.now(timezone.utc).isoformat()
     _persist_job(job)
@@ -718,9 +860,20 @@ def _mark_batch_stalled_without_snapshot(db: Session, batch: AssignmentBatch) ->
         att_cnt = int((batch.content_progress or {}).get("needs_attention") or 0)
         batch.status = "assignments_partial" if (ready_cnt > 0 or att_cnt > 0) else "content_failed"
         stall_msg = "Content generation paused/stalled without active worker. Click Regenerate failed to resume remaining items."
+    err_code, user_msg, tech_detail = classify_assignment_error(stall_msg, batch_status=batch.status, stage="watchdog")
     batch.error = stall_msg
+    batch.error_code = err_code
+    batch.user_message = user_msg
+    batch.technical_detail = tech_detail
     db.commit()
     db.refresh(batch)
+    logger.warning(
+        "[ASSIGNMENT_JOB_FAILED] batch_id=%s job_id=%s stage=watchdog error_code=%s reason=%s",
+        batch.id,
+        batch.job_id or str(batch.id),
+        err_code,
+        tech_detail,
+    )
     return AssignmentJobInfo(
         job_id=batch.job_id or str(batch.id),
         batch_id=str(batch.id),
@@ -729,9 +882,12 @@ def _mark_batch_stalled_without_snapshot(db: Session, batch: AssignmentBatch) ->
         status="failed",
         step="failed",
         progress=100,
-        current_message=stall_msg,
+        current_message=user_msg,
         batch_status=batch.status,
         error=stall_msg,
+        error_code=err_code,
+        user_message=user_msg,
+        technical_detail=tech_detail,
         counters=batch.content_progress,
         completed_at=datetime.now(timezone.utc).isoformat(),
     )
